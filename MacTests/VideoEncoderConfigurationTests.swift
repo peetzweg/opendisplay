@@ -7,6 +7,11 @@ import XCTest
 /// back. The stream's latency and its compatibility with receivers rest on
 /// these, so a change here has to be deliberate, never a side effect of
 /// moving encoder code around.
+///
+/// The tables below were transcribed from the inline setup code the encoder
+/// used to be (`MacSender.setupEncoder` on origin/main 3897251): the session
+/// is identical to that one by table comparison. No test here ever ran
+/// against that inline code.
 final class VideoEncoderConfigurationTests: XCTestCase {
     private let h264 = VideoStreamConfiguration(
         codec: VideoStreamConfiguration.h264Codec,
@@ -19,6 +24,11 @@ final class VideoEncoderConfigurationTests: XCTestCase {
 
     private let lowLatency = kVTVideoEncoderSpecification_EnableLowLatencyRateControl
     private let hardwareOnly = kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder
+
+    override class func setUp() {
+        super.setUp()
+        EncoderTestMachine.announceOnce()
+    }
 
     // MARK: - Encoder specification
 
@@ -105,82 +115,122 @@ final class VideoEncoderConfigurationTests: XCTestCase {
 
     /// The specification is not readable from a session, the encoder it
     /// selected is: low latency has to pick a different one than the default.
-    func testLowLatencySelectsADifferentEncoderThanTheDefault() throws {
-        for configuration in [h264, hevc] {
-            var lowLatencyEncoder: NSObject?
-            var standardEncoder: NSObject?
-            var rateControl = VideoEncoder.RateControl.standard
-            do {
-                try withSession(configuration, lowLatency: true) { session, control in
-                    rateControl = control
-                    lowLatencyEncoder = Self.copyProperty(session, kVTCompressionPropertyKey_EncoderID)
-                }
-                try withSession(configuration, lowLatency: false) { session, _ in
-                    standardEncoder = Self.copyProperty(session, kVTCompressionPropertyKey_EncoderID)
-                }
-            } catch is XCTSkip {
-                continue   // no encoder for this codec here
-            }
-            // A Mac without the mode fell back to the default encoder (#133).
-            guard rateControl == .lowLatency,
-                  let lowLatencyEncoder, let standardEncoder else { continue }
-            XCTAssertNotEqual(lowLatencyEncoder, standardEncoder, configuration.codec)
-        }
+    func testLowLatencyH264SelectsADifferentEncoderThanTheDefault() throws {
+        try assertLowLatencySelectsItsOwnEncoder(h264)
+    }
+
+    func testLowLatencyHEVCSelectsADifferentEncoderThanTheDefault() throws {
+        try assertLowLatencySelectsItsOwnEncoder(hevc)
     }
 
     // MARK: - Helpers
 
+    /// Reported back by every encoder measured: the software H.264 encoder
+    /// and, on Apple silicon, the low-latency and the standard hardware
+    /// encoder of both codecs.
+    private static let reportedByEveryEncoder: Set<String> = [
+        kVTCompressionPropertyKey_RealTime as String,
+        kVTCompressionPropertyKey_AllowFrameReordering as String,
+        kVTCompressionPropertyKey_ProfileLevel as String,
+        kVTCompressionPropertyKey_MaxKeyFrameInterval as String,
+        kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration as String,
+        kVTCompressionPropertyKey_AverageBitRate as String,
+        kVTCompressionPropertyKey_ExpectedFrameRate as String,
+    ]
+
+    /// Taken and reported only by the standard hardware encoder (measured on
+    /// Apple silicon). The low-latency encoder and the software encoder
+    /// reject both with kVTPropertyNotSupportedErr. They are set regardless,
+    /// as before the encoder moved: VideoToolbox ignores what an encoder
+    /// does not support.
+    private static let reportedByTheStandardHardwareEncoderOnly: Set<String> = [
+        kVTCompressionPropertyKey_MaxFrameDelayCount as String,
+        kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality as String,
+    ]
+
+    /// Whether a session that does not report `key` fails the test.
+    private static func mustReport(_ key: String, hardware: Bool,
+                                   rateControl: VideoEncoder.RateControl) -> Bool {
+        if reportedByEveryEncoder.contains(key) { return true }
+        #if arch(arm64)
+        return hardware && rateControl == .standard
+        #else
+        return false
+        #endif
+    }
+
     /// A configured session for `configuration`, the way the sender makes it.
+    /// HEVC is hardware only, so a machine without that encoder cannot run an
+    /// HEVC test. Any other error making a session fails the test: an H.264
+    /// session can be made on every Mac.
     private func withSession(_ configuration: VideoStreamConfiguration, lowLatency: Bool,
                              _ body: (VTCompressionSession, VideoEncoder.RateControl) throws -> Void) throws {
-        let encoder: VideoEncoder
-        do {
-            encoder = try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
-                                       outputQueue: .main, log: { _ in })
-        } catch {
-            // HEVC needs a hardware encoder; a CI virtual machine has none.
-            throw XCTSkip("no \(configuration.codec) encoder on this machine: \(error.localizedDescription)")
+        if configuration.codec == VideoStreamConfiguration.hevcCodec {
+            try EncoderTestMachine.requireHardwareEncoder(for: configuration)
         }
+        let encoder = try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
+                                       outputQueue: .main, log: { _ in })
         defer { encoder.invalidate() }
         try body(encoder.sessionForTesting, encoder.rateControl)
     }
 
     private func assertLiveSession(_ configuration: VideoStreamConfiguration, lowLatency: Bool,
                                    line: UInt = #line) throws {
+        let hardware = EncoderTestMachine.hasHardwareEncoder(for: configuration)
         try withSession(configuration, lowLatency: lowLatency) { session, rateControl in
             if lowLatency {
                 XCTAssertNotEqual(rateControl, .standard, line: line)
                 #if arch(arm64)
                 // Every Apple silicon Mac has the low-latency encoder; only
                 // a virtual machine without hardware encoders falls back.
-                if Self.hasHardwareEncoder(configuration) {
+                if hardware {
                     XCTAssertEqual(rateControl, .lowLatency, line: line)
                 }
                 #endif
             } else {
                 XCTAssertEqual(rateControl, .standard, line: line)
             }
-            var readable: [String] = []
             for property in VideoEncoder.properties(for: configuration, bitrate: configuration.bitrate) {
-                // An encoder that does not support a property neither takes
-                // nor reports it (the low-latency one: MaxFrameDelayCount).
-                guard let value = Self.copyProperty(session, property.key) else { continue }
-                readable.append(property.key as String)
+                let key = property.key as String
+                // A property added to the session has to be sorted into one
+                // of the two sets above before this test says anything.
+                XCTAssertTrue(Self.reportedByEveryEncoder.contains(key)
+                                  || Self.reportedByTheStandardHardwareEncoderOnly.contains(key),
+                              "\(key) is not classified", line: line)
+                guard let value = Self.copyProperty(session, property.key) else {
+                    XCTAssertFalse(Self.mustReport(key, hardware: hardware, rateControl: rateControl),
+                                   "\(key) was not readable", line: line)
+                    continue
+                }
                 XCTAssertTrue(value.isEqual(property.value),
-                              "\(property.key) reads back \(value), set \(property.value)", line: line)
-            }
-            guard Self.hasHardwareEncoder(configuration) else { return }
-            // What every hardware encoder reports; a software one may not.
-            for key in [kVTCompressionPropertyKey_RealTime,
-                        kVTCompressionPropertyKey_AllowFrameReordering,
-                        kVTCompressionPropertyKey_ProfileLevel,
-                        kVTCompressionPropertyKey_MaxKeyFrameInterval,
-                        kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration,
-                        kVTCompressionPropertyKey_AverageBitRate,
-                        kVTCompressionPropertyKey_ExpectedFrameRate] {
-                XCTAssertTrue(readable.contains(key as String), "\(key) was not readable", line: line)
+                              "\(key) reads back \(value), set \(property.value)", line: line)
             }
         }
+    }
+
+    private func assertLowLatencySelectsItsOwnEncoder(_ configuration: VideoStreamConfiguration,
+                                                      line: UInt = #line) throws {
+        // Only a hardware encoder offers the mode.
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration, line: line)
+        var lowLatencyEncoder: NSObject?
+        var standardEncoder: NSObject?
+        var rateControl = VideoEncoder.RateControl.standard
+        try withSession(configuration, lowLatency: true) { session, control in
+            rateControl = control
+            lowLatencyEncoder = Self.copyProperty(session, kVTCompressionPropertyKey_EncoderID)
+        }
+        try withSession(configuration, lowLatency: false) { session, _ in
+            standardEncoder = Self.copyProperty(session, kVTCompressionPropertyKey_EncoderID)
+        }
+        guard rateControl == .lowLatency else {
+            // #133: the session fell back to the default encoder, so there
+            // is no second encoder to tell apart.
+            throw EncoderTestMachine.cannotRun(
+                "this Mac's \(configuration.codec) encoder has no low-latency rate control", line: line)
+        }
+        let lowLatencyID = try XCTUnwrap(lowLatencyEncoder, "EncoderID was not readable", line: line)
+        let standardID = try XCTUnwrap(standardEncoder, "EncoderID was not readable", line: line)
+        XCTAssertNotEqual(lowLatencyID, standardID, line: line)
     }
 
     private static func copyProperty(_ session: VTCompressionSession, _ key: CFString) -> NSObject? {
@@ -190,21 +240,6 @@ final class VideoEncoderConfigurationTests: XCTestCase {
         }
         guard status == noErr else { return nil }
         return value?.takeRetainedValue() as? NSObject
-    }
-
-    private static func hasHardwareEncoder(_ configuration: VideoStreamConfiguration) -> Bool {
-        var session: VTCompressionSession?
-        let specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: kCFBooleanTrue] as CFDictionary
-        VTCompressionSessionCreate(
-            allocator: nil,
-            width: Int32(configuration.encodedSize.width), height: Int32(configuration.encodedSize.height),
-            codecType: VideoEncoder.codecType(for: configuration.codec),
-            encoderSpecification: specification, imageBufferAttributes: nil,
-            compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
-            compressionSessionOut: &session)
-        guard let session else { return false }
-        VTCompressionSessionInvalidate(session)
-        return true
     }
 
     private func assertSpecifications(_ actual: [[CFString: Any]], _ expected: [[CFString: Any]],

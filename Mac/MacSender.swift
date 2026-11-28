@@ -102,7 +102,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // before the previous encode callback fires, VideoToolbox will run multiple
     // encodes in parallel inside the same session.
     //
-    // Capping pendingEncodes at 1 enforces "latest frame wins" on the encoder:
+    // Capping the encodes in flight at 1 enforces "latest frame wins" on the encoder:
     // skip captures while an encode is in flight (enc drops), then feed the next
     // fresh buffer when the callback clears the slot. The reference chain stays
     // valid (pre-encode skip → normal P-frame n→n+2); we do NOT force keyframes
@@ -110,10 +110,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // buys frames only below 5K and roughly doubles p95 latency, at 5K it buys
     // none (research/hevc-m5-2026-09-29).
     //
-    // The encoder keeps the count and enforces the limit it was created with
-    // (`VideoEncoder.maxInFlight`). A frame stays in flight until `queue` has
-    // handed it to the socket.
-    private var pendingEncodes: Int { encoder?.inFlight ?? 0 }
+    // The encoder keeps the count and enforces the limit it was created with.
+    // Backpressure reads that limit (`VideoEncoder.maxInFlight`), never
+    // `maxPendingEncodes` again, so the two cannot diverge once the limit is
+    // chosen per stream. A frame stays in flight until `queue` has handed it
+    // to the socket.
+    private var encoderIsBusy: Bool {
+        guard let encoder else { return false }
+        return encoder.inFlight >= encoder.maxInFlight
+    }
+    /// The limit the next encoder is created with.
     private var maxPendingEncodes: Int {
         #if DEBUG
         let override = UserDefaults.standard.integer(forKey: "maxPendingEncodes")
@@ -301,9 +307,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // ScreenCaptureKit and VideoToolbox finish work asynchronously. During a
     // rotation, an old capture callback or a late encoder completion must not
     // put a frame from the retired display onto this device's new socket.
-    // Bumped on `queue` but read from the SCK sample queue and the VideoToolbox
-    // callback queue, so it lives under `pipelineLock` like the other counters
-    // those callbacks touch — read it via `captureGenerationNow`.
+    // Bumped by whichever thread retires a capture and read on `queue` (the SCK
+    // sample queue, where encoder completions run too), so it lives under
+    // `pipelineLock` like the other pipeline state: read it via
+    // `captureGenerationNow`.
     private var captureGeneration: UInt64 = 0
     private var captureGenerationNow: UInt64 {
         pipelineLock.lock()
@@ -327,9 +334,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // tell "Mac rendered 45fps" from "frames got lost" — count deliveries here.
     private var capFrames = 0
     private var capWindowStart = Date()
-    // Selection and pacing cross the async capture setup task, the serial SCK
-    // queue and VideoToolbox callbacks. Keep both under pipelineLock so a
-    // reconfiguration cannot race a frame admission or announcement.
+    // Selection and pacing cross the async capture setup task and the serial
+    // SCK queue, where encoder completions run too. Keep both under
+    // pipelineLock so a reconfiguration cannot race a frame admission or
+    // announcement.
     private var activeStreamConfiguration: VideoStreamConfiguration?
     private var frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
 
@@ -611,7 +619,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// with no success, switch this sender to H.264 and rebuild the stream
     /// (canvas included) from the latest hello. On `queue`, from the encoder
     /// once `VideoEncoder.persistentFailureThreshold` frames in a row failed.
-    private func encoderKeepsFailing(_ failing: VideoEncoder) {
+    private func handlePersistentFailure(of failing: VideoEncoder) {
         // A stream that has moved on to another encoder starts its own count.
         guard failing === encoder else { return }
         pipelineLock.lock()
@@ -1698,8 +1706,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         needsKeyframe = true   // new peer needs SPS/PPS + IDR
         resetFrameRateLimiterForReconnect()
         // Announce an already-running stream before enabling frame sends on
-        // this socket. VideoToolbox callbacks run independently of `queue`, so
-        // setting connectionReady first would allow the reconnect IDR to win.
+        // this socket, so the announcement is the first thing the new peer
+        // gets. Encoder completions run on `queue` like this does, so no
+        // frame can slip in between.
         helloSeenOnConnection = false
         if let selected = activeStreamConfigurationSnapshot, peerAcceptsActiveCodec {
             sendStreamConfiguration(selected, on: conn)
@@ -2702,7 +2711,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 configuration: configuration, bitrate: bitrate,
                 lowLatencyRateControl: lowLatency, maxInFlight: maxPendingEncodes,
                 outputQueue: queue,
-                onPersistentFailure: { [weak self] failing in self?.encoderKeepsFailing(failing) })
+                onPersistentFailure: { [weak self] failing in self?.handlePersistentFailure(of: failing) })
         } catch {
             // Same domain and code as before the encoder moved out: callers
             // tell failures apart by them.
@@ -2786,7 +2795,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func isPipelineBackedUp() -> Bool {
         pipelineLock.lock()
         defer { pipelineLock.unlock() }
-        return pendingEncodes >= maxPendingEncodes || pendingSends >= maxPendingSends
+        return encoderIsBusy || pendingSends >= maxPendingSends
     }
 
     /// Schedule (or reset) a one-shot replay of `lastPixelBuffer` after drops.
@@ -2884,7 +2893,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let drop: Bool
         switch reason {
         case "pending_encode":
-            drop = pendingEncodes >= maxPendingEncodes
+            drop = encoderIsBusy
         case "pending_sends":
             drop = pendingSends >= maxPendingSends
         default:

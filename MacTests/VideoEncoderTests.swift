@@ -14,6 +14,11 @@ final class VideoEncoderTests: XCTestCase {
     private let output = DispatchQueue(label: "VideoEncoderTests.output")
     private let logged = Lines()
 
+    override class func setUp() {
+        super.setUp()
+        EncoderTestMachine.announceOnce()
+    }
+
     // MARK: - Output
 
     func testFirstFrameIsAKeyframeThatStartsWithItsParameterSets() throws {
@@ -23,11 +28,25 @@ final class VideoEncoderTests: XCTestCase {
 
         let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
 
-        XCTAssertTrue(frame.isKeyframe)
         XCTAssertTrue(frame.data.starts(with: [0, 0, 0, 1]))
         let types = h264UnitTypes(frame.data)
         XCTAssertEqual(Array(types.prefix(2)), [7, 8], "SPS, PPS")
         XCTAssertTrue(types.contains(5), "an IDR slice, got \(types)")
+    }
+
+    /// What a decoder reads from the parameter sets is the configured size,
+    /// the right way round: a session made 360 wide and 640 high would
+    /// still take 640x360 frames, and scale them.
+    func testTheEncodedSizeIsTheConfiguredSize() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
+
+        XCTAssertEqual(configuration().encodedSize, PixelSize(width: 640, height: 360))
+        XCTAssertEqual(try encodedSize(ofKeyframe: frame.data, hevc: false),
+                       PixelSize(width: 640, height: 360))
     }
 
     func testFirstHEVCFrameStartsWithVPSThenSPSThenPPS() throws {
@@ -38,10 +57,11 @@ final class VideoEncoderTests: XCTestCase {
 
         let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
 
-        XCTAssertTrue(frame.isKeyframe)
         let types = hevcUnitTypes(frame.data)
         XCTAssertEqual(Array(types.prefix(3)), [32, 33, 34], "VPS, SPS, PPS")
         XCTAssertTrue(types.contains(19) || types.contains(20), "an IDR slice, got \(types)")
+        XCTAssertEqual(try encodedSize(ofKeyframe: frame.data, hevc: true),
+                       PixelSize(width: 640, height: 360))
     }
 
     /// No periodic keyframes: after the first, a frame is a keyframe only
@@ -56,7 +76,8 @@ final class VideoEncoderTests: XCTestCase {
         let forced = try encodeAndWait(encoder, try buffer(shade: 120), at: 2, forceKeyframe: true).get()
         let fourth = try encodeAndWait(encoder, try buffer(shade: 160), at: 3).get()
 
-        XCTAssertEqual([first, second, forced, fourth].map(\.isKeyframe), [true, false, true, false])
+        XCTAssertEqual([first, second, forced, fourth].map { isH264Keyframe($0.data) },
+                       [true, false, true, false])
         XCTAssertEqual(Array(h264UnitTypes(forced.data).prefix(2)), [7, 8],
                        "a forced keyframe carries its parameter sets again")
         XCTAssertFalse(h264UnitTypes(second.data).contains(7))
@@ -66,12 +87,10 @@ final class VideoEncoderTests: XCTestCase {
         try requireHardwareEncoder()
         let encoder = try makeEncoder()
         defer { encoder.invalidate() }
-        let pts = CMTime(value: 1_234, timescale: 600)
 
         let started = Date()
-        let frame = try encodeAndWait(encoder, try buffer(), pts: pts).get()
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
 
-        XCTAssertEqual(frame.presentationTimeStamp, pts)
         XCTAssertGreaterThan(frame.encodeDuration, 0)
         XCTAssertLessThan(frame.encodeDuration, 5)
         // Two clocks, so only roughly: the wall-clock stamps the receiver
@@ -86,15 +105,15 @@ final class VideoEncoderTests: XCTestCase {
         try requireHardwareEncoder()
         let encoder = try makeEncoder(maxInFlight: 3)
         defer { encoder.invalidate() }
-        let order = Box<[Int64]>([])
+        let order = Box<[Int]>([])
         let done = expectation(description: "three frames")
         done.expectedFulfillmentCount = 3
 
-        for index in Int64(0)..<3 {
+        for index in 0..<3 {
             let submission = encoder.encode(try buffer(shade: UInt8(60 + index * 40)),
-                                            pts: CMTime(value: index, timescale: 60)) { result in
-                if case .success(let frame) = result {
-                    order.update { $0.append(frame.presentationTimeStamp.value) }
+                                            pts: time(Int64(index))) { result in
+                if case .success = result {
+                    order.update { $0.append(index) }
                 }
                 done.fulfill()
             }
@@ -116,7 +135,7 @@ final class VideoEncoderTests: XCTestCase {
         let first = try encodeAndWait(encoder, try buffer(shade: 40), at: 0).get()
         let second = try encodeAndWait(encoder, try buffer(shade: 90), at: 1).get()
 
-        XCTAssertEqual([first.isKeyframe, second.isKeyframe], [true, false])
+        XCTAssertEqual([isH264Keyframe(first.data), isH264Keyframe(second.data)], [true, false])
         XCTAssertEqual(Array(h264UnitTypes(first.data).prefix(2)), [7, 8])
     }
 
@@ -397,38 +416,26 @@ final class VideoEncoderTests: XCTestCase {
     func testABitrateChangeReachesTheSession() throws {
         let encoder = try makeEncoder()
         defer { encoder.invalidate() }
-        guard let initial = bitrate(of: encoder) else {
-            throw XCTSkip("this encoder does not report its bitrate")
-        }
-        XCTAssertEqual(initial, encoder.baseBitrate)
-        XCTAssertEqual(encoder.baseBitrate, configuration().bitrate)
+        let base = configuration().bitrate
+        XCTAssertEqual(bitrate(of: encoder), base)
 
-        encoder.setBitrate(encoder.baseBitrate * 4)   // what settle refinement does
-        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate * 4)
-        XCTAssertEqual(encoder.baseBitrate, configuration().bitrate, "the base stays what it was made with")
+        encoder.setBitrate(base * 4)   // what settle refinement does
+        XCTAssertEqual(bitrate(of: encoder), base * 4)
 
         encoder.setBitrate(0)
-        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate * 4, "a non-positive bitrate is ignored")
+        XCTAssertEqual(bitrate(of: encoder), base * 4, "a non-positive bitrate is ignored")
 
-        encoder.setBitrate(encoder.baseBitrate)
-        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate)
+        encoder.setBitrate(base)
+        XCTAssertEqual(bitrate(of: encoder), base)
     }
 
     /// The Debug `-bitrate` override.
     func testAGivenBitrateReplacesTheConfigurations() throws {
-        let encoder: VideoEncoder
-        do {
-            encoder = try VideoEncoder(configuration: configuration(), bitrate: 25_000_000,
+        let encoder = try VideoEncoder(configuration: configuration(), bitrate: 25_000_000,
                                        outputQueue: output, log: logged.append)
-        } catch {
-            throw XCTSkip("no encoder on this machine: \(error.localizedDescription)")
-        }
         defer { encoder.invalidate() }
 
-        XCTAssertEqual(encoder.baseBitrate, 25_000_000)
-        if let reported = bitrate(of: encoder) {
-            XCTAssertEqual(reported, 25_000_000)
-        }
+        XCTAssertEqual(bitrate(of: encoder), 25_000_000)
     }
 
     // MARK: - Failures
@@ -490,22 +497,79 @@ final class VideoEncoderTests: XCTestCase {
         XCTAssertTrue(run.record(succeeded: false), "and again for the next run")
     }
 
-    /// #271: above the H.264 level's pixel rate VideoToolbox reports no
-    /// error and hands back no frame. That has to count as a failure, or
-    /// the receiver stays black with every counter green.
-    func testAFrameRejectedWithoutAnErrorIsAFailure() throws {
+    /// What makes the sender leave HEVC, for real: a session that takes every
+    /// submit and rejects every output. #271 is such a session: above the
+    /// H.264 level's pixel rate VideoToolbox reports no error and hands back
+    /// no frame. That has to count as a failure, or the receiver stays black
+    /// with every counter green.
+    func testASessionThatDropsEveryFrameSilentlyIsAPersistentFailureReportedOnce() throws {
         try requireHardwareEncoder()
         let overLevel = PixelSize(width: 2752, height: 2064)
-        let encoder = try makeEncoder(configuration(size: overLevel, framesPerSecond: 120))
+        let reports = Box(0)
+        let encoder = try makeEncoder(configuration(size: overLevel, framesPerSecond: 120),
+                                      onPersistentFailure: { _ in reports.update { $0 += 1 } })
         defer { encoder.invalidate() }
+        let frame = try buffer(size: overLevel)
 
-        let result = try encodeAndWait(encoder, try buffer(size: overLevel), at: 0)
-
-        guard result.failure == .rejected(noErr) else {
-            throw XCTSkip("this encoder does not drop H.264 above level 5.2 silently: \(result)")
+        let first = try encodeAndWait(encoder, frame, at: 0)
+        guard first.failure == .rejected(noErr) else {
+            throw EncoderTestMachine.cannotRun(
+                "this encoder does not drop H.264 above level 5.2 silently: \(first)")
         }
-        XCTAssertEqual(encoder.inFlight, 0)
         XCTAssertEqual(logged.encodeFailures, ["encoder output rejected: nil buffer despite noErr (1 since last report)"])
+
+        for index in 1..<29 {
+            XCTAssertEqual(try encodeAndWait(encoder, frame, at: Int64(index)).failure, .rejected(noErr))
+        }
+        drainOutput()
+        XCTAssertEqual(reports.value, 0, "29 in a row")
+
+        XCTAssertEqual(try encodeAndWait(encoder, frame, at: 29).failure, .rejected(noErr))
+        drainOutput()
+        XCTAssertEqual(reports.value, 1, "the 30th")
+
+        for index in 30..<60 {
+            XCTAssertEqual(try encodeAndWait(encoder, frame, at: Int64(index)).failure, .rejected(noErr))
+        }
+        drainOutput()
+        XCTAssertEqual(reports.value, 1, "once per run, not once per frame")
+        XCTAssertEqual(encoder.inFlight, 0)
+    }
+
+    /// The same on any machine, where no encoder may be at hand that can be
+    /// made to reject output: every submit is a real one that VideoToolbox
+    /// takes, and the test answers it the way VideoToolbox answers a frame
+    /// it rejects. The output queue is parked, so the real answer cannot
+    /// get there first; it is dropped when it comes.
+    func testASessionWhoseEveryOutputIsRejectedIsAPersistentFailureReportedOnce() throws {
+        let reports = Box<[ObjectIdentifier]>([])
+        let encoder = try makeEncoder(onPersistentFailure: { failing in
+            reports.update { $0.append(ObjectIdentifier(failing)) }
+        })
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+        let rejected = Box(0)
+        let status = kVTVideoEncoderMalfunctionErr
+
+        for index in 0..<60 {
+            XCTAssertEqual(encoder.encode(try buffer(), pts: time(Int64(index))) { result in
+                if result.failure == .rejected(status) { rejected.update { $0 += 1 } }
+            }, .submitted)
+            XCTAssertEqual(encoder.inFlight, 1)
+            encoder.rejectOldestFrameInFlightForTesting(status: status)
+            XCTAssertEqual(encoder.inFlight, 0, "a rejected frame frees its slot")
+        }
+        XCTAssertEqual(rejected.value, 60, "each frame was answered on the spot")
+        XCTAssertEqual(reports.value, [], "the report is waiting on the output queue")
+
+        release()
+        drainOutput()
+        drainOutput()
+        XCTAssertEqual(reports.value, [ObjectIdentifier(encoder)], "once for 60 failures in a row")
+        XCTAssertEqual(rejected.value, 60, "VideoToolbox's own late answers answered nothing twice")
+        XCTAssertEqual(logged.encodeFailures.first,
+                       "encoder output rejected: status \(status) (1 since last report)")
     }
 
     /// One line a second while a session keeps failing, and the count that
@@ -603,37 +667,26 @@ final class VideoEncoderTests: XCTestCase {
                                  framesPerSecond: framesPerSecond)
     }
 
+    /// HEVC is hardware only, so a machine without that encoder cannot run an
+    /// HEVC test. Any other error making an encoder fails the test: an H.264
+    /// session can be made on every Mac.
     private func makeEncoder(_ configuration: VideoStreamConfiguration? = nil,
                              lowLatency: Bool = true, maxInFlight: Int = 1,
                              onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws -> VideoEncoder {
         let configuration = configuration ?? self.configuration()
-        do {
-            return try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
-                                    maxInFlight: maxInFlight, outputQueue: output,
-                                    log: logged.append, onPersistentFailure: onPersistentFailure)
-        } catch {
-            // HEVC needs a hardware encoder; a CI virtual machine has none.
-            throw XCTSkip("no \(configuration.codec) encoder on this machine: \(error.localizedDescription)")
+        if configuration.codec == VideoStreamConfiguration.hevcCodec {
+            try EncoderTestMachine.requireHardwareEncoder(for: configuration)
         }
+        return try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
+                                maxInFlight: maxInFlight, outputQueue: output,
+                                log: logged.append, onPersistentFailure: onPersistentFailure)
     }
 
-    /// The tests that wait for encoded output need a hardware encoder. The
-    /// software H.264 encoder a virtual machine falls back to holds frames
-    /// back (measured: four frames in, none out until the session ended),
-    /// which the one-frame-in-flight sender could not stream with either.
-    private func requireHardwareEncoder(_ codec: String = VideoStreamConfiguration.h264Codec) throws {
-        var session: VTCompressionSession?
-        let size = configuration().encodedSize
-        let specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: kCFBooleanTrue] as CFDictionary
-        VTCompressionSessionCreate(
-            allocator: nil, width: Int32(size.width), height: Int32(size.height),
-            codecType: VideoEncoder.codecType(for: codec), encoderSpecification: specification,
-            imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
-            refcon: nil, compressionSessionOut: &session)
-        guard let session else {
-            throw XCTSkip("no hardware \(codec) encoder on this machine")
-        }
-        VTCompressionSessionInvalidate(session)
+    /// For the tests that wait for encoded output: only a hardware encoder
+    /// emits a frame without being fed the next ones (`EncoderTestMachine`).
+    private func requireHardwareEncoder(_ codec: String = VideoStreamConfiguration.h264Codec,
+                                        line: UInt = #line) throws {
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration(codec), line: line)
     }
 
     /// Park the output queue until the returned closure is called.
@@ -697,11 +750,11 @@ final class VideoEncoderTests: XCTestCase {
 
     /// Submit one frame and wait for its answer.
     private func encodeAndWait(_ encoder: VideoEncoder, _ pixelBuffer: CVPixelBuffer,
-                               at frame: Int64 = 0, pts: CMTime? = nil, forceKeyframe: Bool = false,
+                               at frame: Int64, forceKeyframe: Bool = false,
                                line: UInt = #line) throws -> Result<VideoEncoder.EncodedFrame, VideoEncoder.EncodeError> {
         let answer = Box<Result<VideoEncoder.EncodedFrame, VideoEncoder.EncodeError>?>(nil)
         let answered = expectation(description: "frame \(frame)")
-        let submission = encoder.encode(pixelBuffer, pts: pts ?? time(frame),
+        let submission = encoder.encode(pixelBuffer, pts: time(frame),
                                         forceKeyframe: forceKeyframe) { result in
             answer.update { $0 = result }
             answered.fulfill()
@@ -755,6 +808,37 @@ final class VideoEncoderTests: XCTestCase {
 
     private func h264UnitTypes(_ data: Data) -> [UInt8] {
         units(data).compactMap { $0.first.map { $0 & 0x1F } }
+    }
+
+    /// An IDR slice makes a keyframe; nothing else in the stream does.
+    private func isH264Keyframe(_ data: Data) -> Bool {
+        h264UnitTypes(data).contains(5)
+    }
+
+    /// The picture size a decoder gets from a keyframe's leading parameter
+    /// sets, parsed by Core Media the way the receivers do it.
+    private func encodedSize(ofKeyframe data: Data, hevc: Bool) throws -> PixelSize {
+        let sets = Array(units(data).prefix(hevc ? 3 : 2))
+        let pointers: [UnsafePointer<UInt8>] = sets.map { set in
+            let copy = UnsafeMutablePointer<UInt8>.allocate(capacity: set.count)
+            copy.initialize(from: set, count: set.count)
+            return UnsafePointer(copy)
+        }
+        defer { pointers.forEach { $0.deallocate() } }
+        let sizes = sets.map(\.count)
+        var format: CMFormatDescription?
+        let status = hevc
+            ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                allocator: nil, parameterSetCount: sets.count,
+                parameterSetPointers: pointers, parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4, extensions: nil, formatDescriptionOut: &format)
+            : CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                allocator: nil, parameterSetCount: sets.count,
+                parameterSetPointers: pointers, parameterSetSizes: sizes,
+                nalUnitHeaderLength: 4, formatDescriptionOut: &format)
+        XCTAssertEqual(status, noErr, "the parameter sets did not parse")
+        let dimensions = CMVideoFormatDescriptionGetDimensions(try XCTUnwrap(format))
+        return PixelSize(width: Int(dimensions.width), height: Int(dimensions.height))
     }
 
     private func hevcUnitTypes(_ data: Data) -> [UInt8] {

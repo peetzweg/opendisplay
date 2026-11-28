@@ -46,16 +46,15 @@ final class VideoEncoder {
         /// starts with its parameter sets (H.264: SPS, PPS; HEVC: VPS, SPS,
         /// PPS), so a receiver can start decoding at any keyframe.
         let data: Data
-        let isKeyframe: Bool
-        let presentationTimeStamp: CMTime
         /// Wall clock at submit and once the frame was ready to send, for
         /// the receiver's latency telemetry.
         let submittedAt: Date
         let emittedAt: Date
-        /// Submit to VideoToolbox's answer, on a monotonic clock. Per frame
-        /// because one Mac varies a lot from session to session (5K on an
-        /// M1 Pro: 41 ms, then 22 ms), so whatever budgets the encoder has
-        /// to measure it while streaming.
+        /// Submit to VideoToolbox's answer, on a monotonic clock. Nothing
+        /// reads it yet: it is the input of the encoder budget in the 120 Hz
+        /// work, which has to measure while streaming because one Mac varies
+        /// a lot from session to session (5K on an M1 Pro: 41 ms, then
+        /// 22 ms).
         let encodeDuration: TimeInterval
     }
 
@@ -126,9 +125,6 @@ final class VideoEncoder {
     }
 
     let configuration: VideoStreamConfiguration
-    /// The average bitrate the session was created with. `setBitrate`
-    /// changes the session, not this.
-    let baseBitrate: Int
     let rateControl: RateControl
     /// How many frames may be in flight at once; `encode` answers `.busy`
     /// beyond it.
@@ -250,11 +246,10 @@ final class VideoEncoder {
          outputQueue: DispatchQueue,
          log: @escaping (String) -> Void = { Log.info($0) },
          onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws {
-        let baseBitrate = bitrate ?? configuration.bitrate
-        let made = try Self.makeSession(for: configuration, bitrate: baseBitrate,
+        let made = try Self.makeSession(for: configuration,
+                                        bitrate: bitrate ?? configuration.bitrate,
                                         lowLatency: lowLatencyRateControl, log: log)
         self.configuration = configuration
-        self.baseBitrate = baseBitrate
         self.rateControl = made.rateControl
         self.maxInFlight = max(1, maxInFlight)
         self.outputQueue = outputQueue
@@ -305,7 +300,7 @@ final class VideoEncoder {
                 // On a VideoToolbox thread, or inline before the submit
                 // returns: no lock here (rule 1 above).
                 let encodeDuration = ProcessInfo.processInfo.systemUptime - submittedUptime
-                let result = VideoEncoder.result(status: status, sampleBuffer: sampleBuffer, pts: pts,
+                let result = VideoEncoder.result(status: status, sampleBuffer: sampleBuffer,
                                                  submittedAt: submittedAt, encodeDuration: encodeDuration)
                 queue.async { self?.deliver(result, forFrame: id) }
             }
@@ -437,10 +432,22 @@ final class VideoEncoder {
     private static let forceKeyframeProperties =
         [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
 
+    #if DEBUG
     /// Test seam: the session itself, so a test can ask VideoToolbox
     /// whether it was invalidated and what its properties are. Everything
     /// else goes through the methods above, under the lock.
     var sessionForTesting: VTCompressionSession { withState { $0.session } }
+
+    /// Test seam: answer the oldest frame in flight the way VideoToolbox
+    /// does when it rejects one (`status`, no frame), on the caller's
+    /// thread. For machines whose encoder cannot be made to reject output.
+    /// The test parks the output queue first, so VideoToolbox's own answer
+    /// cannot get there before this one; it is dropped when it comes.
+    func rejectOldestFrameInFlightForTesting(status: OSStatus) {
+        guard let id = withState({ $0.pending.keys.min() }) else { return }
+        deliver(.failure(.rejected(status)), forFrame: id)
+    }
+    #endif
 
     // MARK: - What VideoToolbox is told
 
@@ -556,7 +563,8 @@ final class VideoEncoder {
     private static var hevcProbeResults: [String: Bool] = [:]
 
     /// Throwaway hardware HEVC session at this size, cached per size.
-    static func canEncodeHEVC(_ size: PixelSize) -> Bool {
+    static func canEncodeHEVC(_ size: PixelSize,
+                              log: (String) -> Void = { Log.info($0) }) -> Bool {
         let key = "\(size.width)x\(size.height)"
         hevcProbeLock.lock()
         defer { hevcProbeLock.unlock() }
@@ -572,7 +580,7 @@ final class VideoEncoder {
         let ok = status == noErr && session != nil
         hevcProbeResults[key] = ok
         // Logged once per size, however often the Display size captions ask.
-        if !ok { Log.info("HEVC encoder unavailable at \(key); using H.264") }
+        if !ok { log("HEVC encoder unavailable at \(key); using H.264") }
         return ok
     }
 
@@ -582,14 +590,12 @@ final class VideoEncoder {
 
     /// What the output handler makes of VideoToolbox's answer. Runs on the
     /// handler's thread, so the copy into Annex B stays off `outputQueue`.
-    private static func result(status: OSStatus, sampleBuffer: CMSampleBuffer?, pts: CMTime,
-                               submittedAt: Date,
+    private static func result(status: OSStatus, sampleBuffer: CMSampleBuffer?, submittedAt: Date,
                                encodeDuration: TimeInterval) -> Result<EncodedFrame, EncodeError> {
         guard status == noErr, let sampleBuffer else { return .failure(.rejected(status)) }
         guard let data = annexB(from: sampleBuffer) else { return .failure(.unreadable) }
-        return .success(EncodedFrame(data: data, isKeyframe: isKeyframe(sampleBuffer),
-                                     presentationTimeStamp: pts, submittedAt: submittedAt,
-                                     emittedAt: Date(), encodeDuration: encodeDuration))
+        return .success(EncodedFrame(data: data, submittedAt: submittedAt, emittedAt: Date(),
+                                     encodeDuration: encodeDuration))
     }
 
     private static func annexB(from sample: CMSampleBuffer) -> Data? {
