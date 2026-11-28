@@ -133,16 +133,16 @@ final class VideoEncoderConfigurationTests: XCTestCase {
     /// A configured session for `configuration`, the way the sender makes it.
     private func withSession(_ configuration: VideoStreamConfiguration, lowLatency: Bool,
                              _ body: (VTCompressionSession, VideoEncoder.RateControl) throws -> Void) throws {
-        let made: (session: VTCompressionSession, rateControl: VideoEncoder.RateControl)
+        let encoder: VideoEncoder
         do {
-            made = try VideoEncoder.makeSession(for: configuration, bitrate: configuration.bitrate,
-                                                lowLatency: lowLatency)
+            encoder = try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
+                                       outputQueue: .main, log: { _ in })
         } catch {
             // HEVC needs a hardware encoder; a CI virtual machine has none.
             throw XCTSkip("no \(configuration.codec) encoder on this machine: \(error.localizedDescription)")
         }
-        defer { VTCompressionSessionInvalidate(made.session) }
-        try body(made.session, made.rateControl)
+        defer { encoder.invalidate() }
+        try body(encoder.sessionForTesting, encoder.rateControl)
     }
 
     private func assertLiveSession(_ configuration: VideoStreamConfiguration, lowLatency: Bool,

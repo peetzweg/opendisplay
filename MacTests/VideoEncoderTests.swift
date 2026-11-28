@@ -1,0 +1,808 @@
+import CoreMedia
+import CoreVideo
+import VideoToolbox
+import XCTest
+
+/// `VideoEncoder` against real VideoToolbox: what it emits, how many frames
+/// it lets be in flight, and that its session always ends.
+///
+/// Completions arrive on `output`. A test that needs frames to *stay* in
+/// flight parks that queue (`holdOutput`): the encoder releases a frame's
+/// slot there, so nothing completes until the test lets go, however fast
+/// the encoder is.
+final class VideoEncoderTests: XCTestCase {
+    private let output = DispatchQueue(label: "VideoEncoderTests.output")
+    private let logged = Lines()
+
+    // MARK: - Output
+
+    func testFirstFrameIsAKeyframeThatStartsWithItsParameterSets() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
+
+        XCTAssertTrue(frame.isKeyframe)
+        XCTAssertTrue(frame.data.starts(with: [0, 0, 0, 1]))
+        let types = h264UnitTypes(frame.data)
+        XCTAssertEqual(Array(types.prefix(2)), [7, 8], "SPS, PPS")
+        XCTAssertTrue(types.contains(5), "an IDR slice, got \(types)")
+    }
+
+    func testFirstHEVCFrameStartsWithVPSThenSPSThenPPS() throws {
+        let hevc = VideoStreamConfiguration.hevcCodec
+        try requireHardwareEncoder(hevc)
+        let encoder = try makeEncoder(configuration(hevc))
+        defer { encoder.invalidate() }
+
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
+
+        XCTAssertTrue(frame.isKeyframe)
+        let types = hevcUnitTypes(frame.data)
+        XCTAssertEqual(Array(types.prefix(3)), [32, 33, 34], "VPS, SPS, PPS")
+        XCTAssertTrue(types.contains(19) || types.contains(20), "an IDR slice, got \(types)")
+    }
+
+    /// No periodic keyframes: after the first, a frame is a keyframe only
+    /// when the sender asks (reconnect, a receiver that lost sync, a blank).
+    func testAfterTheFirstOnlyAForcedFrameIsAKeyframe() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+
+        let first = try encodeAndWait(encoder, try buffer(shade: 40), at: 0).get()
+        let second = try encodeAndWait(encoder, try buffer(shade: 80), at: 1).get()
+        let forced = try encodeAndWait(encoder, try buffer(shade: 120), at: 2, forceKeyframe: true).get()
+        let fourth = try encodeAndWait(encoder, try buffer(shade: 160), at: 3).get()
+
+        XCTAssertEqual([first, second, forced, fourth].map(\.isKeyframe), [true, false, true, false])
+        XCTAssertEqual(Array(h264UnitTypes(forced.data).prefix(2)), [7, 8],
+                       "a forced keyframe carries its parameter sets again")
+        XCTAssertFalse(h264UnitTypes(second.data).contains(7))
+    }
+
+    func testAnEncodedFrameCarriesItsTiming() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let pts = CMTime(value: 1_234, timescale: 600)
+
+        let started = Date()
+        let frame = try encodeAndWait(encoder, try buffer(), pts: pts).get()
+
+        XCTAssertEqual(frame.presentationTimeStamp, pts)
+        XCTAssertGreaterThan(frame.encodeDuration, 0)
+        XCTAssertLessThan(frame.encodeDuration, 5)
+        // Two clocks, so only roughly: the wall-clock stamps the receiver
+        // gets span the same encode the monotonic duration measured.
+        XCTAssertEqual(frame.submittedAt.timeIntervalSince(started), 0, accuracy: 1)
+        XCTAssertEqual(frame.emittedAt.timeIntervalSince(frame.submittedAt), frame.encodeDuration, accuracy: 1)
+    }
+
+    /// The second slot the 120 Hz work needs: frames encoded side by side
+    /// must still reach the socket in the order they were captured.
+    func testFramesInFlightTogetherCompleteInSubmissionOrder() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder(maxInFlight: 3)
+        defer { encoder.invalidate() }
+        let order = Box<[Int64]>([])
+        let done = expectation(description: "three frames")
+        done.expectedFulfillmentCount = 3
+
+        for index in Int64(0)..<3 {
+            let submission = encoder.encode(try buffer(shade: UInt8(60 + index * 40)),
+                                            pts: CMTime(value: index, timescale: 60)) { result in
+                if case .success(let frame) = result {
+                    order.update { $0.append(frame.presentationTimeStamp.value) }
+                }
+                done.fulfill()
+            }
+            XCTAssertEqual(submission, .submitted)
+        }
+        wait(for: [done], timeout: 5)
+
+        XCTAssertEqual(order.value, [0, 1, 2])
+        XCTAssertEqual(encoder.inFlight, 0)
+    }
+
+    /// The path a Mac without low-latency rate control ends up on (#133).
+    func testTheStandardRateControllerEncodesToo() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder(lowLatency: false)
+        defer { encoder.invalidate() }
+        XCTAssertEqual(encoder.rateControl, .standard)
+
+        let first = try encodeAndWait(encoder, try buffer(shade: 40), at: 0).get()
+        let second = try encodeAndWait(encoder, try buffer(shade: 90), at: 1).get()
+
+        XCTAssertEqual([first.isKeyframe, second.isKeyframe], [true, false])
+        XCTAssertEqual(Array(h264UnitTypes(first.data).prefix(2)), [7, 8])
+    }
+
+    // MARK: - In-flight limit
+
+    func testASecondFrameIsRefusedWhileOneIsInFlight() throws {
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+        let refusedAnswers = Box(0)
+
+        XCTAssertEqual(encoder.maxInFlight, 1)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { _ in }, .submitted)
+        XCTAssertEqual(encoder.inFlight, 1)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(1)) { _ in refusedAnswers.update { $0 += 1 } }, .busy)
+        XCTAssertEqual(encoder.inFlight, 1)
+
+        encoder.invalidate()
+        release()
+        drainOutput()
+        XCTAssertEqual(refusedAnswers.value, 0, "a refused frame has no completion")
+    }
+
+    func testTwoFramesMayBeInFlightWhenAllowed() throws {
+        let encoder = try makeEncoder(maxInFlight: 2)
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { _ in }, .submitted)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(1)) { _ in }, .submitted)
+        XCTAssertEqual(encoder.inFlight, 2)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(2)) { _ in }, .busy)
+        XCTAssertEqual(encoder.inFlight, 2)
+    }
+
+    func testMaxInFlightIsAtLeastOne() throws {
+        let encoder = try makeEncoder(maxInFlight: 0)
+        defer { encoder.invalidate() }
+
+        XCTAssertEqual(encoder.maxInFlight, 1)
+    }
+
+    /// The slot is released in the same turn of the output queue in which
+    /// the completion runs, and before it: a sender that hands the frame to
+    /// its socket there never shows a gap between "encoding" and "sending".
+    func testASlotIsFreeAgainOnceItsFrameCompleted() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+        let inFlightAtCompletion = Box<Int?>(nil)
+        let completed = expectation(description: "first frame")
+
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { [unowned encoder] _ in
+            inFlightAtCompletion.update { $0 = encoder.inFlight }
+            completed.fulfill()
+        }, .submitted)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(1)) { _ in }, .busy)
+        release()
+        wait(for: [completed], timeout: 5)
+
+        XCTAssertEqual(inFlightAtCompletion.value, 0)
+        XCTAssertEqual(encoder.inFlight, 0)
+        XCTAssertNoThrow(try encodeAndWait(encoder, try buffer(shade: 200), at: 2).get())
+    }
+
+    /// What a reconnect does: frames still encoding for the old connection
+    /// must not hold back the new peer's keyframe.
+    func testForgettingTheFramesInFlightFreesTheirSlots() throws {
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { _ in }, .submitted)
+        encoder.forgetInFlight()
+        XCTAssertEqual(encoder.inFlight, 0)
+
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(1), forceKeyframe: true) { _ in }, .submitted)
+        XCTAssertEqual(encoder.inFlight, 1)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(2)) { _ in }, .busy,
+                       "the limit holds for frames submitted after the reset")
+    }
+
+    func testAForgottenFrameStillCompletesWithoutFreeingANewerFramesSlot() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let release = holdOutput()
+        defer { release() }
+        let inFlightWhenForgottenCompleted = Box<Int?>(nil)
+        let both = expectation(description: "both frames")
+        both.expectedFulfillmentCount = 2
+
+        XCTAssertEqual(encoder.encode(try buffer(shade: 50), pts: time(0)) { [unowned encoder] result in
+            if case .success = result {
+                inFlightWhenForgottenCompleted.update { $0 = encoder.inFlight }
+            }
+            both.fulfill()
+        }, .submitted)
+        encoder.forgetInFlight()
+        XCTAssertEqual(encoder.encode(try buffer(shade: 150), pts: time(1)) { _ in both.fulfill() }, .submitted)
+        release()
+        wait(for: [both], timeout: 5)
+
+        XCTAssertEqual(inFlightWhenForgottenCompleted.value, 1, "the newer frame still held its slot")
+        XCTAssertEqual(encoder.inFlight, 0)
+    }
+
+    // MARK: - Invalidate
+
+    func testEncodingAfterInvalidateFailsCleanly() throws {
+        let encoder = try makeEncoder()
+        let answers = Box(0)
+
+        encoder.invalidate()
+
+        XCTAssertTrue(encoder.isInvalidated)
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { _ in answers.update { $0 += 1 } }, .invalidated)
+        XCTAssertEqual(encoder.inFlight, 0)
+        // None of these may touch the dead session.
+        encoder.setBitrate(1_000_000)
+        encoder.forgetInFlight()
+        encoder.invalidate()
+        drainOutput()
+        XCTAssertEqual(answers.value, 0)
+        XCTAssertFalse(isLive(encoder.sessionForTesting))
+    }
+
+    /// The pending counter can never stick: whatever VideoToolbox does with
+    /// a frame in flight at invalidate, the frame is answered, once.
+    func testInvalidateAnswersAFrameInFlightAndFreesItsSlot() throws {
+        let encoder = try makeEncoder()
+        let release = holdOutput()
+        defer { release() }
+        let answers = Box<[Result<VideoEncoder.EncodedFrame, VideoEncoder.EncodeError>]>([])
+
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(0)) { result in
+            answers.update { $0.append(result) }
+        }, .submitted)
+        XCTAssertEqual(encoder.inFlight, 1)
+
+        encoder.invalidate()
+
+        XCTAssertEqual(encoder.inFlight, 0, "free at once, before any completion ran")
+        XCTAssertEqual(encoder.encode(try buffer(), pts: time(1)) { _ in XCTFail("never submitted") }, .invalidated)
+        release()
+        // VideoToolbox emitted the frame while it invalidated; that late
+        // output is queued behind the answer and must not answer it again.
+        drainOutput()
+        drainOutput()
+        XCTAssertEqual(answers.value.count, 1)
+        XCTAssertEqual(answers.value.first?.failure, .invalidated)
+    }
+
+    func testInvalidateAnswersEveryFrameInFlightOnceInSubmissionOrder() throws {
+        let encoder = try makeEncoder(maxInFlight: 3)
+        let release = holdOutput()
+        defer { release() }
+        let answered = Box<[Int]>([])
+
+        for index in 0..<3 {
+            XCTAssertEqual(encoder.encode(try buffer(), pts: time(Int64(index))) { result in
+                XCTAssertEqual(result.failure, .invalidated)
+                answered.update { $0.append(index) }
+            }, .submitted)
+        }
+        encoder.invalidate()
+        release()
+        drainOutput()
+        drainOutput()
+
+        XCTAssertEqual(answered.value, [0, 1, 2])
+        XCTAssertEqual(encoder.inFlight, 0)
+    }
+
+    func testAnEncoderDroppedWithAFrameInFlightStillAnswersIt() throws {
+        var encoder: VideoEncoder? = try makeEncoder()
+        let release = holdOutput()
+        defer { release() }
+        let answers = Box<[VideoEncoder.EncodeError?]>([])
+
+        XCTAssertEqual(encoder?.encode(try buffer(), pts: time(0)) { result in
+            answers.update { $0.append(result.failure) }
+        }, .submitted)
+        encoder = nil
+        release()
+        drainOutput()
+        drainOutput()
+
+        XCTAssertEqual(answers.value, [.invalidated])
+    }
+
+    // MARK: - No session left behind (#474)
+
+    /// #474 as it happened: capture recovery set a new encoder up over a
+    /// live one without invalidating it, and every orphan kept its buffers
+    /// in VTEncoderXPCService until the app quit. An encoder that is merely
+    /// overwritten now ends its own session.
+    func testAnEncoderOverwrittenWithoutInvalidateStillEndsItsSession() throws {
+        var encoder: VideoEncoder? = try makeEncoder()
+        weak var overwritten: VideoEncoder?
+        overwritten = encoder
+        let orphan = try XCTUnwrap(encoder?.sessionForTesting)
+        XCTAssertTrue(isLive(orphan))
+
+        encoder = try makeEncoder()   // no invalidate(): the #474 call pattern
+
+        XCTAssertNil(overwritten, "nothing keeps a replaced encoder alive")
+        XCTAssertFalse(isLive(orphan), "its session was invalidated, not just released")
+        XCTAssertTrue(isLive(try XCTUnwrap(encoder?.sessionForTesting)))
+        encoder?.invalidate()
+    }
+
+    /// The same through the reference the sender holds: however many times
+    /// capture restarts over a live encoder, one session is alive.
+    func testSettingUpOverALiveEncoderLeavesOneSessionAlive() throws {
+        let reference = VideoEncoder.Reference()
+        var sessions: [VTCompressionSession] = []
+        weak var previous: VideoEncoder?
+
+        for round in 0..<4 {
+            let fresh = try makeEncoder()
+            sessions.append(fresh.sessionForTesting)
+            reference.replace(with: fresh)
+            XCTAssertNil(previous, "round \(round): the replaced encoder is gone")
+            previous = fresh
+        }
+
+        XCTAssertEqual(sessions.map(isLive), [false, false, false, true])
+        XCTAssertTrue(reference.current === previous)
+
+        reference.replace(with: nil)
+        XCTAssertNil(reference.current)
+        XCTAssertEqual(sessions.map(isLive), [false, false, false, false])
+    }
+
+    func testPuttingTheCurrentEncoderInAgainKeepsItAlive() throws {
+        let reference = VideoEncoder.Reference()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        reference.replace(with: encoder)
+
+        reference.replace(with: encoder)
+
+        XCTAssertTrue(reference.current === encoder)
+        XCTAssertFalse(encoder.isInvalidated)
+    }
+
+    /// A start that failed after making its encoder ends that encoder, but
+    /// not the one an overlapping start has put in its place since.
+    func testInvalidateIfCurrentLeavesANewerEncoderAlone() throws {
+        let reference = VideoEncoder.Reference()
+        let own = try makeEncoder()
+        let newer = try makeEncoder()
+        reference.replace(with: own)
+        reference.replace(with: newer)
+        XCTAssertTrue(own.isInvalidated)
+
+        reference.invalidate(ifCurrent: own)
+
+        XCTAssertTrue(reference.current === newer)
+        XCTAssertFalse(newer.isInvalidated)
+        XCTAssertTrue(isLive(newer.sessionForTesting))
+
+        reference.invalidate(ifCurrent: newer)
+
+        XCTAssertNil(reference.current)
+        XCTAssertTrue(newer.isInvalidated)
+        XCTAssertFalse(isLive(newer.sessionForTesting))
+    }
+
+    // MARK: - Bitrate
+
+    func testABitrateChangeReachesTheSession() throws {
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        guard let initial = bitrate(of: encoder) else {
+            throw XCTSkip("this encoder does not report its bitrate")
+        }
+        XCTAssertEqual(initial, encoder.baseBitrate)
+        XCTAssertEqual(encoder.baseBitrate, configuration().bitrate)
+
+        encoder.setBitrate(encoder.baseBitrate * 4)   // what settle refinement does
+        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate * 4)
+        XCTAssertEqual(encoder.baseBitrate, configuration().bitrate, "the base stays what it was made with")
+
+        encoder.setBitrate(0)
+        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate * 4, "a non-positive bitrate is ignored")
+
+        encoder.setBitrate(encoder.baseBitrate)
+        XCTAssertEqual(bitrate(of: encoder), configuration().bitrate)
+    }
+
+    /// The Debug `-bitrate` override.
+    func testAGivenBitrateReplacesTheConfigurations() throws {
+        let encoder: VideoEncoder
+        do {
+            encoder = try VideoEncoder(configuration: configuration(), bitrate: 25_000_000,
+                                       outputQueue: output, log: logged.append)
+        } catch {
+            throw XCTSkip("no encoder on this machine: \(error.localizedDescription)")
+        }
+        defer { encoder.invalidate() }
+
+        XCTAssertEqual(encoder.baseBitrate, 25_000_000)
+        if let reported = bitrate(of: encoder) {
+            XCTAssertEqual(reported, 25_000_000)
+        }
+    }
+
+    // MARK: - Failures
+
+    /// A dead session refuses every submit. The frame is answered by the
+    /// return value alone and takes no slot with it.
+    func testASubmitVideoToolboxRefusesIsAnsweredByItsReturnValue() throws {
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+        let answers = Box(0)
+        killSession(of: encoder)
+
+        let submission = encoder.encode(try buffer(), pts: time(0)) { _ in answers.update { $0 += 1 } }
+
+        XCTAssertEqual(submission, .failed(kVTInvalidSessionErr))
+        XCTAssertEqual(encoder.inFlight, 0)
+        drainOutput()
+        XCTAssertEqual(answers.value, 0)
+        XCTAssertEqual(logged.encodeFailures, ["VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)"])
+    }
+
+    /// What switches a failing HEVC stream to H.264 in the sender.
+    func testThirtyFailuresInARowAreAPersistentFailureReportedOnce() throws {
+        let reports = Box<[ObjectIdentifier]>([])
+        let encoder = try makeEncoder(onPersistentFailure: { failing in
+            reports.update { $0.append(ObjectIdentifier(failing)) }
+        })
+        defer { encoder.invalidate() }
+        killSession(of: encoder)
+        XCTAssertEqual(VideoEncoder.persistentFailureThreshold, 30)
+
+        for index in 0..<29 {
+            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+        }
+        drainOutput()
+        XCTAssertEqual(reports.value, [])
+
+        _ = encoder.encode(try buffer(), pts: time(29)) { _ in }
+        drainOutput()
+        XCTAssertEqual(reports.value, [ObjectIdentifier(encoder)])
+
+        for index in 30..<90 {
+            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+        }
+        drainOutput()
+        XCTAssertEqual(reports.value.count, 1, "once per run, not once per frame")
+    }
+
+    func testASuccessStartsTheFailureRunAgain() {
+        var run = VideoEncoder.FailureRun()
+
+        for _ in 0..<29 { XCTAssertFalse(run.record(succeeded: false)) }
+        XCTAssertFalse(run.record(succeeded: true))
+        for _ in 0..<29 { XCTAssertFalse(run.record(succeeded: false)) }
+        XCTAssertTrue(run.record(succeeded: false), "the 30th in a row")
+        XCTAssertFalse(run.record(succeeded: false), "reported once, however long the run gets")
+        XCTAssertFalse(run.record(succeeded: true))
+        for _ in 0..<29 { XCTAssertFalse(run.record(succeeded: false)) }
+        XCTAssertTrue(run.record(succeeded: false), "and again for the next run")
+    }
+
+    /// #271: above the H.264 level's pixel rate VideoToolbox reports no
+    /// error and hands back no frame. That has to count as a failure, or
+    /// the receiver stays black with every counter green.
+    func testAFrameRejectedWithoutAnErrorIsAFailure() throws {
+        try requireHardwareEncoder()
+        let overLevel = PixelSize(width: 2752, height: 2064)
+        let encoder = try makeEncoder(configuration(size: overLevel, framesPerSecond: 120))
+        defer { encoder.invalidate() }
+
+        let result = try encodeAndWait(encoder, try buffer(size: overLevel), at: 0)
+
+        guard result.failure == .rejected(noErr) else {
+            throw XCTSkip("this encoder does not drop H.264 above level 5.2 silently: \(result)")
+        }
+        XCTAssertEqual(encoder.inFlight, 0)
+        XCTAssertEqual(logged.encodeFailures, ["encoder output rejected: nil buffer despite noErr (1 since last report)"])
+    }
+
+    /// One line a second while a session keeps failing, and the count that
+    /// was held back is not lost when the encoder goes away.
+    func testFailureLogIsThrottledAndItsRemainderReportedOnInvalidate() throws {
+        let encoder = try makeEncoder()
+        killSession(of: encoder)
+
+        for index in 0..<5 {
+            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+        }
+        XCTAssertEqual(logged.encodeFailures, ["VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)"])
+
+        encoder.invalidate()
+
+        XCTAssertEqual(logged.encodeFailures, [
+            "VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)",
+            "VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (4 since last report)",
+        ])
+    }
+
+    /// An encoder that was replaced has nothing left to say about the
+    /// stream: the sender must not switch codecs on its account.
+    func testAnInvalidatedEncoderReportsNoPersistentFailure() throws {
+        let reports = Box(0)
+        let encoder = try makeEncoder(onPersistentFailure: { _ in reports.update { $0 += 1 } })
+        let release = holdOutput()
+        defer { release() }
+        killSession(of: encoder)
+
+        for index in 0..<30 {
+            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+        }
+        // The report is on its way to the output queue; invalidation wins.
+        encoder.invalidate()
+        release()
+        drainOutput()
+        XCTAssertEqual(reports.value, 0)
+
+        for index in 30..<90 {
+            XCTAssertEqual(encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }, .invalidated)
+        }
+        drainOutput()
+        XCTAssertEqual(reports.value, 0)
+    }
+
+    // MARK: - Threads
+
+    /// Capture submits on one queue while setup, reconfiguration and stop
+    /// come from others. Whatever the interleaving: every frame the encoder
+    /// accepted is answered exactly once, none it refused is, and no slot
+    /// is left taken.
+    func testConcurrentUseAnswersEveryAcceptedFrameExactlyOnce() throws {
+        let encoder = try makeEncoder(maxInFlight: 2)
+        let frame = try buffer()
+        let accepted = Box<Set<Int>>([])
+        let answered = Box<[Int: Int]>([:])
+        let workers = 4, rounds = 150
+
+        DispatchQueue.concurrentPerform(iterations: workers + 1) { worker in
+            guard worker < workers else {
+                usleep(20_000)
+                encoder.invalidate()
+                return
+            }
+            for round in 0..<rounds {
+                let id = worker * rounds + round
+                let submission = encoder.encode(frame, pts: time(Int64(id)),
+                                                forceKeyframe: round % 40 == 0) { _ in
+                    answered.update { $0[id, default: 0] += 1 }
+                }
+                if submission == .submitted { accepted.update { $0.insert(id) } }
+                _ = encoder.inFlight
+                if round % 7 == 0 { encoder.setBitrate(4_000_000 + round * 1_000) }
+                if round % 31 == 0 { encoder.forgetInFlight() }
+                usleep(200)
+            }
+        }
+        encoder.invalidate()
+        drainOutput()
+        drainOutput()
+
+        XCTAssertEqual(Set(answered.value.keys), accepted.value)
+        XCTAssertEqual(answered.value.values.filter { $0 != 1 }, [], "exactly once each")
+        XCTAssertEqual(encoder.inFlight, 0)
+        XCTAssertFalse(isLive(encoder.sessionForTesting))
+    }
+
+    // MARK: - Helpers
+
+    private func configuration(_ codec: String = VideoStreamConfiguration.h264Codec,
+                               size: PixelSize = PixelSize(width: 640, height: 360),
+                               framesPerSecond: Int = 60) -> VideoStreamConfiguration {
+        VideoStreamConfiguration(codec: codec, encodedSize: size, bitrate: 6_000_000,
+                                 framesPerSecond: framesPerSecond)
+    }
+
+    private func makeEncoder(_ configuration: VideoStreamConfiguration? = nil,
+                             lowLatency: Bool = true, maxInFlight: Int = 1,
+                             onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws -> VideoEncoder {
+        let configuration = configuration ?? self.configuration()
+        do {
+            return try VideoEncoder(configuration: configuration, lowLatencyRateControl: lowLatency,
+                                    maxInFlight: maxInFlight, outputQueue: output,
+                                    log: logged.append, onPersistentFailure: onPersistentFailure)
+        } catch {
+            // HEVC needs a hardware encoder; a CI virtual machine has none.
+            throw XCTSkip("no \(configuration.codec) encoder on this machine: \(error.localizedDescription)")
+        }
+    }
+
+    /// The tests that wait for encoded output need a hardware encoder. The
+    /// software H.264 encoder a virtual machine falls back to holds frames
+    /// back (measured: four frames in, none out until the session ended),
+    /// which the one-frame-in-flight sender could not stream with either.
+    private func requireHardwareEncoder(_ codec: String = VideoStreamConfiguration.h264Codec) throws {
+        var session: VTCompressionSession?
+        let size = configuration().encodedSize
+        let specification = [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: kCFBooleanTrue] as CFDictionary
+        VTCompressionSessionCreate(
+            allocator: nil, width: Int32(size.width), height: Int32(size.height),
+            codecType: VideoEncoder.codecType(for: codec), encoderSpecification: specification,
+            imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
+            refcon: nil, compressionSessionOut: &session)
+        guard let session else {
+            throw XCTSkip("no hardware \(codec) encoder on this machine")
+        }
+        VTCompressionSessionInvalidate(session)
+    }
+
+    /// Park the output queue until the returned closure is called.
+    private func holdOutput() -> () -> Void {
+        let gate = DispatchSemaphore(value: 0)
+        let parked = DispatchSemaphore(value: 0)
+        let released = Box(false)
+        output.async {
+            parked.signal()
+            gate.wait()
+        }
+        parked.wait()
+        return {
+            // Safe to call twice: once by the test, once by its `defer`.
+            let first = released.update { value -> Bool in
+                defer { value = true }
+                return !value
+            }
+            if first { gate.signal() }
+        }
+    }
+
+    /// Returns once everything queued on the output queue so far has run.
+    private func drainOutput() {
+        output.sync {}
+    }
+
+    /// End the session behind the encoder's back: from then on VideoToolbox
+    /// refuses every submit, like a session that died under a sender.
+    ///
+    /// The way to make frames fail here. Feeding the encoder a pixel format
+    /// it cannot convert fails them too, but that error path inside
+    /// VideoToolbox reads garbage and crashes under Thread Sanitizer.
+    private func killSession(of encoder: VideoEncoder) {
+        VTCompressionSessionInvalidate(encoder.sessionForTesting)
+    }
+
+    private func isLive(_ session: VTCompressionSession) -> Bool {
+        var value: Unmanaged<CFTypeRef>?
+        let status = withUnsafeMutablePointer(to: &value) {
+            VTSessionCopyProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate,
+                                  allocator: nil, valueOut: $0)
+        }
+        value?.release()
+        return status != kVTInvalidSessionErr
+    }
+
+    private func bitrate(of encoder: VideoEncoder) -> Int? {
+        var value: Unmanaged<CFTypeRef>?
+        let status = withUnsafeMutablePointer(to: &value) {
+            VTSessionCopyProperty(encoder.sessionForTesting, key: kVTCompressionPropertyKey_AverageBitRate,
+                                  allocator: nil, valueOut: $0)
+        }
+        guard status == noErr else { return nil }
+        return (value?.takeRetainedValue() as? NSNumber)?.intValue
+    }
+
+    private func time(_ frame: Int64) -> CMTime {
+        CMTime(value: frame, timescale: 60)
+    }
+
+    /// Submit one frame and wait for its answer.
+    private func encodeAndWait(_ encoder: VideoEncoder, _ pixelBuffer: CVPixelBuffer,
+                               at frame: Int64 = 0, pts: CMTime? = nil, forceKeyframe: Bool = false,
+                               line: UInt = #line) throws -> Result<VideoEncoder.EncodedFrame, VideoEncoder.EncodeError> {
+        let answer = Box<Result<VideoEncoder.EncodedFrame, VideoEncoder.EncodeError>?>(nil)
+        let answered = expectation(description: "frame \(frame)")
+        let submission = encoder.encode(pixelBuffer, pts: pts ?? time(frame),
+                                        forceKeyframe: forceKeyframe) { result in
+            answer.update { $0 = result }
+            answered.fulfill()
+        }
+        XCTAssertEqual(submission, .submitted, line: line)
+        wait(for: [answered], timeout: 5)
+        return try XCTUnwrap(answer.value, line: line)
+    }
+
+    /// A frame the way ScreenCaptureKit delivers it: IOSurface-backed NV12,
+    /// here with a vertical gradient so frames differ.
+    private func buffer(shade: UInt8 = 128, size: PixelSize? = nil) throws -> CVPixelBuffer {
+        let size = size ?? configuration().encodedSize
+        var created: CVPixelBuffer?
+        CVPixelBufferCreate(nil, size.width, size.height,
+                            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
+        let pixelBuffer = try XCTUnwrap(created)
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        for plane in 0..<CVPixelBufferGetPlaneCount(pixelBuffer) {
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, plane) else { continue }
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, plane)
+            for row in 0..<CVPixelBufferGetHeightOfPlane(pixelBuffer, plane) {
+                // Luma: the gradient. Chroma: neutral.
+                let value = plane == 0 ? Int32(shade &+ UInt8(truncatingIfNeeded: row / 4)) : 128
+                memset(base + row * stride, value, stride)
+            }
+        }
+        return pixelBuffer
+    }
+
+    /// The NAL units of an Annex B stream, without their start codes.
+    private func units(_ data: Data) -> [[UInt8]] {
+        let bytes = [UInt8](data)
+        var starts: [Int] = []
+        var index = 0
+        while index + 4 <= bytes.count {
+            if bytes[index] == 0, bytes[index + 1] == 0, bytes[index + 2] == 0, bytes[index + 3] == 1 {
+                starts.append(index + 4)
+                index += 4
+            } else {
+                index += 1
+            }
+        }
+        return starts.enumerated().map { position, start in
+            let end = position + 1 < starts.count ? starts[position + 1] - 4 : bytes.count
+            return Array(bytes[start..<end])
+        }
+    }
+
+    private func h264UnitTypes(_ data: Data) -> [UInt8] {
+        units(data).compactMap { $0.first.map { $0 & 0x1F } }
+    }
+
+    private func hevcUnitTypes(_ data: Data) -> [UInt8] {
+        units(data).compactMap { $0.first.map { ($0 >> 1) & 0x3F } }
+    }
+}
+
+/// A value shared between the test and the encoder's output queue.
+private final class Box<Value> {
+    private let lock = NSLock()
+    private var stored: Value
+
+    init(_ value: Value) {
+        stored = value
+    }
+
+    var value: Value {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
+    }
+
+    @discardableResult
+    func update<Result>(_ change: (inout Value) -> Result) -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return change(&stored)
+    }
+}
+
+/// The encoder's log lines, instead of the real log file.
+private final class Lines {
+    private let lines = Box<[String]>([])
+
+    /// Without what session creation logged: on a Mac that has no
+    /// low-latency encoder that is the fallback line (#133).
+    var encodeFailures: [String] {
+        lines.value.filter { !$0.hasPrefix("VTCompressionSessionCreate") }
+    }
+
+    func append(_ line: String) {
+        lines.update { $0.append(line) }
+    }
+}
+
+private extension Result {
+    var failure: Failure? {
+        if case .failure(let error) = self { return error }
+        return nil
+    }
+}
