@@ -396,7 +396,7 @@ fn probe(display: &str, width: u32, height: u32, frames: u32, out: &str, softwar
     encoder::mf_startup()?;
     let monitor = ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode { width, height, hz: 60, scale: 1.0 })?;
     let mut cap = capture::Capturer::new(&monitor.device_name)?;
-    let mut conv = encoder::Converter::new(&cap.gpu, cap.width, cap.height, width, height, 60)?;
+    let mut conv = encoder::Converter::new(&cap.gpu, cap.width, cap.height, width, height, 60, cap.rotation)?;
     let mut enc = encoder::Encoder::new(
         &cap.gpu,
         &encoder::EncoderConfig { width, height, fps: 60, bitrate: 8_000_000, prefer_software: software, low_power: false },

@@ -142,9 +142,33 @@ pub struct Capturer {
     /// Our copy of the latest desktop image (BGRA), owned so the duplication
     /// frame can be released right away.
     pub frame: ID3D11Texture2D,
+    /// Size of the duplicated surface. For a rotated screen (Windows
+    /// "Landscape (flipped)", "Portrait") this is the monitor's native raster
+    /// and the image is *not* turned upright: see `rotation`.
     pub width: u32,
     pub height: u32,
+    /// How the duplicated surface is rotated relative to the desktop as the
+    /// user sees it (IDENTITY for an ordinary screen).
+    pub rotation: DXGI_MODE_ROTATION,
     pub have_frame: bool,
+}
+
+fn frame_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<ID3D11Texture2D> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut frame = None;
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut frame))? };
+    frame.context("no texture")
 }
 
 /// Follow the input desktop (Winlogon/UAC secure desktop vs Default) so a
@@ -173,32 +197,36 @@ impl Capturer {
                     .context("DuplicateOutput")?,
             };
             let dd = dup.GetDesc();
-            let (width, height) = (dd.ModeDesc.Width, dd.ModeDesc.Height);
-            let desc = D3D11_TEXTURE2D_DESC {
-                Width: width,
-                Height: height,
-                MipLevels: 1,
-                ArraySize: 1,
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
-                Usage: D3D11_USAGE_DEFAULT,
-                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-                CPUAccessFlags: 0,
-                MiscFlags: 0,
-            };
-            let mut frame = None;
-            gpu.device.CreateTexture2D(&desc, None, Some(&mut frame))?;
-            Ok(Self {
-                gpu,
-                dup,
-                frame: frame.context("no texture")?,
-                width,
-                height,
-                have_frame: false,
-            })
+            let rotation = dd.Rotation;
+            let quarter = rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
+            // The mode is the desktop's size; the surface of a screen turned
+            // by a quarter is the other way round. The first frame tells for sure.
+            let (mut width, mut height) = (dd.ModeDesc.Width, dd.ModeDesc.Height);
+            if quarter {
+                std::mem::swap(&mut width, &mut height);
+            }
+            let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+            let mut resource: Option<IDXGIResource> = None;
+            let mut first: Option<ID3D11Texture2D> = None;
+            let acquired = dup.AcquireNextFrame(250, &mut info, &mut resource).is_ok();
+            if acquired {
+                if let Some(tex) = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
+                    let mut d = D3D11_TEXTURE2D_DESC::default();
+                    tex.GetDesc(&mut d);
+                    (width, height) = (d.Width, d.Height);
+                    first = Some(tex);
+                }
+            }
+            let frame = frame_texture(&gpu.device, width, height)?;
+            let mut have_frame = false;
+            if let Some(tex) = first {
+                gpu.context.CopyResource(&frame, &tex);
+                have_frame = true;
+            }
+            if acquired {
+                let _ = dup.ReleaseFrame();
+            }
+            Ok(Self { gpu, dup, frame, width, height, rotation, have_frame })
         }
     }
 

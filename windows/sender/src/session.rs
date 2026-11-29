@@ -296,7 +296,7 @@ fn pipeline_loop(
     events: &Sender<Event>,
 ) -> Result<()> {
     let mut cap = Capturer::new(device_name)?;
-    let mut conv = Converter::new(&cap.gpu, cap.width, cap.height, cfg.width, cfg.height, cfg.fps)?;
+    let mut conv = Converter::new(&cap.gpu, cap.width, cap.height, cfg.width, cfg.height, cfg.fps, cap.rotation)?;
     warn_if_discrete(&cap.gpu);
     let mut enc = Encoder::new(&cap.gpu, cfg)?;
     info!(
