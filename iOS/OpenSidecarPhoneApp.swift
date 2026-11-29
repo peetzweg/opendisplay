@@ -797,6 +797,7 @@ struct VideoLayerView: UIViewRepresentable {
             receiver.onDecodedFrame = nil   // route frames back to AVSBDL
             displayLayer.frame = view.bounds
             view.layer.addSublayer(displayLayer)
+            view.panelRateHold = .forVideoView()
         }
 
         view.inputEngine.normalize = { [weak view] point in view?.normalized(point) }
@@ -842,6 +843,9 @@ struct VideoLayerView: UIViewRepresentable {
     final class VideoView: UIView {
         weak var receiver: StreamReceiver?
         var metalRenderer: MetalVideoRenderer?
+        /// AVSampleBufferDisplayLayer path only: keeps a ProMotion panel at
+        /// 120 Hz while this view is on screen.
+        var panelRateHold: PanelRateHold?
         let inputEngine = InputCaptureEngine()
 
         private let cursorLayer: CALayer = {
@@ -924,6 +928,11 @@ struct VideoLayerView: UIViewRepresentable {
                            options: [.beginFromCurrentState, .curveEaseOut]) {
                 self.blurView.effect = nil
             }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            panelRateHold?.panelRate = window?.screen.maximumFramesPerSecond ?? 0
         }
 
         override func layoutSubviews() {
