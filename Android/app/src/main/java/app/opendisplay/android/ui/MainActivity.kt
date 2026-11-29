@@ -46,6 +46,7 @@ import app.opendisplay.android.protocol.VideoCap
 import app.opendisplay.android.protocol.WireProtocol
 import app.opendisplay.android.video.DecoderCaps
 import app.opendisplay.android.video.PanelRate
+import app.opendisplay.android.video.PanelRateHold
 import app.opendisplay.android.video.StreamStats
 import app.opendisplay.android.video.VideoDecoder
 import org.json.JSONObject
@@ -75,6 +76,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     private lateinit var gestures: TouchGestures
     private lateinit var pen: PenInput
     private val stats = StreamStats()
+    private val rateHold = PanelRateHold()
 
     private lateinit var installId: String
     // The accessory attachment a session already ran over. One attachment is
@@ -114,6 +116,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     private var hasPicture = false
     private var streamFps = 0 // from `streamConfig`; 0 until the sender announces a stream
     private var votedRate = 0f // what the video surface asks the panel for; 0 = nothing
+    private var loggedRate = 0f // the vote the connection log has for this stream; 0 = none yet
     private var nightMode = 0
     @Volatile private var blockingMessage: String? = null
 
@@ -418,16 +421,23 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         get() = connected && hasPicture && !senderAsleep && blockingMessage == null
 
     /**
-     * Main thread: while a stream is shown, ask for the panel's fastest
-     * refresh rate that shows it evenly (see [PanelRate]), and take the
-     * request back when it stops. A request, not a mode switch: Battery
-     * Saver and a switched-off Smooth Display keep their cap, and a panel
-     * that would have to blank to change mode is left alone.
+     * Main thread: while a stream is shown and its picture moves, ask for
+     * the panel's fastest refresh rate that shows it evenly (see
+     * [PanelRate]), and take the request back when it stops or stands still
+     * (see [PanelRateHold]). A request, not a mode switch: Battery Saver and
+     * a switched-off Smooth Display keep their cap, and a panel that would
+     * have to blank to change mode is left alone.
+     *
+     * Called on every change of what it depends on, never per frame, and it
+     * only reaches the surface when the rate to ask for is another one.
      */
     private fun updatePanelRateVote() {
         if (Build.VERSION.SDK_INT < 30) return
         val surface = surfaceView.holder.surface?.takeIf { it.isValid } ?: return
-        val panelRates = if (streamShown) surfaceView.display?.let(::seamlessRates).orEmpty() else emptyList()
+        val shown = streamShown
+        if (!shown) loggedRate = 0f
+        val wanted = shown && rateHold.isMoving
+        val panelRates = if (wanted) surfaceView.display?.let(::seamlessRates).orEmpty() else emptyList()
         val rate = PanelRate.vote(streamFps, panelRates) ?: 0f
         if (rate == votedRate) return
         try {
@@ -443,8 +453,38 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
             return
         }
         votedRate = rate
-        Log.i(TAG, if (rate > 0f) "panel rate vote: $rate Hz for a $streamFps fps stream, panel offers $panelRates"
-            else "panel rate vote cleared")
+        // A desktop moves and rests all day: the connection log gets the vote
+        // once per stream, logcat the rest.
+        if (rate > 0f && rate != loggedRate) {
+            loggedRate = rate
+            Log.i(TAG, "panel rate vote: $rate Hz for a $streamFps fps stream while the picture moves, " +
+                "panel offers $panelRates")
+        } else {
+            android.util.Log.d(TAG, when {
+                rate > 0f -> "panel rate vote: $rate Hz, the picture moves"
+                shown -> "panel rate vote paused, the picture is still"
+                else -> "panel rate vote cleared"
+            })
+        }
+    }
+
+    /** Decoder thread said the picture started to move: vote, and watch for it to stop. */
+    private val pictureMoves = Runnable {
+        updatePanelRateVote()
+        watchForStillPicture()
+    }
+
+    /**
+     * One pending check at most: it is always removed before it is posted,
+     * and it only posts itself again while the picture still moves.
+     */
+    private fun watchForStillPicture() {
+        main.removeCallbacks(stillCheck)
+        main.postDelayed(stillCheck, PanelRateHold.IDLE_CHECK_MS)
+    }
+
+    private val stillCheck = Runnable {
+        if (rateHold.isStillNow()) updatePanelRateVote() else watchForStillPicture()
     }
 
     /** The refresh rates [display] can change between without blanking, the current one first. */
@@ -649,6 +689,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
             connected = false
             hasPicture = false
             streamFps = 0
+            rateHold.reset()
             cursorView.clear()
             refreshIdle()
         }
@@ -743,6 +784,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
             server.clock.senderNow(System.currentTimeMillis().toDouble())?.minus(cap)
         }
         stats.onFrameRendered(decodeMs, e2e)
+        if (Build.VERSION.SDK_INT >= 30 && rateHold.noteFrame()) main.post(pictureMoves)
         if (!hasPictureFlag) {
             hasPictureFlag = true
             main.post {
