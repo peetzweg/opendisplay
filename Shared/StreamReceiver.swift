@@ -189,6 +189,10 @@ final class StreamReceiver: ObservableObject {
     // Metal renderer path (experimental, "metalRenderer" setting): we decode
     // explicitly and hand BGRA buffers out; called on the receiver queue.
     var onDecodedFrame: ((_ pixelBuffer: CVPixelBuffer, _ captureMs: Double?) -> Void)?
+    // AVSampleBufferDisplayLayer path: called on the receiver queue each time
+    // a frame is handed to the layer. The iOS video view uses it to tell a
+    // moving picture from a still one (iOS/PanelRateHold.swift).
+    var onFrameEnqueued: (() -> Void)?
     private var decompressionSession: VTDecompressionSession?
     private var decodeWindow: [Double] = []
     private var photonWindow: [Double] = []
@@ -1375,6 +1379,7 @@ final class StreamReceiver: ObservableObject {
                 decodeFlushes += 1
                 displayLayer.flush()
             }
+            onFrameEnqueued?()
             displayLayer.enqueue(sample)
         }
 
