@@ -17,9 +17,12 @@ immersive insets) are used when present.
   quality) rebuild the decoder from the new parameter sets, and lost decode
   state asks the sender for a keyframe.
 - Smoother on 90 and 120 Hz screens (Android 11 and later): while a stream
-  is shown, the app asks the panel for its fastest refresh rate that is a
-  whole multiple of the stream rate, 120 Hz for a 60 fps stream on a
-  60/120 Hz panel, so every frame gets a refresh of its own. It is a request:
+  is shown and its picture moves, the app asks the panel for its fastest
+  refresh rate up to 120 Hz that is a whole multiple of the stream rate,
+  120 Hz for a 60 fps stream on a 60/120 Hz panel, so every frame gets a
+  refresh of its own. Half a second without a new frame takes the request
+  back, so a still desktop lets the panel idle as before; a lone frame (a
+  blinking caret, the clock) does not bring it back. It is a request:
   Battery Saver and a switched-off Smooth Display keep the panel at 60 Hz.
 - The panel (`hello.panel`) is the window in its current orientation at the
   real density, so rotating the device re-shapes the Mac's virtual display.
@@ -105,8 +108,10 @@ by SurfaceFlinger, full-screen motion, two-minute runs, phone untouched):
 | Wi-Fi | 48 | 55 |
 
 At 120 Hz a frame also reaches the glass about 3 ms sooner (20 ms instead
-of 23 ms after the decoder releases it), and the display draws about 13 %
-more power (170 mA instead of 150 mA at 43 % brightness).
+of 23 ms after the decoder releases it). The price is display power while
+the picture moves: 595 mW instead of 506 mW at 43 % brightness with
+full-screen motion (+18 %). On a still desktop the request is withdrawn and
+the display draws what it did before, 236 mW on both.
 
 ## Code map
 
@@ -115,7 +120,8 @@ protocol/  framing, demux, Annex B, H.264 SPS size, clock sync, hello,
            cursor sequence, touch gestures (pure Kotlin, unit tested)
 net/       ReceiverServer (TCP 9000), CursorChannel (UDP 9001), Advertiser (NSD)
 video/     VideoDecoder (MediaCodec), DecoderCaps (videoCaps), PanelRate
-           (refresh rate to ask for), StreamStats
+           (refresh rate to ask for), PanelRateHold (only while the picture
+           moves), StreamStats
 ui/        MainActivity, VideoFrame (aspect fit), CursorView, DeviceIdentity
 ```
 
