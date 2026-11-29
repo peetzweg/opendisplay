@@ -139,6 +139,71 @@ final class VideoEncoderTests: XCTestCase {
         XCTAssertEqual(Array(h264UnitTypes(first.data).prefix(2)), [7, 8])
     }
 
+    // MARK: - The retry without low-latency rate control (#133)
+
+    /// A Mac whose only encoder is AMD refuses the low-latency
+    /// specification, and the session is made by the second one. No Apple
+    /// silicon Mac does that by itself, so the tests put a specification in
+    /// front that every Mac refuses.
+    func testASessionIsMadeByTheSecondSpecificationWhenTheFirstIsRefused() throws {
+        let encoder = try VideoEncoder(configuration: configuration(),
+                                       specificationsForTesting: [refusedSpecification, standardSpecification],
+                                       outputQueue: output, log: logged.append)
+        defer { encoder.invalidate() }
+
+        XCTAssertEqual(encoder.rateControl, .standardAfterFallback)
+        XCTAssertTrue(isLive(encoder.sessionForTesting))
+        XCTAssertEqual(logged.sessionCreation, [
+            "VTCompressionSessionCreate failed with low-latency rate control (status \(kVTCouldNotFindVideoEncoderErr)) — retrying without an encoder specification",
+        ])
+    }
+
+    func testAnEncoderMadeByTheSecondSpecificationEncodes() throws {
+        try requireHardwareEncoder()
+        let encoder = try VideoEncoder(configuration: configuration(),
+                                       specificationsForTesting: [refusedSpecification, standardSpecification],
+                                       outputQueue: output, log: logged.append)
+        defer { encoder.invalidate() }
+
+        let first = try encodeAndWait(encoder, try buffer(shade: 40), at: 0).get()
+        let second = try encodeAndWait(encoder, try buffer(shade: 90), at: 1).get()
+
+        XCTAssertEqual([isH264Keyframe(first.data), isH264Keyframe(second.data)], [true, false])
+        XCTAssertEqual(Array(h264UnitTypes(first.data).prefix(2)), [7, 8])
+        XCTAssertEqual(logged.encodeFailures, [])
+    }
+
+    func testASpecificationThatIsAcceptedIsNotRetried() throws {
+        let encoder = try VideoEncoder(configuration: configuration(),
+                                       specificationsForTesting: [standardSpecification, refusedSpecification],
+                                       outputQueue: output, log: logged.append)
+        defer { encoder.invalidate() }
+
+        XCTAssertNotEqual(encoder.rateControl, .standardAfterFallback)
+        XCTAssertEqual(logged.sessionCreation, [])
+    }
+
+    func testNoSessionWhenEverySpecificationIsRefused() {
+        XCTAssertThrowsError(try VideoEncoder(configuration: configuration(),
+                                              specificationsForTesting: [refusedSpecification, refusedSpecification],
+                                              outputQueue: output, log: logged.append)) { error in
+            XCTAssertEqual(error as? VideoEncoder.SetupError,
+                           .sessionCreationFailed(kVTCouldNotFindVideoEncoderErr))
+        }
+        XCTAssertEqual(logged.sessionCreation, [
+            "VTCompressionSessionCreate failed with low-latency rate control (status \(kVTCouldNotFindVideoEncoderErr)) — retrying without an encoder specification",
+            "FATAL: VTCompressionSessionCreate failed (status \(kVTCouldNotFindVideoEncoderErr))",
+        ])
+    }
+
+    /// The sender's window shows these behind "Failed: ".
+    func testSetupErrorsReadAsTheSenderShowsThem() {
+        XCTAssertEqual(VideoEncoder.SetupError.sessionCreationFailed(-12908).localizedDescription,
+                       "This Mac's video encoder could not be started (VideoToolbox error -12908)")
+        XCTAssertEqual(VideoEncoder.SetupError.prepareFailed(-12903).localizedDescription,
+                       "HEVC encoder could not prepare (status -12903)")
+    }
+
     // MARK: - In-flight limit
 
     func testASecondFrameIsRefusedWhileOneIsInFlight() throws {
@@ -689,6 +754,17 @@ final class VideoEncoderTests: XCTestCase {
         try EncoderTestMachine.requireHardwareEncoder(for: configuration(codec), line: line)
     }
 
+    /// No encoder has this ID, so VideoToolbox finds none for it.
+    private var refusedSpecification: [CFString: Any] {
+        [kVTVideoEncoderSpecification_EncoderID: "app.opendisplay.tests.no-such-encoder" as CFString]
+    }
+
+    /// What the sender retries with: its specification without low-latency
+    /// rate control.
+    private var standardSpecification: [CFString: Any] {
+        VideoEncoder.specifications(codec: VideoStreamConfiguration.h264Codec, lowLatency: false)[0]
+    }
+
     /// Park the output queue until the returned closure is called.
     private func holdOutput() -> () -> Void {
         let gate = DispatchSemaphore(value: 0)
@@ -877,6 +953,11 @@ private final class Lines {
     /// low-latency encoder that is the fallback line (#133).
     var encodeFailures: [String] {
         lines.value.filter { !$0.hasPrefix("VTCompressionSessionCreate") }
+    }
+
+    /// What session creation logged: the retry and the failure.
+    var sessionCreation: [String] {
+        lines.value.filter { $0.hasPrefix("VTCompressionSessionCreate") || $0.hasPrefix("FATAL") }
     }
 
     func append(_ line: String) {

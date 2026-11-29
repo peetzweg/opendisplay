@@ -239,15 +239,32 @@ final class VideoEncoder {
     ///   - onPersistentFailure: Called once each time
     ///     `persistentFailureThreshold` frames in a row have failed. Not
     ///     called for an invalidated encoder.
-    init(configuration: VideoStreamConfiguration,
-         bitrate: Int? = nil,
-         lowLatencyRateControl: Bool = true,
-         maxInFlight: Int = 1,
-         outputQueue: DispatchQueue,
-         log: @escaping (String) -> Void = { Log.info($0) },
-         onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws {
+    convenience init(configuration: VideoStreamConfiguration,
+                     bitrate: Int? = nil,
+                     lowLatencyRateControl: Bool = true,
+                     maxInFlight: Int = 1,
+                     outputQueue: DispatchQueue,
+                     log: @escaping (String) -> Void = { Log.info($0) },
+                     onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws {
+        try self.init(configuration: configuration, bitrate: bitrate,
+                      attempts: Self.specifications(codec: configuration.codec,
+                                                    lowLatency: lowLatencyRateControl),
+                      lowLatencyRateControl: lowLatencyRateControl, maxInFlight: maxInFlight,
+                      outputQueue: outputQueue, log: log, onPersistentFailure: onPersistentFailure)
+    }
+
+    /// `attempts`: the encoder specifications to try, in order.
+    private init(configuration: VideoStreamConfiguration,
+                 bitrate: Int?,
+                 attempts: [[CFString: Any]],
+                 lowLatencyRateControl: Bool,
+                 maxInFlight: Int,
+                 outputQueue: DispatchQueue,
+                 log: @escaping (String) -> Void,
+                 onPersistentFailure: @escaping (VideoEncoder) -> Void) throws {
         let made = try Self.makeSession(for: configuration,
                                         bitrate: bitrate ?? configuration.bitrate,
+                                        attempts: attempts,
                                         lowLatency: lowLatencyRateControl, log: log)
         self.configuration = configuration
         self.rateControl = made.rateControl
@@ -433,6 +450,19 @@ final class VideoEncoder {
         [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
 
     #if DEBUG
+    /// Test seam: an encoder made from these specifications instead of
+    /// `specifications(codec:lowLatency:)`. A Mac with a low-latency encoder
+    /// never takes the retry by itself (#133); an impossible first
+    /// specification makes it.
+    convenience init(configuration: VideoStreamConfiguration,
+                     specificationsForTesting attempts: [[CFString: Any]],
+                     outputQueue: DispatchQueue,
+                     log: @escaping (String) -> Void) throws {
+        try self.init(configuration: configuration, bitrate: nil, attempts: attempts,
+                      lowLatencyRateControl: true, maxInFlight: 1,
+                      outputQueue: outputQueue, log: log, onPersistentFailure: { _ in })
+    }
+
     /// Test seam: the session itself, so a test can ask VideoToolbox
     /// whether it was invalidated and what its properties are. Everything
     /// else goes through the methods above, under the lock.
@@ -512,9 +542,8 @@ final class VideoEncoder {
     // MARK: - Session creation
 
     private static func makeSession(for configuration: VideoStreamConfiguration, bitrate: Int,
-                                    lowLatency: Bool,
+                                    attempts: [[CFString: Any]], lowLatency: Bool,
                                     log: (String) -> Void) throws -> (session: VTCompressionSession, rateControl: RateControl) {
-        let attempts = specifications(codec: configuration.codec, lowLatency: lowLatency)
         var created: VTCompressionSession?
         var status = noErr
         var usedFallback = false

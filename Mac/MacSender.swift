@@ -1363,8 +1363,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             try? await stream.stopCapture()
             if self.stream === stream {
                 self.stream = nil
-                invalidateCapturePipeline(discardingLastFrame: true)
-                encoderReference.invalidate(ifCurrent: ownEncoder)
+                discardPipeline(ofCancelledStartWith: ownEncoder)
             }
             throw error
         }
@@ -1383,6 +1382,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         Log.info("capture started: \(pixelsWide)x\(pixelsHigh) display \(display.displayID) generation \(generation) mode \(mode.rawValue) localCursor=\(localCursor)")
         let kind = lastHello?.kind ?? "device"
         await status("\(mode == .extend ? "Extending to" : "Mirroring to") \(kind) (\(pixelsWide)×\(pixelsHigh))")
+    }
+
+    /// What a start that was cancelled after its capture began takes down
+    /// with it: the pipeline state, and its own encoder unless an
+    /// overlapping start has put a newer one in its place since.
+    private func discardPipeline(ofCancelledStartWith ownEncoder: VideoEncoder) {
+        invalidateCapturePipeline(discardingLastFrame: true)
+        encoderReference.invalidate(ifCurrent: ownEncoder)
     }
 
     func stop() {
@@ -2693,17 +2700,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 NSLocalizedDescriptionKey: "HEVC encoder disabled by -failHEVCSession"])
         }
         #endif
-        let width = configuration.encodedSize.width
-        let height = configuration.encodedSize.height
         // Low-latency rate control, with a fallback for Macs that have none:
         // see `VideoEncoder.specifications`. (`-lowlatency NO` for A/B.)
         let lowLatency = UserDefaults.standard.object(forKey: "lowlatency") == nil
             || UserDefaults.standard.bool(forKey: "lowlatency")
-        var bitrate = configuration.bitrate
         #if DEBUG
         // -bitrate <Mbps>: dev override for the wired-bitrate A/B (#322 step 1).
         let bitrateOverride = UserDefaults.standard.integer(forKey: "bitrate")
-        if bitrateOverride > 0 { bitrate = bitrateOverride * 1_000_000 }
+        let bitrate = bitrateOverride > 0 ? bitrateOverride * 1_000_000 : configuration.bitrate
+        #else
+        let bitrate = configuration.bitrate
         #endif
         let created: VideoEncoder
         do {
@@ -2720,8 +2726,18 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         encoderReference.replace(with: created)
         baseBitrate = bitrate
-        Log.info("encoder ready: \(width)x\(height) \(configuration.codec.uppercased()) \(baseBitrate / 1_000_000)Mbps @\(configuration.framesPerSecond)fps quality=\(quality.rawValue) lowLatencyRC=\(created.rateControl == .lowLatency)\(created.rateControl == .standardAfterFallback ? " (fallback)" : "")")
+        Log.info(Self.encoderReadyLine(configuration, bitrate: baseBitrate, quality: quality,
+                                       rateControl: created.rateControl))
         return created
+    }
+
+    /// The log line that says what a stream is encoded with. Support reads
+    /// it in a user's log, and an A/B of two builds compares it.
+    static func encoderReadyLine(_ configuration: VideoStreamConfiguration, bitrate: Int,
+                                 quality: StreamQuality,
+                                 rateControl: VideoEncoder.RateControl) -> String {
+        let size = configuration.encodedSize
+        return "encoder ready: \(size.width)x\(size.height) \(configuration.codec.uppercased()) \(bitrate / 1_000_000)Mbps @\(configuration.framesPerSecond)fps quality=\(quality.rawValue) lowLatencyRC=\(rateControl == .lowLatency)\(rateControl == .standardAfterFallback ? " (fallback)" : "")"
     }
 
     // MARK: - Capture callback
@@ -3148,3 +3164,51 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 }
+
+#if DEBUG
+// MARK: - Test seams
+//
+// For MacTests: what the sender does with its encoder's answers, without a
+// receiver, a display or a capture. Each seam only forwards to the private
+// member it names. Those marked "on `queue`" must be called inside
+// `onQueueForTesting`, like the capture callback and the timers call them.
+@available(macOS 14.0, *)
+extension MacSender {
+    func onQueueForTesting<T>(_ body: () throws -> T) rethrows -> T {
+        try queue.sync(execute: body)
+    }
+
+    var encoderForTesting: VideoEncoder? { encoder }
+
+    func setupEncoderForTesting(_ configuration: VideoStreamConfiguration) throws -> VideoEncoder {
+        try setupEncoder(configuration)
+    }
+
+    /// On `queue`.
+    var needsKeyframeForTesting: Bool {
+        get { needsKeyframe }
+        set { needsKeyframe = newValue }
+    }
+
+    /// On `queue`: one frame, the way the capture callback submits it.
+    func encodeForTesting(_ pixelBuffer: CVPixelBuffer, pts: CMTime) {
+        encode(pixelBuffer, pts: pts, generation: captureGenerationNow)
+    }
+
+    /// On `queue`.
+    func scheduleReconnectForTesting() {
+        scheduleReconnect()
+    }
+
+    /// On `queue`.
+    func handlePersistentFailureForTesting(of failing: VideoEncoder) {
+        handlePersistentFailure(of: failing)
+    }
+
+    var hevcEncoderFailedForTesting: Bool { hevcEncoderFailed }
+
+    func discardPipelineForTesting(ofCancelledStartWith ownEncoder: VideoEncoder) {
+        discardPipeline(ofCancelledStartWith: ownEncoder)
+    }
+}
+#endif
