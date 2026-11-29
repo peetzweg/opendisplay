@@ -22,6 +22,7 @@ import app.opendisplay.android.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -44,6 +45,7 @@ import app.opendisplay.android.protocol.TouchGestures
 import app.opendisplay.android.protocol.VideoCap
 import app.opendisplay.android.protocol.WireProtocol
 import app.opendisplay.android.video.DecoderCaps
+import app.opendisplay.android.video.PanelRate
 import app.opendisplay.android.video.StreamStats
 import app.opendisplay.android.video.VideoDecoder
 import org.json.JSONObject
@@ -110,6 +112,8 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     // Main-thread state.
     private var connected = false
     private var hasPicture = false
+    private var streamFps = 0 // from `streamConfig`; 0 until the sender announces a stream
+    private var votedRate = 0f // what the video surface asks the panel for; 0 = nothing
     private var nightMode = 0
     @Volatile private var blockingMessage: String? = null
 
@@ -333,9 +337,18 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         root.addView(videoFrame, FrameLayout.LayoutParams(MATCH, MATCH))
 
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) = decoder.setSurface(holder.surface)
-            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-            override fun surfaceDestroyed(holder: SurfaceHolder) = decoder.detachSurface()
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                decoder.setSurface(holder.surface)
+                votedRate = 0f // a new surface asks for nothing yet
+                updatePanelRateVote()
+            }
+            // A new size can mean another screen or resolution, with other rates.
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
+                updatePanelRateVote()
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                votedRate = 0f // the vote goes with the surface
+                decoder.detachSurface()
+            }
         })
 
         // Covers a stale picture while the sender sleeps (6.2 `sleeping`).
@@ -374,7 +387,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
 
     /** Main thread: reflect connection/picture/sleep state in the views. */
     private fun refreshIdle() {
-        val streaming = connected && hasPicture && !senderAsleep && blockingMessage == null
+        val streaming = streamShown
         idleView.visibility = if (streaming || (connected && senderAsleep)) View.GONE else View.VISIBLE
         statsText.visibility = if (streaming && prefs.showAnalytics) View.VISIBLE else View.GONE
         blank.visibility = if (connected && senderAsleep) View.VISIBLE else View.GONE
@@ -397,6 +410,54 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
             connected -> idleView.setStatus(getString(R.string.status_waiting_picture), connected = true)
             else -> idleView.setStatus(getString(R.string.status_ready), connected = false)
         }
+        updatePanelRateVote()
+    }
+
+    /** Main thread: the sender's picture is what the user sees. */
+    private val streamShown: Boolean
+        get() = connected && hasPicture && !senderAsleep && blockingMessage == null
+
+    /**
+     * Main thread: while a stream is shown, ask for the panel's fastest
+     * refresh rate that shows it evenly (see [PanelRate]), and take the
+     * request back when it stops. A request, not a mode switch: Battery
+     * Saver and a switched-off Smooth Display keep their cap, and a panel
+     * that would have to blank to change mode is left alone.
+     */
+    private fun updatePanelRateVote() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val surface = surfaceView.holder.surface?.takeIf { it.isValid } ?: return
+        val panelRates = if (streamShown) surfaceView.display?.let(::seamlessRates).orEmpty() else emptyList()
+        val rate = PanelRate.vote(streamFps, panelRates) ?: 0f
+        if (rate == votedRate) return
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+            } else {
+                // API 30 has no strategy argument and only ever switches seamlessly.
+                surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "panel rate vote failed", e)
+            return
+        }
+        votedRate = rate
+        Log.i(TAG, if (rate > 0f) "panel rate vote: $rate Hz for a $streamFps fps stream, panel offers $panelRates"
+            else "panel rate vote cleared")
+    }
+
+    /** The refresh rates [display] can change between without blanking, the current one first. */
+    @androidx.annotation.RequiresApi(30)
+    private fun seamlessRates(display: android.view.Display): List<Float> {
+        val mode = display.mode
+        if (Build.VERSION.SDK_INT >= 31) return listOf(mode.refreshRate) + mode.alternativeRefreshRates.toList()
+        // API 30 does not say which modes switch seamlessly: the ones that
+        // differ in rate only, the kind it changes between by itself.
+        return listOf(mode.refreshRate) + display.supportedModes.filter {
+            it.modeId != mode.modeId &&
+                it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
+        }.map { it.refreshRate }
     }
 
     // endregion
@@ -570,6 +631,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         main.post {
             connected = true
             hasPicture = false
+            streamFps = 0
             // The first valid connection retires the onboarding for good (iOS).
             prefs.hasConnectedBefore = true
             onboarding?.dismiss()
@@ -586,6 +648,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         main.post {
             connected = false
             hasPicture = false
+            streamFps = 0
             cursorView.clear()
             refreshIdle()
         }
@@ -611,10 +674,18 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         unsupportedCodec = codec == null || !offered
         if (codec == null || !offered) {
             Log.w(TAG, "sender selected a codec we did not offer: $codecToken")
+            main.post {
+                streamFps = 0
+                updatePanelRateVote()
+            }
             return
         }
         streamInfo = "${codec.wire.uppercase()} ${width}x$height @$fps"
         decoder.setStream(codec, width, height)
+        main.post {
+            streamFps = fps
+            updatePanelRateVote()
+        }
     }
 
     override fun onCursor(x: Double, y: Double, visible: Boolean) {
