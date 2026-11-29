@@ -63,7 +63,7 @@ Click the icon (left or right button) to open the menu:
 |---|---|
 | *(first line)* | What OpenDisplay is doing right now. |
 | **Extend: use as a second screen** | The iPad is an extra monitor. *(Recommended.)* |
-| **Mirror a screen** > Main screen / *(your other screens)* | The iPad shows a copy of that screen, as it is (it is not resized). Pick a specific screen if you have several. |
+| **Mirror a screen** > Main screen / *(your other screens)* | The iPad shows a copy of that screen, as it is (it is not resized). Pick a specific screen if you have several. A screen turned in Windows (Landscape flipped, Portrait) is shown upright. |
 | **Connection** > Automatic | Uses the USB cable when plugged in (fastest), otherwise Wi-Fi. |
 | **Connection** > USB cable only / Wi-Fi only | Only use that connection. |
 | **Battery saver** > Off | Smoothest picture, up to 60 frames per second. |

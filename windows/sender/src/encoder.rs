@@ -46,7 +46,18 @@ pub struct Converter {
 }
 
 impl Converter {
-    pub fn new(gpu: &Gpu, in_w: u32, in_h: u32, out_w: u32, out_h: u32, fps: u32) -> Result<Self> {
+    /// `rotation`: how the captured surface is turned relative to the desktop
+    /// the user sees; the output comes out upright (`out_w`x`out_h` is the
+    /// upright size, so swapped relative to the input for a quarter turn).
+    pub fn new(
+        gpu: &Gpu,
+        in_w: u32,
+        in_h: u32,
+        out_w: u32,
+        out_h: u32,
+        fps: u32,
+        rotation: DXGI_MODE_ROTATION,
+    ) -> Result<Self> {
         unsafe {
             let vdev: ID3D11VideoDevice = gpu.device.cast()?;
             let vctx: ID3D11VideoContext = gpu.context.cast()?;
@@ -71,6 +82,9 @@ impl Converter {
             vctx.VideoProcessorSetStreamColorSpace(&vp, 0, &in_cs);
             vctx.VideoProcessorSetOutputColorSpace(&vp, &out_cs);
             vctx.VideoProcessorSetStreamFrameFormat(&vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
+            if rotation != DXGI_MODE_ROTATION_IDENTITY && rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+                Self::undo_rotation(&vctx, &venum, &vp, rotation);
+            }
             let full_in = RECT { left: 0, top: 0, right: in_w as i32, bottom: in_h as i32 };
             let full_out = RECT { left: 0, top: 0, right: out_w as i32, bottom: out_h as i32 };
             vctx.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&full_in));
@@ -109,6 +123,43 @@ impl Converter {
                 outputs.push((tex, view.context("no output view")?));
             }
             Ok(Self { vctx, vdev, venum, vp, outputs, next: 0, input: None })
+        }
+    }
+
+    /// Turn the picture of a rotated screen upright.
+    fn undo_rotation(
+        vctx: &ID3D11VideoContext,
+        venum: &ID3D11VideoProcessorEnumerator,
+        vp: &ID3D11VideoProcessor,
+        rotation: DXGI_MODE_ROTATION,
+    ) {
+        unsafe {
+            let mut caps = D3D11_VIDEO_PROCESSOR_CAPS::default();
+            let _ = venum.GetVideoProcessorCaps(&mut caps);
+            let can_rotate = caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_ROTATION.0 as u32 != 0;
+            let can_mirror = caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_MIRROR.0 as u32 != 0;
+            // Found by testing: DXGI's ROTATE90/270 name the same turn as
+            // the video processor's 90/270 that brings the picture upright.
+            let turn = if rotation == DXGI_MODE_ROTATION_ROTATE90 {
+                D3D11_VIDEO_PROCESSOR_ROTATION_90
+            } else if rotation == DXGI_MODE_ROTATION_ROTATE270 {
+                D3D11_VIDEO_PROCESSOR_ROTATION_270
+            } else {
+                D3D11_VIDEO_PROCESSOR_ROTATION_180
+            };
+            if can_rotate {
+                vctx.VideoProcessorSetStreamRotation(vp, 0, true, turn);
+                info!("the screen is rotated ({}): turning the picture upright", rotation.0);
+                return;
+            }
+            if rotation == DXGI_MODE_ROTATION_ROTATE180 && can_mirror {
+                if let Ok(v1) = vctx.cast::<ID3D11VideoContext1>() {
+                    v1.VideoProcessorSetStreamMirror(vp, 0, true, true, true);
+                    info!("the screen is flipped: turning the picture upright");
+                    return;
+                }
+            }
+            warn!("this GPU cannot rotate video; the picture of the rotated screen will be turned. Set the screen to Landscape in Windows Settings > Display");
         }
     }
 
