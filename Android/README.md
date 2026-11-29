@@ -16,6 +16,11 @@ immersive insets) are used when present.
   MediaCodec decodes straight to a SurfaceView. Stream changes (rotation,
   quality) rebuild the decoder from the new parameter sets, and lost decode
   state asks the sender for a keyframe.
+- Smoother on 90 and 120 Hz screens (Android 11 and later): while a stream
+  is shown, the app asks the panel for its fastest refresh rate that is a
+  whole multiple of the stream rate, 120 Hz for a 60 fps stream on a
+  60/120 Hz panel, so every frame gets a refresh of its own. It is a request:
+  Battery Saver and a switched-off Smooth Display keep the panel at 60 Hz.
 - The panel (`hello.panel`) is the window in its current orientation at the
   real density, so rotating the device re-shapes the Mac's virtual display.
 - Cursor: the Mac pointer is drawn over the video from `cursor`/`cursorImg`,
@@ -91,13 +96,26 @@ Mac sender with `-testPattern YES`, HEVC 2424x1080 at 60 fps:
 
 End-to-end is capture on the Mac to decoder output on the phone.
 
+What the screen then shows of a 60 fps stream (frames presented per second
+by SurfaceFlinger, full-screen motion, two-minute runs, phone untouched):
+
+| Transport | Panel left at 60 Hz | Panel asked for 120 Hz |
+|---|---|---|
+| USB (accessory mode) | 56 | 59.7 |
+| Wi-Fi | 48 | 55 |
+
+At 120 Hz a frame also reaches the glass about 3 ms sooner (20 ms instead
+of 23 ms after the decoder releases it), and the display draws about 13 %
+more power (170 mA instead of 150 mA at 43 % brightness).
+
 ## Code map
 
 ```
 protocol/  framing, demux, Annex B, H.264 SPS size, clock sync, hello,
            cursor sequence, touch gestures (pure Kotlin, unit tested)
 net/       ReceiverServer (TCP 9000), CursorChannel (UDP 9001), Advertiser (NSD)
-video/     VideoDecoder (MediaCodec), DecoderCaps (videoCaps), StreamStats
+video/     VideoDecoder (MediaCodec), DecoderCaps (videoCaps), PanelRate
+           (refresh rate to ask for), StreamStats
 ui/        MainActivity, VideoFrame (aspect fit), CursorView, DeviceIdentity
 ```
 
