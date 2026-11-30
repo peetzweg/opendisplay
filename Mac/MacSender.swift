@@ -3014,10 +3014,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             cancelDropReplayTimer()
         }
         guard blankedForLock else { return }
-        pipelineLock.lock()
-        let busy = pendingEncodes > 0
-        pipelineLock.unlock()
-        if busy {
+        if encoderIsBusy {
             guard attempt < 40 else { Log.info("screen locked — black frame not sent"); return }
             cancelLockFrameRetry()
             let retry = DispatchWorkItem { [weak self] in
