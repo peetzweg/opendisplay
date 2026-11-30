@@ -35,10 +35,11 @@ protocol PanelRateTimer: AnyObject {
 /// While it exists the link is paused unless the picture moves. The sender
 /// only sends frames that changed, so a still desktop sends none, and a
 /// running link would pin the panel at 120 Hz where iOS otherwise lets it
-/// idle. Frames that follow each other closely unpause it; half a second
-/// without a frame pauses it again. A lone frame (a blinking caret, the menu
-/// bar clock, a keystroke) does not unpause it. Paused, the app asks for
-/// nothing, exactly as before this class existed.
+/// idle. Frames that follow each other closely are motion: they unpause it,
+/// and half a second without any pauses it again. Lone frames (a blinking
+/// caret, the menu bar clock, a keystroke) neither unpause it nor keep it
+/// running. Paused, the app asks for nothing, exactly as before this class
+/// existed.
 ///
 /// The background gate is app-level (`UIApplication` notifications): the app
 /// has one scene. With several scenes each would need its own gate.
@@ -56,7 +57,7 @@ final class PanelRateHold {
 
     /// Two frames no further apart than this are motion (7 fps and up).
     static let motionGap: TimeInterval = 0.15
-    /// No frame for this long is a still picture.
+    /// No motion for this long is a still picture.
     static let idleAfter: TimeInterval = 0.5
     /// How often a running link checks for that.
     static let idleCheckInterval: TimeInterval = 0.25
@@ -96,6 +97,7 @@ final class PanelRateHold {
     /// Frames arrive on the receiver's queue.
     private let frameLock = NSLock()
     private var lastFrameAt = -TimeInterval.infinity
+    private var lastMotionAt = -TimeInterval.infinity
     private var waitingForMotion = false
 
     init(makeLink: @escaping () -> PanelRateLink,
@@ -144,6 +146,7 @@ final class PanelRateHold {
         frameLock.lock()
         let isMotion = time - lastFrameAt <= Self.motionGap
         lastFrameAt = time
+        if isMotion { lastMotionAt = time }
         let wake = waitingForMotion && isMotion
         if wake { waitingForMotion = false }
         frameLock.unlock()
@@ -187,7 +190,9 @@ final class PanelRateHold {
     private func pauseIfStill() {
         guard let link else { return }
         frameLock.lock()
-        let still = now() - lastFrameAt >= Self.idleAfter
+        // Motion, not any frame: a caret that blinks every half second must
+        // not hold a running link awake.
+        let still = now() - lastMotionAt >= Self.idleAfter
         if still { waitingForMotion = true }
         frameLock.unlock()
         guard still else { return }
