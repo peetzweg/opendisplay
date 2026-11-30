@@ -47,6 +47,7 @@ import app.opendisplay.android.protocol.WireProtocol
 import app.opendisplay.android.video.DecoderCaps
 import app.opendisplay.android.video.PanelRate
 import app.opendisplay.android.video.PanelRateHold
+import app.opendisplay.android.video.PanelRateRequest
 import app.opendisplay.android.video.StreamStats
 import app.opendisplay.android.video.VideoDecoder
 import org.json.JSONObject
@@ -77,6 +78,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     private lateinit var pen: PenInput
     private val stats = StreamStats()
     private val rateHold = PanelRateHold()
+    private val rateRequest = PanelRateRequest(Build.VERSION.SDK_INT)
 
     private lateinit var installId: String
     // The accessory attachment a session already ran over. One attachment is
@@ -115,8 +117,8 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     private var connected = false
     private var hasPicture = false
     private var streamFps = 0 // from `streamConfig`; 0 until the sender announces a stream
-    private var votedRate = 0f // what the video surface asks the panel for; 0 = nothing
     private var loggedRate = 0f // the vote the connection log has for this stream; 0 = none yet
+    private var rateFailureLogged = false // per surface
     private var nightMode = 0
     @Volatile private var blockingMessage: String? = null
 
@@ -280,6 +282,9 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         unregisterReceiver(accessoryDetached)
         unregisterReceiver(accessoryPermission)
         if (wifiLock.isHeld) wifiLock.release()
+        // Before the queue is emptied: a frame the decoder still delivers
+        // must not post to it again and keep this activity alive.
+        destroyed = true
         main.removeCallbacksAndMessages(null)
         decoder.release()
     }
@@ -342,14 +347,15 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
                 decoder.setSurface(holder.surface)
-                votedRate = 0f // a new surface asks for nothing yet
+                rateRequest.surfaceReplaced() // a new surface asks for nothing yet
+                rateFailureLogged = false
                 updatePanelRateVote()
             }
             // A new size can mean another screen or resolution, with other rates.
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
                 updatePanelRateVote()
             override fun surfaceDestroyed(holder: SurfaceHolder) {
-                votedRate = 0f // the vote goes with the surface
+                rateRequest.surfaceReplaced() // the vote goes with the surface
                 decoder.detachSurface()
             }
         })
@@ -421,44 +427,43 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         get() = connected && hasPicture && !senderAsleep && blockingMessage == null
 
     /**
-     * Main thread: while a stream is shown and its picture moves, ask for
-     * the panel's fastest refresh rate that shows it evenly (see
-     * [PanelRate]), and take the request back when it stops or stands still
-     * (see [PanelRateHold]). A request, not a mode switch: Battery Saver and
-     * a switched-off Smooth Display keep their cap, and a panel that would
-     * have to blank to change mode is left alone.
+     * Main thread: while a stream is shown and its picture moves, ask the
+     * panel for a refresh rate that gives every frame a refresh of its own
+     * (see [PanelRate]), and take the request back when the stream stops or
+     * stands still (see [PanelRateHold]). A request, not a mode switch:
+     * Battery Saver and a switched-off Smooth Display keep their cap, and a
+     * panel that would have to blank to change mode is left alone.
      *
-     * Called on every change of what it depends on, never per frame, and it
-     * only reaches the surface when the rate to ask for is another one.
+     * Called on every change of what it depends on, never per frame, and
+     * [PanelRateRequest] only reaches the surface when the rate to ask for
+     * is another one.
      */
     private fun updatePanelRateVote() {
         if (Build.VERSION.SDK_INT < 30) return
-        val surface = surfaceView.holder.surface?.takeIf { it.isValid } ?: return
+        if (surfaceView.holder.surface?.isValid != true) return
         val shown = streamShown
         if (!shown) loggedRate = 0f
         val wanted = shown && rateHold.isMoving
         val panelRates = if (wanted) surfaceView.display?.let(::seamlessRates).orEmpty() else emptyList()
         val rate = PanelRate.vote(streamFps, panelRates) ?: 0f
-        if (rate == votedRate) return
-        try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                    Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
-            } else {
-                // API 30 has no strategy argument and only ever switches seamlessly.
-                surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+        when (rateRequest.ask(surfaceRate, rate)) {
+            PanelRateRequest.Outcome.UNSUPPORTED, PanelRateRequest.Outcome.UNCHANGED -> return
+            PanelRateRequest.Outcome.FAILED -> {
+                // Once per surface in the connection log; the next change tries again.
+                if (!rateFailureLogged) Log.w(TAG, "panel rate vote failed", rateRequest.lastError)
+                else android.util.Log.w(TAG, "panel rate vote failed again", rateRequest.lastError)
+                rateFailureLogged = true
+                return
             }
-        } catch (e: RuntimeException) {
-            Log.w(TAG, "panel rate vote failed", e)
-            return
+            PanelRateRequest.Outcome.APPLIED -> Unit
         }
-        votedRate = rate
         // A desktop moves and rests all day: the connection log gets the vote
         // once per stream, logcat the rest.
         if (rate > 0f && rate != loggedRate) {
             loggedRate = rate
-            Log.i(TAG, "panel rate vote: $rate Hz for a $streamFps fps stream while the picture moves, " +
-                "panel offers $panelRates")
+            val form = if (rateRequest.asksOnlyIfSeamless) "only if seamless" else "API 30 form"
+            Log.i(TAG, "panel rate vote: $rate Hz for a $streamFps fps stream while the picture moves " +
+                "($form), panel offers $panelRates")
         } else {
             android.util.Log.d(TAG, when {
                 rate > 0f -> "panel rate vote: $rate Hz, the picture moves"
@@ -468,8 +473,24 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
         }
     }
 
+    /**
+     * The video surface's two ways to carry the vote. [PanelRateRequest]
+     * calls the one this Android version has, and neither below API 30.
+     */
+    private val surfaceRate = object : PanelRateRequest.Target {
+        @androidx.annotation.RequiresApi(30)
+        override fun setFrameRate(rate: Float) =
+            surfaceView.holder.surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE)
+
+        @androidx.annotation.RequiresApi(31)
+        override fun setFrameRateOnlyIfSeamless(rate: Float) =
+            surfaceView.holder.surface.setFrameRate(rate, Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+    }
+
     /** Decoder thread said the picture started to move: vote, and watch for it to stop. */
     private val pictureMoves = Runnable {
+        if (destroyed) return@Runnable
         updatePanelRateVote()
         watchForStillPicture()
     }
@@ -479,6 +500,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
      * and it only posts itself again while the picture still moves.
      */
     private fun watchForStillPicture() {
+        if (destroyed) return
         main.removeCallbacks(stillCheck)
         main.postDelayed(stillCheck, PanelRateHold.IDLE_CHECK_MS)
     }
@@ -490,14 +512,10 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     /** The refresh rates [display] can change between without blanking, the current one first. */
     @androidx.annotation.RequiresApi(30)
     private fun seamlessRates(display: android.view.Display): List<Float> {
-        val mode = display.mode
-        if (Build.VERSION.SDK_INT >= 31) return listOf(mode.refreshRate) + mode.alternativeRefreshRates.toList()
-        // API 30 does not say which modes switch seamlessly: the ones that
-        // differ in rate only, the kind it changes between by itself.
-        return listOf(mode.refreshRate) + display.supportedModes.filter {
-            it.modeId != mode.modeId &&
-                it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
-        }.map { it.refreshRate }
+        fun android.view.Display.Mode.forVote() = PanelRate.Mode(modeId, physicalWidth, physicalHeight, refreshRate,
+            if (Build.VERSION.SDK_INT >= 31) alternativeRefreshRates.toList() else emptyList())
+        return PanelRate.seamlessRates(Build.VERSION.SDK_INT, display.mode.forVote(),
+            display.supportedModes.map { it.forVote() })
     }
 
     // endregion
@@ -779,6 +797,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     }
 
     override fun onFrameRendered(receivedNanos: Long, captureMs: Double?) {
+        if (destroyed) return
         val decodeMs = (SystemClock.elapsedRealtimeNanos() - receivedNanos) / 1e6
         val e2e = captureMs?.let { cap ->
             server.clock.senderNow(System.currentTimeMillis().toDouble())?.minus(cap)
@@ -795,6 +814,7 @@ class MainActivity : AppCompatActivity(), ReceiverServer.Listener, VideoDecoder.
     }
 
     @Volatile private var hasPictureFlag = false
+    @Volatile private var destroyed = false
 
     override fun onDecoderError(message: String) {
         Log.w(TAG, message)
