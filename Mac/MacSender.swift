@@ -372,6 +372,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// last frame, and no frame is sent until unlock (`queue` only).
     private var blankedForLock = false
     private var lockObservers: [NSObjectProtocol] = []
+    /// Pending retry of the black frame while the encoder is busy. One
+    /// cancellable handle, replaced on each attempt and cancelled on unlock
+    /// and stop, so lock/unlock cycles never stack retries.
+    private var lockFrameRetry: DispatchWorkItem?
 
     init(transport: SenderTransport, name: String, mode: CaptureMode,
          quality: StreamQuality = .best, displaySerial: UInt32 = 0x0001,
@@ -1400,6 +1404,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func stop() {
         lockObservers.forEach { DistributedNotificationCenter.default().removeObserver($0) }
         lockObservers = []
+        queue.async { [weak self] in self?.cancelLockFrameRetry() }
         stopped = true
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
@@ -1611,6 +1616,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // Blanked by a display sleep without a lock: no unlock notification
         // will lift it, the console coming back does.
         if blankedForLock {
+            cancelLockFrameRetry()
             blankedForLock = false
             needsKeyframe = true
             Log.info("console is back — lifting the lock frame")
@@ -2972,6 +2978,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                object: nil, queue: nil) { [weak self] _ in
                 self?.queue.async {
                     guard let self, self.blankedForLock else { return }
+                    self.cancelLockFrameRetry()
                     self.blankedForLock = false
                     self.needsKeyframe = true
                     Log.info("screen unlocked — streaming again")
@@ -2983,6 +2990,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 }
             },
         ]
+    }
+
+    /// On `queue`.
+    private func cancelLockFrameRetry() {
+        lockFrameRetry?.cancel()
+        lockFrameRetry = nil
     }
 
     /// On `queue`: send one black keyframe at the decoded raster, then hold
@@ -3006,11 +3019,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         pipelineLock.unlock()
         if busy {
             guard attempt < 40 else { Log.info("screen locked — black frame not sent"); return }
-            queue.asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self] in
+            cancelLockFrameRetry()
+            let retry = DispatchWorkItem { [weak self] in
                 self?.blankForLock(attempt: attempt + 1, configuration: configuration)
             }
+            lockFrameRetry = retry
+            queue.asyncAfter(deadline: .now() + .milliseconds(50), execute: retry)
             return
         }
+        lockFrameRetry = nil
         let size = active.encodedSize
         var black: CVPixelBuffer?
         CVPixelBufferCreate(nil, size.width, size.height, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
