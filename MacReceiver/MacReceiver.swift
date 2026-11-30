@@ -37,6 +37,7 @@ final class ReceiverController: ObservableObject {
     private var screenObserver: NSObjectProtocol?
     private var screenSleepObservers: [NSObjectProtocol] = []
     private let fullscreenPreference = FullscreenPreference()
+    private let notchAreaPreference = NotchAreaPreference()
     private var windowObservers: [NSObjectProtocol] = []
     private var windowCloseTimer: DispatchWorkItem?
 
@@ -122,6 +123,10 @@ final class ReceiverController: ObservableObject {
             Task { @MainActor in
                 guard let self, let receiver = self.receiver else { return }
                 self.announcePanel(to: receiver)
+                if let edgeWindow = self.window as? EdgeToEdgeWindow,
+                   let screen = NSScreen.screens.first {
+                    edgeWindow.setFrame(screen.frame, display: true)
+                }
             }
         }
         Log.info("receiver mode started (advertising \"\(receiver.serviceName)\")")
@@ -198,9 +203,6 @@ final class ReceiverController: ObservableObject {
     /// decides the desktop (1x for a non-Retina panel, #344).
     private func announcePanel(to receiver: StreamReceiver) {
         guard let screen = NSScreen.screens.first else { return }
-        let legacyScale = max(screen.backingScaleFactor, 2)
-        let inset = screen.safeAreaInsets.top
-        let height = screen.frame.height - inset
         let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
             as? CGDirectDisplayID
         if let displayID, let mode = CGDisplayCopyDisplayMode(displayID), mode.refreshRate > 0 {
@@ -209,22 +211,24 @@ final class ReceiverController: ObservableObject {
             receiver.setDisplayMaxFrameRate(60)
         }
 
-        let portrait = screen.frame.height > screen.frame.width
         let native = displayID.flatMap(Self.nativePixels(of:))
-            ?? PanelSize(width: Int(screen.frame.width * screen.backingScaleFactor),
-                         height: Int(screen.frame.height * screen.backingScaleFactor))
-        // A rotated display reports a rotated frame; orient the native mode
-        // like it.
-        let long = max(native.width, native.height), short = min(native.width, native.height)
-        let nativeWide = portrait ? short : long
-        let nativeHigh = portrait ? long : short
-        let strip = screen.frame.height > 0
-            ? Int((inset * CGFloat(nativeHigh) / screen.frame.height).rounded()) : 0
-        let panel = PanelAnnouncement(pixelsWide: nativeWide, pixelsHigh: nativeHigh - strip,
-                                      scale: Double(screen.backingScaleFactor),
-                                      pointsWide: Int(screen.frame.width),
-                                      pointsHigh: Int(height))
+            .map { (width: $0.width, height: $0.height) }
+        // In notch-area mode the borderless video window covers the strip
+        // too, so the whole panel is announced.
+        let geometry = MacReceiverPanelGeometry(
+            frameSize: screen.frame.size,
+            safeAreaTopInset: screen.safeAreaInsets.top,
+            backingScaleFactor: screen.backingScaleFactor,
+            nativePixels: native,
+            useNotchArea: notchAreaPreference.enabled
+        )
+        let panel = PanelAnnouncement(pixelsWide: geometry.pixelsWide,
+                                      pixelsHigh: geometry.pixelsHigh,
+                                      scale: geometry.scale,
+                                      pointsWide: geometry.pointsWide,
+                                      pointsHigh: geometry.pointsHigh)
 
+        let portrait = screen.frame.height > screen.frame.width
         func oriented(_ size: PanelSize) -> PanelSize {
             portrait ? PanelSize(width: size.height, height: size.width) : size
         }
@@ -235,9 +239,9 @@ final class ReceiverController: ObservableObject {
                 VideoCapability(codec: "hevc", maxWidth: $0.width, maxHeight: $0.height,
                                 maxFrameRate: 60)
             })
-        receiver.setPanel(pixelsWide: Int(screen.frame.width * legacyScale),
-                          pixelsHigh: Int(height * legacyScale),
-                          scale: Double(legacyScale),
+        receiver.setPanel(pixelsWide: geometry.legacyPixelsWide,
+                          pixelsHigh: geometry.legacyPixelsHigh,
+                          scale: geometry.legacyScale,
                           panel: panel, limitsChanged: limitsChanged)
     }
 
@@ -275,6 +279,10 @@ final class ReceiverController: ObservableObject {
         guard let receiver, streaming || window != nil else { return }
         windowCloseTimer?.cancel()
         windowCloseTimer = nil
+        if notchAreaPreference.enabled {
+            showEdgeToEdgeWindow(receiver: receiver)
+            return
+        }
         var created = false
         if window == nil {
             let w = NSWindow(contentRect: initialContentRect(video: receiver.videoSize),
@@ -302,6 +310,55 @@ final class ReceiverController: ObservableObject {
         }
     }
 
+    /// Toggle notch-area mode: re-announce the panel (the sender rebuilds its
+    /// display at the new height) and rebuild the video window in the new style.
+    func setUseNotchArea(_ enabled: Bool) {
+        guard enabled != notchAreaPreference.enabled else { return }
+        notchAreaPreference.enabled = enabled
+        guard let receiver else { return }
+        announcePanel(to: receiver)
+        let wasShowing = window != nil
+        closeWindow()
+        if wasShowing, streaming { showWindow() }
+    }
+
+    /// Notch-area mode: a borderless window over the whole primary screen,
+    /// with menu bar and Dock hidden while this app is frontmost. Native fullscreen
+    /// stops below the notch strip; this does not. Esc closes the window
+    /// (the stream keeps running; Show Window brings it back).
+    private func showEdgeToEdgeWindow(receiver: StreamReceiver) {
+        guard let screen = NSScreen.screens.first else { return }
+        if window == nil {
+            let w = EdgeToEdgeWindow(contentRect: screen.frame, styleMask: [.borderless],
+                                     backing: .buffered, defer: false)
+            w.title = "OpenDisplay"
+            w.contentView = ReceiverVideoView(receiver: receiver)
+            w.isReleasedWhenClosed = false
+            w.backgroundColor = .black
+            // Normal level, like Ghostty's non-native fullscreen: the hidden
+            // menu bar and Dock apply only while this app is frontmost, so
+            // switching apps brings both back and puts other windows in front.
+            window = w
+            windowObservers = [
+                NotificationCenter.default.addObserver(
+                    forName: NSWindow.willCloseNotification, object: w, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.stopObservingWindow()
+                        self.window = nil
+                        NSApp.presentationOptions = []
+                    }
+                },
+            ]
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        // hideMenuBar requires hideDock; both apply while this app is active.
+        NSApp.presentationOptions = [.hideDock, .hideMenuBar]
+        window?.setFrame(screen.frame, display: true)
+        window?.makeKeyAndOrderFront(nil)
+    }
+
     /// The stream stopped. A sender moving the session to a better transport
     /// can drop the old link a moment before the new one is adopted, so wait
     /// briefly before taking the window down: rebuilding it would replay the
@@ -317,11 +374,13 @@ final class ReceiverController: ObservableObject {
     private func closeWindow() {
         windowCloseTimer?.cancel()
         windowCloseTimer = nil
+        let wasEdgeToEdge = window is EdgeToEdgeWindow
         // Our own teardown is not the user's choice: stop listening first so
         // closing a fullscreen window doesn't record "windowed".
         stopObservingWindow()
         window?.close()
         window = nil
+        if wasEdgeToEdge { NSApp.presentationOptions = [] }
     }
 
     /// Remember the user's green-button choice for every future window. A
@@ -384,6 +443,20 @@ final class ReceiverController: ObservableObject {
             ProcessInfo.processInfo.endActivity(activity)
             sleepActivity = nil
         }
+    }
+}
+
+/// Borderless windows refuse key status by default; this one takes it so
+/// Esc reaches it, and is never constrained below the menu bar.
+final class EdgeToEdgeWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
+    override func cancelOperation(_ sender: Any?) { close() }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { close() } else { super.keyDown(with: event) }
     }
 }
 
