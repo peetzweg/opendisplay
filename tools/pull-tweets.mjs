@@ -1,4 +1,4 @@
-// Saves tweets for the showcase on the website. Each one lands in
+// Saves tweets for the wall of love on the website. Each one lands in
 // src/content/tweets/<id>.json and the site renders it from there with
 // react-tweet, so the build never talks to X and a deleted tweet stays up.
 // Every saved tweet is shown; delete its file to drop it.

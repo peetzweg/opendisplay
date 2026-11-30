@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import Showcase from "./components/Showcase"
 import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
@@ -145,7 +144,7 @@ export default function App() {
             </motion.span>
           </a>
           <div className="links">
-            <a href="#demo">Demo</a>
+            <a href="#wall-of-love">Wall of love</a>
             <a href="#support">Support</a>
             <a href="#features">Features</a>
             <a href="#why">Compare</a>
@@ -174,7 +173,7 @@ export default function App() {
       </nav>
 
       {/* Sticky-scope: the Ko-fi bar sticks under the nav through the hero and
-          demo, then releases where this div ends — right before #support. */}
+          the wall of love, then releases where this div ends — right before #support. */}
       <div className="nudge-scope">
       <section>
         <div className="wrap hero">
@@ -337,16 +336,15 @@ export default function App() {
         </div>
       </section>
 
-      <section id="demo">
+      <section id="wall-of-love">
         <div className="wrap sec">
-          <p className="eyebrow">Demo</p>
-          <h2>See it in action.</h2>
+          <p className="eyebrow">Wall of love</p>
+          <h2>What people are saying.</h2>
           <p className="sub">
             Using OpenDisplay in the wild?{" "}
-            <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your setup might
+            <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
             end up here.
           </p>
-          <Showcase />
           <TweetWall />
         </div>
       </section>

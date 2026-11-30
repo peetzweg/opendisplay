@@ -1,0 +1,176 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 18,
+  "lang": "und",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-10T17:16:22.000Z",
+  "display_text_range": [
+    0,
+    277
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/1MEeLr4DID",
+        "expanded_url": "https://x.com/Sn0wbrave/status/2108969905357734354/video/1",
+        "indices": [
+          277,
+          300
+        ],
+        "url": "https://t.co/1MEeLr4DID"
+      }
+    ]
+  },
+  "id_str": "2108969905357734354",
+  "text": "🖥️ بديل مجاني لـ Duet Display وLuna Display\n\nيذكر مشروع OpenDisplay أنه يحول iPhone أو iPad إلى شاشة ثانية لجهاز Mac، وليس مجرد عرض نفس الشاشة.\n\nDuet Display فيه اشتراك، وLuna Display تحتاج قطعة تشتريها معها. أما OpenDisplay فمجاني، وبدون حساب.\n\nإذا كان عندك iPhone أو iPad لا https://t.co/1MEeLr4DID",
+  "user": {
+    "id_str": "247396283",
+    "name": "Snow Brave",
+    "screen_name": "Sn0wbrave",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2123364554742616064/EvERJLRU_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2108969905357734354"
+    ],
+    "editable_until_msecs": "1791656182000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/1MEeLr4DID",
+      "expanded_url": "https://x.com/Sn0wbrave/status/2108969905357734354/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        277,
+        300
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2108969874458279936/img/BI9krPn8qjGJUoqO.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 2732,
+        "width": 2048
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1535
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/1MEeLr4DID",
+      "video_info": {
+        "aspect_ratio": [
+          512,
+          683
+        ],
+        "duration_millis": 23066,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/pl/vruEuk1j3eRqXa9k.m3u8?v=cfc"
+          },
+          {
+            "bitrate": 632000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/320x426/TOlOHGFuIzyOcgPn.mp4"
+          },
+          {
+            "bitrate": 950000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/480x640/v0gVM3sQPKBfIix7.mp4"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/720x960/yJ7qQAmebBlNpIt2.mp4"
+          },
+          {
+            "bitrate": 10368000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/1080x1440/5AGCwxmJCS4PnVyX.mp4"
+          },
+          {
+            "bitrate": 25128000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/2048x2732/OENeY9KlFMm9o_Mf.mp4"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      512,
+      683
+    ],
+    "contentType": "media_entity",
+    "durationMs": 23066,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2108969874458279936/img/BI9krPn8qjGJUoqO.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/pl/vruEuk1j3eRqXa9k.m3u8?v=cfc"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/320x426/TOlOHGFuIzyOcgPn.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/480x640/v0gVM3sQPKBfIix7.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/720x960/yJ7qQAmebBlNpIt2.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/1080x1440/5AGCwxmJCS4PnVyX.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2108969874458279936/vid/avc1/2048x2732/OENeY9KlFMm9o_Mf.mp4"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2108969905357734354"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTA4OTY5OTA1Mjc4MDUwMzA1"
+  }
+}
