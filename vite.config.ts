@@ -12,4 +12,7 @@ export default defineConfig({
     outDir: "docs",
     emptyOutDir: true,
   },
+  // react-tweet imports its own CSS modules; bundle it into the prerender
+  // build so Node never has to load a .css file.
+  ssr: { noExternal: ["react-tweet"] },
 })

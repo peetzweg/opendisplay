@@ -232,7 +232,7 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
 .showcase-item.is-coverage { width: min(84vw, 350px); }
 /* External links use their publication's own Open Graph title, description,
    and image when available. This is intentionally a generic preview rather
-   than a fragile recreation of an article or X post. */
+   than a fragile recreation of an article. */
 a.showcase-item.is-coverage { display: flex; min-height: 312px; flex-direction: column;
   border: 1px solid var(--line); text-decoration: none; color: var(--fg); background: var(--bg); }
 a.showcase-item.is-coverage:hover { border-color: var(--line-strong); }
@@ -248,22 +248,6 @@ a.showcase-item.is-coverage:hover { border-color: var(--line-strong); }
 .coverage-cta { color: var(--muted); font-family: var(--mono); font-size: 0.72rem;
   letter-spacing: 0.04em; margin-top: auto; padding-top: 16px; }
 a.showcase-item.is-coverage:hover .coverage-cta { color: var(--fg); }
-/* X posts use the public oEmbed copy at curation time. Keeping the original
-   language (and a contained excerpt) makes each recommendation recognisable
-   without pulling X's widget or trying to recreate its full interface. */
-a.showcase-item.is-post { min-height: 0; padding: 18px 20px 0; }
-.post-head { display: flex; align-items: center; gap: 10px; }
-.post-monogram { display: grid; flex: none; place-items: center; width: 38px; height: 38px;
-  border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.95rem; font-weight: 700; }
-.post-head > div { display: flex; min-width: 0; flex-direction: column; line-height: 1.25; }
-.post-head strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-head span:not(.post-monogram):not(.post-x) { color: var(--muted); font-size: 0.8rem; }
-.post-x { margin-left: auto; color: var(--faint); font-size: 1.1rem; }
-.post-quote { display: -webkit-box; margin-top: 16px; overflow: hidden; color: var(--fg);
-  font-size: 0.93rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
-.post-date { margin-top: 12px; color: var(--faint); font-family: var(--mono); font-size: 0.7rem;
-  letter-spacing: 0.04em; }
-a.showcase-item.is-post .coverage-body { min-height: 52px; padding: 0; }
 .showcase-nav { display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end;
   padding-inline: var(--bleed-pad); }
 .showcase-nav button { font-family: var(--mono); font-size: 1rem; line-height: 1;
@@ -272,6 +256,32 @@ a.showcase-item.is-post .coverage-body { min-height: 52px; padding: 0; }
   cursor: pointer; }
 .showcase-nav button:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
 .showcase-nav button:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+
+/* ---- tweets: a masonry wall under the showcase strip ---- */
+/* Tweets are saved by `pnpm tweets:pull` and drawn by react-tweet the way X
+   shows them. They range from two lines to tall photo posts, so they get a
+   masonry wall (see TweetWall.tsx) instead of the strip. The site is
+   light-only, so the wall pins react-tweet's light theme (data-theme="light")
+   on dark-mode systems. Long walls start folded behind a "Show all" button. */
+.tweet-wall { position: relative; margin-top: 48px; }
+.tweet-columns { display: flex; gap: 20px; align-items: flex-start; }
+.tweet-column { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 20px; }
+.tweet-wall .react-tweet-theme { --tweet-container-margin: 0; --tweet-font-family: inherit;
+  --tweet-body-font-size: 0.95rem; --tweet-body-line-height: 1.45; min-width: 0; max-width: none; }
+.tweet-wall.is-folded .is-extra { display: none; }
+@media (max-width: 899px) {
+  /* Under ~270px a tweet clips its header, so narrower screens get one
+     column, newest first: the cells carry their place as `order`. */
+  .tweet-columns { flex-direction: column; align-items: stretch; max-width: 550px; margin-inline: auto; }
+  .tweet-column { display: contents; }
+  .tweet-wall.is-folded .is-extra-phone { display: none; }
+}
+.tweet-more { display: flex; justify-content: center; margin-top: 8px; }
+@media (min-width: 900px) { .tweet-more.is-phone-only { display: none; } }
+.tweet-more button { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.04em;
+  height: 40px; padding: 0 18px; background: transparent; color: var(--fg);
+  border: 1px solid var(--line-strong); cursor: pointer; }
+.tweet-more button:hover { background: var(--fg); color: var(--bg); }
 
 .btn.disabled { opacity: 0.5; cursor: not-allowed; border-style: dashed; }
 

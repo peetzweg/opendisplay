@@ -109,21 +109,11 @@ export default function Showcase() {
               </div>
             </div>
           ) : (
-            <a key={item.url} className={`showcase-item is-coverage${item.post ? " is-post" : ""}`} href={item.url} target="_blank" rel="noreferrer">
-              {item.post ? (
-                <>
-                  <div className="post-head">
-                    <span className="post-monogram" aria-hidden="true">{item.post.author.slice(0, 1)}</span>
-                    <div><strong>{item.post.author}</strong><span>@{item.post.handle}</span></div>
-                    <span className="post-x">𝕏</span>
-                  </div>
-                  <p className="post-quote">{item.post.text}</p>
-                  <span className="post-date">{item.post.date}</span>
-                </>
-              ) : item.image ? <img className="coverage-image" src={item.image} alt="" loading="lazy" /> : <div className="coverage-placeholder" aria-hidden="true" />}
+            <a key={item.url} className="showcase-item is-coverage" href={item.url} target="_blank" rel="noreferrer">
+              {item.image ? <img className="coverage-image" src={item.image} alt="" loading="lazy" /> : <div className="coverage-placeholder" aria-hidden="true" />}
               <div className="coverage-body">
-                {!item.post && <><div className="coverage-site"><span>{item.site}</span><ExternalLinkIcon /></div><h3>{item.title}</h3><p>{item.description}</p></>}
-                <span className="coverage-cta">{item.site === "X" ? "View post ↗" : "Read coverage ↗"}</span>
+                <div className="coverage-site"><span>{item.site}</span><ExternalLinkIcon /></div><h3>{item.title}</h3><p>{item.description}</p>
+                <span className="coverage-cta">Read coverage ↗</span>
               </div>
             </a>
           )

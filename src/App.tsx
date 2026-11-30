@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import Showcase from "./components/Showcase"
+import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
@@ -346,6 +347,7 @@ export default function App() {
             end up here.
           </p>
           <Showcase />
+          <TweetWall />
         </div>
       </section>
       </div>
