@@ -1,0 +1,200 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 10,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-03T08:18:40.000Z",
+  "display_text_range": [
+    0,
+    103
+  ],
+  "entities": {
+    "hashtags": [
+      {
+        "indices": [
+          63,
+          68
+        ],
+        "text": "Free"
+      },
+      {
+        "indices": [
+          69,
+          74
+        ],
+        "text": "免费应用"
+      },
+      {
+        "indices": [
+          75,
+          78
+        ],
+        "text": "开源"
+      }
+    ],
+    "media": [
+      {
+        "display_url": "pic.x.com/Fef7NPN9e0",
+        "expanded_url": "https://x.com/o0data/status/2106297871087882644/photo/1",
+        "indices": [
+          104,
+          127
+        ],
+        "url": "https://t.co/Fef7NPN9e0"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "opendisplay.app",
+        "expanded_url": "https://opendisplay.app",
+        "indices": [
+          80,
+          103
+        ],
+        "url": "https://t.co/ZyWv9DlAnp"
+      }
+    ]
+  },
+  "id_str": "2106297871087882644",
+  "text": "OpenDisplay - screen for your Mac\nMac 扩展屏工具\n\nmacOS，iPadOS，iOS\n\n#Free #免费应用 #开源\n\nhttps://t.co/ZyWv9DlAnp https://t.co/Fef7NPN9e0",
+  "user": {
+    "id_str": "8965422",
+    "name": "OODATA",
+    "screen_name": "o0data",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2005688111779450880/JrJK0UER_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2106297871087882644"
+    ],
+    "editable_until_msecs": "1791019120000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/Fef7NPN9e0",
+      "expanded_url": "https://x.com/o0data/status/2106297871087882644/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        104,
+        127
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HTsSvsxWwAAHrcp.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 525,
+            "w": 938,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 525,
+            "w": 525,
+            "x": 163,
+            "y": 0
+          },
+          {
+            "h": 525,
+            "w": 461,
+            "x": 195,
+            "y": 0
+          },
+          {
+            "h": 525,
+            "w": 263,
+            "x": 294,
+            "y": 0
+          },
+          {
+            "h": 525,
+            "w": 1000,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 525,
+        "width": 1000
+      },
+      "sizes": {
+        "large": {
+          "h": 525,
+          "resize": "fit",
+          "w": 1000
+        },
+        "medium": {
+          "h": 525,
+          "resize": "fit",
+          "w": 1000
+        },
+        "small": {
+          "h": 357,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/Fef7NPN9e0"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 525,
+          "w": 938,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 525,
+          "w": 525,
+          "x": 163,
+          "y": 0
+        },
+        {
+          "h": 525,
+          "w": 461,
+          "x": 195,
+          "y": 0
+        },
+        {
+          "h": 525,
+          "w": 263,
+          "x": 294,
+          "y": 0
+        },
+        {
+          "h": 525,
+          "w": 1000,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/o0data/status/2106297871087882644/photo/1",
+      "url": "https://pbs.twimg.com/media/HTsSvsxWwAAHrcp.jpg",
+      "width": 1000,
+      "height": 525
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

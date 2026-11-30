@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4,
+  "lang": "fr",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-16T08:33:55.000Z",
+  "display_text_range": [
+    0,
+    106
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/OgvDWkaF2o",
+        "expanded_url": "https://x.com/iphonesoft_fr/status/2100141116393672818/photo/1",
+        "indices": [
+          107,
+          130
+        ],
+        "url": "https://t.co/OgvDWkaF2o"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "iphonesoft.fr/2026/09/16/ope…",
+        "expanded_url": "https://iphonesoft.fr/2026/09/16/opendisplay-comment-transformer-iphone-ipad-ecran-mac-gratuitement",
+        "indices": [
+          83,
+          106
+        ],
+        "url": "https://t.co/DPD9TOF0Fs"
+      }
+    ]
+  },
+  "id_str": "2100141116393672818",
+  "text": "OpenDisplay : comment transformer un iPhone, iPad ou Mac en écran Mac gratuitement https://t.co/DPD9TOF0Fs https://t.co/OgvDWkaF2o",
+  "user": {
+    "id_str": "128830015",
+    "name": "iPhoneSoft.fr",
+    "screen_name": "iphonesoft_fr",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1945151606955139072/hzXx80q9_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2100141116393672818"
+    ],
+    "editable_until_msecs": "1789551235000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/OgvDWkaF2o",
+      "expanded_url": "https://x.com/iphonesoft_fr/status/2100141116393672818/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        107,
+        130
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSUzNzGXoAAlbif.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 896,
+            "w": 1600,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 900,
+            "w": 900,
+            "x": 230,
+            "y": 0
+          },
+          {
+            "h": 900,
+            "w": 789,
+            "x": 286,
+            "y": 0
+          },
+          {
+            "h": 900,
+            "w": 450,
+            "x": 455,
+            "y": 0
+          },
+          {
+            "h": 900,
+            "w": 1600,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 900,
+        "width": 1600
+      },
+      "sizes": {
+        "large": {
+          "h": 900,
+          "resize": "fit",
+          "w": 1600
+        },
+        "medium": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/OgvDWkaF2o"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 896,
+          "w": 1600,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 900,
+          "w": 900,
+          "x": 230,
+          "y": 0
+        },
+        {
+          "h": 900,
+          "w": 789,
+          "x": 286,
+          "y": 0
+        },
+        {
+          "h": 900,
+          "w": 450,
+          "x": 455,
+          "y": 0
+        },
+        {
+          "h": 900,
+          "w": 1600,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/iphonesoft_fr/status/2100141116393672818/photo/1",
+      "url": "https://pbs.twimg.com/media/HSUzNzGXoAAlbif.jpg",
+      "width": 1600,
+      "height": 900
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}
