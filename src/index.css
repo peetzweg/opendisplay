@@ -222,7 +222,9 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
   height: var(--wall-height); overflow: hidden;
   interpolate-size: allow-keywords; transition: height 0.6s cubic-bezier(0.2, 0, 0, 1); }
 .tweet-wall.is-open .tweet-columns { height: auto; }
-.tweet-column { flex: 1; min-width: 0; }
+/* The prerendered page has three columns until the script counts what fits;
+   on a phone the first fills the width and the others are clipped. */
+.tweet-column { flex: 1; min-width: min(270px, 100%); }
 .tweet-track { will-change: transform; }
 .tweet-wall.is-open .tweet-track { will-change: auto; }
 /* Each copy ends in one gap, so two copies loop seamlessly. */
@@ -279,6 +281,7 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
 @media (max-width: 680px) {
   /* Thinner edges on phones: the posts need the room. */
   .tweet-wall { --bleed-pad: 20px; }
+  .tweet-column { min-width: 100%; }
   .tweet-edge { height: 64px; }
   .tweet-wall:not(.is-open) .tweet-more { bottom: 12px; }
 }

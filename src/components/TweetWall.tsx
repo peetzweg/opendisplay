@@ -73,9 +73,9 @@ export default function TweetWall() {
       previous = now
       if (visible && !holdStill()) {
         tracks.forEach((track, i) => {
-          const copy = track?.firstElementChild as HTMLElement | null
-          if (!track || !copy) return
-          offsets[i] = (offsets[i] + dt * speeds[i]) % copy.offsetHeight
+          const height = (track?.firstElementChild as HTMLElement | null)?.offsetHeight
+          if (!track || !height) return
+          offsets[i] = (offsets[i] + dt * speeds[i]) % height
           track.style.transform = `translate3d(0, ${-offsets[i]}px, 0)`
         })
       }
