@@ -162,7 +162,10 @@ which appears depending on which Mac is plugged into which). The sender moves
 the session onto the cable automatically, even one plugged in mid-session, and
 the device row says *Cable*. Older Macs with a Mini DisplayPort-shaped
 Thunderbolt 1 or 2 port work with a Thunderbolt 3 to 2 adapter and a
-Thunderbolt 2 cable.
+Thunderbolt 2 cable. On a notched Mac, **Use area around camera** in
+OpenDisplay Receiver (off by default) extends the display into the menu-bar
+strip beside the camera in a borderless edge-to-edge window instead of native
+fullscreen.
 Input from the receiving Mac's keyboard and mouse is a follow-up
 ([#147](https://github.com/peetzweg/opendisplay/issues/147)).
 

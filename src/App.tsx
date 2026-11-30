@@ -567,7 +567,10 @@ export default function App() {
               <em>Thunderbolt or USB4</em> cable (macOS sets up a Thunderbolt Bridge network between
               the two), Ethernet, or — on recent macOS on both Macs — a plain USB-C data cable (approve
               the "allow accessory" prompt on each Mac). The sender moves the session onto the cable
-              automatically, even one plugged in mid-session. Keyboard and mouse
+              automatically, even one plugged in mid-session. On a notched Mac, <em>Use area around
+              camera</em> in OpenDisplay Receiver (off by default) extends the display into the
+              menu-bar strip beside the camera in a borderless edge-to-edge window instead of native
+              fullscreen. Keyboard and mouse
               input from the receiving Mac is a follow-up.</p>
             </details>
             <details>
