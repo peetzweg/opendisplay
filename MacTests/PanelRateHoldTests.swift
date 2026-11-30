@@ -311,14 +311,34 @@ final class PanelRateHoldTests: XCTestCase {
         XCTAssertTrue(hold.isAsking)
     }
 
-    func testSlowButSteadyMotionKeepsAsking() {
+    /// After a scroll the caret goes on blinking: those lone frames must not
+    /// hold the link awake.
+    func testLoneFramesDoNotKeepARunningLinkAwake() {
+        let hold = makeHold()
+        hold.panelRate = 120
+        stream(hold, seconds: 1)
+        XCTAssertTrue(hold.isAsking)
+
+        // A frame every 265 ms (two caret edges per 530 ms), the idle check
+        // every 250 ms: no frame is ever half a second old, yet nothing moves.
+        var nextCheck = time + PanelRateHold.idleCheckInterval
+        for _ in 1...4 {
+            time += 0.265
+            hold.noteFrame()
+            while nextCheck <= time { timers.fire(); nextCheck += PanelRateHold.idleCheckInterval }
+        }
+        XCTAssertFalse(hold.isAsking, "paused within about a second of the last motion")
+        XCTAssertEqual(timers.live, 0)
+    }
+
+    func testSlowMotionAboveTheGapKeepsAsking() {
         let hold = makeHold()
         hold.panelRate = 120
         stream(hold, seconds: 1)
 
-        // 4 fps: too slow to wake a paused link, fast enough to keep a running one.
-        for _ in 1...20 {
-            time += 0.25
+        // 10 fps: frames 100 ms apart are still motion.
+        for _ in 1...30 {
+            time += 0.1
             hold.noteFrame()
             timers.fire()
         }
