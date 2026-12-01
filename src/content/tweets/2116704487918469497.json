@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 755,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-01T01:30:51.000Z",
+  "display_text_range": [
+    0,
+    133
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/u96wWUVXUO",
+        "expanded_url": "https://x.com/penguin2716/status/2116704487918469497/photo/1",
+        "indices": [
+          134,
+          157
+        ],
+        "url": "https://t.co/u96wWUVXUO"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "github.com/peetzweg/opend…",
+        "expanded_url": "https://github.com/peetzweg/opendisplay",
+        "indices": [
+          110,
+          133
+        ],
+        "url": "https://t.co/Vvlcq8VnVk"
+      }
+    ]
+  },
+  "id_str": "2116704487918469497",
+  "text": "iPadを無線サブディスプレイ化することに成功した。やはり時代はWayland。遅延はあるだろうけど気付かない。\nGentoo Linux + Wayland + niri + peetzweg/opendisplay\nhttps://t.co/Vvlcq8VnVk https://t.co/u96wWUVXUO",
+  "user": {
+    "id_str": "66159300",
+    "name": "ぺんぎんさん@C108新刊BOOTH販売中",
+    "screen_name": "penguin2716",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/378800000672245677/6aea0e2c2b5afb1d9a6e11746719dd48_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2116704487918469497"
+    ],
+    "editable_until_msecs": "1793500251000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/u96wWUVXUO",
+      "expanded_url": "https://x.com/penguin2716/status/2116704487918469497/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        134,
+        157
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HWALgsibgAE8SH8.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 2240,
+            "w": 4000,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 3000,
+            "w": 3000,
+            "x": 1000,
+            "y": 0
+          },
+          {
+            "h": 3000,
+            "w": 2632,
+            "x": 1368,
+            "y": 0
+          },
+          {
+            "h": 3000,
+            "w": 1500,
+            "x": 2350,
+            "y": 0
+          },
+          {
+            "h": 3000,
+            "w": 4000,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 3000,
+        "width": 4000
+      },
+      "sizes": {
+        "large": {
+          "h": 1536,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 900,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 510,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/u96wWUVXUO"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 2240,
+          "w": 4000,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 3000,
+          "w": 3000,
+          "x": 1000,
+          "y": 0
+        },
+        {
+          "h": 3000,
+          "w": 2632,
+          "x": 1368,
+          "y": 0
+        },
+        {
+          "h": 3000,
+          "w": 1500,
+          "x": 2350,
+          "y": 0
+        },
+        {
+          "h": 3000,
+          "w": 4000,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/penguin2716/status/2116704487918469497/photo/1",
+      "url": "https://pbs.twimg.com/media/HWALgsibgAE8SH8.jpg",
+      "width": 4000,
+      "height": 3000
+    }
+  ],
+  "conversation_count": 5,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

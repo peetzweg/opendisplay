@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 61,
+  "lang": "ar",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-06T10:50:11.000Z",
+  "display_text_range": [
+    0,
+    242
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/5cuZ8DY8Bb",
+        "expanded_url": "https://x.com/alghali/status/2074083484532977920/photo/1",
+        "indices": [
+          240,
+          263
+        ],
+        "url": "https://t.co/5cuZ8DY8Bb"
+      }
+    ]
+  },
+  "id_str": "2074083484532977920",
+  "text": "✨ أداة مجانية واقتصادية: “OpenDisplay”\nأداة مفتوحة المصدر تحول جهازك الآيفون أو الآيباد إلى شاشة إضافية لجهاز الماك! 💻📱\n\nتعتبر بديل مجاني وعملي لميزة Apple Sidecar الرسمية، وهي خيار ممتاز ومنقذ لأصحاب الأجهزة القديمة التي لا تدعم الميزة. 🚀 https://t.co/5cuZ8DY8Bb",
+  "user": {
+    "id_str": "104097152",
+    "name": "ثامر الغالي",
+    "screen_name": "alghali",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1519702312259923970/C_ju3Ej-_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074083484532977920"
+    ],
+    "editable_until_msecs": "1783338611000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/5cuZ8DY8Bb",
+      "expanded_url": "https://x.com/alghali/status/2074083484532977920/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        240,
+        263
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMif7u4WsAAR73g.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 794,
+            "w": 1417,
+            "x": 0,
+            "y": 166
+          },
+          {
+            "h": 1417,
+            "w": 1417,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1615,
+            "w": 1417,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2048,
+            "w": 1024,
+            "x": 51,
+            "y": 0
+          },
+          {
+            "h": 2048,
+            "w": 1417,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2048,
+        "width": 1417
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1417
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 830
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 470
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/5cuZ8DY8Bb"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 794,
+          "w": 1417,
+          "x": 0,
+          "y": 166
+        },
+        {
+          "h": 1417,
+          "w": 1417,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1615,
+          "w": 1417,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2048,
+          "w": 1024,
+          "x": 51,
+          "y": 0
+        },
+        {
+          "h": 2048,
+          "w": 1417,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/alghali/status/2074083484532977920/photo/1",
+      "url": "https://pbs.twimg.com/media/HMif7u4WsAAR73g.jpg",
+      "width": 1417,
+      "height": 2048
+    }
+  ],
+  "conversation_count": 2,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

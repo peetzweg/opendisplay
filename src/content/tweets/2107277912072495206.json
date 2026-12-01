@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-06T01:13:00.000Z",
+  "display_text_range": [
+    0,
+    167
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/UfDSTwLq3a",
+        "expanded_url": "https://x.com/yiyirats/status/2107277912072495206/photo/1",
+        "indices": [
+          168,
+          191
+        ],
+        "url": "https://t.co/UfDSTwLq3a"
+      }
+    ]
+  },
+  "id_str": "2107277912072495206",
+  "text": "家里那些落灰的 iPad、iPhone 先别扔那儿积灰，让它们给 Mac 顶上第二块屏，眼下又多了一条开源道儿可走。\n\nOpenDisplay 打的就是本地连接这张牌，把 iPhone / iPad 改造成 Mac 的扩展显示器来用，连同一个 Apple ID 都不用绑。\n\nUSB 也好、Wi-Fi 也罢，两种连法它都吃得下，传输走 https://t.co/UfDSTwLq3a",
+  "user": {
+    "id_str": "1746890076343488512",
+    "name": "杨小力",
+    "screen_name": "yiyirats",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2119127960766869504/xsw-mc_7_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2107277912072495206"
+    ],
+    "editable_until_msecs": "1791252780000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/UfDSTwLq3a",
+      "expanded_url": "https://x.com/yiyirats/status/2107277912072495206/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        168,
+        191
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HT5ME1va8AAmaDw.png",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 404,
+            "w": 721,
+            "x": 89,
+            "y": 0
+          },
+          {
+            "h": 404,
+            "w": 404,
+            "x": 247,
+            "y": 0
+          },
+          {
+            "h": 404,
+            "w": 354,
+            "x": 272,
+            "y": 0
+          },
+          {
+            "h": 404,
+            "w": 202,
+            "x": 348,
+            "y": 0
+          },
+          {
+            "h": 404,
+            "w": 899,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 404,
+        "width": 899
+      },
+      "sizes": {
+        "large": {
+          "h": 404,
+          "resize": "fit",
+          "w": 899
+        },
+        "medium": {
+          "h": 404,
+          "resize": "fit",
+          "w": 899
+        },
+        "small": {
+          "h": 306,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/UfDSTwLq3a"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 404,
+          "w": 721,
+          "x": 89,
+          "y": 0
+        },
+        {
+          "h": 404,
+          "w": 404,
+          "x": 247,
+          "y": 0
+        },
+        {
+          "h": 404,
+          "w": 354,
+          "x": 272,
+          "y": 0
+        },
+        {
+          "h": 404,
+          "w": 202,
+          "x": 348,
+          "y": 0
+        },
+        {
+          "h": 404,
+          "w": 899,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/yiyirats/status/2107277912072495206/photo/1",
+      "url": "https://pbs.twimg.com/media/HT5ME1va8AAmaDw.png",
+      "width": 899,
+      "height": 404
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTA3Mjc3OTExOTU5MjEyMDMy"
+  }
+}

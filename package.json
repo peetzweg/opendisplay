@@ -8,12 +8,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr --emptyOutDir && node tools/prerender.mjs && node tools/docs.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "tweets:pull": "node tools/pull-tweets.mjs"
   },
   "dependencies": {
     "motion": "^12.42.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "react-tweet": "^3.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",

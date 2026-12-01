@@ -1,0 +1,334 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 300,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-13T04:37:00.000Z",
+  "display_text_range": [
+    0,
+    189
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/6OmYJ4jkZ1",
+        "expanded_url": "https://x.com/NFTCPS/status/2098994329586933901/photo/1",
+        "indices": [
+          190,
+          213
+        ],
+        "url": "https://t.co/6OmYJ4jkZ1"
+      }
+    ]
+  },
+  "id_str": "2098994329586933901",
+  "text": "苹果生态里最坑的一个小事，终于有人免费给解决了。\n\n想把闲置的 iPhone、iPad 当 Mac 的第二块屏幕，一直有办法，但每个都膈应人：\n\n1️⃣ Apple Sidecar 免费，可俩设备得同一个 Apple ID，还不支持 iPhone\n2️⃣ Duet Display 改成订阅制了，得掏钱\n3️⃣ Luna Display 还得买个硬件狗\n\nOpenDisplay https://t.co/6OmYJ4jkZ1",
+  "user": {
+    "id_str": "1207019158791229440",
+    "name": "鸟哥 | 蓝鸟会🕊️",
+    "screen_name": "NFTCPS",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1917439913320144897/yRxYCX7V_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2098994329586933901"
+    ],
+    "editable_until_msecs": "1789277820000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/6OmYJ4jkZ1",
+      "expanded_url": "https://x.com/NFTCPS/status/2098994329586933901/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        190,
+        213
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSESmevaEAATgGQ.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 555,
+            "w": 991,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 991,
+            "w": 991,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1130,
+            "w": 991,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1200,
+            "w": 600,
+            "x": 210,
+            "y": 0
+          },
+          {
+            "h": 1200,
+            "w": 991,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1200,
+        "width": 991
+      },
+      "sizes": {
+        "large": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 991
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 991
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 562
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/6OmYJ4jkZ1"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 555,
+          "w": 991,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 991,
+          "w": 991,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1130,
+          "w": 991,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1200,
+          "w": 600,
+          "x": 210,
+          "y": 0
+        },
+        {
+          "h": 1200,
+          "w": 991,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/NFTCPS/status/2098994329586933901/photo/1",
+      "url": "https://pbs.twimg.com/media/HSESmevaEAATgGQ.jpg",
+      "width": 991,
+      "height": 1200
+    }
+  ],
+  "conversation_count": 4,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 27,
+    "lang": "zh",
+    "possibly_sensitive": false,
+    "reply_count": 4,
+    "retweet_count": 6,
+    "created_at": "2026-09-13T03:36:42.000Z",
+    "display_text_range": [
+      0,
+      152
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/ooVGeZBbr2",
+          "expanded_url": "https://x.com/NFTCPS/status/2098979156960895351/photo/1",
+          "indices": [
+            153,
+            176
+          ],
+          "url": "https://t.co/ooVGeZBbr2"
+        }
+      ]
+    },
+    "id_str": "2098979156960895351",
+    "text": "监控全栈系统这事，很多人还在花钱买SaaS，其实开源就能搞定。\n\nCheckCle，一套自己就能部署的实时监控工具，服务器、应用、服务全都能盯。我看了下能力还挺全：\n\n1️⃣ HTTP、DNS、TCP协议都能监控，响应时间、故障历史一目了然\n2️⃣ SSL和域名到期自动提醒，再也不怕证书悄悄过期\n3️⃣ https://t.co/ooVGeZBbr2",
+    "user": {
+      "id_str": "1207019158791229440",
+      "name": "鸟哥 | 蓝鸟会🕊️",
+      "screen_name": "NFTCPS",
+      "is_blue_verified": true,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/1917439913320144897/yRxYCX7V_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2098979156960895351"
+      ],
+      "editable_until_msecs": "1789274202000",
+      "edits_remaining": "5",
+      "is_edit_eligible": true
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/ooVGeZBbr2",
+        "expanded_url": "https://x.com/NFTCPS/status/2098979156960895351/photo/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          153,
+          176
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HSESYC3agAA1C4r.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 889,
+              "w": 1588,
+              "x": 0,
+              "y": 76
+            },
+            {
+              "h": 965,
+              "w": 965,
+              "x": 113,
+              "y": 0
+            },
+            {
+              "h": 965,
+              "w": 846,
+              "x": 172,
+              "y": 0
+            },
+            {
+              "h": 965,
+              "w": 483,
+              "x": 354,
+              "y": 0
+            },
+            {
+              "h": 965,
+              "w": 1588,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 965,
+          "width": 1588
+        },
+        "sizes": {
+          "large": {
+            "h": 965,
+            "resize": "fit",
+            "w": 1588
+          },
+          "medium": {
+            "h": 729,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 413,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/ooVGeZBbr2"
+      }
+    ],
+    "photos": [
+      {
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 889,
+            "w": 1588,
+            "x": 0,
+            "y": 76
+          },
+          {
+            "h": 965,
+            "w": 965,
+            "x": 113,
+            "y": 0
+          },
+          {
+            "h": 965,
+            "w": 846,
+            "x": 172,
+            "y": 0
+          },
+          {
+            "h": 965,
+            "w": 483,
+            "x": 354,
+            "y": 0
+          },
+          {
+            "h": 965,
+            "w": 1588,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/NFTCPS/status/2098979156960895351/photo/1",
+        "url": "https://pbs.twimg.com/media/HSESYC3agAA1C4r.jpg",
+        "width": 1588,
+        "height": 965
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDk4OTk0MzI5NDY5NTcxMDc4"
+  }
+}
