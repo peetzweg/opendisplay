@@ -4,8 +4,7 @@ import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
-import DrawnDisplays from "./components/DrawnDisplays"
-import { ConnectArt, ReceiverArt, SenderArt } from "./components/StepArt"
+import PlatformPanel from "./components/PlatformPanel"
 import { usePageMotion } from "./lib/usePageMotion"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
@@ -73,7 +72,12 @@ function Brew({ command }: { command: string }) {
 
 export default function App() {
   const [macVer, setMacVer] = useState<string | null>(null)
-  const [starCount, setStarCount] = useState<string | null>(null)
+  // Baked in at build time (vite.config.ts), then refreshed from the GitHub
+  // API like the live site did. The last good count is remembered, for
+  // visitors whose anonymous GitHub quota is used up.
+  const [starCount, setStarCount] = useState<string | null>(
+    __STAR_COUNT__ === null ? null : __STAR_COUNT__.toLocaleString("en-US")
+  )
   // Show the brand icon in the bar only once the big hero icon has scrolled
   // up behind it: it "hands off" from the hero to the bar.
   const heroLogoRef = useRef<HTMLImageElement>(null)
@@ -115,9 +119,19 @@ export default function App() {
       .then((data) => {
         if (data && typeof data.stargazers_count === "number") {
           setStarCount(data.stargazers_count.toLocaleString())
+          try {
+            localStorage.setItem("od-stars", String(data.stargazers_count))
+          } catch {}
+          return
         }
+        throw new Error("no count")
       })
-      .catch(() => {})
+      .catch(() => {
+        try {
+          const cached = Number(localStorage.getItem("od-stars"))
+          if (cached > 0) setStarCount(cached.toLocaleString())
+        } catch {}
+      })
   }, [])
 
   // Scroll-spy: keep the URL fragment in sync with the section at the top of
@@ -183,6 +197,7 @@ export default function App() {
             </motion.span>
           </a>
           <nav aria-label="Sections">
+            <a className="nav-link" href="#support">Support</a>
             <a className="nav-link" href="#features">Features</a>
             <a className="nav-link" href="#wall-of-love">Wall of love</a>
             <a className="nav-link" href="#why">Compare</a>
@@ -194,18 +209,16 @@ export default function App() {
               {/* Room for the count is kept from the start, so its arrival shifts nothing. */}
               <span className="gh-stars">{starCount}</span>
             </a>
-            <a className="nav-support" href="#support" aria-label="Support OpenDisplay on Ko-fi">
-              <span className="kofi-mark">
-                <img src="kofi-mark.webp" alt="" width="25" height="20" />
-              </span>
-              <span>Support</span>
-            </a>
             <a className="button small primary" href="#download">Download</a>
           </nav>
         </div>
       </header>
 
       <main id="main">
+        {/* The sticky Ko-fi nudge's scope: it pins under the bar from the hero
+            through the downloads and lets go where this ends, right before
+            the support section itself. */}
+        <div className="nudge-scope">
         {/* 1 · The idea */}
         <section className="hero">
           <div className="hero-text">
@@ -240,7 +253,7 @@ export default function App() {
               </span>
               <span className="pair">
                 <span className="line" style={{ "--i": 4 } as React.CSSProperties}>as your Mac's</span>{" "}
-                <span className="line" style={{ "--i": 5 } as React.CSSProperties}>second monitor.</span>
+                <span className="line" style={{ "--i": 5 } as React.CSSProperties}><span className="u">second monitor</span>.</span>
               </span>
             </h1>
             <p className="lede" style={{ "--i": 6 } as React.CSSProperties}>
@@ -256,23 +269,11 @@ export default function App() {
               </a>
             </div>
             <p className="small-print" style={{ "--i": 8 } as React.CSSProperties}>
-              Android phones and tablets are available on Google Play, over WiFi. A sender for
-              Linux desktops is in beta.
-            </p>
-            <p className="platforms" style={{ "--i": 9 } as React.CSSProperties}>
-              <span>macOS 14+</span>
-              <span>iPadOS 15+</span>
-              <span>iOS 15+</span>
-              <span>Android 7.0+</span>
-              <span>Receiver Mac 12+</span>
-              <span>Linux sender (beta)</span>
-              <span>Linux receiver (beta)</span>
-              <span>GPL-3.0</span>
+              Android phones and tablets are available on Google Play, over WiFi. A Linux sender
+              and receiver are in beta.
             </p>
           </div>
-          <div className="hero-art">
-            <DrawnDisplays />
-          </div>
+          <PlatformPanel />
         </section>
 
         {/* The calm support path: a slim link right after the hero. */}
@@ -289,25 +290,25 @@ export default function App() {
           </p>
           <ol className="steps">
             <li className="step" data-reveal style={{ "--i": 0 } as React.CSSProperties}>
-              <div className="step-art"><SenderArt /></div>
-              <span className="step-n">1</span>
+              <span className="step-n" aria-hidden="true">01</span>
               <h3>Sender</h3>
               <p>Install this on the computer whose desktop you want to extend.</p>
+              <p className="step-for">macOS 14+ · Linux (beta)</p>
             </li>
             <li className="step" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-              <div className="step-art"><ReceiverArt /></div>
-              <span className="step-n">2</span>
+              <span className="step-n" aria-hidden="true">02</span>
               <h3>Receiver</h3>
               <p>Install one on the device you want to use as your extra display.</p>
+              <p className="step-for">iPhone · iPad · Android · Mac · Linux (beta)</p>
             </li>
             <li className="step" data-reveal style={{ "--i": 2 } as React.CSSProperties}>
-              <div className="step-art"><ConnectArt /></div>
-              <span className="step-n">3</span>
+              <span className="step-n" aria-hidden="true">03</span>
               <h3>USB or WiFi</h3>
               <p>
-                Plug in the USB cable, or pick the device under WiFi in OpenDisplay on your Mac.
-                No IP addresses to type.
+                Plug in the USB cable, or pick the device under WiFi in OpenDisplay on your Mac (or
+                let <code>od-sender</code> find it on Linux). No IP addresses to type.
               </p>
+              <p className="step-for">Android connects over WiFi; a USB cable isn't supported yet.</p>
             </li>
           </ol>
         </section>
@@ -323,7 +324,7 @@ export default function App() {
               <p>Install this on the computer whose desktop you want to extend.</p>
             </div>
             <div className="cards">
-              <div className="card" data-reveal>
+              <div className="card" id="dl-mac" data-reveal>
                 <div className="platform">macOS{macVer && <span className="ver">{macVer}</span>}</div>
                 <p className="dl-sub">Captures a virtual display and streams it.</p>
                 <div className="card-action">
@@ -339,11 +340,11 @@ export default function App() {
                   <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
                 </p>
               </div>
-              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+              <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform">Linux<span className="beta-tag">Beta</span></div>
                 <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
                 <div className="card-action">
-                  <a className="button primary" href={LINUX_DOCS_URL}>Get started</a>
+                  <a className="button" href={LINUX_DOCS_URL}>Get started</a>
                 </div>
                 <p className="note">
                   Hyprland tested; Sway, KDE Plasma and GNOME experimental.{" "}
@@ -359,7 +360,7 @@ export default function App() {
               <p>Install one on the device you want to use as your extra display.</p>
             </div>
             <div className="cards">
-              <div className="card" data-reveal>
+              <div className="card" id="dl-ios" data-reveal>
                 <div className="card-head">
                   <div>
                     <div className="platform">iOS<span className="amp">&amp;</span>iPadOS</div>
@@ -378,7 +379,7 @@ export default function App() {
                   Want early builds? <span className="no-break"><a id="testflight" href="https://testflight.apple.com/join/3NYaY11c">Join the TestFlight beta</a></span>, or <span className="no-break"><a href="https://github.com/peetzweg/opendisplay#quick-start">compile from source ↗</a></span>.
                 </p>
               </div>
-              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+              <div className="card" id="dl-android" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="card-head">
                   <div>
                     <div className="platform">Android</div>
@@ -402,11 +403,11 @@ export default function App() {
                   download is coming.
                 </p>
               </div>
-              <div className="card" data-reveal>
+              <div className="card" id="dl-mac-receiver" data-reveal>
                 <div className="platform">macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display.</p>
                 <div className="card-action">
-                  <a className="button primary" href={MAC_RECEIVER_DMG_URL}>Download</a>
+                  <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay-receiver" />
                 <p className="note">
@@ -416,17 +417,57 @@ export default function App() {
                   <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
                 </p>
               </div>
-              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+              <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform">Linux<span className="beta-tag">Beta</span></div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
                 <div className="card-action">
-                  <a className="button primary" href={LINUX_RECEIVER_URL}>Get started</a>
+                  <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>
                 </div>
                 <p className="note">
                   Flatpak for any distribution. <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
             </div>
+          </div>
+        </section>
+
+        </div>
+
+        {/* 4 · Support, right after the downloads */}
+        <section className="support" id="support">
+          <div className="support-inner" data-reveal>
+            <p className="kicker">Support the project</p>
+            <span className="kofi-logo">
+              <img src="kofi-logo.png" alt="Ko-fi" width="160" height="44" />
+            </span>
+            <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
+            <div className="support-note">
+              <p>
+                OpenDisplay is a one-person labour of love, built and maintained by me,
+                Philip. It's not a company. It's just me.
+              </p>
+              <p>
+                It's free, open source, and funded out of my own pocket. The fixed costs
+                are modest but real: <strong>$99 a year</strong> for the Apple Developer
+                membership behind the signed, one-click installs, and <strong>$11 a year</strong>{" "}
+                for the domain. On top of that go a lot of unpaid evenings and weekends.
+              </p>
+              <p>
+                Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
+                everyone, including the people who can't afford to chip in. My goal is to
+                make this the greatest display companion app there is for iPad.
+              </p>
+              <p>
+                If it saved you from buying a monitor, a small tip helps keep it going.
+                Thank you.
+              </p>
+            </div>
+            <a className="button big support-button" href="https://ko-fi.com/peetzweg">
+              <span className="kofi-mark">
+                <img src="kofi-mark.webp" alt="" width="35" height="28" />
+              </span>
+              Support on Ko-fi
+            </a>
           </div>
         </section>
 
@@ -462,7 +503,7 @@ export default function App() {
           <TweetWall />
         </section>
 
-        {/* 4 · Why it's open */}
+        {/* Why it's open */}
         <section className="why" id="why">
           <p className="kicker" data-reveal>Why OpenDisplay</p>
           <h2 data-reveal>The device you already own becomes a real additional display.</h2>
@@ -686,43 +727,6 @@ export default function App() {
           </p>
         </section>
 
-        {/* 5 · Support */}
-        <section className="support" id="support">
-          <div className="support-inner" data-reveal>
-            <p className="kicker">Support the project</p>
-            <span className="kofi-logo">
-              <img src="kofi-logo.png" alt="Ko-fi" width="200" height="55" />
-            </span>
-            <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
-            <div className="support-note">
-              <p>
-                OpenDisplay is a one-person labour of love, built and maintained by me,
-                Philip. It's not a company. It's just me.
-              </p>
-              <p>
-                It's free, open source, and funded out of my own pocket. The fixed costs
-                are modest but real: <strong>$99 a year</strong> for the Apple Developer
-                membership behind the signed, one-click installs, and <strong>$11 a year</strong>{" "}
-                for the domain. On top of that go a lot of unpaid evenings and weekends.
-              </p>
-              <p>
-                Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
-                everyone, including the people who can't afford to chip in. My goal is to
-                make this the greatest display companion app there is for iPad.
-              </p>
-              <p>
-                If it saved you from buying a monitor, a small tip helps keep it going.
-                Thank you.
-              </p>
-            </div>
-            <a className="button big support-button" href="https://ko-fi.com/peetzweg">
-              <span className="kofi-mark">
-                <img src="kofi-mark.webp" alt="" width="35" height="28" />
-              </span>
-              Support on Ko-fi
-            </a>
-          </div>
-        </section>
       </main>
 
       <SiteFooter />

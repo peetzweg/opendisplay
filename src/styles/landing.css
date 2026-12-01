@@ -50,8 +50,8 @@ html[data-scrolled] .bar {
 /* The icon "hands off" from the hero to the bar once the hero's has scrolled
    under it (App.tsx). The name slides over to make room. */
 .bar .wordmark .nav-logo {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
 }
 
 .bar nav {
@@ -66,8 +66,8 @@ html[data-scrolled] .bar {
   padding: 9px 11px;
   border-radius: 999px;
   color: var(--label-2);
-  font-weight: 600;
-  font-size: 15px;
+  font-weight: 500;
+  font-size: 14px;
   text-decoration: none;
   white-space: nowrap;
   transition: color 140ms ease;
@@ -95,7 +95,7 @@ html[data-scrolled] .bar {
 
 .gh-stars {
   display: inline-block;
-  min-width: 4.6ch;
+  min-width: 4ch;
   font-variant-numeric: tabular-nums;
 }
 
@@ -105,45 +105,8 @@ html[data-scrolled] .bar {
   }
 }
 
-/* Support, always there: the Ko-fi cup and a word; on a phone the cup alone
-   (its name is the link's label). */
-.nav-support {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 8px;
-  border-radius: 999px;
-  color: var(--label-2);
-  font-weight: 600;
-  font-size: 15px;
-  text-decoration: none;
-  transition: color 140ms ease, transform 140ms var(--ease-out);
-}
-
-.nav-support:active {
-  transform: scale(0.94);
-}
-
-.nav-support > span:last-child {
-  display: none;
-}
-
-@media (min-width: 760px) {
-  .nav-support {
-    padding: 0 12px 0 8px;
-  }
-
-  .nav-support > span:last-child {
-    display: inline;
-  }
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .nav-link:hover,
-  .nav-support:hover {
+  .nav-link:hover {
     color: var(--label);
   }
 }
@@ -174,11 +137,6 @@ html[data-cta-here] .bar .button.small {
     font-size: 18px;
   }
 
-  .nav-support {
-    min-width: 40px;
-    padding: 0 4px;
-  }
-
   .bar .button.small {
     padding: 0 14px;
   }
@@ -186,43 +144,47 @@ html[data-cta-here] .bar .button.small {
 
 /* ---------- Sections ---------- */
 
-main > section {
+/* Sections sit in <main>, the first ones inside .nudge-scope (the sticky
+   nudge's containing block). */
+main section {
   max-width: calc(var(--page) + 2 * var(--pad));
   margin: 0 auto;
   padding-left: calc(var(--pad) + var(--safe-left));
   padding-right: calc(var(--pad) + var(--safe-right));
 }
 
-main > * + section {
-  margin-top: clamp(112px, 15vw, 192px);
+main section + section,
+.support-nudge + section,
+.nudge-scope + section {
+  margin-top: clamp(80px, 10vw, 136px);
 }
 
 .kicker {
   margin-bottom: 16px;
   color: var(--label-2);
-  font: 700 13px/1 var(--sans);
+  font: 600 13px/1 var(--sans);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 main h2 {
-  font: 800 clamp(40px, 7vw, 84px) / 0.96 var(--display);
-  letter-spacing: -0.045em;
+  font: 700 clamp(30px, 4.4vw, 52px) / 1.06 var(--display);
+  letter-spacing: -0.035em;
   text-wrap: balance;
 }
 
 main h3 {
-  font: 800 24px/1.12 var(--display);
-  letter-spacing: -0.03em;
+  font: 600 20px/1.2 var(--display);
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
 
 .lede {
   max-width: 34em;
-  margin-top: 26px;
+  margin-top: 18px;
   color: var(--label-2);
-  font-size: clamp(18px, 1.9vw, 21px);
-  line-height: 1.5;
+  font-size: clamp(16px, 1.5vw, 18px);
+  line-height: 1.55;
   text-wrap: pretty;
 }
 
@@ -232,9 +194,9 @@ main h3 {
 }
 
 .small-print {
-  margin-top: 18px;
+  margin-top: 14px;
   color: var(--label-2);
-  font-size: 15px;
+  font-size: 14px;
   text-wrap: pretty;
 }
 
@@ -250,7 +212,7 @@ main h3 {
 /* ---------- Hero ---------- */
 
 .hero {
-  padding-top: clamp(24px, 6vw, 72px);
+  padding-top: clamp(20px, 4vw, 48px);
 }
 
 .hero-text {
@@ -258,18 +220,18 @@ main h3 {
 }
 
 .hero-logo {
-  width: 88px;
-  height: 88px;
-  margin-bottom: 28px;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 20px;
 }
 
 /* Lines that never wrap, sized by the column (cqi) so the longest rotating
    word still fits. On a phone four: "Use your / [girlfriend's iPad] / as your
    Mac's / second monitor." From 900px two, so the Download button is still on
-   the first screen. */
+   the first screen. Bold, not heavy. */
 .hero h1 {
-  font: 800 min(132px, 11.6cqi) / 0.94 var(--display);
-  letter-spacing: -0.05em;
+  font: 700 min(96px, 10.4cqi) / 1.02 var(--display);
+  letter-spacing: -0.042em;
 }
 
 .hero h1 .pair {
@@ -283,7 +245,7 @@ main h3 {
 
 @media (min-width: 900px) {
   .hero h1 {
-    font-size: min(112px, 7.5cqi);
+    font-size: min(72px, 6.2cqi);
   }
 
   .hero h1 .pair {
@@ -295,15 +257,15 @@ main h3 {
   }
 }
 
-/* The rotating word: a pill in the page's own ink. */
+/* The rotating word: a pill in the logo's blue, as on the original site. */
 .rotator-pill {
   display: inline-flex;
   vertical-align: baseline;
-  margin: 0.04em 0 0.06em -0.04em;
-  padding: 0 0.16em 0.02em;
-  border-radius: 0.16em;
-  background: var(--label);
-  color: var(--bg);
+  margin: 0.05em 0 0.06em -0.03em;
+  padding: 0 0.16em 0.03em;
+  border-radius: 0.18em;
+  background: var(--blue);
+  color: #fff;
   overflow: hidden;
 }
 
@@ -313,13 +275,32 @@ main h3 {
   padding-bottom: 0.08em;
 }
 
+/* "second monitor": a thick blue underline with round ends, drawn in from
+   the left once the line has arrived. */
+.hero h1 .u {
+  position: relative;
+  display: inline-block;
+}
+
+.hero h1 .u::after {
+  content: "";
+  position: absolute;
+  left: 0.02em;
+  right: 0.02em;
+  bottom: 0.02em;
+  height: 0.075em;
+  border-radius: 1em;
+  background: var(--blue);
+  transform-origin: left center;
+}
+
 .hero .lede {
   max-width: 36em;
 }
 
 .hook {
-  margin-top: 18px;
-  font: 700 clamp(19px, 2vw, 23px) / 1.3 var(--sans);
+  margin-top: 12px;
+  font: 600 clamp(16px, 1.6vw, 18px) / 1.4 var(--sans);
   letter-spacing: -0.01em;
 }
 
@@ -327,46 +308,145 @@ main h3 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  margin-top: 32px;
+  gap: 10px 16px;
+  margin-top: 24px;
 }
 
-.platforms {
-  margin-top: 20px;
+/* ---------- The reach: where the sender runs, where the desktop goes ----------
+   Set in type, in place of a picture. Each entry jumps to its download. */
+.reach {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin-top: clamp(36px, 5vw, 56px);
+  padding: clamp(18px, 2.6vw, 28px) clamp(20px, 3vw, 32px);
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+}
+
+.reach .kicker {
+  margin-bottom: 6px;
+}
+
+.reach ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: clamp(20px, 4vw, 48px);
+  list-style: none;
+}
+
+.reach li a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 11px 0;
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+  text-decoration: none;
+  transition: color 140ms ease;
+}
+
+/* No hairline under the last row (two per row). */
+.reach li:nth-last-child(-n + 2) a {
+  box-shadow: none;
+}
+
+.reach-name {
+  font: 600 clamp(18px, 1.8vw, 21px) / 1.2 var(--display);
+  letter-spacing: -0.022em;
+  white-space: nowrap;
+}
+
+.reach-req {
+  color: var(--label-2);
+  font: 500 12px/1.3 var(--mono);
+}
+
+.reach-arrow {
+  justify-self: center;
   color: var(--label-3);
-  font: 500 13px/1.7 var(--mono);
-  letter-spacing: 0.01em;
+  font: 300 24px/1 var(--display);
+  transform: rotate(90deg);
 }
 
-.platforms span + span::before {
-  content: "·";
-  margin: 0 0.6em;
+.reach-foot {
+  margin-top: 8px;
+  color: var(--label-3);
+  font: 500 12px/1 var(--mono);
 }
 
-.hero-art {
-  margin-top: clamp(48px, 7vw, 88px);
+@media (hover: hover) and (pointer: fine) {
+  .reach li a:hover .reach-req {
+    color: var(--label);
+  }
+}
+
+@media (min-width: 900px) {
+  .reach {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 2fr);
+    gap: 0 clamp(28px, 4vw, 56px);
+    align-items: start;
+  }
+
+  .reach-arrow {
+    align-self: center;
+    transform: none;
+    font-size: 30px;
+  }
+
+  /* Wide: the two senders stack; the four receivers stay two by two. */
+  .reach-col:not(.receivers) ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reach-col:not(.receivers) li:not(:last-child) a {
+    box-shadow: inset 0 -0.5px 0 var(--separator);
+  }
+
+  .reach-foot {
+    grid-column: 1 / -1;
+    margin-top: 14px;
+  }
 }
 
 /* ---------- The nudge: a slim link down to "Support", right after the hero ---------- */
 
 /* A quiet pill on a wide screen; on a phone a band across the page between
-   two hairlines. */
-main > .support-nudge {
+   two hairlines. Sticky, as on the original site: it pins just under the bar
+   and stays through how it works and the downloads, then lets go where its
+   scope (.nudge-scope) ends, right before the support section itself. A
+   material behind it, so the page scrolls under it cleanly. */
+.support-nudge {
+  position: sticky;
+  top: calc(var(--bar-h) + var(--safe-top) + 8px);
+  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 24px;
+  gap: 8px 20px;
   width: fit-content;
   max-width: calc(100% - 2 * var(--pad));
-  margin: clamp(56px, 8vw, 96px) auto 0;
-  padding: 10px 22px 10px 12px;
+  min-height: var(--nudge-h);
+  margin: clamp(40px, 5vw, 64px) auto 0;
+  padding: 8px 20px 8px 10px;
   border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--separator);
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: inset 0 0 0 1px var(--separator), var(--float-sm);
   color: var(--label);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.3;
   text-decoration: none;
   transition: background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .support-nudge {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 
 .support-nudge:active {
@@ -407,18 +487,47 @@ main > .support-nudge {
 }
 
 @media (max-width: 599px) {
-  main > .support-nudge {
-    gap: 8px 14px;
+  /* A band right under the bar, edge to edge. */
+  .support-nudge {
+    top: calc(var(--bar-h) + var(--safe-top));
+    gap: 8px 12px;
     width: auto;
     max-width: none;
-    padding: 12px calc(var(--pad) + var(--safe-right)) 12px calc(var(--pad) + var(--safe-left));
+    padding: 6px calc(var(--pad) + var(--safe-right)) 6px calc(var(--pad) + var(--safe-left));
     border-radius: 0;
-    box-shadow: inset 0 1px 0 var(--separator), inset 0 -1px 0 var(--separator);
+    box-shadow: inset 0 -0.5px 0 var(--separator);
   }
 
   .support-nudge:active {
     transform: none;
     background: var(--fill);
+  }
+
+  /* One row on a phone: a smaller cup and type. */
+  .support-nudge .nudge-left {
+    gap: 8px;
+  }
+
+  .support-nudge .kofi-mark img {
+    width: 25px;
+    height: 20px;
+  }
+
+  .nudge-text,
+  .nudge-cta {
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .nudge-arrow {
+    margin-left: 4px;
+  }
+}
+
+/* Very narrow phones: the cup and the call alone. */
+@media (max-width: 359px) {
+  .nudge-text {
+    display: none;
   }
 }
 
@@ -430,51 +539,54 @@ main > .support-nudge {
 
 .steps {
   display: grid;
-  gap: 56px;
-  margin-top: 56px;
+  gap: 32px;
+  margin-top: 36px;
   list-style: none;
 }
 
 @media (min-width: 980px) {
   .steps {
     grid-template-columns: repeat(3, 1fr);
-    gap: 28px;
+    gap: 24px;
   }
 }
 
-.step-art {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  height: 400px;
-  padding: 28px 20px 0;
-  border-radius: var(--radius-stage);
-  background: var(--fill);
-  overflow: hidden;
+.step {
+  padding-top: 18px;
+  box-shadow: inset 0 0.5px 0 var(--separator);
 }
 
 .step-n {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  margin: 24px 0 14px;
-  border-radius: 50%;
-  background: var(--label);
-  color: var(--bg);
-  font: 800 17px/1 var(--display);
+  display: block;
+  margin-bottom: 12px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.04em;
 }
 
 .step h3 {
-  font-size: 28px;
+  font-size: clamp(20px, 2vw, 24px);
 }
 
 .step > p {
-  margin-top: 10px;
+  margin-top: 8px;
   max-width: 28em;
   color: var(--label-2);
   text-wrap: pretty;
+}
+
+.step code {
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  font-size: 0.86em;
+}
+
+.step > p.step-for {
+  margin-top: 12px;
+  color: var(--label-3);
+  font: 500 12px/1.5 var(--mono);
 }
 
 /* ---------- Download ---------- */
@@ -484,11 +596,11 @@ main > .support-nudge {
 }
 
 .download-group {
-  margin-top: 64px;
+  margin-top: 40px;
 }
 
 .download-group + .download-group {
-  margin-top: 88px;
+  margin-top: 48px;
 }
 
 .download-role {
@@ -499,7 +611,7 @@ main > .support-nudge {
 }
 
 .download-role h3 {
-  font-size: clamp(32px, 4vw, 44px);
+  font-size: clamp(24px, 2.6vw, 30px);
   letter-spacing: -0.04em;
 }
 
@@ -509,8 +621,8 @@ main > .support-nudge {
 
 .cards {
   display: grid;
-  gap: 16px;
-  margin-top: 24px;
+  gap: 12px;
+  margin-top: 16px;
 }
 
 @media (min-width: 820px) {
@@ -523,7 +635,7 @@ main > .support-nudge {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: clamp(24px, 3.4vw, 36px);
+  padding: clamp(18px, 2.4vw, 26px);
   border-radius: var(--radius-card);
   background: var(--fill);
 }
@@ -537,7 +649,7 @@ main > .support-nudge {
 }
 
 .platform {
-  font: 800 clamp(30px, 3.4vw, 40px) / 1.02 var(--display);
+  font: 700 clamp(22px, 2.2vw, 26px) / 1.1 var(--display);
   letter-spacing: -0.04em;
 }
 
@@ -577,20 +689,20 @@ main > .support-nudge {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  margin-top: 24px;
+  gap: 10px;
+  margin-top: 16px;
 }
 
 .note {
-  margin-top: 14px;
+  margin-top: 10px;
   color: var(--label-2);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.5;
   text-wrap: pretty;
 }
 
 .card .note:first-of-type {
-  margin-top: 22px;
+  margin-top: 14px;
 }
 
 /* Homebrew one-liner: a code line with a copy button. */
@@ -599,8 +711,8 @@ main > .support-nudge {
   align-items: center;
   gap: 4px;
   max-width: 100%;
-  margin-top: 22px;
-  padding: 4px 4px 4px 16px;
+  margin-top: 14px;
+  padding: 3px 3px 3px 14px;
   border-radius: 14px;
   background: var(--fill);
   font-size: 14px;
@@ -702,8 +814,8 @@ main > .support-nudge {
 
 .fgrid {
   display: grid;
-  gap: 0 40px;
-  margin-top: 56px;
+  gap: 0 32px;
+  margin-top: 32px;
 }
 
 @media (min-width: 700px) {
@@ -719,23 +831,24 @@ main > .support-nudge {
 }
 
 .fcell {
-  padding: 28px 0 36px;
+  padding: 18px 0 24px;
   box-shadow: inset 0 0.5px 0 var(--separator);
 }
 
 .fcell .n {
   display: block;
-  margin-bottom: 18px;
+  margin-bottom: 10px;
   color: var(--label-3);
   font: 500 13px/1 var(--mono);
 }
 
 .fcell h3 {
-  font-size: 26px;
+  font-size: 19px;
 }
 
 .fcell p {
-  margin-top: 10px;
+  margin-top: 6px;
+  font-size: 15px;
   color: var(--label-2);
   text-wrap: pretty;
 }
@@ -752,7 +865,7 @@ main > .support-nudge {
    system's light or dark, like the page. */
 .tweet-wall {
   position: relative;
-  margin-top: 48px;
+  margin-top: 32px;
   width: 100vw;
   margin-left: calc(50% - 50vw);
   --bleed-pad: var(--pad);
@@ -945,9 +1058,9 @@ main > .support-nudge {
   min-height: 48px;
   padding: 0 22px;
   border-radius: 999px;
-  background: var(--label);
-  color: var(--bg);
-  font: 700 16px/1 var(--sans);
+  background: var(--surface);
+  color: var(--label);
+  font: 600 16px/1 var(--sans);
   box-shadow: var(--float-sm);
   transition: transform 140ms var(--ease-out), opacity 140ms ease;
 }
@@ -976,7 +1089,7 @@ main > .support-nudge {
 }
 
 .compare {
-  margin-top: 48px;
+  margin-top: 32px;
 }
 
 /* 24px horizontal padding everywhere, so every name lines up with the boxed
@@ -984,8 +1097,8 @@ main > .support-nudge {
 .compare .row {
   display: grid;
   grid-template-columns: 180px 1fr;
-  gap: 24px;
-  padding: 22px 24px;
+  gap: 20px;
+  padding: 15px 20px;
   box-shadow: inset 0 -0.5px 0 var(--separator);
   align-items: baseline;
 }
@@ -996,21 +1109,15 @@ main > .support-nudge {
 }
 
 .compare .row .name {
-  font: 800 20px/1.2 var(--display);
+  font: 600 17px/1.25 var(--display);
   letter-spacing: -0.02em;
 }
 
 .compare .row.highlight {
   margin-top: 12px;
   border-radius: 22px;
-  background: var(--label);
-  color: var(--bg);
+  background: var(--fill-2);
   box-shadow: none;
-}
-
-.compare .row.highlight p {
-  color: inherit;
-  opacity: 0.78;
 }
 
 @media (max-width: 560px) {
@@ -1021,8 +1128,8 @@ main > .support-nudge {
 }
 
 .tbl-head {
-  margin: 72px 0 16px;
-  font-size: 28px;
+  margin: 48px 0 12px;
+  font-size: 22px;
 }
 
 .tbl-note {
@@ -1047,13 +1154,13 @@ main > .support-nudge {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 15px;
+  font-size: 14px;
   min-width: 660px;
 }
 
 th,
 td {
-  padding: 13px 16px;
+  padding: 10px 14px;
   text-align: left;
   border-bottom: 0.5px solid var(--separator);
   vertical-align: top;
@@ -1123,7 +1230,7 @@ thead th a {
 /* ---------- FAQ ---------- */
 
 .faq {
-  margin-top: 48px;
+  margin-top: 28px;
   max-width: 880px;
 }
 
@@ -1135,9 +1242,9 @@ thead th a {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 20px;
-  padding: 24px 0;
-  font: 700 clamp(19px, 2vw, 22px) / 1.25 var(--display);
+  gap: 16px;
+  padding: 16px 0;
+  font: 600 clamp(16px, 1.5vw, 18px) / 1.35 var(--display);
   letter-spacing: -0.02em;
   list-style: none;
   cursor: pointer;
@@ -1151,8 +1258,8 @@ thead th a {
 .faq summary::after {
   content: "";
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   background:
     linear-gradient(var(--label), var(--label)) center / 12px 2px no-repeat,
@@ -1173,8 +1280,9 @@ thead th a {
 
 .faq details p {
   max-width: 68ch;
-  padding: 0 0 24px;
+  padding: 0 0 18px;
   color: var(--label-2);
+  font-size: 15px;
   text-wrap: pretty;
 }
 
@@ -1222,23 +1330,40 @@ thead th a {
 /* ---------- Support ---------- */
 
 .support-inner {
-  max-width: 760px;
+  max-width: 720px;
   margin: 0 auto;
-  padding: clamp(28px, 5vw, 56px);
+  padding: clamp(22px, 3.4vw, 36px) clamp(20px, 3.4vw, 40px);
   border-radius: var(--radius-stage);
   background: var(--fill);
+  text-align: center;
+}
+
+.support .kicker {
+  margin-bottom: 12px;
+}
+
+.support .kofi-logo img {
+  width: 160px;
+  height: 44px;
 }
 
 .support .kofi-logo {
-  margin-bottom: 28px;
+  margin-bottom: 16px;
 }
 
 .support h2 {
-  font-size: clamp(34px, 5vw, 56px);
+  max-width: 18em;
+  margin: 0 auto;
+  font-size: clamp(24px, 3vw, 34px);
 }
 
+/* The letter reads left-aligned, in a centred column. */
 .support-note {
-  margin-top: 22px;
+  max-width: 34em;
+  margin: 14px auto 0;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.5;
 }
 
 .support-note p {
@@ -1247,22 +1372,24 @@ thead th a {
 }
 
 .support-note p + p {
-  margin-top: 14px;
+  margin-top: 8px;
 }
 
 .support-note strong {
   color: var(--label);
-  font-weight: 700;
+  font-weight: 600;
 }
 
-/* White in light and dark, so the cup reads as it is. */
+/* Centred, white in light and dark, so the cup reads as it is. */
 .support-button {
-  gap: 12px;
-  margin-top: 30px;
-  padding-left: 20px;
+  display: flex;
+  width: fit-content;
+  gap: 10px;
+  margin: 20px auto 0;
+  padding-left: 18px;
   background: #fff;
-  color: #0a0a0a;
-  box-shadow: inset 0 0 0 1px rgba(10, 10, 10, 0.12);
+  color: #1d1d1f;
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.12);
 }
 
 .support-button .kofi-mark {
@@ -1277,19 +1404,26 @@ thead th a {
   }
 }
 
+@media (max-width: 599px) {
+  .support-note {
+    font-size: 14px;
+  }
+}
+
 /* ---------- Motion: only for those who haven't asked for less ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  /* The hero arrives: the icon, then its lines one after the other, then the
-     rest, then the drawn Mac and iPad come up like a sheet. index.html sets
-     data-ready before the first paint, so this runs on CSS alone. */
+  /* The hero arrives: the icon, then its lines one after the other, the blue
+     underline drawn in under "second monitor", then the rest and the reach.
+     index.html sets data-ready before the first paint, so this runs on CSS
+     alone. */
   html[data-ready] .hero-logo,
   html[data-ready] .hero .kicker,
   html[data-ready] .hero h1 .line,
   html[data-ready] .hero .lede,
   html[data-ready] .hero .hook,
   html[data-ready] .hero .actions,
-  html[data-ready] .hero .platforms {
+  html[data-ready] .hero .small-print {
     animation: rise 640ms var(--ease-out) both;
     animation-delay: calc(var(--i, 0) * 60ms + 40ms);
   }
@@ -1300,8 +1434,12 @@ thead th a {
     animation-timing-function: var(--spring);
   }
 
-  html[data-ready] .hero-art {
-    animation: rise-far 1000ms 260ms var(--ease-sheet) both;
+  html[data-ready] .hero h1 .u::after {
+    animation: draw 700ms 520ms var(--ease-out) both;
+  }
+
+  html[data-ready] .reach {
+    animation: rise-far 900ms 420ms var(--ease-sheet) both;
   }
 
   /* Things rise into view once, as they're scrolled to (App.tsx: data-in). */
@@ -1326,7 +1464,13 @@ thead th a {
 @keyframes rise-far {
   from {
     opacity: 0;
-    transform: translateY(72px);
+    transform: translateY(40px);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
   }
 }
 

@@ -5,9 +5,31 @@ import react from "@vitejs/plugin-react"
 // (Pages "deploy from branch" → /docs). Relative base keeps asset URLs working
 // under the /opendisplay/ subpath without hardcoding it, and the build emits
 // straight into docs/ so the published folder stays the same.
-export default defineConfig({
+// The star count in the top bar, from the same GitHub API the page asks at
+// runtime, baked in at build time so the page ships with a number: nothing
+// pops in, and a visitor whose GitHub API quota is used up still sees one.
+// GITHUB_TOKEN (set in CI) avoids the anonymous rate limit; without a token
+// or a network the count is simply left for the browser to fetch.
+async function starCount(): Promise<number | null> {
+  try {
+    const headers: Record<string, string> = { Accept: "application/vnd.github+json" }
+    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+    const res = await fetch("https://api.github.com/repos/peetzweg/opendisplay", {
+      headers,
+      signal: AbortSignal.timeout(4000),
+    })
+    if (!res.ok) return null
+    const data = await res.json()
+    return typeof data.stargazers_count === "number" ? data.stargazers_count : null
+  } catch {
+    return null
+  }
+}
+
+export default defineConfig(async () => ({
   base: "./",
   plugins: [react()],
+  define: { __STAR_COUNT__: JSON.stringify(await starCount()) },
   build: {
     outDir: "docs",
     emptyOutDir: true,
@@ -15,4 +37,4 @@ export default defineConfig({
   // react-tweet imports its own CSS modules; bundle it into the prerender
   // build so Node never has to load a .css file.
   ssr: { noExternal: ["react-tweet"] },
-})
+}))

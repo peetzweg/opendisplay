@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font: 800 19px/1 var(--display);
+  font: 700 19px/1 var(--display);
   letter-spacing: -0.035em;
   text-decoration: none;
   -webkit-user-select: none;
@@ -84,13 +84,13 @@ pre {
 .docs-page h3,
 .docs-page h4 {
   font-family: var(--display);
-  font-weight: 800;
-  letter-spacing: -0.03em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
 }
 
 .docs-page .doc h1 {
-  letter-spacing: -0.045em;
-  line-height: 1;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
 }
 
 
@@ -219,4 +219,9 @@ nav.docs-toc { position: static; border: 0; background: none; z-index: auto;
 .docs-toc-menu,
 .docs-pager a {
   border-radius: 14px;
+}
+
+/* The docs have no sticky nudge: anchors only need to clear the bar. */
+html:has(body.docs-page) {
+  scroll-padding-top: calc(60px + var(--safe-top) + 16px);
 }

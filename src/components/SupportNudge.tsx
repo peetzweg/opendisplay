@@ -1,7 +1,9 @@
 // A slim link down to #support, right after the hero: a quiet pill on a wide
-// screen, a band between two hairlines on a phone. It no longer pins under the
-// bar: the Ko-fi cup in the bar is the always-there path, so this one can stay
-// where it is and stay calm.
+// screen, a band on a phone. Sticky, as on the original site: it pins under
+// the bar through how it works and the downloads, and lets go where
+// <div class="nudge-scope"> ends, right before the support section. It
+// carries the Ko-fi cup, so the bar doesn't repeat it (the bar keeps a plain
+// "Support" link on wide screens).
 export default function SupportNudge() {
   return (
     <a className="support-nudge" href="#support">

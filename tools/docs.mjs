@@ -265,7 +265,7 @@ ${page.updated ? `  <meta property="article:modified_time" content="${page.updat
   <meta name="twitter:image" content="${SITE}/og.png" />
   <meta name="color-scheme" content="light dark" />
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141416" />
   <script type="application/ld+json">
 ${jsonLd(article)}
   </script>

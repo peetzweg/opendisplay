@@ -19,7 +19,7 @@ html {
   accent-color: var(--label);
   scroll-behavior: smooth;
   /* Anchors land below the sticky bar. */
-  scroll-padding-top: calc(var(--bar-h) + var(--safe-top) + 16px);
+  scroll-padding-top: calc(var(--bar-h) + var(--safe-top) + var(--nudge-h) + 24px);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -29,7 +29,7 @@ html {
 }
 
 body {
-  font: 17px/1.55 var(--sans);
+  font: 16px/1.55 var(--sans);
   background: var(--bg);
   color: var(--label);
   -webkit-font-smoothing: antialiased;
@@ -48,7 +48,7 @@ body {
 
 /* Controls are never text: a long press on a button opens it, it doesn't
    select its label or offer to save its picture. */
-:where(button, summary, .button, .nav-link, .nav-support, .wordmark, .support-nudge, .store-badge, .tweet-more button) {
+:where(button, summary, .button, .nav-link, .wordmark, .support-nudge, .store-badge, .tweet-more button) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -146,13 +146,13 @@ code {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 52px;
-  padding: 0 26px;
+  min-height: 46px;
+  padding: 0 22px;
   border: 0;
   border-radius: 999px;
   background: var(--fill-2);
   color: var(--label);
-  font: 700 17px/1 var(--sans);
+  font: 600 16px/1 var(--sans);
   letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
@@ -170,15 +170,15 @@ code {
 }
 
 .button.big {
-  min-height: 60px;
-  padding: 0 32px;
-  font-size: 19px;
+  min-height: 52px;
+  padding: 0 26px;
+  font-size: 17px;
 }
 
 .button.small {
-  min-height: 38px;
-  padding: 0 16px;
-  font-size: 15px;
+  min-height: 34px;
+  padding: 0 14px;
+  font-size: 14px;
 }
 
 .button .arrow {
@@ -243,7 +243,7 @@ code {
 /* ---------- Footer (landing page and docs) ---------- */
 
 footer.foot {
-  margin-top: clamp(112px, 14vw, 180px);
+  margin-top: clamp(80px, 10vw, 120px);
   padding: 36px 0 calc(48px + var(--safe-bottom));
   box-shadow: 0 -0.5px 0 var(--separator);
   color: var(--label-2);
@@ -297,13 +297,13 @@ footer.foot {
   gap: 10px;
   flex: none;
   color: var(--label);
-  font: 800 20px/1 var(--display);
-  letter-spacing: -0.035em;
+  font: 700 18px/1 var(--display);
+  letter-spacing: -0.03em;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .wordmark img {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
 }
