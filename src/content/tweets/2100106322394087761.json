@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 15,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-16T06:15:40.000Z",
+  "display_text_range": [
+    0,
+    278
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/UtxLlAfq8y",
+        "expanded_url": "https://x.com/rammcodes/status/2100106322394087761/photo/1",
+        "indices": [
+          277,
+          300
+        ],
+        "url": "https://t.co/UtxLlAfq8y"
+      }
+    ]
+  },
+  "id_str": "2100106322394087761",
+  "text": "I finally found a use case for an iPhone. 💀\n\nSo if you're disappointed after buying one, instead of throwing it in the trash can 🗑, you can turn it into an external display for your Mac using this free and open-source project called OpenDisplay. \n\nIt lets you use your iPhone, https://t.co/UtxLlAfq8y",
+  "user": {
+    "id_str": "801818450914111488",
+    "name": "Ram Maheshwari",
+    "screen_name": "rammcodes",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1670741259030495232/mYClo23G_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2100106322394087761"
+    ],
+    "editable_until_msecs": "1789542940000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/UtxLlAfq8y",
+      "expanded_url": "https://x.com/rammcodes/status/2100106322394087761/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        277,
+        300
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSUTkRkbwAAcCYt.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 605,
+            "w": 1080,
+            "x": 0,
+            "y": 406
+          },
+          {
+            "h": 1080,
+            "w": 1080,
+            "x": 0,
+            "y": 168
+          },
+          {
+            "h": 1231,
+            "w": 1080,
+            "x": 0,
+            "y": 93
+          },
+          {
+            "h": 1350,
+            "w": 675,
+            "x": 203,
+            "y": 0
+          },
+          {
+            "h": 1350,
+            "w": 1080,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1350,
+        "width": 1080
+      },
+      "sizes": {
+        "large": {
+          "h": 1350,
+          "resize": "fit",
+          "w": 1080
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 960
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 544
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/UtxLlAfq8y"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 605,
+          "w": 1080,
+          "x": 0,
+          "y": 406
+        },
+        {
+          "h": 1080,
+          "w": 1080,
+          "x": 0,
+          "y": 168
+        },
+        {
+          "h": 1231,
+          "w": 1080,
+          "x": 0,
+          "y": 93
+        },
+        {
+          "h": 1350,
+          "w": 675,
+          "x": 203,
+          "y": 0
+        },
+        {
+          "h": 1350,
+          "w": 1080,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/rammcodes/status/2100106322394087761/photo/1",
+      "url": "https://pbs.twimg.com/media/HSUTkRkbwAAcCYt.jpg",
+      "width": 1080,
+      "height": 1350
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTAwMTA2MzIyMzAxODI5MTIy"
+  }
+}

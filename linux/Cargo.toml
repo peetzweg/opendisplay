@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.30.1"
+version = "1.30.3"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/peetzweg/opendisplay"
@@ -54,7 +54,8 @@ openh264 = { version = "0.9", features = ["source"] }
 x11rb = { version = "0.13", features = ["randr", "shm", "damage", "xfixes", "xtest"] }
 libc = "0.2"
 # Encoder + swscale only; ffmpeg-next needs `format` to compile, never used.
-ffmpeg-next = { version = "9", default-features = false, features = ["codec", "format", "software-scaling"] }
+# 9.1 handles FFmpeg 9.1's new enums and requires the corrected CUDA bindings.
+ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-scaling"] }
 
 # OpenH264 is C++ compiled by `cc` at the profile's opt-level; at -O0 it is
 # ~10x slower than release, which makes debug-build sender tests misleading.

@@ -1,0 +1,34 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2,
+  "lang": "ja",
+  "created_at": "2026-07-08T13:18:40.000Z",
+  "display_text_range": [
+    0,
+    132
+  ],
+  "entities": {},
+  "id_str": "2074845625867461046",
+  "text": "OpenDisplay試してみたんですけれど、iPhoneでも動画を流しておくディスプレイみたいな使い方なら使えそうですね＾＾\n\nもちろんそういう使い方はiPhoneだけでもできますけれど、Mac側でヘッドフォンをしたままMacで音も聞けるというのはメリットかも。",
+  "user": {
+    "id_str": "18164064",
+    "name": "さくら",
+    "screen_name": "sakuranoel",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1370399636200955904/ZZBmnhjn_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074845625867461046"
+    ],
+    "editable_until_msecs": "1783520320000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

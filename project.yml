@@ -159,8 +159,16 @@ targets:
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
       - Mac/AndroidUSBFunction.swift
+      - Mac/USBAccessory.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/VideoEncoder.swift
+      - Mac/MacSender.swift
+      - Mac/VirtualDisplay.swift
+      - Mac/InputInjector.swift
+      - Mac/Usbmux.swift
+      - Mac/TestPatternWindow.swift
+      - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift

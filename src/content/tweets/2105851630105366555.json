@@ -1,0 +1,355 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 1,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-02T02:45:28.000Z",
+  "display_text_range": [
+    0,
+    185
+  ],
+  "entities": {
+    "urls": [
+      {
+        "display_url": "htn.to/LFHpHYLwuE",
+        "expanded_url": "https://htn.to/LFHpHYLwuE",
+        "indices": [
+          162,
+          185
+        ],
+        "url": "https://t.co/q9K98qnm7y"
+      }
+    ]
+  },
+  "id_str": "2105851630105366555",
+  "text": "“OpenDisplayはApple IDの制約がないため、家族のiPadを借りて使ったり、使わなくなったiPhoneをサブディスプレイ専用機として活用したりと、手持ちのデバイスを柔軟に活用できます。” / “【Mac Info】 使わなくなったiPhoneがMacの3台目モニターに！無料の「OpenDisplay」…” https://t.co/q9K98qnm7y",
+  "user": {
+    "id_str": "2067291",
+    "name": "˗ˋˏ コグレマサト|ネタフル ˎˊ˗",
+    "screen_name": "kogure",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1934177425371607041/ovzXPb2v_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2105851630105366555"
+    ],
+    "editable_until_msecs": "1790912728000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/q9K98qnm7y",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=400x400",
+          "width": 400
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "　Macの画面をiPadやiPhoneに広げて使いたい。そんな願いを無料でかなえてくれるのが、オープンソースアプリ「OpenDisplay」です。Apple標準の「Sidecar」と異なり、Apple IDの紐付けが不要で、iPhoneもサブディスプレイとして利用できます。2026年6月の公開以来、注目を集めているこのアプリの特徴から導入方法、実際の使い勝手までを紹介します。",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "pc.watch.impress.co.jp",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "height": 303,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=600x600",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "site": {
+        "scribe_key": "publisher_id",
+        "type": "USER",
+        "user_value": {
+          "id_str": "33802188",
+          "path": []
+        }
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "height": 73,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=144x144",
+          "width": 144
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "pc.watch.impress.co.jp",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 37.85,
+              "rgb": {
+                "blue": 32,
+                "green": 34,
+                "red": 34
+              }
+            },
+            {
+              "percentage": 26.98,
+              "rgb": {
+                "blue": 83,
+                "green": 106,
+                "red": 132
+              }
+            },
+            {
+              "percentage": 17.45,
+              "rgb": {
+                "blue": 231,
+                "green": 228,
+                "red": 224
+              }
+            },
+            {
+              "percentage": 6.24,
+              "rgb": {
+                "blue": 98,
+                "green": 93,
+                "red": 94
+              }
+            },
+            {
+              "percentage": 2.6,
+              "rgb": {
+                "blue": 90,
+                "green": 66,
+                "red": 30
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "【Mac Info】 使わなくなったiPhoneがMacの3台目モニターに！無料の「OpenDisplay」を試した",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 37.85,
+              "rgb": {
+                "blue": 32,
+                "green": 34,
+                "red": 34
+              }
+            },
+            {
+              "percentage": 26.98,
+              "rgb": {
+                "blue": 83,
+                "green": 106,
+                "red": 132
+              }
+            },
+            {
+              "percentage": 17.45,
+              "rgb": {
+                "blue": 231,
+                "green": 228,
+                "red": 224
+              }
+            },
+            {
+              "percentage": 6.24,
+              "rgb": {
+                "blue": 98,
+                "green": 93,
+                "red": 94
+              }
+            },
+            {
+              "percentage": 2.6,
+              "rgb": {
+                "blue": 90,
+                "green": 66,
+                "red": 30
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 37.85,
+              "rgb": {
+                "blue": 32,
+                "green": 34,
+                "red": 34
+              }
+            },
+            {
+              "percentage": 26.98,
+              "rgb": {
+                "blue": 83,
+                "green": 106,
+                "red": 132
+              }
+            },
+            {
+              "percentage": 17.45,
+              "rgb": {
+                "blue": 231,
+                "green": 228,
+                "red": 224
+              }
+            },
+            {
+              "percentage": 6.24,
+              "rgb": {
+                "blue": 98,
+                "green": 93,
+                "red": 94
+              }
+            },
+            {
+              "percentage": 2.6,
+              "rgb": {
+                "blue": 90,
+                "green": 66,
+                "red": 30
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/q9K98qnm7y",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "height": 606,
+          "url": "https://pbs.twimg.com/card_img/2126586414963802113/AU1XvXL-?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

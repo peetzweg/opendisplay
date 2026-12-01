@@ -18,7 +18,7 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background: var(--bg); color: var(--fg); line-height: 1.55;
   font-size: 16px; -webkit-font-smoothing: antialiased;
-  /* The showcase strip is 100vw wide; on browsers with classic scrollbars
+  /* The wall of love is 100vw wide; on browsers with classic scrollbars
      that overshoots by the scrollbar width — clip it instead of scrolling. */
   overflow-x: clip;
 }
@@ -162,8 +162,9 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
+.google-play-button { transition: transform 140ms ease; }
 @media (prefers-reduced-motion: reduce) {
-  .download-option .btn, .app-store-button { transition: none; }
+  .download-option .btn, .app-store-button, .google-play-button { transition: none; }
 }
 .btn.primary { background: var(--fg); color: var(--bg); }
 .btn.primary:hover { background: #000; }
@@ -187,6 +188,15 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
 .app-store-button { display: block; width: 132px; height: var(--download-control-height);
   margin-inline: auto; border-radius: var(--download-control-radius); overflow: hidden; line-height: 0; }
 .app-store-button img { display: block; width: auto; height: 100%; }
+/* Google's supplied PNG includes clear space. Preserve it while matching the
+   visible badge to the App Store badge's height. */
+.google-play-button { display: block; width: fit-content;
+  height: calc(var(--download-control-height) * 250 / 166);
+  margin: calc(var(--download-control-height) * -42 / 166) auto; line-height: 0; }
+.google-play-button img { display: block; width: auto; height: 100%; }
+.google-play-button:hover { transform: translateY(-1px); }
+.google-play-button:active { transform: translateY(1px) scale(0.98); transition-duration: 70ms; }
+.google-play-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .beta-tag { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em;
   text-transform: uppercase; color: var(--muted); border: 1px solid var(--line, currentColor);
   border-radius: 999px; padding: 2px 8px; vertical-align: middle; }
@@ -199,69 +209,82 @@ h2 { font-size: clamp(1.5rem, 3vw, 2rem); line-height: 1.1; letter-spacing: -0.0
   .app-store-qr { display: none; }
 }
 
-/* Demo video: responsive 16:9 embed matching the bordered, squared aesthetic. */
-.video-embed { position: relative; aspect-ratio: 16 / 9;
-  border: 1px solid var(--line-strong); background: #000; overflow: hidden; }
-.video-embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+/* ---- wall of love: tweets as a drifting masonry wall ---- */
+/* Tweets are saved by `pnpm tweets:pull` and drawn by react-tweet the way X
+   shows them (see TweetWall.tsx). Folded, the wall is a full-width window one
+   screen tall; its edges blur progressively where backdrop-filter works and
+   fade to the background everywhere. The site is light-only, so the wall pins
+   react-tweet's light theme (data-theme="light") on dark-mode systems. */
+.tweet-wall { position: relative; margin-top: 40px; width: 100vw; margin-left: calc(50% - 50vw);
+  --bleed-pad: 28px; scroll-margin-top: 140px; /* clear the sticky nav and banner */
+  --wall-height: max(480px, calc(100svh - 60px)); }
+.tweet-columns { display: flex; gap: 20px; align-items: flex-start; padding-inline: var(--bleed-pad);
+  height: var(--wall-height); overflow: hidden;
+  interpolate-size: allow-keywords; transition: height 0.6s cubic-bezier(0.2, 0, 0, 1); }
+.tweet-wall.is-open .tweet-columns { height: auto; }
+/* The prerendered page has three columns until the script counts what fits;
+   on a phone the first fills the width and the others are clipped. */
+.tweet-column { flex: 1; min-width: min(270px, 100%); }
+.tweet-track { will-change: transform; }
+.tweet-wall.is-open .tweet-track { will-change: auto; }
+/* Each copy ends in one gap, so two copies loop seamlessly. */
+.tweet-copy { display: flex; flex-direction: column; gap: 20px; padding-bottom: 20px; }
+/* No Follow link: the wall is about what people said, not who to follow. */
+.tweet-wall div:has(> a[href*="/intent/follow"]) { display: none; }
+.tweet-video { position: relative; margin-top: 0.75rem; overflow: hidden; background: #000;
+  border: var(--tweet-border); border-radius: 12px; }
+.tweet-video img, .tweet-video iframe { position: absolute; inset: 0; width: 100%; height: 100%;
+  border: 0; object-fit: cover; }
+.tweet-video button { position: absolute; inset: 0; display: grid; place-items: center;
+  border: 0; background: transparent; cursor: pointer; }
+.tweet-video button svg { width: 64px; height: 64px; padding: 14px 12px 14px 16px; border-radius: 50%;
+  border: 4px solid #fff; background: var(--tweet-color-blue-primary); fill: #fff;
+  transition: background-color 0.2s; }
+.tweet-video button:hover svg { background: var(--tweet-color-blue-primary-hover); }
+.tweet-wall .react-tweet-theme { --tweet-container-margin: 0; --tweet-font-family: inherit;
+  --tweet-body-font-size: 0.95rem; --tweet-body-line-height: 1.45; min-width: 0; max-width: none; }
 
-/* ---- demo showcase: horizontally snapping strip of demo media ---- */
-/* Items keep fixed widths and the strip scrolls, so future videos and tweets
-   slot in without squeezing the existing ones. The next card peeks in from
-   the right as the scroll affordance. The strip itself breaks out of .wrap
-   to span the full viewport; matching inline padding keeps the first card
-   (and the nav arrows) aligned with the contained headings above. */
-.showcase { margin-top: 28px; width: 100vw; margin-left: calc(50% - 50vw);
-  --bleed-pad: max(28px, calc(50vw - var(--maxw) / 2 + 28px)); }
-.showcase-track { display: flex; gap: 20px; align-items: flex-start;
-  overflow-x: auto; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch;
-  scrollbar-width: none; padding-inline: var(--bleed-pad);
-  scroll-padding-inline: var(--bleed-pad); }
-.showcase-track::-webkit-scrollbar { display: none; }
-.showcase-item { flex: 0 0 auto; scroll-snap-align: start; }
-.showcase-item.is-video { width: min(84vw, 640px); }
-.showcase-item.is-coverage { width: min(84vw, 350px); }
-/* External links use their publication's own Open Graph title, description,
-   and image when available. This is intentionally a generic preview rather
-   than a fragile recreation of an article or X post. */
-a.showcase-item.is-coverage { display: flex; min-height: 312px; flex-direction: column;
-  border: 1px solid var(--line); text-decoration: none; color: var(--fg); background: var(--bg); }
-a.showcase-item.is-coverage:hover { border-color: var(--line-strong); }
-.coverage-image, .coverage-placeholder { display: block; width: 100%; height: 150px; object-fit: cover;
-  border-bottom: 1px solid var(--line); }
-.coverage-placeholder { background: linear-gradient(135deg, #eef7ff, #d7edff 48%, #f8fbfd); }
-.coverage-body { display: flex; flex: 1; flex-direction: column; padding: 18px 20px; }
-.coverage-site { display: flex; align-items: center; gap: 6px; color: var(--faint); font-family: var(--mono);
-  font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.coverage-external { width: 13px; height: 13px; fill: currentColor; }
-.coverage-body h3 { font-size: 1rem; line-height: 1.28; letter-spacing: -0.01em; margin-top: 10px; }
-.coverage-body p { color: var(--muted); font-size: 0.86rem; line-height: 1.45; margin-top: 8px; }
-.coverage-cta { color: var(--muted); font-family: var(--mono); font-size: 0.72rem;
-  letter-spacing: 0.04em; margin-top: auto; padding-top: 16px; }
-a.showcase-item.is-coverage:hover .coverage-cta { color: var(--fg); }
-/* X posts use the public oEmbed copy at curation time. Keeping the original
-   language (and a contained excerpt) makes each recommendation recognisable
-   without pulling X's widget or trying to recreate its full interface. */
-a.showcase-item.is-post { min-height: 0; padding: 18px 20px 0; }
-.post-head { display: flex; align-items: center; gap: 10px; }
-.post-monogram { display: grid; flex: none; place-items: center; width: 38px; height: 38px;
-  border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.95rem; font-weight: 700; }
-.post-head > div { display: flex; min-width: 0; flex-direction: column; line-height: 1.25; }
-.post-head strong { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.post-head span:not(.post-monogram):not(.post-x) { color: var(--muted); font-size: 0.8rem; }
-.post-x { margin-left: auto; color: var(--faint); font-size: 1.1rem; }
-.post-quote { display: -webkit-box; margin-top: 16px; overflow: hidden; color: var(--fg);
-  font-size: 0.93rem; line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 6; }
-.post-date { margin-top: 12px; color: var(--faint); font-family: var(--mono); font-size: 0.7rem;
-  letter-spacing: 0.04em; }
-a.showcase-item.is-post .coverage-body { min-height: 52px; padding: 0; }
-.showcase-nav { display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end;
-  padding-inline: var(--bleed-pad); }
-.showcase-nav button { font-family: var(--mono); font-size: 1rem; line-height: 1;
-  width: 40px; height: 40px; display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; color: var(--fg); border: 1px solid var(--line-strong);
-  cursor: pointer; }
-.showcase-nav button:hover:not(:disabled) { background: var(--fg); color: var(--bg); }
-.showcase-nav button:disabled { color: var(--faint); border-color: var(--line); cursor: default; }
+.tweet-edge { position: absolute; left: 0; right: 0; height: 160px; z-index: 2; pointer-events: none; }
+.tweet-edge.is-top { top: 0; --to: to top; }
+.tweet-edge.is-bottom { bottom: 0; --to: to bottom; }
+.tweet-edge::after { content: ""; position: absolute; inset: 0;
+  background: linear-gradient(var(--to), transparent 30%, var(--bg)); }
+/* Progressive blur: stacked layers, each blurring more and masked to a later
+   band of the edge. */
+.tweet-edge i { position: absolute; inset: 0; }
+.tweet-edge i:nth-child(1) { backdrop-filter: blur(0.5px); -webkit-backdrop-filter: blur(0.5px);
+  mask-image: linear-gradient(var(--to), transparent 0%, #000 15%, #000 30%, transparent 45%); }
+.tweet-edge i:nth-child(2) { backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(var(--to), transparent 15%, #000 30%, #000 45%, transparent 60%); }
+.tweet-edge i:nth-child(3) { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  mask-image: linear-gradient(var(--to), transparent 30%, #000 45%, #000 60%, transparent 75%); }
+.tweet-edge i:nth-child(4) { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(var(--to), transparent 45%, #000 60%, #000 75%, transparent 90%); }
+.tweet-edge i:nth-child(5) { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(var(--to), transparent 60%, #000 75%, #000 90%); }
+.tweet-edge i:nth-child(6) { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  mask-image: linear-gradient(var(--to), transparent 75%, #000 90%); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tweet-edge i { display: none; }
+  .tweet-edge::after { background: linear-gradient(var(--to), transparent, var(--bg) 85%); }
+}
+
+.tweet-more { display: flex; justify-content: center; margin-top: 16px; }
+/* Open, the wall is many screens tall: keep "Show fewer" in reach. */
+.tweet-wall.is-open .tweet-more { position: sticky; bottom: 24px; z-index: 3; pointer-events: none; }
+.tweet-wall:not(.is-open) .tweet-more { position: absolute; left: 0; right: 0; bottom: 28px;
+  z-index: 3; margin: 0; pointer-events: none; }
+.tweet-more button { pointer-events: auto; font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.04em;
+  height: 40px; padding: 0 18px; background: var(--bg); color: var(--fg);
+  border: 1px solid var(--line-strong); cursor: pointer; }
+.tweet-more button:hover { background: var(--fg); color: var(--bg); }
+@media (max-width: 680px) {
+  /* Thinner edges on phones: the posts need the room. */
+  .tweet-wall { --bleed-pad: 20px; }
+  .tweet-column { min-width: 100%; }
+  .tweet-edge { height: 64px; }
+  .tweet-wall:not(.is-open) .tweet-more { bottom: 12px; }
+}
 
 .btn.disabled { opacity: 0.5; cursor: not-allowed; border-style: dashed; }
 
@@ -389,7 +412,6 @@ footer .fine { color: var(--faint); font-size: 0.84rem; }
 /* ---- mobile: tighter gutters + less vertical air ---- */
 @media (max-width: 560px) {
   .wrap { padding: 0 20px; }
-  .showcase { --bleed-pad: 20px; }   /* match the tighter .wrap gutter */
   .sec { padding-top: 56px; padding-bottom: 56px; }
   .hero { padding-top: 56px; padding-bottom: 60px; }
   .hero h1 .l1 { white-space: normal; }   /* let the long words wrap on small screens */
