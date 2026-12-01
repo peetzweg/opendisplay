@@ -59,13 +59,18 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   check('the Linux sender and receiver say "(beta)" in the reach', entries.filter((e) => e.name === "Linux").every((e) => /\(beta\)/.test(e.req)))
 }
 {
-  // "How it works", drawn, in two variants: three steps (default) and merged.
+  // "How it works", drawn: three stages, each saying where it runs.
   const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
-  check("both drawn variants of \"How it works\" are on the page: three steps and merged", how.includes('<div class="how-steps">') && how.includes('<div class="how-merged">') && (how.match(/class="hw-stage hw-stage-/g) ?? []).length === 3 && how.includes('class="hw-stage hw-merged"'))
-  check("?how=merged|steps is read before the first paint", /<script>var how = new URLSearchParams\(location\.search\)\.get\("how"\); if \(how === "merged" \|\| how === "steps"\) document\.documentElement\.setAttribute\("data-how", how\)<\/script>/.test(index))
-  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect All", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPad (1640×2360)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically."])
-    check(`the drawings use the apps' own words: "${text.replace("<", "")}"`, how.includes(text))
-  check("the drawings nod to every receiver platform, Linux marked beta", how.includes("iPhone · iPad · Android · Mac · Linux (beta)"))
+  check("the three drawn steps are on the page, and nothing else of a second variant", (how.match(/class="hw-stage hw-stage-/g) ?? []).length === 3 && !/how-merged|hw-merged|data-how/.test(index))
+  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPad (1640×2360)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically.", ">Idle<", "1 device connected"])
+    check(`the drawings use the apps' own words: "${text.replace(/[<>]/g, "")}"`, how.includes(text))
+  // What runs where: a chip with a glyph on each stage, and the step labels.
+  const chips = [...how.matchAll(/<span class="hw-chip">([\s\S]*?)<\/span><span class="hw-art">/g)].map((m) => ({ glyphs: (m[1].match(/class="hw-glyph"/g) ?? []).length, text: m[1].replace(/<[^>]+>/g, "") }))
+  check("each stage says where it runs, with a glyph: Mac · Linux (beta) / iPad · iPhone · Android · Mac · Linux (beta) / Mac → iPad",
+    chips.length === 3 && chips[0].text === "Mac · Linux (beta)" && chips[0].glyphs === 1 && chips[1].text === "iPad · iPhone · Android · Mac · Linux (beta)" && chips[1].glyphs === 1 && chips[2].text === "MaciPad" && chips[2].glyphs === 2,
+    chips.map((c) => `${c.text} (${c.glyphs})`).join(" | "))
+  check("the sender is a window (traffic lights), the receiver a device canvas, and step 3 shows both with the link", (how.match(/class="hw-window/g) ?? []).length === 2 && (how.match(/class="hw-device/g) ?? []).length === 2 && how.includes('class="hw-link-label">USB or WiFi<'))
+  check("the step labels say where: on your computer, on the extra display, between the two", how.includes("01 · On your computer") && how.includes("02 · On the extra display") && how.includes("03 · Between the two"))
 }
 check("the hero's sub-line names Android and the Linux sender and receiver (beta)", /Android phones and tablets are available on Google Play, over WiFi\. A Linux sender\s+and receiver are in beta\./.test(hero))
 {
@@ -207,8 +212,16 @@ check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.tes
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
 check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
-check("the drawn stages have fixed heights (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-merged\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-slot\s*\{[^}]*height:\s*\d+px/.test(css))
-check("only the chosen variant shows: steps by default, merged with ?how=merged", /\.how-merged\s*\{\s*display:\s*none/.test(css) && /html\[data-how=(")?merged(")?\]\s*\.how-merged\s*\{\s*display:\s*block/.test(css) && /html\[data-how=(")?merged(")?\]\s*\.how-steps\s*\{\s*display:\s*none/.test(css))
+check("the drawn stages have fixed heights (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-row\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-device\s*\{[^}]*height:\s*\d+px/.test(css))
+{
+  // The apps' "connected" green (SwiftUI .green = systemGreen; Android
+  // rgb(52, 199, 89)): light and dark values, and only on status dots.
+  const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--status-green\)[^{}]*\}/g)].map((m) => m[1].trim())
+  check("the connected green is the apps' systemGreen: #34c759 light, #30d158 dark", /--status-green:\s*#34c759/i.test(css) && /--status-green:\s*#30d158/i.test(css))
+  check("…and it's only on the drawn status dots", uses.length > 0 && uses.every((sel) => /^\.hw-dot$/.test(sel)), uses.join(" | "))
+  const colours = [...css.matchAll(/#34c759|#30d158/gi)].length
+  check("…and nowhere else as a literal", colours === 2, `${colours}`)
+}
 check("the Ko-fi nudge is sticky under the bar", /\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
 check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
@@ -319,24 +332,21 @@ if (process.argv.includes("--no-browser")) {
       await ctx.close()
     }
   }
-  // Both variants of "How it works": shown alone, no layout shift, playing
-  // once with motion, and a finished, still frame with reduced motion.
+  // "How it works": plays with motion, a finished still frame without, no
+  // layout shift, at 390 and 1440.
   const howState = () => {
-    const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== "none"
     const how = document.querySelector("#how")
+    const dot = document.querySelector(".hw-stage-connect .hw-row .hw-dot")
     return {
-      steps: shown(".how-steps"),
-      merged: shown(".how-merged"),
-      phases: [...document.querySelectorAll(".how-steps .hw-stage")].map((el) => el.dataset.phase).join(","),
-      stage: document.querySelector(".hw-merged").dataset.stage,
-      done: document.querySelector(".hw-merged").hasAttribute("data-done"),
+      phases: [...document.querySelectorAll(".hw-stage")].map((el) => el.dataset.phase).join(","),
+      dot: getComputedStyle(dot).backgroundColor,
       moving: document.getAnimations().filter((a) => a.playState === "running" && how.contains(a.effect?.target)).length,
     }
   }
-  for (const variant of ["steps", "merged"]) {
-    for (const width of [390, 1440]) {
-      for (const reducedMotion of ["no-preference", "reduce"]) {
-        const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion, isMobile: width < 600, hasTouch: width < 600 })
+  for (const width of [390, 1440]) {
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      for (const scheme of reducedMotion === "reduce" ? ["light", "dark"] : ["light"]) {
+        const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion, colorScheme: scheme, isMobile: width < 600, hasTouch: width < 600 })
         await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
         const page = await ctx.newPage()
         const errors = []
@@ -347,29 +357,27 @@ if (process.argv.includes("--no-browser")) {
             for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value
           }).observe({ type: "layout-shift", buffered: true })
         })
-        await page.goto(`${url}?how=${variant}`, { waitUntil: "load" })
+        await page.goto(url, { waitUntil: "load" })
         await page.waitForTimeout(600)
-        await page.evaluate((v) => {
-          const el = document.querySelector(v === "merged" ? ".hw-merged" : ".how-steps .hw-stage")
-          scrollTo({ top: el.getBoundingClientRect().top + scrollY - 160, behavior: "instant" })
-        }, variant)
-        const tag = `?how=${variant} ${width}px${reducedMotion === "reduce" ? " reduced motion" : ""}`
+        await page.evaluate(() => {
+          const el = document.querySelector(".hw-stage-connect")
+          scrollTo({ top: el.getBoundingClientRect().top + scrollY - 200, behavior: "instant" })
+        })
+        const tag = `"How it works" ${width}px ${scheme}${reducedMotion === "reduce" ? " reduced motion" : ""}`
+        const green = scheme === "dark" ? "rgb(48, 209, 88)" : "rgb(52, 199, 89)"
         if (reducedMotion === "reduce") {
           await page.waitForTimeout(800)
           const a = await page.evaluate(howState)
           await page.waitForTimeout(1500)
           const b = await page.evaluate(howState)
-          const finished = variant === "merged" ? a.stage === "3" && a.done : a.phases === "done,done,done"
-          check(`${tag}: a finished frame that holds still`, finished && JSON.stringify(a) === JSON.stringify(b) && a.moving === 0, JSON.stringify(b))
+          check(`${tag}: a finished frame that holds still`, a.phases === "done,done,done" && JSON.stringify(a) === JSON.stringify(b) && a.moving === 0, JSON.stringify(b))
+          check(`${tag}: the connected dot is the apps' green (${green})`, b.dot === green, b.dot)
         } else {
-          await page.waitForTimeout(variant === "merged" ? 900 : 300)
+          await page.waitForTimeout(250)
           const playing = await page.evaluate(howState)
-          await page.waitForTimeout(variant === "merged" ? 6800 : 2000)
+          await page.waitForTimeout(3500)
           const after = await page.evaluate(howState)
-          check(`${tag}: only this variant shows`, variant === "merged" ? playing.merged && !playing.steps : playing.steps && !playing.merged)
-          if (variant === "merged") check(`${tag}: plays the steps in order, once, and finishes`, playing.stage !== "3" && !playing.done && after.stage === "3" && after.done && after.moving === 0, `${playing.stage} → ${after.stage}`)
-          else check(`${tag}: each step plays when it's in view`, after.phases.split(",")[0] === "play", after.phases)
-          // Scroll the rest of the page too, then read the shift.
+          check(`${tag}: step 3 plays when it's in view, goes green, and comes to rest`, playing.phases.split(",")[2] === "play" && after.dot === green && after.moving === 0, `${playing.phases} → ${after.dot}`)
           await page.evaluate(async () => {
             for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.7) {
               scrollTo({ top: y, behavior: "instant" })
@@ -379,6 +387,14 @@ if (process.argv.includes("--no-browser")) {
           await page.waitForTimeout(300)
           const r = await page.evaluate(() => ({ cls: window.__cls, overflow: document.documentElement.scrollWidth - innerWidth }))
           check(`${tag}: no layout shift (CLS ${r.cls.toFixed(3)}) and nothing sticks out`, r.cls < 0.02 && r.overflow <= 0, `${r.overflow}px`)
+          // Nothing in a stage spills over its edge or under its chip.
+          const fit = await page.evaluate(() => [...document.querySelectorAll(".hw-stage")].map((st) => {
+            const box = st.getBoundingClientRect()
+            const chip = st.querySelector(".hw-chip").getBoundingClientRect()
+            const art = st.querySelector(".hw-art > *").getBoundingClientRect()
+            return chip.right <= box.right - 8 && art.top >= chip.bottom && art.bottom <= box.bottom && art.left >= box.left && art.right <= box.right
+          }))
+          check(`${tag}: every drawing fits its stage, below its chip`, fit.every(Boolean), fit.join(","))
         }
         check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
         await ctx.close()
