@@ -4,6 +4,9 @@ import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
+import DrawnDisplays from "./components/DrawnDisplays"
+import { ConnectArt, ReceiverArt, SenderArt } from "./components/StepArt"
+import { usePageMotion } from "./lib/usePageMotion"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 // The released Android receiver is on Google Play; beta enrollment stays optional.
@@ -18,6 +21,9 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
 const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
+const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
+const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
 
 const HERO_WORDS = [
   "partner's iPad",
@@ -32,36 +38,66 @@ const HERO_WORDS = [
   "iPad",
 ]
 
-function AppStoreButton() {
+function GitHubLogo() {
   return (
-    <a className="app-store-button" href={APP_STORE_URL} aria-label="Download on the App Store">
-      <img src="app-store-badge.svg" alt="" width="120" height="40" />
-    </a>
+    <svg className="gh-logo" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        fillRule="evenodd"
+        d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+      />
+    </svg>
+  )
+}
+
+/** A Homebrew line with a copy button. The line itself stays selectable. */
+function Brew({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false)
+  const copy = () => {
+    navigator.clipboard?.writeText(command).then(
+      () => {
+        setCopied(true)
+        setTimeout(() => setCopied(false), 1600)
+      },
+      () => {}
+    )
+  }
+  return (
+    <p className="brew">
+      <code>{command}</code>
+      <button type="button" className="copy" onClick={copy} data-copied={copied ? "" : undefined} aria-label={`Copy ${command}`}>
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </p>
   )
 }
 
 export default function App() {
   const [macVer, setMacVer] = useState<string | null>(null)
   const [starCount, setStarCount] = useState<string | null>(null)
-  // Show the brand icon in the navbar only once the big hero logo has
-  // scrolled up behind the sticky nav — it "hands off" from hero to navbar.
+  // Show the brand icon in the bar only once the big hero icon has scrolled
+  // up behind it: it "hands off" from the hero to the bar.
   const heroLogoRef = useRef<HTMLImageElement>(null)
   const [showNavLogo, setShowNavLogo] = useState(false)
+  // The rotating word holds still for anyone who asked for less motion.
+  const [rotate, setRotate] = useState(true)
+
+  usePageMotion()
 
   useEffect(() => {
+    setRotate(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
     const el = heroLogoRef.current
     if (!el || typeof IntersectionObserver === "undefined") return
     const io = new IntersectionObserver(
       ([entry]) => setShowNavLogo(!entry.isIntersecting),
-      // 60px = navbar height, so the handoff fires as the logo slips under it.
-      { rootMargin: "-60px 0px 0px 0px", threshold: 0 }
+      // 64px = the bar's height, so the handoff fires as the icon slips under it.
+      { rootMargin: "-64px 0px 0px 0px", threshold: 0 }
     )
     io.observe(el)
     return () => io.disconnect()
   }, [])
 
   // Progressive enhancement: current release version + live star count.
-  // Fails silent (offline / rate-limited) — the page works without it.
+  // Fails silent (offline / rate-limited): the page works without it.
   useEffect(() => {
     fetch("https://api.github.com/repos/peetzweg/opendisplay/releases/latest", {
       headers: { Accept: "application/vnd.github+json" },
@@ -88,13 +124,13 @@ export default function App() {
   // the viewport so any section is directly shareable. replaceState avoids
   // both a scroll jump and flooding the back button with history entries.
   useEffect(() => {
-    const sections = Array.from(document.querySelectorAll("section"))
+    const sections = Array.from(document.querySelectorAll("main > section"))
     if (!sections.length) return
     let raf = 0
     const sync = () => {
       raf = 0
-      // Trigger line just below the 60px sticky nav.
-      const line = 72
+      // Trigger line just below the sticky bar.
+      const line = 80
       let current = ""
       for (const s of sections) {
         if (s.getBoundingClientRect().top <= line) current = s.id
@@ -119,9 +155,11 @@ export default function App() {
 
   return (
     <>
-      <nav>
-        <div className="wrap">
-          <a className="brand" href="./">
+      <a className="skip" href="#main">Skip to content</a>
+
+      <header className="bar">
+        <div className="bar-inner">
+          <a className="wordmark" href="./">
             <AnimatePresence mode="popLayout" initial={false}>
               {showNavLogo && (
                 <motion.img
@@ -129,108 +167,167 @@ export default function App() {
                   className="nav-logo"
                   src="logo.png"
                   alt=""
-                  initial={{ opacity: 0, scale: 0 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0 }}
-                  transition={{ type: "spring", damping: 16, stiffness: 340 }}
+                  width={34}
+                  height={34}
+                  initial={{ opacity: 0, scale: 0.6, rotate: -8 }}
+                  animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                  exit={{ opacity: 0, scale: 0.6, rotate: -8 }}
+                  transition={{ type: "spring", duration: 0.45, bounce: 0.3 }}
                 />
               )}
             </AnimatePresence>
-            <motion.span
-              layout
-              transition={{ type: "spring", damping: 22, stiffness: 340 }}
-            >
+            <motion.span layout transition={{ type: "spring", duration: 0.4, bounce: 0.15 }}>
               OpenDisplay
             </motion.span>
           </a>
-          <div className="links">
-            <a href="#wall-of-love">Wall of love</a>
-            <a href="#support">Support</a>
-            <a href="#features">Features</a>
-            <a href="#why">Compare</a>
-            <a href="#faq">FAQ</a>
-            <a href="docs/">Docs</a>
-            <a href="#contribute">Contribute</a>
-            <a
-              className="gh"
-              href="https://github.com/peetzweg/opendisplay"
-              title="Star OpenDisplay on GitHub"
-            >
-              <svg className="gh-logo" viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  fillRule="evenodd"
-                  d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
-                />
-              </svg>
-              {starCount && (
-                <span className="gh-stars">
-                  <span>{starCount}</span>
-                </span>
-              )}
+          <nav aria-label="Sections">
+            <a className="nav-link" href="#features">Features</a>
+            <a className="nav-link" href="#wall-of-love">Wall of love</a>
+            <a className="nav-link" href="#why">Compare</a>
+            <a className="nav-link" href="#faq">FAQ</a>
+            <a className="nav-link" href="docs/">Docs</a>
+            <a className="nav-link" href="#contribute">Contribute</a>
+            <a className="nav-link gh" href={GITHUB_URL} title="Star OpenDisplay on GitHub" aria-label="OpenDisplay on GitHub">
+              <GitHubLogo />
+              {/* Room for the count is kept from the start, so its arrival shifts nothing. */}
+              <span className="gh-stars">{starCount}</span>
             </a>
+            <a className="nav-support" href="#support" aria-label="Support OpenDisplay on Ko-fi">
+              <span className="kofi-mark">
+                <img src="kofi-mark.webp" alt="" width="25" height="20" />
+              </span>
+              <span>Support</span>
+            </a>
+            <a className="button small primary" href="#download">Download</a>
+          </nav>
+        </div>
+      </header>
+
+      <main id="main">
+        {/* 1 · The idea */}
+        <section className="hero">
+          <div className="hero-text">
+            <img
+              ref={heroLogoRef}
+              className="hero-logo"
+              src="logo.png"
+              alt="OpenDisplay"
+              width="88"
+              height="88"
+            />
+            <p className="kicker" style={{ "--i": 1 } as React.CSSProperties}>Free &amp; open source</p>
+            <h1>
+              <span className="pair">
+              <span className="line" style={{ "--i": 2 } as React.CSSProperties}>Use your</span>{" "}
+              <span className="line" style={{ "--i": 3 } as React.CSSProperties}>
+                <TextRotate
+                  as="span"
+                  texts={HERO_WORDS}
+                  auto={rotate}
+                  mainClassName="rotator-pill"
+                  splitLevelClassName="rotator-line"
+                  staggerFrom="last"
+                  staggerDuration={0.025}
+                  rotationInterval={2200}
+                  transition={{ type: "spring", damping: 30, stiffness: 400 }}
+                  initial={{ y: "100%", opacity: 0 }}
+                  animate={{ y: 0, opacity: 1 }}
+                  exit={{ y: "-120%", opacity: 0 }}
+                />
+              </span>
+              </span>
+              <span className="pair">
+                <span className="line" style={{ "--i": 4 } as React.CSSProperties}>as your Mac's</span>{" "}
+                <span className="line" style={{ "--i": 5 } as React.CSSProperties}>second monitor.</span>
+              </span>
+            </h1>
+            <p className="lede" style={{ "--i": 6 } as React.CSSProperties}>
+              A free, open-source alternative to Apple Sidecar, Duet Display and Luna Display.
+              Use your iPhone and iPad as a second — and even a third — screen for your Mac.
+              A true extended display, not a mirror: USB or WiFi, Retina-sharp, with touch and
+              scroll.
+            </p>
+            <p className="hook" style={{ "--i": 7 } as React.CSSProperties}>No subscription. No dongle. No account.</p>
+            <div className="actions" style={{ "--i": 8 } as React.CSSProperties}>
+              <a className="button big primary" href="#download">
+                Download <span className="arrow down" aria-hidden="true">↓</span>
+              </a>
+            </div>
+            <p className="small-print" style={{ "--i": 8 } as React.CSSProperties}>
+              Android phones and tablets are available on Google Play, over WiFi. A sender for
+              Linux desktops is in beta.
+            </p>
+            <p className="platforms" style={{ "--i": 9 } as React.CSSProperties}>
+              <span>macOS 14+</span>
+              <span>iPadOS 15+</span>
+              <span>iOS 15+</span>
+              <span>Android 7.0+</span>
+              <span>Receiver Mac 12+</span>
+              <span>Linux sender (beta)</span>
+              <span>Linux receiver (beta)</span>
+              <span>GPL-3.0</span>
+            </p>
           </div>
-        </div>
-      </nav>
+          <div className="hero-art">
+            <DrawnDisplays />
+          </div>
+        </section>
 
-      {/* Sticky-scope: the Ko-fi bar sticks under the nav through the hero and
-          the wall of love, then releases where this div ends — right before #support. */}
-      <div className="nudge-scope">
-      <section>
-        <div className="wrap hero">
-          <img ref={heroLogoRef} className="hero-logo" src="logo.png" alt="OpenDisplay" width="160" height="160" />
-          <p className="eyebrow">Free &amp; open source</p>
-          <h1>
-            <span className="l1">
-              Use your{" "}
-              <TextRotate
-                as="span"
-                texts={HERO_WORDS}
-                mainClassName="rotator-pill"
-                splitLevelClassName="rotator-line"
-                staggerFrom="last"
-                staggerDuration={0.025}
-                rotationInterval={2200}
-                transition={{ type: "spring", damping: 30, stiffness: 400 }}
-                initial={{ y: "100%", opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: "-120%", opacity: 0 }}
-              />
-            </span>
-            <span className="l2">as your Mac's <span className="u">second monitor</span>.</span>
-          </h1>
-          <p className="tagline">
-            A free, open-source alternative to Apple Sidecar, Duet Display and Luna Display.
-            Use your iPhone and iPad as a second — and even a third — screen for your Mac.
-            A true extended display, not a mirror: USB or WiFi, Retina-sharp, with touch and
-            scroll. No subscription. No dongle. No account. Android phones and tablets are
-            available on Google Play, over WiFi. A sender for Linux desktops is in beta.
+        {/* The calm support path: a slim link right after the hero. */}
+        <SupportNudge />
+
+        {/* 2 · How it works */}
+        <section className="how" id="how">
+          <p className="kicker" data-reveal>How it works</p>
+          <h2 data-reveal>Two apps that work together.</h2>
+          <p className="lede" data-reveal>
+            OpenDisplay is <strong>two apps that work together</strong> — the <strong>Sender</strong> on
+            your Mac (or Linux desktop) and a <strong>Receiver</strong> on the device you want to use as a
+            display. Install both to get going.
           </p>
-          <p className="meta">macOS 14+ &nbsp;·&nbsp; iPadOS 15+ &nbsp;·&nbsp; iOS 15+ &nbsp;·&nbsp; Android 7.0+ &nbsp;·&nbsp; Receiver Mac 12+ &nbsp;·&nbsp; Linux sender (beta) &nbsp;·&nbsp; Linux receiver (beta) &nbsp;·&nbsp; GPL-3.0</p>
-        </div>
-      </section>
+          <ol className="steps">
+            <li className="step" data-reveal style={{ "--i": 0 } as React.CSSProperties}>
+              <div className="step-art"><SenderArt /></div>
+              <span className="step-n">1</span>
+              <h3>Sender</h3>
+              <p>Install this on the computer whose desktop you want to extend.</p>
+            </li>
+            <li className="step" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+              <div className="step-art"><ReceiverArt /></div>
+              <span className="step-n">2</span>
+              <h3>Receiver</h3>
+              <p>Install one on the device you want to use as your extra display.</p>
+            </li>
+            <li className="step" data-reveal style={{ "--i": 2 } as React.CSSProperties}>
+              <div className="step-art"><ConnectArt /></div>
+              <span className="step-n">3</span>
+              <h3>USB or WiFi</h3>
+              <p>
+                Plug in the USB cable, or pick the device under WiFi in OpenDisplay on your Mac.
+                No IP addresses to type.
+              </p>
+            </li>
+          </ol>
+        </section>
 
-      {/* Full-width Ko-fi bar between the hero pitch and the downloads. It sits
-          in flow here and pins under the nav once you scroll past it. */}
-      <SupportNudge />
+        {/* 3 · Install */}
+        <section className="download" id="download">
+          <p className="kicker" data-reveal>Download</p>
+          <h2 data-reveal>Install both to get going.</h2>
 
-      <section className="downloads-sec">
-        <div className="wrap">
-          <p className="needs-both">
-            OpenDisplay is <strong>two apps that work together</strong> — the <strong>Sender</strong> on your Mac (or Linux desktop) and a <strong>Receiver</strong> on the device you want to use as a display. Install both to get going.
-          </p>
-          <div className="download-group sender-group">
-            <h2 className="download-role">Sender</h2>
-            <p className="download-group-intro">Install this on the computer whose desktop you want to extend.</p>
-            <div className="download-options sender-download">
-              <div className="download-option">
-                <div className="platform">macOS <span className="ver">{macVer}</span></div>
+          <div className="download-group">
+            <div className="download-role" data-reveal>
+              <h3>Sender</h3>
+              <p>Install this on the computer whose desktop you want to extend.</p>
+            </div>
+            <div className="cards">
+              <div className="card" data-reveal>
+                <div className="platform">macOS{macVer && <span className="ver">{macVer}</span>}</div>
                 <p className="dl-sub">Captures a virtual display and streams it.</p>
-                <a className="btn primary" href="https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg">
-                  Download
-                </a>
-                <p className="note brew">
-                  Or with Homebrew: <code>brew install --cask opendisplay</code>
-                </p>
+                <div className="card-action">
+                  <a className="button primary" href={MAC_DMG_URL}>Download</a>
+                </div>
+                <Brew command="brew install --cask opendisplay" />
                 <p className="note">
                   Signed &amp; notarized — opens normally on macOS&nbsp;14+. Prefer to compile it yourself?{" "}
                   <a href="https://github.com/peetzweg/opendisplay#quick-start">Build from source ↗</a>
@@ -240,195 +337,155 @@ export default function App() {
                   <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
                 </p>
               </div>
-              <div className="download-option">
-                <div className="platform">Linux <span className="beta-tag">Beta</span></div>
-                <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
-                <a className="btn primary" href={LINUX_DOCS_URL}>
-                  Get started
-                </a>
+              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+                <div className="platform">Linux<span className="beta-tag">Beta</span></div>
+                <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
+                <div className="card-action">
+                  <a className="button primary" href={LINUX_DOCS_URL}>Get started</a>
+                </div>
                 <p className="note">
-                  Hyprland tested; Sway, KDE Plasma, GNOME and X11 experimental.{" "}
+                  Hyprland tested; Sway, KDE Plasma and GNOME experimental.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="download-group receiver-group">
-            <h2 className="download-role">Receiver</h2>
-            <p className="download-group-intro">Install one on the device you want to use as your extra display.</p>
-            <div className="download-options receiver-downloads">
-              <div className="download-option">
-                <div className="app-store-qr">
-                  <img
-                    src="app-store-qr.svg"
-                    alt="QR code for OpenDisplay in the App Store"
-                    width="148"
-                    height="148"
-                  />
+          <div className="download-group">
+            <div className="download-role" data-reveal>
+              <h3>Receiver</h3>
+              <p>Install one on the device you want to use as your extra display.</p>
+            </div>
+            <div className="cards">
+              <div className="card" data-reveal>
+                <div className="card-head">
+                  <div>
+                    <div className="platform">iOS<span className="amp">&amp;</span>iPadOS</div>
+                    <p className="dl-sub">The receiver app for your iPhone and iPad.</p>
+                  </div>
+                  <span className="qr">
+                    <img src="app-store-qr.svg" alt="QR code for OpenDisplay in the App Store" width="88" height="88" />
+                  </span>
                 </div>
-                <div className="platform">
-                  <span className="platform-name">iOS</span><span className="platform-separator">&amp;</span><span className="platform-name">iPadOS</span>
+                <div className="card-action">
+                  <a className="store-badge apple" href={APP_STORE_URL} aria-label="Download on the App Store">
+                    <img src="app-store-badge.svg" alt="" width="144" height="48" />
+                  </a>
                 </div>
-                <p className="dl-sub">The receiver app for your iPhone and iPad.</p>
-                <AppStoreButton />
-                <p className="sub">
+                <p className="note">
                   Want early builds? <span className="no-break"><a id="testflight" href="https://testflight.apple.com/join/3NYaY11c">Join the TestFlight beta</a></span>, or <span className="no-break"><a href="https://github.com/peetzweg/opendisplay#quick-start">compile from source ↗</a></span>.
                 </p>
               </div>
-              <div className="download-option">
-                <div className="app-store-qr">
-                  <img
-                    src="android-play-qr.svg"
-                    alt="QR code for OpenDisplay on Google Play"
-                    width="148"
-                    height="148"
-                  />
+              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+                <div className="card-head">
+                  <div>
+                    <div className="platform">Android</div>
+                    <p className="dl-sub">The receiver app for your Android phone and tablet.</p>
+                  </div>
+                  <span className="qr">
+                    <img src="android-play-qr.svg" alt="QR code for OpenDisplay on Google Play" width="88" height="88" />
+                  </span>
                 </div>
-                <div className="platform">Android</div>
-                <p className="dl-sub">The receiver app for your Android phone and tablet.</p>
-                <a className="google-play-button" href={ANDROID_STORE_URL} aria-label="Get it on Google Play">
-                  <img src="google-play-badge.png" alt="" width="646" height="250" />
-                </a>
-                <div className="receiver-copy">
-                  <p className="note">
-                    Join the <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a> with
-                    your Google Play account first, then accept the tester invitation.
-                  </p>
-                  <p className="note">
-                    Android&nbsp;7.0 or later, over WiFi. Android&nbsp;5 and 6 support via a direct
-                    download is coming.
-                  </p>
+                <div className="card-action">
+                  <a className="store-badge google" href={ANDROID_STORE_URL} aria-label="Get it on Google Play">
+                    <img src="google-play-badge.png" alt="" width="187" height="72" />
+                  </a>
                 </div>
+                <p className="note">
+                  Join the <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a> with
+                  your Google Play account first, then accept the tester invitation.
+                </p>
+                <p className="note">
+                  Android&nbsp;7.0 or later, over WiFi. Android&nbsp;5 and 6 support via a direct
+                  download is coming.
+                </p>
               </div>
-              <div className="download-option">
+              <div className="card" data-reveal>
                 <div className="platform">macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display.</p>
-                <a className="btn primary" href="https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg">
-                  Download
-                </a>
-                <div className="receiver-copy">
-                  <p className="note brew">
-                    Or with Homebrew: <code>brew install --cask opendisplay-receiver</code>
-                  </p>
-                  <p className="note">
-                    Got a spare <em>Mac</em> to use as the display? Install OpenDisplay Receiver on it instead of the iOS app — runs on macOS&nbsp;12+, so older Macs qualify.
-                  </p>
-                  <p className="note">
-                    <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
-                  </p>
+                <div className="card-action">
+                  <a className="button primary" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
+                <Brew command="brew install --cask opendisplay-receiver" />
+                <p className="note">
+                  Got a spare <em>Mac</em> to use as the display? Install OpenDisplay Receiver on it instead of the iOS app — runs on macOS&nbsp;12+, so older Macs qualify.
+                </p>
+                <p className="note">
+                  <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
+                </p>
               </div>
-              <div className="download-option">
-                <div className="platform">Linux <span className="beta-tag">Beta</span></div>
+              <div className="card" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
+                <div className="platform">Linux<span className="beta-tag">Beta</span></div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
-                <a className="btn primary" href={LINUX_RECEIVER_URL}>
-                  Get started
-                </a>
-                <div className="receiver-copy">
-                  <p className="note">
-                    Flatpak for any distribution. <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
-                  </p>
+                <div className="card-action">
+                  <a className="button primary" href={LINUX_RECEIVER_URL}>Get started</a>
                 </div>
+                <p className="note">
+                  Flatpak for any distribution. <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                </p>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="wall-of-love">
-        <div className="wrap sec">
-          <p className="eyebrow">Wall of love</p>
-          <h2>What people are saying.</h2>
-          <p className="sub">
-            Using OpenDisplay in the wild?{" "}
-            <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
-            end up here.
-          </p>
-          <TweetWall />
-        </div>
-      </section>
-      </div>
-
-      <section id="support">
-        <div className="wrap sec support">
-          <p className="eyebrow">Support the project</p>
-          <img className="kofi-logo" src="kofi-logo.png" alt="Ko-fi" width="200" height="61" />
-          <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
-          <div className="support-note">
-            <p>
-              OpenDisplay is a one-person labour of love, built and maintained by me,
-              Philip. It's not a company. It's just me.
-            </p>
-            <p>
-              It's free, open source, and funded out of my own pocket. The fixed costs
-              are modest but real: <strong>$99 a year</strong> for the Apple Developer
-              membership behind the signed, one-click installs, and <strong>$11 a year</strong>{" "}
-              for the domain. On top of that go a lot of unpaid evenings and weekends.
-            </p>
-            <p>
-              Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
-              everyone, including the people who can't afford to chip in. My goal is to
-              make this the greatest display companion app there is for iPad.
-            </p>
-            <p>
-              If it saved you from buying a monitor, a small tip helps keep it going.
-              Thank you.
-            </p>
-          </div>
-          <a className="btn kofi" href="https://ko-fi.com/peetzweg">
-            <img className="kofi-mark" src="kofi-mark.webp" alt="" width="28" height="28" />
-            Support on Ko-fi
-          </a>
-        </div>
-      </section>
-
-      <section id="features">
-        <div className="wrap sec">
-          <p className="eyebrow">Features</p>
-          <h2>A true extended display, the way it should be.</h2>
+        {/* What you get */}
+        <section className="features" id="features">
+          <p className="kicker" data-reveal>Features</p>
+          <h2 data-reveal>A true extended display, the way it should be.</h2>
           <div className="fgrid">
-            <div className="fcell"><span className="n">001</span><h3>No account, ever</h3><p>No sign-up, no email, no login. And unlike Apple Sidecar — which only works between devices on the <em>same</em> Apple ID — OpenDisplay pairs across different Apple IDs, so you can use a partner's or friend's iPad. Download both apps and go.</p></div>
-            <div className="fcell"><span className="n">002</span><h3>Low-latency pipeline</h3><p>Up to 60 FPS over USB. Hardware H.264 or HEVC (VideoToolbox real-time mode), TCP_NODELAY, and frame-dropping backpressure with instant keyframe recovery keep it responsive.</p></div>
-            <div className="fcell"><span className="n">003</span><h3>Two, even three screens</h3><p>You're not limited to one device. Run several iPads and iPhones at once, each as its own extended display — up to three has been tested, and you can freely mix iPads and iPhones. Arrange them all in System Settings like real monitors.</p></div>
-            <div className="fcell"><span className="n">004</span><h3>Retina sharp</h3><p>Native Retina resolution — the virtual display matches your device panel pixel-for-pixel at HiDPI (@2x), so text looks exactly like it should.</p></div>
-            <div className="fcell"><span className="n">005</span><h3>USB-wired, lowest latency</h3><p>Streams over your charging cable via usbmux. No network, no jitter — and your phone charges while it works.</p></div>
-            <div className="fcell"><span className="n">006</span><h3>WiFi, zero config</h3><p>The phone advertises itself with Bonjour; pick it from a dropdown. No IP addresses to type.</p></div>
-            <div className="fcell"><span className="n">007</span><h3>Touch &amp; scroll</h3><p>Tap to click, drag to drag, two-finger pan to scroll. A tiny touchscreen for your Mac.</p></div>
-            <div className="fcell"><span className="n">008</span><h3>Portrait mode</h3><p>Rotate the phone and the virtual display rebuilds as a vertical monitor — perfect for chat, logs, or docs.</p></div>
-            <div className="fcell"><span className="n">009</span><h3>Private by design</h3><p>One direct TCP connection between your devices. No servers, no accounts, no telemetry. Read the code.</p></div>
-            <div className="fcell"><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor.</p></div>
-            <div className="fcell"><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling. The app is released on Google Play for Android 7.0 and later, with an optional beta for early builds. Get it through the Download section above.</p></div>
+            <div className="fcell" data-reveal><span className="n">001</span><h3>No account, ever</h3><p>No sign-up, no email, no login. And unlike Apple Sidecar — which only works between devices on the <em>same</em> Apple ID — OpenDisplay pairs across different Apple IDs, so you can use a partner's or friend's iPad. Download both apps and go.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">002</span><h3>Low-latency pipeline</h3><p>Up to 60 FPS over USB. Hardware H.264 or HEVC (VideoToolbox real-time mode), TCP_NODELAY, and frame-dropping backpressure with instant keyframe recovery keep it responsive.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">003</span><h3>Two, even three screens</h3><p>You're not limited to one device. Run several iPads and iPhones at once, each as its own extended display — up to three has been tested, and you can freely mix iPads and iPhones. Arrange them all in System Settings like real monitors.</p></div>
+            <div className="fcell" data-reveal><span className="n">004</span><h3>Retina sharp</h3><p>Native Retina resolution — the virtual display matches your device panel pixel-for-pixel at HiDPI (@2x), so text looks exactly like it should.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">005</span><h3>USB-wired, lowest latency</h3><p>Streams over your charging cable via usbmux. No network, no jitter — and your phone charges while it works.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">006</span><h3>WiFi, zero config</h3><p>The phone advertises itself with Bonjour; pick it from a dropdown. No IP addresses to type.</p></div>
+            <div className="fcell" data-reveal><span className="n">007</span><h3>Touch &amp; scroll</h3><p>Tap to click, drag to drag, two-finger pan to scroll. A tiny touchscreen for your Mac.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">008</span><h3>Portrait mode</h3><p>Rotate the phone and the virtual display rebuilds as a vertical monitor — perfect for chat, logs, or docs.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">009</span><h3>Private by design</h3><p>One direct TCP connection between your devices. No servers, no accounts, no telemetry. Read the code.</p></div>
+            <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling. The app is released on Google Play for Android 7.0 and later, with an optional beta for early builds. Get it through the Download section above.</p></div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="why">
-        <div className="wrap sec">
-          <p className="eyebrow">Why OpenDisplay</p>
-          <h2>The device you already own becomes a real additional display.</h2>
+        <section className="wall" id="wall-of-love">
+          <div className="wall-head">
+            <p className="kicker" data-reveal>Wall of love</p>
+            <h2 data-reveal>What people are saying.</h2>
+            <p className="lede" data-reveal>
+              Using OpenDisplay in the wild?{" "}
+              <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
+              end up here.
+            </p>
+          </div>
+          <TweetWall />
+        </section>
+
+        {/* 4 · Why it's open */}
+        <section className="why" id="why">
+          <p className="kicker" data-reveal>Why OpenDisplay</p>
+          <h2 data-reveal>The device you already own becomes a real additional display.</h2>
           <div className="compare">
-            <div className="row">
+            <div className="row" data-reveal>
               <div className="name"><a href="https://support.apple.com/en-us/HT210380">Apple Sidecar</a></div>
               <p>Free, but iPad-only, requires both devices on the same Apple&nbsp;ID, and only on
               blessed hardware pairs. iPhones need not apply.</p>
             </div>
-            <div className="row">
+            <div className="row" data-reveal>
               <div className="name"><a href="https://www.duetdisplay.com/">Duet Display</a></div>
               <p>Pioneered the idea — now behind a subscription.</p>
             </div>
-            <div className="row">
+            <div className="row" data-reveal>
               <div className="name"><a href="https://astropad.com/product/lunadisplay/">Luna Display</a></div>
               <p>Great latency, but you're buying a hardware dongle.</p>
             </div>
-            <div className="row highlight">
+            <div className="row highlight" data-reveal>
               <div className="name">OpenDisplay</div>
               <p>Free, open source, auditable. The device you already own becomes a real additional
               display. If you were about to build your own — contribute here instead.</p>
             </div>
           </div>
 
-          <h3 className="tbl-head">How it stacks up</h3>
+          <h3 className="tbl-head" data-reveal>How it stacks up</h3>
           <div className="tbl-scroll">
             <table>
               <thead>
@@ -447,7 +504,7 @@ export default function App() {
             </table>
           </div>
 
-          <h3 className="tbl-head">A spare Mac as the display</h3>
+          <h3 className="tbl-head" data-reveal>A spare Mac as the display</h3>
           <p className="tbl-note">For a Mac receiver, Apple's answer is AirPlay to Mac, not Sidecar. Luna and Duet have
           Mac-to-Mac modes, and a few newer apps do only this, mostly for a 5K iMac next to an Apple silicon laptop.</p>
           <div className="tbl-scroll">
@@ -473,20 +530,18 @@ export default function App() {
           </div>
           <p className="tbl-note">? means the project doesn't document it. Taken from each project's own site or README,
           October 2026.</p>
-        </div>
-      </section>
+        </section>
 
-      <section id="faq">
-        <div className="wrap sec">
-          <p className="eyebrow">FAQ</p>
-          <h2>Questions, answered.</h2>
+        <section className="faq-sec" id="faq">
+          <p className="kicker" data-reveal>FAQ</p>
+          <h2 data-reveal>Questions, answered.</h2>
           <div className="faq">
             <details>
               <summary>How does it actually work?</summary>
               <p>The Mac creates a virtual display with the private <code>CGVirtualDisplay</code> API
               (the same technique used by BetterDisplay and DeskPad), captures it with ScreenCaptureKit,
               hardware-encodes H.264 with VideoToolbox, and streams it over a single TCP connection —
-              through the USB cable via usbmux, or over WiFi. The phone decodes and renders with
+              through the USB cable via usbmux, or over WiFi. The phone decodes and renders with{" "}
               <code>AVSampleBufferDisplayLayer</code> and sends touch coordinates back, which the Mac
               injects as mouse events.</p>
             </details>
@@ -525,7 +580,7 @@ export default function App() {
             </details>
             <details>
               <summary>iPad support?</summary>
-              <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone
+              <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone{" "}
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
               (Apple Pencil, pressure) are on the roadmap.</p>
             </details>
@@ -549,9 +604,7 @@ export default function App() {
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
               with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on
               Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+
-              and GNOME 48+ are experimental, and so are X11 desktops (Linux Mint, Kubuntu and
-              others on Xorg) and a USB cable to an iPhone or iPad. It encodes on the CPU for now
-              (VA-API is planned).
+              and GNOME 50+ are experimental. It encodes on the CPU for now (VA-API is planned).
               Install it from the latest release: a tarball with an installer for any
               distribution, or on Arch / Omarchy the package built from the repository with
               makepkg. The stream is not encrypted, so use a network you trust. See the{" "}
@@ -565,7 +618,7 @@ export default function App() {
               <p>Yes. Install <em>OpenDisplay Receiver</em>, a separate small app from the same release, on
               the spare Mac. It needs only macOS 12 Monterey or newer (the sending Mac needs 14), so Macs
               from around 2015 onward qualify. It appears on the sending Mac like a phone would and
-              becomes a real extended Retina display. WiFi works out of the box. For a cable, use a
+              becomes a real extended Retina display. WiFi works out of the box. For a cable, use a{" "}
               <em>Thunderbolt or USB4</em> cable (macOS sets up a Thunderbolt Bridge network between
               the two), Ethernet, or — on recent macOS on both Macs — a plain USB-C data cable (approve
               the "allow accessory" prompt on each Mac). The sender moves the session onto the cable
@@ -608,31 +661,67 @@ export default function App() {
               to v0.4.x were MIT-licensed and remain available under those terms.)</p>
             </details>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="contribute">
-        <div className="wrap sec">
-          <p className="eyebrow">Contribute</p>
-          <h2>Open source, and built in the open.</h2>
-          <p style={{ color: "var(--muted)", maxWidth: "72ch", marginTop: "8px" }}>
+        <section className="contribute" id="contribute">
+          <p className="kicker" data-reveal>Contribute</p>
+          <h2 data-reveal>Open source, and built in the open.</h2>
+          <p className="lede" data-reveal>
             OpenDisplay is GPL-3.0 and developed entirely on GitHub — the whole stack, from Mac
             capture and H.264 encoding to the iOS receiver, is yours to read, build, and improve.
             Bug reports, feature ideas, and pull requests are all welcome. Build-and-run instructions
             live in the README.
           </p>
-          <div className="btn-row">
-            <a className="btn primary" href="https://github.com/peetzweg/opendisplay">View on GitHub ↗</a>
-            <a className="btn ghost" href="https://github.com/peetzweg/opendisplay/issues">Open an issue ↗</a>
+          <div className="actions" data-reveal>
+            <a className="button big primary" href={GITHUB_URL}>View on GitHub <span className="arrow out" aria-hidden="true">↗</span></a>
+            <a className="button big" href="https://github.com/peetzweg/opendisplay/issues">Open an issue <span className="arrow out" aria-hidden="true">↗</span></a>
           </div>
-          <p className="sub">
+          <p className="small-print" data-reveal>
             New here? Start with the{" "}
             <a href="https://github.com/peetzweg/opendisplay#quick-start">README quick-start</a>{" "}
             to build both apps, or browse the{" "}
             <a href="https://github.com/peetzweg/opendisplay/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">good first issues</a>.
           </p>
-        </div>
-      </section>
+        </section>
+
+        {/* 5 · Support */}
+        <section className="support" id="support">
+          <div className="support-inner" data-reveal>
+            <p className="kicker">Support the project</p>
+            <span className="kofi-logo">
+              <img src="kofi-logo.png" alt="Ko-fi" width="200" height="55" />
+            </span>
+            <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
+            <div className="support-note">
+              <p>
+                OpenDisplay is a one-person labour of love, built and maintained by me,
+                Philip. It's not a company. It's just me.
+              </p>
+              <p>
+                It's free, open source, and funded out of my own pocket. The fixed costs
+                are modest but real: <strong>$99 a year</strong> for the Apple Developer
+                membership behind the signed, one-click installs, and <strong>$11 a year</strong>{" "}
+                for the domain. On top of that go a lot of unpaid evenings and weekends.
+              </p>
+              <p>
+                Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
+                everyone, including the people who can't afford to chip in. My goal is to
+                make this the greatest display companion app there is for iPad.
+              </p>
+              <p>
+                If it saved you from buying a monitor, a small tip helps keep it going.
+                Thank you.
+              </p>
+            </div>
+            <a className="button big support-button" href="https://ko-fi.com/peetzweg">
+              <span className="kofi-mark">
+                <img src="kofi-mark.webp" alt="" width="35" height="28" />
+              </span>
+              Support on Ko-fi
+            </a>
+          </div>
+        </section>
+      </main>
 
       <SiteFooter />
     </>

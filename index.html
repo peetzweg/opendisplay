@@ -2,7 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <!-- The hero's arrival runs on CSS alone, keyed on this attribute; set it
+       before the first paint so nothing shows and then hides again. Skipped
+       for anyone who asked for less motion. -->
+  <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.setAttribute("data-ready", "")</script>
   <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
   <meta name="description" content="OpenDisplay is a free, open-source alternative to Apple Sidecar and Duet Display. Turn your spare iPhone, iPad, Mac or Android device into a true extended display for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account. A Linux sender and a Linux receiver are in beta (sender tested on Hyprland; Sway, KDE Plasma and GNOME experimental)." />
   <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac" />
@@ -155,7 +160,9 @@
   }
   </script>
 
-  <meta name="theme-color" content="#ffffff" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+  <link rel="apple-touch-icon" href="./icon-256.png" />
 
   <!-- Privacy-friendly, cookieless analytics (self-hosted Plausible). -->
   <link rel="preconnect" href="https://analytics.466920160.xyz" crossorigin />

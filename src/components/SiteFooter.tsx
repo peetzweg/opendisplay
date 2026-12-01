@@ -3,17 +3,21 @@
 // /docs/linux/), so the links work on the custom domain and under a subpath.
 export default function SiteFooter({ base = "" }: { base?: string }) {
   return (
-    <footer>
-      <div className="wrap">
-        <div className="links">
-          <a href="https://github.com/peetzweg/opendisplay">GitHub</a>
-          <a href="https://github.com/peetzweg/opendisplay/releases/latest">Releases</a>
-          <a href={`${base}docs/`}>Docs</a>
-          <a href="https://github.com/peetzweg/opendisplay/issues">Issues</a>
-          <a href="https://ko-fi.com/peetzweg">Support / Ko-fi</a>
-          <a href={`${base}privacy.html`}>Privacy</a>
-          <a href="https://github.com/peetzweg/opendisplay/blob/main/LICENSE">GPL-3.0 License</a>
-        </div>
+    <footer className="foot">
+      <div className="foot-inner">
+        <a className="wordmark" href={base || "./"}>
+          <img src={`${base}logo.png`} alt="" width="34" height="34" />
+          OpenDisplay
+        </a>
+        <ul>
+          <li><a href="https://github.com/peetzweg/opendisplay">GitHub</a></li>
+          <li><a href="https://github.com/peetzweg/opendisplay/releases/latest">Releases</a></li>
+          <li><a href={`${base}docs/`}>Docs</a></li>
+          <li><a href="https://github.com/peetzweg/opendisplay/issues">Issues</a></li>
+          <li><a href="https://ko-fi.com/peetzweg">Support / Ko-fi</a></li>
+          <li><a href={`${base}privacy.html`}>Privacy</a></li>
+          <li><a href="https://github.com/peetzweg/opendisplay/blob/main/LICENSE">GPL-3.0 License</a></li>
+        </ul>
         <p className="fine">OpenDisplay — use your iPhone or iPad as a second monitor for your Mac. Free forever.</p>
       </div>
     </footer>

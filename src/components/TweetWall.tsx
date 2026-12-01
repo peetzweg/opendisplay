@@ -96,7 +96,7 @@ export default function TweetWall() {
   }
 
   return (
-    <div ref={wallRef} className={`tweet-wall${open ? " is-open" : ""}`} data-theme="light">
+    <div ref={wallRef} className={`tweet-wall${open ? " is-open" : ""}`}>
       <div className="tweet-columns">
         {columns.map((column, c) => (
           <div className="tweet-column" key={c}>

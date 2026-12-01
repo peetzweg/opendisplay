@@ -1,0 +1,1344 @@
+/* ---------- The landing page ---------- */
+
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 30;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--label);
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip:focus-visible {
+  top: calc(12px + var(--safe-top));
+}
+
+/* ---------- The bar ----------
+   Transparent at the top; a blurred material with a hairline once the page
+   scrolls (html[data-scrolled]). Content keeps to the page, the material
+   spans the window, and nothing goes under the notch. */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: var(--safe-top) 0 0;
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+html[data-scrolled] .bar {
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0.5px 0 var(--separator);
+}
+
+.bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--bar-h);
+  max-width: calc(var(--page) + 2 * var(--pad));
+  margin: 0 auto;
+  padding: 0 calc(var(--pad) + var(--safe-right)) 0 calc(var(--pad) + var(--safe-left));
+}
+
+/* The icon "hands off" from the hero to the bar once the hero's has scrolled
+   under it (App.tsx). The name slides over to make room. */
+.bar .wordmark .nav-logo {
+  width: 34px;
+  height: 34px;
+}
+
+.bar nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nav-link {
+  display: none;
+  padding: 9px 11px;
+  border-radius: 999px;
+  color: var(--label-2);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+@media (min-width: 1080px) {
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.nav-link.gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gh-logo {
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+.gh-stars {
+  display: inline-block;
+  min-width: 4.6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 599px) {
+  .nav-link.gh {
+    display: none;
+  }
+}
+
+/* Support, always there: the Ko-fi cup and a word; on a phone the cup alone
+   (its name is the link's label). */
+.nav-support {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 999px;
+  color: var(--label-2);
+  font-weight: 600;
+  font-size: 15px;
+  text-decoration: none;
+  transition: color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.nav-support:active {
+  transform: scale(0.94);
+}
+
+.nav-support > span:last-child {
+  display: none;
+}
+
+@media (min-width: 760px) {
+  .nav-support {
+    padding: 0 12px 0 8px;
+  }
+
+  .nav-support > span:last-child {
+    display: inline;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-link:hover,
+  .nav-support:hover {
+    color: var(--label);
+  }
+}
+
+/* The bar's Download waits until the hero's has scrolled away
+   (html[data-cta-here]), so a screen never shows two. Without the script it's
+   simply there. */
+.bar .button.small {
+  margin-left: 6px;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), background-color 140ms ease;
+}
+
+html[data-cta-here] .bar .button.small {
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+
+@media (max-width: 479px) {
+  .bar-inner {
+    gap: 6px;
+  }
+
+  .bar .wordmark {
+    gap: 8px;
+    font-size: 18px;
+  }
+
+  .nav-support {
+    min-width: 40px;
+    padding: 0 4px;
+  }
+
+  .bar .button.small {
+    padding: 0 14px;
+  }
+}
+
+/* ---------- Sections ---------- */
+
+main > section {
+  max-width: calc(var(--page) + 2 * var(--pad));
+  margin: 0 auto;
+  padding-left: calc(var(--pad) + var(--safe-left));
+  padding-right: calc(var(--pad) + var(--safe-right));
+}
+
+main > * + section {
+  margin-top: clamp(112px, 15vw, 192px);
+}
+
+.kicker {
+  margin-bottom: 16px;
+  color: var(--label-2);
+  font: 700 13px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+main h2 {
+  font: 800 clamp(40px, 7vw, 84px) / 0.96 var(--display);
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+}
+
+main h3 {
+  font: 800 24px/1.12 var(--display);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+.lede {
+  max-width: 34em;
+  margin-top: 26px;
+  color: var(--label-2);
+  font-size: clamp(18px, 1.9vw, 21px);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.lede strong {
+  color: var(--label);
+  font-weight: 600;
+}
+
+.small-print {
+  margin-top: 18px;
+  color: var(--label-2);
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.small-print a,
+.note a {
+  color: inherit;
+}
+
+.no-break {
+  white-space: nowrap;
+}
+
+/* ---------- Hero ---------- */
+
+.hero {
+  padding-top: clamp(24px, 6vw, 72px);
+}
+
+.hero-text {
+  container-type: inline-size;
+}
+
+.hero-logo {
+  width: 88px;
+  height: 88px;
+  margin-bottom: 28px;
+}
+
+/* Lines that never wrap, sized by the column (cqi) so the longest rotating
+   word still fits. On a phone four: "Use your / [girlfriend's iPad] / as your
+   Mac's / second monitor." From 900px two, so the Download button is still on
+   the first screen. */
+.hero h1 {
+  font: 800 min(132px, 11.6cqi) / 0.94 var(--display);
+  letter-spacing: -0.05em;
+}
+
+.hero h1 .pair {
+  display: block;
+}
+
+.hero h1 .line {
+  display: block;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px) {
+  .hero h1 {
+    font-size: min(112px, 7.5cqi);
+  }
+
+  .hero h1 .pair {
+    white-space: nowrap;
+  }
+
+  .hero h1 .line {
+    display: inline-block;
+  }
+}
+
+/* The rotating word: a pill in the page's own ink. */
+.rotator-pill {
+  display: inline-flex;
+  vertical-align: baseline;
+  margin: 0.04em 0 0.06em -0.04em;
+  padding: 0 0.16em 0.02em;
+  border-radius: 0.16em;
+  background: var(--label);
+  color: var(--bg);
+  overflow: hidden;
+}
+
+/* Each split level clips the sliding characters. */
+.rotator-line {
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+
+.hero .lede {
+  max-width: 36em;
+}
+
+.hook {
+  margin-top: 18px;
+  font: 700 clamp(19px, 2vw, 23px) / 1.3 var(--sans);
+  letter-spacing: -0.01em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 32px;
+}
+
+.platforms {
+  margin-top: 20px;
+  color: var(--label-3);
+  font: 500 13px/1.7 var(--mono);
+  letter-spacing: 0.01em;
+}
+
+.platforms span + span::before {
+  content: "·";
+  margin: 0 0.6em;
+}
+
+.hero-art {
+  margin-top: clamp(48px, 7vw, 88px);
+}
+
+/* ---------- The nudge: a slim link down to "Support", right after the hero ---------- */
+
+/* A quiet pill on a wide screen; on a phone a band across the page between
+   two hairlines. */
+main > .support-nudge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--pad));
+  margin: clamp(56px, 8vw, 96px) auto 0;
+  padding: 10px 22px 10px 12px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--separator);
+  color: var(--label);
+  font-size: 15px;
+  line-height: 1.3;
+  text-decoration: none;
+  transition: background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.support-nudge:active {
+  transform: scale(0.98);
+}
+
+.nudge-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.nudge-text {
+  color: var(--label-2);
+}
+
+.nudge-cta {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.nudge-arrow {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--label-2);
+  transition: transform 200ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .support-nudge:hover {
+    background: var(--fill);
+  }
+
+  .support-nudge:hover .nudge-arrow {
+    transform: translateY(3px);
+  }
+}
+
+@media (max-width: 599px) {
+  main > .support-nudge {
+    gap: 8px 14px;
+    width: auto;
+    max-width: none;
+    padding: 12px calc(var(--pad) + var(--safe-right)) 12px calc(var(--pad) + var(--safe-left));
+    border-radius: 0;
+    box-shadow: inset 0 1px 0 var(--separator), inset 0 -1px 0 var(--separator);
+  }
+
+  .support-nudge:active {
+    transform: none;
+    background: var(--fill);
+  }
+}
+
+/* ---------- How it works ---------- */
+
+.how h2 {
+  max-width: 10em;
+}
+
+.steps {
+  display: grid;
+  gap: 56px;
+  margin-top: 56px;
+  list-style: none;
+}
+
+@media (min-width: 980px) {
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 28px;
+  }
+}
+
+.step-art {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 400px;
+  padding: 28px 20px 0;
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+.step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: 24px 0 14px;
+  border-radius: 50%;
+  background: var(--label);
+  color: var(--bg);
+  font: 800 17px/1 var(--display);
+}
+
+.step h3 {
+  font-size: 28px;
+}
+
+.step > p {
+  margin-top: 10px;
+  max-width: 28em;
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+/* ---------- Download ---------- */
+
+.download h2 {
+  max-width: 9em;
+}
+
+.download-group {
+  margin-top: 64px;
+}
+
+.download-group + .download-group {
+  margin-top: 88px;
+}
+
+.download-role {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.download-role h3 {
+  font-size: clamp(32px, 4vw, 44px);
+  letter-spacing: -0.04em;
+}
+
+.download-role p {
+  color: var(--label-2);
+}
+
+.cards {
+  display: grid;
+  gap: 16px;
+  margin-top: 24px;
+}
+
+@media (min-width: 820px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(24px, 3.4vw, 36px);
+  border-radius: var(--radius-card);
+  background: var(--fill);
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+
+.platform {
+  font: 800 clamp(30px, 3.4vw, 40px) / 1.02 var(--display);
+  letter-spacing: -0.04em;
+}
+
+.platform .amp {
+  color: var(--label-3);
+  font-weight: 600;
+  margin: 0 0.12em;
+}
+
+.ver {
+  margin-left: 8px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.beta-tag {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--separator);
+  color: var(--label-2);
+  font: 600 11px/1 var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.dl-sub {
+  margin-top: 8px;
+  color: var(--label-2);
+}
+
+.card-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.note {
+  margin-top: 14px;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.card .note:first-of-type {
+  margin-top: 22px;
+}
+
+/* Homebrew one-liner: a code line with a copy button. */
+.brew {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 22px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 14px;
+  background: var(--fill);
+  font-size: 14px;
+}
+
+.brew code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--label);
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.copy {
+  flex: none;
+  min-width: 64px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--label-2);
+  font-weight: 600;
+  font-size: 14px;
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.copy:active {
+  transform: scale(0.95);
+}
+
+.copy[data-copied] {
+  color: var(--label);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .copy:hover {
+    background: var(--fill);
+    color: var(--label);
+  }
+}
+
+/* QR codes only where a phone could scan them: a wide screen with a mouse. */
+.qr {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  padding: 8px;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.qr img {
+  width: 88px;
+  height: 88px;
+}
+
+@media (max-width: 819px), (hover: none) {
+  .qr {
+    display: none;
+  }
+}
+
+/* Store badges: the stores' own artwork, unaltered, matched to one height. */
+.store-badge {
+  display: block;
+  height: 48px;
+  border-radius: 9px;
+  line-height: 0;
+  transition: transform 140ms var(--ease-out), opacity 140ms ease;
+}
+
+.store-badge:active {
+  transform: scale(0.97);
+}
+
+.store-badge.apple img {
+  width: auto;
+  height: 48px;
+}
+
+/* Google's PNG carries clear space around the badge: keep it, and size the
+   visible badge to the App Store badge's height. */
+.store-badge.google {
+  height: calc(48px * 250 / 166);
+  margin: calc(48px * -42 / 166) calc(48px * -42 / 166);
+}
+
+.store-badge.google img {
+  width: auto;
+  height: 100%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .store-badge:hover {
+    opacity: 0.86;
+  }
+}
+
+/* ---------- Features ---------- */
+
+.fgrid {
+  display: grid;
+  gap: 0 40px;
+  margin-top: 56px;
+}
+
+@media (min-width: 700px) {
+  .fgrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1040px) {
+  .fgrid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.fcell {
+  padding: 28px 0 36px;
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+
+.fcell .n {
+  display: block;
+  margin-bottom: 18px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+}
+
+.fcell h3 {
+  font-size: 26px;
+}
+
+.fcell p {
+  margin-top: 10px;
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+/* ---------- Wall of love ---------- */
+
+.wall-head .lede a {
+  color: var(--label);
+}
+
+/* Tweets saved by `pnpm tweets:pull`, drawn by react-tweet the way X shows
+   them (TweetWall.tsx). Folded, the wall is a full-width window one screen
+   tall whose edges blur and fade into the page. react-tweet follows the
+   system's light or dark, like the page. */
+.tweet-wall {
+  position: relative;
+  margin-top: 48px;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  --bleed-pad: var(--pad);
+  scroll-margin-top: calc(var(--bar-h) + var(--safe-top) + 8px);
+  --wall-height: max(480px, calc(100svh - var(--bar-h)));
+}
+
+.tweet-columns {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding-inline: var(--bleed-pad);
+  height: var(--wall-height);
+  overflow: hidden;
+  interpolate-size: allow-keywords;
+  transition: height 0.6s var(--ease-sheet);
+}
+
+.tweet-wall.is-open .tweet-columns {
+  height: auto;
+}
+
+/* The prerendered page has three columns until the script counts what fits;
+   on a phone the first fills the width and the others are clipped. */
+.tweet-column {
+  flex: 1;
+  min-width: min(270px, 100%);
+}
+
+.tweet-track {
+  will-change: transform;
+}
+
+.tweet-wall.is-open .tweet-track {
+  will-change: auto;
+}
+
+/* Each copy ends in one gap, so two copies loop seamlessly. */
+.tweet-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 20px;
+}
+
+/* No Follow link: the wall is about what people said, not who to follow. */
+.tweet-wall div:has(> a[href*="/intent/follow"]) {
+  display: none;
+}
+
+.tweet-video {
+  position: relative;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  background: #000;
+  border: var(--tweet-border);
+  border-radius: 12px;
+}
+
+.tweet-video img,
+.tweet-video iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+}
+
+.tweet-video button {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tweet-video button svg {
+  width: 64px;
+  height: 64px;
+  padding: 14px 12px 14px 16px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: rgba(0, 0, 0, 0.72);
+  fill: #fff;
+  transition: transform 160ms var(--ease-out);
+}
+
+.tweet-video button:active svg {
+  transform: scale(0.94);
+}
+
+.tweet-wall .react-tweet-theme {
+  --tweet-container-margin: 0;
+  --tweet-font-family: inherit;
+  --tweet-body-font-size: 0.95rem;
+  --tweet-body-line-height: 1.45;
+  --tweet-border: 1px solid var(--separator);
+  min-width: 0;
+  max-width: none;
+  border-radius: 20px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tweet-wall .react-tweet-theme {
+    --tweet-bg-color: #0f0f0f;
+    --tweet-bg-color-hover: #141414;
+  }
+}
+
+.tweet-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 160px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tweet-edge.is-top {
+  top: 0;
+  --to: to top;
+}
+
+.tweet-edge.is-bottom {
+  bottom: 0;
+  --to: to bottom;
+}
+
+.tweet-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--to), transparent 30%, var(--bg));
+}
+
+/* Progressive blur: stacked layers, each blurring more and masked to a later
+   band of the edge. */
+.tweet-edge i { position: absolute; inset: 0; }
+.tweet-edge i:nth-child(1) { backdrop-filter: blur(0.5px); -webkit-backdrop-filter: blur(0.5px);
+  mask-image: linear-gradient(var(--to), transparent 0%, #000 15%, #000 30%, transparent 45%); }
+.tweet-edge i:nth-child(2) { backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(var(--to), transparent 15%, #000 30%, #000 45%, transparent 60%); }
+.tweet-edge i:nth-child(3) { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  mask-image: linear-gradient(var(--to), transparent 30%, #000 45%, #000 60%, transparent 75%); }
+.tweet-edge i:nth-child(4) { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(var(--to), transparent 45%, #000 60%, #000 75%, transparent 90%); }
+.tweet-edge i:nth-child(5) { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(var(--to), transparent 60%, #000 75%, #000 90%); }
+.tweet-edge i:nth-child(6) { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  mask-image: linear-gradient(var(--to), transparent 75%, #000 90%); }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tweet-edge i { display: none; }
+  .tweet-edge::after { background: linear-gradient(var(--to), transparent, var(--bg) 85%); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tweet-edge i { display: none; }
+}
+
+.tweet-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* Open, the wall is many screens tall: keep "Show fewer" in reach. */
+.tweet-wall.is-open .tweet-more {
+  position: sticky;
+  bottom: calc(24px + var(--safe-bottom));
+  z-index: 3;
+  pointer-events: none;
+}
+
+.tweet-wall:not(.is-open) .tweet-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  z-index: 3;
+  margin: 0;
+  pointer-events: none;
+}
+
+.tweet-more button {
+  pointer-events: auto;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--label);
+  color: var(--bg);
+  font: 700 16px/1 var(--sans);
+  box-shadow: var(--float-sm);
+  transition: transform 140ms var(--ease-out), opacity 140ms ease;
+}
+
+.tweet-more button:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tweet-more button:hover {
+    opacity: 0.86;
+  }
+}
+
+@media (max-width: 680px) {
+  /* Thinner edges on phones: the posts need the room. */
+  .tweet-column { min-width: 100%; }
+  .tweet-edge { height: 64px; }
+  .tweet-wall:not(.is-open) .tweet-more { bottom: 12px; }
+}
+
+/* ---------- Compare ---------- */
+
+.why h2 {
+  max-width: 13em;
+}
+
+.compare {
+  margin-top: 48px;
+}
+
+/* 24px horizontal padding everywhere, so every name lines up with the boxed
+   OpenDisplay row. */
+.compare .row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 24px;
+  padding: 22px 24px;
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+  align-items: baseline;
+}
+
+.compare .row p {
+  max-width: 60ch;
+  color: var(--label-2);
+}
+
+.compare .row .name {
+  font: 800 20px/1.2 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.compare .row.highlight {
+  margin-top: 12px;
+  border-radius: 22px;
+  background: var(--label);
+  color: var(--bg);
+  box-shadow: none;
+}
+
+.compare .row.highlight p {
+  color: inherit;
+  opacity: 0.78;
+}
+
+@media (max-width: 560px) {
+  .compare .row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+.tbl-head {
+  margin: 72px 0 16px;
+  font-size: 28px;
+}
+
+.tbl-note {
+  max-width: 70ch;
+  margin: 0 0 16px;
+  color: var(--label-2);
+  font-size: 15px;
+}
+
+.tbl-scroll + .tbl-note {
+  margin: 14px 0 0;
+}
+
+.tbl-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  min-width: 660px;
+}
+
+th,
+td {
+  padding: 13px 16px;
+  text-align: left;
+  border-bottom: 0.5px solid var(--separator);
+  vertical-align: top;
+}
+
+th:first-child,
+td:first-child {
+  white-space: nowrap;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+thead th {
+  text-align: center;
+  font-weight: 700;
+  color: var(--label);
+}
+
+tbody td:first-child {
+  color: var(--label-2);
+}
+
+.mark-yes {
+  color: var(--label);
+  font-weight: 600;
+}
+
+.mark-no {
+  color: var(--label-3);
+}
+
+/* The OpenDisplay column: a filled band, rounded at its ends. */
+th.os,
+td.os {
+  background: var(--fill-2);
+}
+
+thead th.os {
+  border-radius: 14px 14px 0 0;
+}
+
+tbody tr:last-child td.os {
+  border-radius: 0 0 14px 14px;
+}
+
+table.wide {
+  min-width: 900px;
+}
+
+table.wide th,
+table.wide td {
+  padding: 12px 9px;
+}
+
+table.wide th:first-child,
+table.wide td:first-child {
+  white-space: normal;
+  min-width: 150px;
+}
+
+thead th a {
+  color: inherit;
+}
+
+/* ---------- FAQ ---------- */
+
+.faq {
+  margin-top: 48px;
+  max-width: 880px;
+}
+
+.faq details {
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 24px 0;
+  font: 700 clamp(19px, 2vw, 22px) / 1.25 var(--display);
+  letter-spacing: -0.02em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A plus that turns into a cross. */
+.faq summary::after {
+  content: "";
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--label), var(--label)) center / 12px 2px no-repeat,
+    linear-gradient(var(--label), var(--label)) center / 2px 12px no-repeat,
+    var(--fill);
+  transition: transform 260ms var(--spring), background-color 140ms ease;
+}
+
+.faq details[open] summary::after {
+  transform: rotate(45deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .faq summary:hover::after {
+    background-color: var(--fill-2);
+  }
+}
+
+.faq details p {
+  max-width: 68ch;
+  padding: 0 0 24px;
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+.faq details p + p {
+  margin-top: -10px;
+}
+
+.faq details code,
+.contribute code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  font-size: 0.86em;
+}
+
+/* Opens and closes by its height where the browser can (Chromium 131+). */
+@supports selector(::details-content) {
+  .faq details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 300ms var(--ease-out), content-visibility 300ms allow-discrete;
+  }
+
+  .faq details[open]::details-content {
+    block-size: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq summary::after {
+    transition: none;
+  }
+
+  .faq details::details-content {
+    transition: none;
+  }
+}
+
+/* ---------- Contribute ---------- */
+
+.contribute h2 {
+  max-width: 10em;
+}
+
+/* ---------- Support ---------- */
+
+.support-inner {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: clamp(28px, 5vw, 56px);
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+}
+
+.support .kofi-logo {
+  margin-bottom: 28px;
+}
+
+.support h2 {
+  font-size: clamp(34px, 5vw, 56px);
+}
+
+.support-note {
+  margin-top: 22px;
+}
+
+.support-note p {
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+.support-note p + p {
+  margin-top: 14px;
+}
+
+.support-note strong {
+  color: var(--label);
+  font-weight: 700;
+}
+
+/* White in light and dark, so the cup reads as it is. */
+.support-button {
+  gap: 12px;
+  margin-top: 30px;
+  padding-left: 20px;
+  background: #fff;
+  color: #0a0a0a;
+  box-shadow: inset 0 0 0 1px rgba(10, 10, 10, 0.12);
+}
+
+.support-button .kofi-mark {
+  padding: 0;
+  background: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .support-button:hover {
+    background: #fff;
+    opacity: 0.86;
+  }
+}
+
+/* ---------- Motion: only for those who haven't asked for less ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The hero arrives: the icon, then its lines one after the other, then the
+     rest, then the drawn Mac and iPad come up like a sheet. index.html sets
+     data-ready before the first paint, so this runs on CSS alone. */
+  html[data-ready] .hero-logo,
+  html[data-ready] .hero .kicker,
+  html[data-ready] .hero h1 .line,
+  html[data-ready] .hero .lede,
+  html[data-ready] .hero .hook,
+  html[data-ready] .hero .actions,
+  html[data-ready] .hero .platforms {
+    animation: rise 640ms var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 60ms + 40ms);
+  }
+
+  html[data-ready] .hero-logo {
+    animation-name: pop;
+    animation-duration: 820ms;
+    animation-timing-function: var(--spring);
+  }
+
+  html[data-ready] .hero-art {
+    animation: rise-far 1000ms 260ms var(--ease-sheet) both;
+  }
+
+  /* Things rise into view once, as they're scrolled to (App.tsx: data-in). */
+  html[data-reveal-on] [data-reveal]:not([data-in]) {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  html[data-reveal-on] [data-reveal] {
+    transition: opacity 640ms var(--ease-out), transform 640ms var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 70ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes rise-far {
+  from {
+    opacity: 0;
+    transform: translateY(72px);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
