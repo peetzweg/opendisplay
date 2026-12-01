@@ -1,0 +1,360 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 7,
+  "lang": "ja",
+  "created_at": "2026-08-09T15:00:34.000Z",
+  "display_text_range": [
+    0,
+    173
+  ],
+  "entities": {},
+  "id_str": "2086467678991180198",
+  "text": "OpenDisplay 使ってみてる\n\niPhone/iPadがMacの拡張ディスプレイになる。\n\nSidecarとの実用の違いは:\n1. iPhone対応 \n2. 異なるApple ID間で接続可 \n3. 画面まで同時拡張。無料・アカウント不要。\n4. 通信は端末間の直接TCPのみで外部サーバー・テレメトリはない\n5. GPL-3.0のOSS",
+  "user": {
+    "id_str": "3671941",
+    "name": "オカダリョウタロウ",
+    "screen_name": "okdt",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1907824553184968704/nG7Lubse_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2086467678991180198"
+    ],
+    "editable_until_msecs": "1786291234000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/3nuMDprRnf",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 147,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=280x150",
+          "width": 280
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "Use your iPhone, iPad, Mac or Android device as a second monitor for your Mac. True extended display over USB or WiFi: Retina-sharp, low latency, with touch. No subscription, no dongle, no account.",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "opendisplay.app",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 315,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=600x600",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 76,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=144x144",
+          "width": 144
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_alt_text": {
+        "string_value": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+        "type": "STRING"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "opendisplay.app",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_alt_text": {
+        "string_value": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+        "type": "STRING"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 84.96,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 5.06,
+              "rgb": {
+                "blue": 35,
+                "green": 35,
+                "red": 35
+              }
+            },
+            {
+              "percentage": 4.07,
+              "rgb": {
+                "blue": 251,
+                "green": 151,
+                "red": 13
+              }
+            },
+            {
+              "percentage": 2.12,
+              "rgb": {
+                "blue": 255,
+                "green": 197,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 0.33,
+              "rgb": {
+                "blue": 151,
+                "green": 96,
+                "red": 7
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "OpenDisplay: free, open-source Sidecar/Duet alternative",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 84.96,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 5.06,
+              "rgb": {
+                "blue": 35,
+                "green": 35,
+                "red": 35
+              }
+            },
+            {
+              "percentage": 4.07,
+              "rgb": {
+                "blue": 251,
+                "green": 151,
+                "red": 13
+              }
+            },
+            {
+              "percentage": 2.12,
+              "rgb": {
+                "blue": 255,
+                "green": 197,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 0.33,
+              "rgb": {
+                "blue": 151,
+                "green": 96,
+                "red": 7
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 84.96,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 5.06,
+              "rgb": {
+                "blue": 35,
+                "green": 35,
+                "red": 35
+              }
+            },
+            {
+              "percentage": 4.07,
+              "rgb": {
+                "blue": 251,
+                "green": 151,
+                "red": 13
+              }
+            },
+            {
+              "percentage": 2.12,
+              "rgb": {
+                "blue": 255,
+                "green": 197,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 0.33,
+              "rgb": {
+                "blue": 151,
+                "green": 96,
+                "red": 7
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/3nuMDprRnf",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "alt": "OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS & iOS.",
+          "height": 630,
+          "url": "https://pbs.twimg.com/card_img/2126860441649340416/9-_jUs_b?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDg2NDY3Njc4ODc3OTMzNTY4"
+  }
+}

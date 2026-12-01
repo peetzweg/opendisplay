@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 74,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-11T22:09:00.000Z",
+  "display_text_range": [
+    0,
+    181
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/QOnjSR4oaY",
+        "expanded_url": "https://x.com/khyssabc/status/2109405934304817557/photo/1",
+        "indices": [
+          182,
+          205
+        ],
+        "url": "https://t.co/QOnjSR4oaY"
+      }
+    ]
+  },
+  "id_str": "2109405934304817557",
+  "text": "苹果生态里最让人膈应的一件小事，终于有人免费给解决了。\n\n想把吃灰的 iPhone、iPad 拿来当 Mac 的第二块屏，路数一直都有，可每个都让人膈应：\n\n1️⃣ Apple Sidecar 是不要钱，可两台设备得挂同一个 Apple ID，iPhone 还压根不带玩\n2️⃣ Duet Display 改走订阅了，得往里砸钱\n3️⃣ Luna Display https://t.co/QOnjSR4oaY",
+  "user": {
+    "id_str": "1843940937183186944",
+    "name": "王多鱼",
+    "screen_name": "khyssabc",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2108341472680607744/iTaeXgCJ_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2109405934304817557"
+    ],
+    "editable_until_msecs": "1791760140000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/QOnjSR4oaY",
+      "expanded_url": "https://x.com/khyssabc/status/2109405934304817557/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        182,
+        205
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HUV7gDPaUAAU7C5.png",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 479,
+            "w": 856,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 815,
+            "w": 815,
+            "x": 21,
+            "y": 0
+          },
+          {
+            "h": 815,
+            "w": 715,
+            "x": 71,
+            "y": 0
+          },
+          {
+            "h": 815,
+            "w": 408,
+            "x": 224,
+            "y": 0
+          },
+          {
+            "h": 815,
+            "w": 856,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 815,
+        "width": 856
+      },
+      "sizes": {
+        "large": {
+          "h": 815,
+          "resize": "fit",
+          "w": 856
+        },
+        "medium": {
+          "h": 815,
+          "resize": "fit",
+          "w": 856
+        },
+        "small": {
+          "h": 647,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/QOnjSR4oaY"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 479,
+          "w": 856,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 815,
+          "w": 815,
+          "x": 21,
+          "y": 0
+        },
+        {
+          "h": 815,
+          "w": 715,
+          "x": 71,
+          "y": 0
+        },
+        {
+          "h": 815,
+          "w": 408,
+          "x": 224,
+          "y": 0
+        },
+        {
+          "h": 815,
+          "w": 856,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/khyssabc/status/2109405934304817557/photo/1",
+      "url": "https://pbs.twimg.com/media/HUV7gDPaUAAU7C5.png",
+      "width": 856,
+      "height": 815
+    }
+  ],
+  "conversation_count": 14,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTA5NDA1OTM0MTk5OTg0MTI4"
+  }
+}

@@ -1,0 +1,343 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2,
+  "in_reply_to_screen_name": "peetzweg",
+  "in_reply_to_status_id_str": "2126621645473239469",
+  "in_reply_to_user_id_str": "1370705514271797250",
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-28T14:24:39.000Z",
+  "display_text_range": [
+    10,
+    101
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/9rWCZroHzL",
+        "expanded_url": "https://x.com/awlnx/status/2126683694471766068/photo/1",
+        "indices": [
+          102,
+          125
+        ],
+        "url": "https://t.co/9rWCZroHzL"
+      }
+    ],
+    "user_mentions": [
+      {
+        "id_str": "1370705514271797250",
+        "indices": [
+          0,
+          9
+        ],
+        "name": "peetzweg/",
+        "screen_name": "peetzweg"
+      }
+    ]
+  },
+  "id_str": "2126683694471766068",
+  "text": "@peetzweg It's just fantastic as a second screen. Mostly my AI Agents or my AI Dashboard lives there. https://t.co/9rWCZroHzL",
+  "user": {
+    "id_str": "2257702302",
+    "name": "awlnx",
+    "screen_name": "awlnx",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1048215352000299008/6W1MZsPV_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2126683694471766068"
+    ],
+    "editable_until_msecs": "1795879479000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/9rWCZroHzL",
+      "expanded_url": "https://x.com/awlnx/status/2126683694471766068/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        102,
+        125
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HYN_cFmXoAAdy1d.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 990,
+            "w": 1768,
+            "x": 282,
+            "y": 0
+          },
+          {
+            "h": 990,
+            "w": 990,
+            "x": 986,
+            "y": 0
+          },
+          {
+            "h": 990,
+            "w": 868,
+            "x": 1047,
+            "y": 0
+          },
+          {
+            "h": 990,
+            "w": 495,
+            "x": 1234,
+            "y": 0
+          },
+          {
+            "h": 990,
+            "w": 2050,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 990,
+        "width": 2050
+      },
+      "sizes": {
+        "large": {
+          "h": 989,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 580,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 328,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/9rWCZroHzL"
+    },
+    {
+      "display_url": "pic.x.com/9rWCZroHzL",
+      "expanded_url": "https://x.com/awlnx/status/2126683694471766068/photo/2",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        102,
+        125
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HYN_ifGWAAAsme_.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1010,
+            "w": 1804,
+            "x": 0,
+            "y": 260
+          },
+          {
+            "h": 1270,
+            "w": 1270,
+            "x": 492,
+            "y": 0
+          },
+          {
+            "h": 1270,
+            "w": 1114,
+            "x": 570,
+            "y": 0
+          },
+          {
+            "h": 1270,
+            "w": 635,
+            "x": 810,
+            "y": 0
+          },
+          {
+            "h": 1270,
+            "w": 1804,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1270,
+        "width": 1804
+      },
+      "sizes": {
+        "large": {
+          "h": 1270,
+          "resize": "fit",
+          "w": 1804
+        },
+        "medium": {
+          "h": 845,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 479,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/9rWCZroHzL"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 990,
+          "w": 1768,
+          "x": 282,
+          "y": 0
+        },
+        {
+          "h": 990,
+          "w": 990,
+          "x": 986,
+          "y": 0
+        },
+        {
+          "h": 990,
+          "w": 868,
+          "x": 1047,
+          "y": 0
+        },
+        {
+          "h": 990,
+          "w": 495,
+          "x": 1234,
+          "y": 0
+        },
+        {
+          "h": 990,
+          "w": 2050,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/awlnx/status/2126683694471766068/photo/1",
+      "url": "https://pbs.twimg.com/media/HYN_cFmXoAAdy1d.jpg",
+      "width": 2050,
+      "height": 990
+    },
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1010,
+          "w": 1804,
+          "x": 0,
+          "y": 260
+        },
+        {
+          "h": 1270,
+          "w": 1270,
+          "x": 492,
+          "y": 0
+        },
+        {
+          "h": 1270,
+          "w": 1114,
+          "x": 570,
+          "y": 0
+        },
+        {
+          "h": 1270,
+          "w": 635,
+          "x": 810,
+          "y": 0
+        },
+        {
+          "h": 1270,
+          "w": 1804,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/awlnx/status/2126683694471766068/photo/2",
+      "url": "https://pbs.twimg.com/media/HYN_ifGWAAAsme_.jpg",
+      "width": 1804,
+      "height": 1270
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "parent": {
+    "favorite_count": 0,
+    "in_reply_to_screen_name": "awlnx",
+    "in_reply_to_status_id_str": "2126361812379783267",
+    "in_reply_to_user_id_str": "2257702302",
+    "lang": "en",
+    "reply_count": 1,
+    "retweet_count": 0,
+    "created_at": "2026-11-28T10:18:05.000Z",
+    "display_text_range": [
+      7,
+      117
+    ],
+    "entities": {
+      "user_mentions": [
+        {
+          "id_str": "2257702302",
+          "indices": [
+            0,
+            6
+          ],
+          "name": "awlnx",
+          "screen_name": "awlnx"
+        }
+      ]
+    },
+    "id_str": "2126621645473239469",
+    "text": "@awlnx Hey can you share a photo of your setup with OpenDisplay on Duo? Have never seen in action yet on real Duo! :)",
+    "user": {
+      "id_str": "1370705514271797250",
+      "name": "peetzweg/",
+      "screen_name": "peetzweg",
+      "is_blue_verified": false,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2126621645473239469"
+      ],
+      "editable_until_msecs": "1795864685000",
+      "edits_remaining": "5",
+      "is_edit_eligible": false
+    },
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

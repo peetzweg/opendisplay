@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 240,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-12T07:53:36.000Z",
+  "display_text_range": [
+    0,
+    160
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/k2x7P54bsh",
+        "expanded_url": "https://x.com/abskoop/status/2076213371524010368/photo/1",
+        "indices": [
+          160,
+          183
+        ],
+        "url": "https://t.co/k2x7P54bsh"
+      }
+    ]
+  },
+  "id_str": "2076213371524010368",
+  "text": "把闲置 iPhone / iPad 变成 Mac 副屏🥸\n\nOpenDisplay ：一款免费开源的 Mac 副屏工具，可将 iPhone 或 iPad 变成真实扩展显示器\n\n支持 USB、WiFi 连接与触控输入，不要求同一个 Apple ID\n\n可作为 Sidecar、Duet Display 的开源替代方案之一 https://t.co/k2x7P54bsh",
+  "user": {
+    "id_str": "2262723812",
+    "name": "ahhhhfs",
+    "screen_name": "abskoop",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1429676617329119233/C_U_KwBv_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2076213371524010368"
+    ],
+    "editable_until_msecs": "1783846416000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/k2x7P54bsh",
+      "expanded_url": "https://x.com/abskoop/status/2076213371524010368/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        160,
+        183
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HNAwx2cbUAAWls9.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 860,
+            "w": 1536,
+            "x": 0,
+            "y": 338
+          },
+          {
+            "h": 1536,
+            "w": 1536,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1751,
+            "w": 1536,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2048,
+            "w": 1024,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2048,
+            "w": 1536,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2048,
+        "width": 1536
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1536
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/k2x7P54bsh"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 860,
+          "w": 1536,
+          "x": 0,
+          "y": 338
+        },
+        {
+          "h": 1536,
+          "w": 1536,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1751,
+          "w": 1536,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2048,
+          "w": 1024,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2048,
+          "w": 1536,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/abskoop/status/2076213371524010368/photo/1",
+      "url": "https://pbs.twimg.com/media/HNAwx2cbUAAWls9.jpg",
+      "width": 1536,
+      "height": 2048
+    }
+  ],
+  "conversation_count": 16,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDc2MjEzMzcxNDY5NDM0ODgw"
+  }
+}
