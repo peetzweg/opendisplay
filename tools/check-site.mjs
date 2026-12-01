@@ -34,19 +34,35 @@ if (!index) {
 const meta = (attr, key) => index.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, "\\$&")}" content="([^"]*)"`))?.[1]
 
 // ---------- The page's order and the support path ----------
-// The idea, how it works, install, what you get, what people say, why (and
-// why it's open), questions, contributing, support.
-const ORDER = ["hero", "how", "download", "features", "wall-of-love", "why", "faq", "contribute", "support"]
+// The idea, how it works, install, then support (owner, 2026-12-01: higher
+// up, it matters), then what you get, what people say, why, questions and
+// contributing.
+const ORDER = ["hero", "how", "download", "support", "features", "wall-of-love", "why", "faq", "contribute"]
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
 check("the nudge comes right after the hero and goes to #support", /<\/section><a class="support-nudge" href="#support">/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
-check("the bar has the Ko-fi cup to #support, with a label for when it's the cup alone", /<a class="nav-support" href="#support" aria-label="[^"]+"/.test(bar))
+check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
+check("the nudge's sticky scope runs from the hero through the downloads and ends right before #support", /<main id="main"><div class="nudge-scope"><section class="hero">/.test(index) && /<\/section><\/div><section class="support" id="support">/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
 const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? ""
 check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
-check("the hero draws the product instead of a picture of it", hero.includes('class="duo"') && hero.includes("Extending to iPad"))
+check("no drawn device illustrations; the hero sets the platforms in type", !index.includes('class="duo"') && !/class="mini[ "]/.test(index) && hero.includes('class="reach"'))
+{
+  // Each platform in the reach jumps to its own download card.
+  const reach = hero.match(/<div class="reach"[\s\S]*?<p class="reach-foot">/)?.[0] ?? ""
+  const entries = [...reach.matchAll(/<a href="#([\w-]+)"><span class="reach-name">([^<]+)<\/span><span class="reach-req">([\s\S]*?)<\/span><\/a>/g)].map((m) => ({ id: m[1], name: m[2].replace(/&amp;/g, "&"), req: m[3].replace(/<[^>]+>/g, "") }))
+  const names = entries.map((e) => `${e.name} (${e.req})`).join(", ")
+  check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", names)
+  check("each reach entry goes to its download card", entries.length === 6 && entries.every((e) => index.includes(`<div class="card" id="${e.id}"`)))
+  check('the Linux sender and receiver say "(beta)" in the reach', entries.filter((e) => e.name === "Linux").every((e) => /\(beta\)/.test(e.req)))
+}
+check("the hero's sub-line names Android and the Linux sender and receiver (beta)", /Android phones and tablets are available on Google Play, over WiFi\. A Linux sender\s+and receiver are in beta\./.test(hero))
+{
+  const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
+  check('"How it works" names Android and Linux, with "(beta)" for Linux', /Android/.test(how) && /Linux \(beta\)/.test(how) && /Linux desktop/.test(how))
+}
 check("the support section keeps the costs and the Ko-fi button", /\$99 a year/.test(index) && /\$11 a year/.test(index) && /class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"/.test(index))
 
 // ---------- Links ----------
@@ -133,7 +149,16 @@ for (const a of imgs) {
   const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
 }
-check("the Ko-fi cup is in the bar, the nudge and the button; the wordmark in the support section", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 3 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+check("the Ko-fi cup is in the nudge and the button; the wordmark in the support section", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 2 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+{
+  // The star count, as the live site shows it: from the GitHub API, here
+  // baked in at build time and refreshed in the browser, in a slot that
+  // holds its width so nothing moves when it arrives.
+  const stars = bar.match(/<span class="gh-stars">([^<]*)<\/span>/)
+  check("the bar has the GitHub star count's slot", Boolean(stars) && /\.gh-stars\s*\{[^}]*min-width/.test(readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("")))
+  if (stars && /^\d[\d,]*$/.test(stars[1])) console.log(`✓ the star count is baked into the page (${stars[1]})`)
+  else console.log("– the star count wasn't baked in (no GitHub API at build time); the browser fetches it")
+}
 check("no thiings images", !/thiings/i.test(index))
 
 // ---------- Meta and link previews ----------
@@ -163,11 +188,17 @@ check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]
 // ---------- Phone and dark-mode details ----------
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
 check("the viewport reaches under the notch (viewport-fit=cover) and the CSS keeps clear of it", index.includes("viewport-fit=cover") && css.includes("safe-area-inset-top") && css.includes("safe-area-inset-bottom"))
-check("dark mode follows the system: color-scheme, both theme colours, dark tokens", index.includes('<meta name="color-scheme" content="light dark"') && index.includes('media="(prefers-color-scheme: dark)" content="#000000"') && /prefers-color-scheme:\s*dark/.test(css))
+check("dark mode follows the system: color-scheme, both theme colours, dark tokens", index.includes('<meta name="color-scheme" content="light dark"') && index.includes('media="(prefers-color-scheme: dark)" content="#141416"') && /prefers-color-scheme:\s*dark/.test(css))
+{
+  // The logo blue is the one accent, and only the hero uses it.
+  const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--blue\)[^{}]*\}/g)].map((m) => m[1].trim())
+  check("the logo blue (#0090fc) is the one accent, used only in the hero", /--blue:\s*#0090fc/.test(css) && uses.length > 0 && uses.every((sel) => /\.hero|\.rotator-pill/.test(sel)), uses.join(" | "))
+}
 check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.test(css))
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
 check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
+check("the Ko-fi nudge is sticky under the bar", /\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
 check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
 
@@ -248,13 +279,29 @@ if (process.argv.includes("--no-browser")) {
         bg: getComputedStyle(document.body).backgroundColor,
         tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
         buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
+        support: (() => {
+          const sec = document.querySelector("#support").getBoundingClientRect()
+          const btn = document.querySelector(".support-button").getBoundingClientRect()
+          const bar = document.querySelector(".bar").getBoundingClientRect().height
+          return { height: sec.height, room: innerHeight - bar, offCentre: Math.abs(btn.left + btn.width / 2 - (sec.left + sec.width / 2)) }
+        })(),
+        nudgeTop: (() => {
+          // Scrolled into the downloads, the nudge sits just under the bar.
+          scrollTo({ top: document.querySelector("#download").offsetTop, behavior: "instant" })
+          const n = document.querySelector(".support-nudge").getBoundingClientRect()
+          const b = document.querySelector(".bar").getBoundingClientRect()
+          return { gap: n.top - b.bottom, visible: n.bottom > 0 && n.top < innerHeight }
+        })(),
       }))
       const tag = `${width}px ${scheme}`
       check(`${tag}: no layout shift while loading (CLS ${loadCls.toFixed(3)})`, loadCls < 0.01)
       check(`${tag}: no layout shift scrolling through (CLS ${r.cls.toFixed(3)})`, r.cls < 0.02)
       check(`${tag}: nothing sticks out sideways`, r.overflow <= 0, `${r.overflow}px`)
-      check(`${tag}: the page is ${scheme}`, scheme === "dark" ? r.bg === "rgb(0, 0, 0)" : r.bg === "rgb(255, 255, 255)", r.bg)
+      check(`${tag}: the page is ${scheme}`, scheme === "dark" ? r.bg === "rgb(20, 20, 22)" : r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
+      check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
+      check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
+      check(`${tag}: in the downloads, the nudge is pinned just under the bar`, r.nudgeTop.visible && r.nudgeTop.gap >= -1 && r.nudgeTop.gap <= 12, `${r.nudgeTop.gap.toFixed(1)}px below`)
       if (width < 600 && scheme === "light") {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
       }
