@@ -1,6 +1,7 @@
 /* ---------- Tokens ----------
    Black and white, and the dark side follows the system. One accent: the
-   logo's blue, in the hero only, beside the icon. Otherwise the only colour
+   logo's blue, in the hero only, beside the icon. One status colour: the
+   apps' own "connected" green, on the drawn status dots only. Otherwise the only colour
    is what isn't ours to recolour: Ko-fi's marks and the store badges. Even
    the colours the browser would pick on its own (selection, caret, a
    control's accent, a tap) are set to the page's two. */
@@ -24,6 +25,11 @@
 
   /* OpenDisplay's logo blue: the one accent, in the hero next to the icon. */
   --blue: #0090fc;
+  /* The apps' "connected" green, only on the drawn status indicators:
+     SwiftUI's .green (systemGreen) in Mac/OpenSidecarMacApp.swift:1243 and
+     :1173, iOS/OpenSidecarPhoneApp.swift:200; Android's IdleView.kt:132 sets
+     the same rgb(52, 199, 89). Apple's dark value below. */
+  --status-green: #34c759;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -91,6 +97,7 @@
     --selection: rgba(245, 245, 247, 0.26);
     --float: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
     --float-sm: 0 6px 18px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+    --status-green: #30d158;
   }
 }
 

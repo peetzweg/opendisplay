@@ -8,10 +8,6 @@
        before the first paint so nothing shows and then hides again. Skipped
        for anyone who asked for less motion. -->
   <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.setAttribute("data-ready", "")</script>
-  <!-- "How it works" comes in two drawn variants for comparison: ?how=steps
-       (the default) and ?how=merged. Chosen before the first paint, so the
-       page never swaps one for the other. -->
-  <script>var how = new URLSearchParams(location.search).get("how"); if (how === "merged" || how === "steps") document.documentElement.setAttribute("data-how", how)</script>
   <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
   <meta name="description" content="OpenDisplay is a free, open-source alternative to Apple Sidecar and Duet Display. Turn your spare iPhone, iPad, Mac or Android device into a true extended display for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account. A Linux sender and a Linux receiver are in beta (sender tested on Hyprland; Sway, KDE Plasma and GNOME experimental)." />
   <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac" />

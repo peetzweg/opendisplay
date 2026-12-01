@@ -5,7 +5,7 @@ import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
 import PlatformPanel from "./components/PlatformPanel"
-import { HowMerged, HowSteps } from "./components/HowArt"
+import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
@@ -289,14 +289,7 @@ export default function App() {
             your Mac (or Linux desktop) and a <strong>Receiver</strong> on the device you want to use as a
             display. Install both to get going.
           </p>
-          {/* Two variants, both on the page; ?how=merged shows the second
-              (index.html, styles/how.css). */}
-          <div className="how-steps">
-            <HowSteps />
-          </div>
-          <div className="how-merged">
-            <HowMerged />
-          </div>
+          <HowSteps />
         </section>
 
         {/* 3 · Install */}
