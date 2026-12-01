@@ -84,12 +84,32 @@ pub enum Decision {
 
 impl Environment {
     /// An X11 session, not Xwayland inside a Wayland one: the session type
-    /// says so, or there is an X display and no Wayland one.
+    /// says so, or there is an X display and no sign of Wayland at all. A
+    /// missing WAYLAND_DISPLAY alone is not enough: systemd user units and
+    /// ssh shells often lack it (and XDG_SESSION_TYPE) inside a Wayland
+    /// session, which the desktop checks below still recognise.
     fn x11_session(&self) -> bool {
         self.display.is_some()
             && (self.session_type.as_deref() == Some("x11")
                 || (self.wayland_display.is_none()
-                    && self.session_type.as_deref() != Some("wayland")))
+                    && self.session_type.as_deref() != Some("wayland")
+                    && !self.wayland_socket_exists()))
+    }
+
+    /// A compositor's `wayland-N` socket in XDG_RUNTIME_DIR.
+    fn wayland_socket_exists(&self) -> bool {
+        let Some(dir) = &self.runtime_dir else {
+            return false;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        entries.flatten().any(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(|n| n.strip_prefix("wayland-"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
     }
 }
 
@@ -924,6 +944,32 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(run(&env, &req, None).0.decision, x11(":0", Some("DP-1")));
+    }
+
+    #[test]
+    fn a_wayland_socket_without_wayland_display_is_not_x11() {
+        // A systemd user unit or ssh shell in a GNOME Wayland session:
+        // DISPLAY (Xwayland) was imported, WAYLAND_DISPLAY and the session
+        // type were not. The compositor's socket gives it away.
+        let rt = std::env::temp_dir().join(format!("od-detect-wl-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        std::fs::write(rt.join("wayland-0.lock"), b"").unwrap();
+        let env = Environment {
+            runtime_dir: Some(rt.clone()),
+            display: Some(":0".into()),
+            current_desktop: Some("GNOME".into()),
+            ..Default::default()
+        };
+        // A lock file alone is not a compositor.
+        assert_eq!(
+            run(&env, &Request::default(), None).0.decision,
+            x11(":0", None)
+        );
+        std::fs::write(rt.join("wayland-0"), b"").unwrap();
+        let (w, calls) = run(&env, &Request::default(), None);
+        assert_gnome(&w);
+        assert_eq!(calls, 0);
+        let _ = std::fs::remove_dir_all(rt);
     }
 
     #[test]

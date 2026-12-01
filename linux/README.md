@@ -38,7 +38,7 @@ Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/
 | **Tested** | Arch / Omarchy, Hyprland 0.56, aarch64 (Asahi Linux on an M1 Pro), CPU encoding. Receivers: iPhone (App Store), Mac receiver app (Intel iMac) |
 | **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
-| **Experimental on X11** | **Any desktop on Xorg** with a free video connector (most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](#x11) |
+| **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](#x11) |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
 | **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable transport, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
@@ -297,7 +297,8 @@ layout when the virtual display goes away. Not available from a Flatpak.
 ### X11
 
 Any desktop running on Xorg (KDE Plasma 5, Cinnamon, Xfce, MATE, GNOME on
-Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`;
+Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`, or when
+there is an X display and no sign of a Wayland session (`startx`);
 `--backend x11` forces it.
 
 X11 cannot create a monitor out of nothing, so `od-sender` borrows an unused
@@ -305,9 +306,11 @@ video connector: an HDMI or DisplayPort socket with nothing plugged in, and a
 display controller (CRTC) that no monitor is using. It gives that connector a
 mode named after the receiver (`od-xxxxxx`) and turns it on with RandR, so it
 behaves like a real monitor for your window manager and panels. `od-sender
-doctor` lists the connectors it can use. This works on most Intel and AMD
-GPUs; the proprietary NVIDIA driver usually does not allow it, and a machine
-with every connector in use has none to spare.
+doctor` lists the connectors it can use. It has been tried on Intel Iris Xe
+(modesetting driver); other Intel and AMD GPUs on the modesetting or amdgpu
+driver are expected to work but untested. The proprietary NVIDIA driver
+usually does not allow it, and a machine with every connector in use has none
+to spare.
 
 - **Size**: X11 has no per-display scale, so the display is made in logical
   pixels (an iPhone at 3x gets 390x844) and the receiver scales it up. Use
@@ -316,6 +319,8 @@ with every connector in use has none to spare.
   display (other desktops' may not either), because the connector still
   reports nothing plugged in. It works as a monitor all the same; `xrandr`
   shows it.
+- **The borrowed socket**: plugging a real monitor into it while streaming is
+  untested; stop `od-sender` first.
 - **Capture** reads the display's part of the screen with MIT-SHM, only when
   something in it changed (XDamage), so an idle display costs almost nothing.
   The cursor goes over the side channel, or is drawn into the video with

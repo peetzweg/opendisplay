@@ -118,7 +118,8 @@ Flatpak.
 ## X11
 
 Any desktop running on Xorg (KDE Plasma 5, Cinnamon, Xfce, MATE, GNOME on
-Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`;
+Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`, or when
+there is an X display and no sign of a Wayland session (`startx`);
 `--backend x11` forces it.
 
 X11 cannot create a monitor out of nothing, so `od-sender` borrows an unused
@@ -126,9 +127,11 @@ video connector: an HDMI or DisplayPort socket with nothing plugged in, and a
 display controller (CRTC) that no monitor is using. It gives that connector a
 mode named after the receiver (`od-xxxxxx`) and turns it on with RandR, so it
 behaves like a real monitor for your window manager and panels. `od-sender
-doctor` lists the connectors it can use. This works on most Intel and AMD
-GPUs; the proprietary NVIDIA driver usually does not allow it, and a machine
-with every connector in use has none to spare.
+doctor` lists the connectors it can use. It has been tried on Intel Iris Xe
+(modesetting driver); other Intel and AMD GPUs on the modesetting or amdgpu
+driver are expected to work but untested. The proprietary NVIDIA driver
+usually does not allow it, and a machine with every connector in use has none
+to spare.
 
 - **Size**: X11 has no per-display scale, so the display is made in logical
   pixels (an iPhone at 3x gets 390x844) and the receiver scales it up. Use
@@ -137,6 +140,8 @@ with every connector in use has none to spare.
   display (other desktops' may not either), because the connector still
   reports nothing plugged in. It works as a monitor all the same; `xrandr`
   shows it.
+- **The borrowed socket**: plugging a real monitor into it while streaming is
+  untested; stop `od-sender` first.
 - **Capture** reads the display's part of the screen with MIT-SHM, only when
   something in it changed (XDamage), so an idle display costs almost nothing.
   The cursor goes over the side channel, or is drawn into the video with

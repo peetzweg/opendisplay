@@ -18,6 +18,9 @@ use crate::bounded::{BoundedThread, DROP_JOIN};
 /// Wheel clicks for a two-finger scroll across the display's full height.
 /// X11 has no smooth scrolling through XTest, only buttons 4 to 7.
 const CLICKS_PER_HEIGHT: f64 = 100.0;
+/// At most this many clicks per axis for one scroll message; anything past
+/// it is dropped, so a nonsense delta cannot flood the X server.
+const MAX_CLICKS_PER_EVENT: f64 = 64.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Call {
@@ -67,17 +70,27 @@ impl Mapper {
 
     /// Content follows the fingers: dragging down (dy > 0) scrolls up,
     /// button 4; right (dx > 0) scrolls left, button 6.
+    /// Non-finite deltas are ignored, so they cannot poison the remainder.
     pub fn scroll(&mut self, s: &Scroll) -> Vec<Call> {
         let mut out = Vec::new();
+        if !s.dx.is_finite() || !s.dy.is_finite() {
+            return out;
+        }
         self.acc.0 += s.dx;
         self.acc.1 += s.dy;
         for (acc, pos, neg) in [(&mut self.acc.1, 4u8, 5u8), (&mut self.acc.0, 6, 7)] {
-            while acc.abs() >= self.step {
-                let b = if *acc > 0.0 { pos } else { neg };
+            let whole = (acc.abs() / self.step).floor();
+            let b = if *acc > 0.0 { pos } else { neg };
+            for _ in 0..whole.min(MAX_CLICKS_PER_EVENT) as usize {
                 out.push(Call::Button(b, true));
                 out.push(Call::Button(b, false));
-                *acc -= self.step.copysign(*acc);
             }
+            // Keep the sub-click remainder; past the cap, drop it all.
+            *acc = if whole > MAX_CLICKS_PER_EVENT {
+                0.0
+            } else {
+                *acc % self.step
+            };
         }
         out
     }
@@ -248,5 +261,20 @@ mod tests {
         assert!(up.iter().all(|c| matches!(c, Call::Button(5, _))));
         let side = m.scroll(&Scroll { dx: 9.0, dy: 0.0 });
         assert_eq!(side, [Call::Button(6, true), Call::Button(6, false)]);
+    }
+
+    #[test]
+    fn nonsense_scroll_is_bounded_and_does_not_stick() {
+        let mut m = Mapper::new(R);
+        let huge = m.scroll(&Scroll { dx: 0.0, dy: 1e300 });
+        assert_eq!(huge.len(), 2 * MAX_CLICKS_PER_EVENT as usize);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(m.scroll(&Scroll { dx: bad, dy: bad }).is_empty());
+        }
+        // Scrolling still works afterwards, from a clean remainder.
+        assert_eq!(
+            m.scroll(&Scroll { dx: 0.0, dy: 9.0 }),
+            [Call::Button(4, true), Call::Button(4, false)]
+        );
     }
 }
