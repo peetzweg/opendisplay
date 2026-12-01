@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AnimatePresence, motion } from "motion/react"
+import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
@@ -154,7 +154,9 @@ export default function App() {
   }, [])
 
   return (
-    <>
+    // motion's springs (the bar's icon handoff, the rotating word) follow the
+    // visitor's reduced-motion setting too.
+    <MotionConfig reducedMotion="user">
       <a className="skip" href="#main">Skip to content</a>
 
       <header className="bar">
@@ -724,6 +726,6 @@ export default function App() {
       </main>
 
       <SiteFooter />
-    </>
+    </MotionConfig>
   )
 }
