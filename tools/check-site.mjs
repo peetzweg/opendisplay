@@ -58,6 +58,15 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   check("each reach entry goes to its download card", entries.length === 6 && entries.every((e) => index.includes(`<div class="card" id="${e.id}"`)))
   check('the Linux sender and receiver say "(beta)" in the reach', entries.filter((e) => e.name === "Linux").every((e) => /\(beta\)/.test(e.req)))
 }
+{
+  // "How it works", drawn, in two variants: three steps (default) and merged.
+  const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
+  check("both drawn variants of \"How it works\" are on the page: three steps and merged", how.includes('<div class="how-steps">') && how.includes('<div class="how-merged">') && (how.match(/class="hw-stage hw-stage-/g) ?? []).length === 3 && how.includes('class="hw-stage hw-merged"'))
+  check("?how=merged|steps is read before the first paint", /<script>var how = new URLSearchParams\(location\.search\)\.get\("how"\); if \(how === "merged" \|\| how === "steps"\) document\.documentElement\.setAttribute\("data-how", how\)<\/script>/.test(index))
+  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect All", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPad (1640×2360)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically."])
+    check(`the drawings use the apps' own words: "${text.replace("<", "")}"`, how.includes(text))
+  check("the drawings nod to every receiver platform, Linux marked beta", how.includes("iPhone · iPad · Android · Mac · Linux (beta)"))
+}
 check("the hero's sub-line names Android and the Linux sender and receiver (beta)", /Android phones and tablets are available on Google Play, over WiFi\. A Linux sender\s+and receiver are in beta\./.test(hero))
 {
   const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
@@ -198,6 +207,8 @@ check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.tes
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
 check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
+check("the drawn stages have fixed heights (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-merged\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-slot\s*\{[^}]*height:\s*\d+px/.test(css))
+check("only the chosen variant shows: steps by default, merged with ?how=merged", /\.how-merged\s*\{\s*display:\s*none/.test(css) && /html\[data-how=(")?merged(")?\]\s*\.how-merged\s*\{\s*display:\s*block/.test(css) && /html\[data-how=(")?merged(")?\]\s*\.how-steps\s*\{\s*display:\s*none/.test(css))
 check("the Ko-fi nudge is sticky under the bar", /\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
 check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
@@ -306,6 +317,72 @@ if (process.argv.includes("--no-browser")) {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
       }
       await ctx.close()
+    }
+  }
+  // Both variants of "How it works": shown alone, no layout shift, playing
+  // once with motion, and a finished, still frame with reduced motion.
+  const howState = () => {
+    const shown = (sel) => getComputedStyle(document.querySelector(sel)).display !== "none"
+    const how = document.querySelector("#how")
+    return {
+      steps: shown(".how-steps"),
+      merged: shown(".how-merged"),
+      phases: [...document.querySelectorAll(".how-steps .hw-stage")].map((el) => el.dataset.phase).join(","),
+      stage: document.querySelector(".hw-merged").dataset.stage,
+      done: document.querySelector(".hw-merged").hasAttribute("data-done"),
+      moving: document.getAnimations().filter((a) => a.playState === "running" && how.contains(a.effect?.target)).length,
+    }
+  }
+  for (const variant of ["steps", "merged"]) {
+    for (const width of [390, 1440]) {
+      for (const reducedMotion of ["no-preference", "reduce"]) {
+        const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion, isMobile: width < 600, hasTouch: width < 600 })
+        await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+        const page = await ctx.newPage()
+        const errors = []
+        page.on("pageerror", (e) => errors.push(e.message))
+        await page.addInitScript(() => {
+          window.__cls = 0
+          new PerformanceObserver((list) => {
+            for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value
+          }).observe({ type: "layout-shift", buffered: true })
+        })
+        await page.goto(`${url}?how=${variant}`, { waitUntil: "load" })
+        await page.waitForTimeout(600)
+        await page.evaluate((v) => {
+          const el = document.querySelector(v === "merged" ? ".hw-merged" : ".how-steps .hw-stage")
+          scrollTo({ top: el.getBoundingClientRect().top + scrollY - 160, behavior: "instant" })
+        }, variant)
+        const tag = `?how=${variant} ${width}px${reducedMotion === "reduce" ? " reduced motion" : ""}`
+        if (reducedMotion === "reduce") {
+          await page.waitForTimeout(800)
+          const a = await page.evaluate(howState)
+          await page.waitForTimeout(1500)
+          const b = await page.evaluate(howState)
+          const finished = variant === "merged" ? a.stage === "3" && a.done : a.phases === "done,done,done"
+          check(`${tag}: a finished frame that holds still`, finished && JSON.stringify(a) === JSON.stringify(b) && a.moving === 0, JSON.stringify(b))
+        } else {
+          await page.waitForTimeout(variant === "merged" ? 900 : 300)
+          const playing = await page.evaluate(howState)
+          await page.waitForTimeout(variant === "merged" ? 6800 : 2000)
+          const after = await page.evaluate(howState)
+          check(`${tag}: only this variant shows`, variant === "merged" ? playing.merged && !playing.steps : playing.steps && !playing.merged)
+          if (variant === "merged") check(`${tag}: plays the steps in order, once, and finishes`, playing.stage !== "3" && !playing.done && after.stage === "3" && after.done && after.moving === 0, `${playing.stage} → ${after.stage}`)
+          else check(`${tag}: each step plays when it's in view`, after.phases.split(",")[0] === "play", after.phases)
+          // Scroll the rest of the page too, then read the shift.
+          await page.evaluate(async () => {
+            for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.7) {
+              scrollTo({ top: y, behavior: "instant" })
+              await new Promise((r) => setTimeout(r, 40))
+            }
+          })
+          await page.waitForTimeout(300)
+          const r = await page.evaluate(() => ({ cls: window.__cls, overflow: document.documentElement.scrollWidth - innerWidth }))
+          check(`${tag}: no layout shift (CLS ${r.cls.toFixed(3)}) and nothing sticks out`, r.cls < 0.02 && r.overflow <= 0, `${r.overflow}px`)
+        }
+        check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
+        await ctx.close()
+      }
     }
   }
   await browser.close()
