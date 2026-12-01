@@ -105,15 +105,40 @@ pub fn pick(list: &[MonitorFacts], connector: Option<&str>) -> Result<MonitorFac
     }
 }
 
-/// Whether GDK can make a GL context (then frames take the GL path).
+/// Whether `gtk4paintablesink` can present GL frames here (then frames take
+/// the GL path). GDK making a GL context is not enough: the sink only wraps
+/// context types it was built for, and without one it rejects the GL memory
+/// glsinkbin hands it, so nothing is ever shown (`not-negotiated`; an X11
+/// session got `Unsupported GDK context GdkX11GLContextEGL`). Ask a
+/// throwaway sink instead: it sets up the GL context the way the real one
+/// will, and the plugin keeps that context process-wide, so the answer holds
+/// for every sink made later. Must run on the GTK thread.
 pub fn gl_available() -> bool {
     let Some(display) = gdk::Display::default() else {
         return false;
     };
-    match display.create_gl_context() {
-        Ok(ctx) => ctx.realize().is_ok(),
-        Err(_) => false,
+    if display
+        .create_gl_context()
+        .and_then(|c| c.realize())
+        .is_err()
+    {
+        return false;
     }
+    if let Err(e) = crate::video::gst_out::register_gtk_sink() {
+        warn!("{e:#}");
+        return false;
+    }
+    let Ok(sink) = gst::ElementFactory::make("gtk4paintablesink").build() else {
+        return false;
+    };
+    let paintable = sink.property::<gdk::Paintable>("paintable");
+    let ok = paintable
+        .property::<Option<gdk::GLContext>>("gl-context")
+        .is_some();
+    if !ok {
+        warn!("gtk4paintablesink cannot use GDK's GL context here; converting frames on the CPU");
+    }
+    ok
 }
 
 /// The receiver thread's view of the window: the GStreamer pipeline plus

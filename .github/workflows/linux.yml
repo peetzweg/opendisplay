@@ -206,6 +206,19 @@ jobs:
             "$GITHUB_WORKSPACE/linux/target/release/od-fake-sender" \
             linux/testdata/clip-640x360-30.h264 "$RUNNER_TEMP/cage-smoke"
 
+      # The receiver in an X11 session (Xvfb, Mesa's software GL), on the GL
+      # path and with --no-gl: an X11 session once showed nothing because
+      # gtk4paintablesink lacked an X11 GL backend.
+      - name: Receiver X11 smoke
+        run: |
+          pacman -S --noconfirm --needed xorg-server-xvfb mesa
+          install -d -o builder "$RUNNER_TEMP/x11-receiver-smoke"
+          sudo -u builder -H env LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin \
+            timeout 120 linux/testbench/x11-receiver-smoke.sh \
+            "$GITHUB_WORKSPACE/linux/target/release/od-receiver" \
+            "$GITHUB_WORKSPACE/linux/target/release/od-fake-sender" \
+            linux/testdata/clip-640x360-30.h264 "$RUNNER_TEMP/x11-receiver-smoke"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -214,6 +227,7 @@ jobs:
             ${{ runner.temp }}/sway-smoke
             ${{ runner.temp }}/receiver-smoke
             ${{ runner.temp }}/cage-smoke
+            ${{ runner.temp }}/x11-receiver-smoke
           if-no-files-found: ignore
 
   # The KDE backend on a headless KWin:
