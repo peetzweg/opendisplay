@@ -108,6 +108,7 @@ fn create(spec: &DisplaySpec, cursor: CursorMode) -> Result<(VirtualMonitor, Cap
             cursor,
         },
         |node| Capture::connect(node, (spec.width, spec.height)),
+        |capture| lock(&capture.delivery).ended.clone(),
     )?;
     match vm.arrange(spec.scale, spec.position) {
         Ok(scale) if (scale - spec.scale).abs() > 1e-6 => info!(
@@ -139,6 +140,12 @@ fn info_of(name: &str, vm: &VirtualMonitor) -> DisplayInfo {
 struct Capture {
     _stream: PwCapture,
     delivery: Arc<Mutex<Delivery>>,
+}
+
+/// The delivery state survives a panicking sink: the PipeWire thread that
+/// ran it dies, but stopping the capture must not panic the session too.
+fn lock(d: &Mutex<Delivery>) -> std::sync::MutexGuard<'_, Delivery> {
+    d.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[derive(Default)]
@@ -187,10 +194,11 @@ impl Capture {
                 node,
                 serial: None,
                 remote_fd: None,
+                exact_size: true,
             },
             size,
             Box::new(move |event| {
-                target.lock().unwrap().event(event);
+                lock(&target).event(event);
             }),
         )?;
         Ok(Self {
@@ -244,12 +252,12 @@ impl VirtualDisplay for GnomeDisplay {
         let Some(capture) = &self.capture else {
             bail!("no PipeWire capture");
         };
-        capture.delivery.lock().unwrap().start(sink)
+        lock(&capture.delivery).start(sink)
     }
 
     fn stop_capture(&mut self) {
         if let Some(capture) = &self.capture {
-            capture.delivery.lock().unwrap().sink = None;
+            lock(&capture.delivery).sink = None;
         }
     }
 

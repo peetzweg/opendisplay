@@ -297,23 +297,33 @@ jobs:
   # pointer input, scale/position, cleanup after kill -9. The run happens
   # under strace and fails if anything reaches the system bus. Green since
   # 2026-10-20, also without a render node. See linux/testbench/gnome-smoke.sh.
+  # Twice: current Mutter on Arch, and Mutter 48 on Debian 13, which adds
+  # the virtual monitor only after the PipeWire format is negotiated (#471).
   gnome-smoke:
-    name: gnome smoke (x86_64)
+    name: gnome smoke (${{ matrix.distro }}, x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+          - distro: debian-13
+            image: debian:trixie
     steps:
       - uses: actions/checkout@v6
 
-      - name: GNOME smoke in an Arch container
+      - name: GNOME smoke in a ${{ matrix.distro }} container
         run: |
           mkdir -p "$RUNNER_TEMP/gnome-smoke"
           docker run --rm \
             -v "$PWD:/src" -v "$RUNNER_TEMP/gnome-smoke:/logs" \
-            archlinux:latest bash /src/linux/testbench/gnome-ci-container.sh
+            ${{ matrix.image }} bash /src/linux/testbench/gnome-ci-container.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gnome-smoke-logs
+          name: gnome-smoke-logs-${{ matrix.distro }}
           path: ${{ runner.temp }}/gnome-smoke
           if-no-files-found: ignore

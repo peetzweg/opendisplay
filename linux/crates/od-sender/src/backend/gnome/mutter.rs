@@ -6,7 +6,9 @@
 //!
 //! `RecordVirtual` takes the monitor's mode in `modes` since Mutter 50; older
 //! Mutter ignores the key and sizes the monitor from the PipeWire format the
-//! consumer negotiates, so the capture asks for the same size.
+//! consumer negotiates, so the capture asks for exactly that size. Mutter 48
+//! also adds the monitor only once a consumer has negotiated, so the
+//! consumer connects before the wait for the monitor (#471).
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -251,9 +253,13 @@ pub struct Request {
 }
 
 impl VirtualMonitor {
+    /// `stream_ended` reports why the consumer `connect_stream` made has
+    /// already stopped, if it has, so a failed stream is named instead of
+    /// timing out as a missing monitor.
     pub fn create<T>(
         req: &Request,
         connect_stream: impl FnOnce(u32) -> Result<T>,
+        stream_ended: impl Fn(&T) -> Option<String>,
     ) -> Result<(Self, T)> {
         let conn = Connection::session().context("connecting to the session bus")?;
         let before = display_state(&conn)?.connectors();
@@ -354,6 +360,12 @@ impl VirtualMonitor {
             if let Some(p) = state.new_placement(&before) {
                 vm.placement = p;
                 break;
+            }
+            if let Some(why) = stream_ended(&capture) {
+                bail!(
+                    "the PipeWire stream of node {} ended before Mutter added its monitor: {why}",
+                    vm.node
+                );
             }
             if Instant::now() >= deadline {
                 bail!(

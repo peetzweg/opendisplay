@@ -29,6 +29,11 @@ pub struct PwSource {
     /// A PipeWire remote handed out by a portal (`OpenPipeWireRemote`);
     /// `None` connects to the session's daemon.
     pub remote_fd: Option<OwnedFd>,
+    /// Offer only the wanted size instead of a range around it. Mutter's
+    /// virtual monitor takes its size from the negotiated format, and with
+    /// a range Mutter 48 picks its own 1280x720 default (#471). KWin
+    /// resamples to whatever is negotiated, so it keeps the range.
+    pub exact_size: bool,
 }
 
 pub struct PwCapture {
@@ -102,24 +107,15 @@ fn pixel_format(f: VideoFormat) -> Option<PixelFormat> {
     }
 }
 
-fn format_param((width, height): (u32, u32)) -> Result<Vec<u8>> {
+fn format_param((width, height): (u32, u32), exact_size: bool) -> Result<Vec<u8>> {
     use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
-    let obj = spa::pod::object!(
-        spa::utils::SpaTypes::ObjectParamFormat,
-        spa::param::ParamType::EnumFormat,
-        spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
-        spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+    let size = if exact_size {
         spa::pod::property!(
-            FormatProperties::VideoFormat,
-            Choice,
-            Enum,
-            Id,
-            VideoFormat::BGRx,
-            VideoFormat::BGRx,
-            VideoFormat::BGRA,
-            VideoFormat::RGBx,
-            VideoFormat::RGBA
-        ),
+            FormatProperties::VideoSize,
+            Rectangle,
+            spa::utils::Rectangle { width, height }
+        )
+    } else {
         spa::pod::property!(
             FormatProperties::VideoSize,
             Choice,
@@ -136,7 +132,25 @@ fn format_param((width, height): (u32, u32)) -> Result<Vec<u8>> {
                 width: 8192,
                 height: 8192
             }
+        )
+    };
+    let obj = spa::pod::object!(
+        spa::utils::SpaTypes::ObjectParamFormat,
+        spa::param::ParamType::EnumFormat,
+        spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
+        spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+        spa::pod::property!(
+            FormatProperties::VideoFormat,
+            Choice,
+            Enum,
+            Id,
+            VideoFormat::BGRx,
+            VideoFormat::BGRx,
+            VideoFormat::BGRA,
+            VideoFormat::RGBx,
+            VideoFormat::RGBA
         ),
+        size,
         spa::pod::property!(
             FormatProperties::VideoFramerate,
             Choice,
@@ -286,7 +300,7 @@ fn run(
         })
         .register()?;
 
-    let values = format_param(size)?;
+    let values = format_param(size, src.exact_size)?;
     let mut params = [Pod::from_bytes(&values).context("format pod")?];
     stream.connect(
         spa::utils::Direction::Input,
