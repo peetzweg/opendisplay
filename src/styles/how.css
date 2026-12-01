@@ -1,23 +1,42 @@
 /* ---------- How it works, drawn (components/HowArt.tsx) ----------
-   Three stages, each saying where it runs: a device chip, then the sender
-   as a macOS window and the receiver as a full-screen canvas in a device's
-   rounded corners; step 3 shows both, joined by the link. Fixed pixel sizes
-   inside fixed-height stages: nothing shifts, nothing scales oddly.
-   Radii: stage 24, window 12, device 30 (screen 24), row 9, control 6.
+   Three cards, each saying where it runs: a device chip, then the sender on
+   a display (thin bezel, a stand) and the receiver on a phone (9:19.5, thin
+   bezel, Dynamic Island); step 3 shows both, joined by the link.
+
+   One frame colour (graphite) and one radius scale. Every card lays its
+   drawing out in the same 352px design box, starting 56px down, so the
+   frames' tops line up across the row; the card's bottom edge cuts them all
+   the same way (a hard crop, following the card's rounded corners). The box
+   scales down as one picture on narrow cards, never reflowing.
+
    Motion runs on transitions keyed to data-phase, so a replay retargets.
    The finished frame is the default; "start" only exists while playing. */
 
-/* ---------- The stage ---------- */
+.how-steps-list {
+  --frame: #3a3a3c;
+  --island: #000;
+  --wallpaper: linear-gradient(165deg, var(--fill-2), var(--fill) 70%), var(--surface);
+  --phone-screen: var(--surface);
+}
+
+@media (prefers-color-scheme: dark) {
+  .how-steps-list {
+    --phone-screen: #1c1c1e;
+  }
+}
+
+/* ---------- The card ---------- */
 
 .hw-stage {
   position: relative;
   display: block;
   width: 100%;
-  height: 340px;
+  height: 300px;
   margin-bottom: 18px;
   border-radius: var(--radius-card);
   background: var(--fill);
   overflow: hidden;
+  container-type: inline-size;
   text-align: left;
   font: 400 12px/1.35 var(--sans);
   color: var(--label);
@@ -35,20 +54,39 @@
   box-sizing: border-box;
 }
 
-.hw-art {
-  position: absolute;
-  inset: 48px 16px 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.hw-stage span {
+  display: block;
 }
 
-/* Where it runs: a chip in the stage's corner. */
-.hw-chip {
+/* The design box: 352 wide, from the shared top line down past the edge. */
+.hw-art {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  width: 352px;
+  height: 420px;
+  margin-left: -176px;
+  transform-origin: center top;
+}
+
+@container (max-width: 383px) {
+  .hw-art {
+    transform: scale(0.9);
+  }
+}
+
+@container (max-width: 343px) {
+  .hw-art {
+    transform: scale(0.82);
+  }
+}
+
+/* Where it runs: a chip in the card's corner. */
+.hw-stage .hw-chip {
   position: absolute;
   top: 14px;
   left: 14px;
-  z-index: 1;
+  z-index: 3;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -80,155 +118,350 @@
   stroke: var(--label-3);
 }
 
-/* ---------- The sender: a macOS window ---------- */
+/* ---------- Frames ---------- */
 
-.hw-window {
+/* A display: a thin bezel, its screen, and a stand that runs off the card. */
+.hw-stage .hw-monitor {
+  position: absolute;
+  top: 0;
+}
+
+.hw-stage .hw-monitor-body {
   position: relative;
-  flex: none;
-  width: 288px;
-  border-radius: 12px;
+  z-index: 1;
+  padding: var(--bezel);
+  border-radius: var(--r-frame);
+  background: var(--frame);
+  box-shadow: var(--float-sm);
+}
+
+.hw-stage .hw-screen {
+  position: relative;
+  height: var(--screen-h);
+  border-radius: calc(var(--r-frame) - var(--bezel));
+  background: var(--wallpaper);
+  overflow: hidden;
+}
+
+.hw-stage .hw-neck {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--body-h) - 6px);
+  width: var(--neck-w);
+  height: 220px;
+  margin-left: calc(var(--neck-w) / -2);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.2), rgba(255, 255, 255, 0.06) 45%, rgba(0, 0, 0, 0.2)),
+    var(--frame);
+}
+
+.hw-monitor-large {
+  --bezel: 6px;
+  --r-frame: 12px;
+  --screen-h: 200px;
+  --body-h: 212px;
+  --neck-w: 64px;
+  left: 10px;
+  width: 332px;
+}
+
+.hw-monitor-small {
+  --bezel: 5px;
+  --r-frame: 10px;
+  --screen-h: 119px;
+  --body-h: 129px;
+  --neck-w: 36px;
+  left: 0;
+  width: 200px;
+}
+
+/* A phone: 9:19.5, a thin bezel, the Dynamic Island; it runs off the card. */
+.hw-stage .hw-phone {
+  position: absolute;
+  z-index: 1;
+  aspect-ratio: 9 / 19.5;
+  padding: var(--bezel);
+  border-radius: var(--r-frame);
+  background: var(--frame);
+  box-shadow: var(--float-sm);
+}
+
+.hw-stage .hw-phone-screen {
+  position: relative;
+  height: 100%;
+  border-radius: calc(var(--r-frame) - var(--bezel));
+  background: var(--phone-screen);
+  overflow: hidden;
+}
+
+.hw-stage .hw-island {
+  position: absolute;
+  left: 50%;
+  top: var(--island-top);
+  z-index: 2;
+  width: var(--island-w);
+  height: var(--island-h);
+  margin-left: calc(var(--island-w) / -2);
+  border-radius: 999px;
+  background: var(--island);
+}
+
+.hw-phone-large {
+  --bezel: 5px;
+  --r-frame: 30px;
+  --island-w: 50px;
+  --island-h: 15px;
+  --island-top: 8px;
+  top: 0;
+  left: 88px;
+  width: 176px;
+}
+
+.hw-phone-small {
+  --bezel: 4px;
+  --r-frame: 19px;
+  --island-w: 30px;
+  --island-h: 9px;
+  --island-top: 5px;
+  top: 48px;
+  left: 244px;
+  width: 108px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .hw-stage .hw-monitor-body,
+  .hw-stage .hw-phone {
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), var(--float-sm);
+  }
+}
+
+/* The Mac's menu bar, on every Mac screen (and on the phone once extended). */
+.hw-stage .hw-menubar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 12px;
+  padding: 0 9px;
+  background: var(--material);
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.hw-stage .hw-menubar i {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--label-3);
+}
+
+.hw-menubar i:nth-child(1) { width: 5px; height: 5px; border-radius: 50%; background: var(--label-2) !important; }
+.hw-menubar i:nth-child(2) { width: 16px; background: var(--label-2) !important; }
+.hw-menubar i:nth-child(3) { width: 12px; }
+.hw-menubar i:nth-child(4) { width: 18px; margin-left: auto; }
+
+.hw-monitor-small .hw-menubar {
+  height: 9px;
+  padding: 0 7px;
+}
+
+/* ---------- The sender's window ---------- */
+
+.hw-stage .hw-window {
+  position: absolute;
+  left: 34px;
+  top: 20px;
+  width: 252px;
+  border-radius: 9px;
   background: var(--surface);
-  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  box-shadow: 0 0 0 0.5px var(--separator), 0 6px 18px rgba(0, 0, 0, 0.12);
   overflow: hidden;
 }
 
 @media (prefers-color-scheme: dark) {
-  .hw-window {
-    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), var(--float-sm);
+  .hw-stage .hw-window {
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.4);
   }
 }
 
-.hw-titlebar {
+.hw-stage .hw-titlebar {
   position: relative;
-  height: 28px;
-  padding: 9px 12px 0;
+  height: 22px;
+  padding: 8px 10px 0;
 }
 
-.hw-lights {
+.hw-stage .hw-lights {
   display: flex;
-  gap: 6px;
+  gap: 5px;
 }
 
 .hw-lights i {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--fill-2);
   box-shadow: inset 0 0 0 0.5px var(--separator);
 }
 
-.hw-title {
+.hw-stage .hw-title {
   position: absolute;
   left: 0;
   right: 0;
-  top: 7px;
+  top: 5px;
   color: var(--label-2);
-  font-size: 11px;
+  font-size: 8.5px;
   font-weight: 600;
   text-align: center;
 }
 
-.hw-head {
+.hw-stage .hw-head {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 52px;
-  padding: 0 14px 6px;
+  gap: 9px;
+  height: 46px;
+  padding: 0 12px 4px;
   box-shadow: inset 0 -0.5px 0 var(--separator);
 }
 
 .hw-head img {
   flex: none;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
 }
 
 .hw-head-text b {
   display: block;
-  font-size: 13.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
-.hw-head-text small {
+.hw-stage .hw-head-text small {
   display: block;
   margin-top: 1px;
   color: var(--label-2);
-  font-size: 10px;
+  font-size: 9px;
+  line-height: 1.3;
 }
 
-.hw-body {
-  padding: 10px 14px;
+.hw-stage .hw-body {
+  padding: 8px 12px 6px;
 }
 
 .hw-label {
   color: var(--label-2);
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
 }
 
-.hw-empty {
-  margin: 6px 0 8px;
+.hw-stage .hw-empty {
+  margin: 4px 0 6px;
   color: var(--label-2);
-  font-size: 10.5px;
+  font-size: 9.5px;
   line-height: 1.4;
 }
 
-.hw-setting {
+.hw-stage .hw-setting {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 30px;
-  font-size: 11.5px;
-  box-shadow: inset 0 -0.5px 0 var(--separator);
-}
-
-.hw-setting:last-child {
-  box-shadow: none;
-}
-
-.hw-seg {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 7px;
-  background: var(--fill-2);
+  height: 26px;
   font-size: 10.5px;
 }
 
-.hw-seg span {
-  padding: 2px 9px;
-  border-radius: 5px;
+.hw-stage .hw-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  font-size: 9.5px;
+}
+
+.hw-stage .hw-seg span {
+  padding: 1px 8px;
+  border-radius: 4px;
   color: var(--label-2);
 }
 
-.hw-seg span.on {
+.hw-stage .hw-seg span.on {
   background: var(--surface);
   color: var(--label);
   font-weight: 500;
   box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14);
 }
 
-.hw-value {
-  color: var(--label-2);
+/* ---------- Step 3's compact window, on the small display ---------- */
+
+.hw-stage .hw-window-compact {
+  left: 11px;
+  top: 14px;
+  width: 168px;
+  border-radius: 7px;
 }
 
-/* A small bordered macOS button. */
-.hw-btn {
-  display: inline-flex;
+.hw-window-compact .hw-titlebar {
+  height: 17px;
+  padding: 6px 8px 0;
+}
+
+.hw-window-compact .hw-lights {
+  gap: 4px;
+}
+
+.hw-window-compact .hw-lights i {
+  width: 6px;
+  height: 6px;
+}
+
+.hw-stage .hw-row {
+  display: flex;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
+  gap: 6px;
+  height: 40px;
+  margin: 2px 6px 5px;
+  padding: 0 5px 0 7px;
   border-radius: 6px;
-  background: var(--surface);
-  box-shadow: 0 0 0 0.5px var(--label-3), 0 0.5px 1px rgba(0, 0, 0, 0.08);
-  color: var(--label);
-  font-size: 10.5px;
-  font-weight: 500;
-  white-space: nowrap;
+  background: var(--fill);
 }
 
-/* Two contents in one place, crossfading. */
-.hw-swap {
+/* Status dots: grey until live, then the apps' green. */
+.hw-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--status-green);
+}
+
+.hw-stage .hw-what {
+  flex: 1;
+  min-width: 0;
+}
+
+.hw-what b {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.hw-stage .hw-what small {
+  display: block;
+  margin-top: 1px;
+  color: var(--label-2);
+  font-size: 7.5px;
+  line-height: 1.25;
+}
+
+/* The status line wraps to two lines at most, as the sender draws it (lineLimit 2). */
+.hw-stage .hw-live {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.hw-stage .hw-swap {
   display: grid;
 }
 
@@ -236,86 +469,39 @@
   grid-area: 1 / 1;
 }
 
-/* ---------- Step 3: the compact sender, the link, the receiver ---------- */
-
-.hw-both {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.hw-window-compact {
-  width: 272px;
-}
-
-.hw-compact-body {
-  padding: 2px 10px 10px;
-}
-
-.hw-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  height: 52px;
-  padding: 0 8px 0 10px;
-  border-radius: 9px;
-  background: var(--fill);
-}
-
-/* Status dots: grey until live, then the apps' green. */
-.hw-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--status-green);
-}
-
-.hw-what {
-  flex: 1;
-  min-width: 0;
-}
-
-.hw-what b {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 500;
-}
-
-.hw-what small {
-  display: block;
-  margin-top: 1px;
-  color: var(--label-2);
-  font-size: 10px;
-  line-height: 1.3;
-}
-
-/* The status line wraps to two lines at most, as the sender draws it (lineLimit 2). */
-.hw-live {
-  display: -webkit-box !important;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-}
-
-.hw-row-btn {
+.hw-stage .hw-row-btn {
   flex: none;
   justify-items: end;
 }
 
-.hw-statusbar {
+/* A small bordered macOS button. */
+.hw-stage .hw-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--label-3), 0 0.5px 1px rgba(0, 0, 0, 0.08);
+  color: var(--label);
+  font-size: 7.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.hw-stage .hw-statusbar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 12px;
+  gap: 5px;
+  height: 17px;
+  padding: 0 8px;
   box-shadow: inset 0 0.5px 0 var(--separator);
-  font-size: 10.5px;
+  font-size: 8px;
 }
 
 .hw-dot-bar {
-  width: 7px;
-  height: 7px;
+  width: 5px;
+  height: 5px;
 }
 
 /* The finished frame: live. */
@@ -325,92 +511,95 @@
   opacity: 0;
 }
 
-/* The link: a thin line down to the receiver, labelled. */
-.hw-link {
-  position: relative;
-  width: 100%;
-  height: 34px;
+/* The link between the display and the phone, labelled. */
+.hw-stage .hw-link {
+  position: absolute;
+  z-index: 2;
+  left: 200px;
+  top: 64px;
+  width: 44px;
+  height: 30px;
 }
 
-.hw-link-line {
+.hw-stage .hw-link-line {
   position: absolute;
-  left: 50%;
-  top: 4px;
-  bottom: 4px;
-  width: 1px;
-  margin-left: -0.5px;
-  background: repeating-linear-gradient(180deg, var(--label-3) 0 3px, transparent 3px 6px);
-  transform-origin: center top;
+  left: 4px;
+  right: 4px;
+  top: 0;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, var(--label-3) 0 3px, transparent 3px 6px);
+  transform-origin: left center;
 }
 
-.hw-link-label {
+.hw-stage .hw-link-label {
   position: absolute;
-  left: calc(50% + 10px);
-  top: 50%;
-  margin-top: -5px;
+  left: 0;
+  right: 0;
+  top: 8px;
   color: var(--label-2);
-  font: 500 10px/1 var(--mono);
+  font: 500 8px/1.3 var(--mono);
+  text-align: center;
   white-space: nowrap;
 }
 
-/* ---------- The receiver: a full-screen canvas in a device's corners ---------- */
+/* ---------- Step 2: the receiver's idle screen, on the phone ---------- */
 
-.hw-device {
-  flex: none;
-  width: 188px;
-  height: 268px;
-  padding: 5px;
-  border-radius: 29px;
-  /* A graphite edge: reads as a device, lighter than the page's black. */
-  background: #3a3a3c;
-  box-shadow: var(--float-sm);
-}
-
-@media (prefers-color-scheme: dark) {
-  .hw-device {
-    background: #050506;
-    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.16), var(--float-sm);
-  }
-}
-
-.hw-canvas {
-  position: relative;
+.hw-stage .hw-idle-view {
   display: flex;
   flex-direction: column;
   align-items: center;
   height: 100%;
-  padding: 20px 11px 0;
-  border-radius: 24px;
-  background: var(--surface);
-  overflow: hidden;
+  padding: 0 11px;
   text-align: center;
 }
 
-@media (prefers-color-scheme: dark) {
-  .hw-canvas {
-    background: #1c1c1e;
-  }
+.hw-stage .hw-statusline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 31px;
+  padding: 0 10px;
+  font-size: 9.5px;
+  font-weight: 600;
 }
 
-.hw-canvas > img {
-  width: 36px;
-  height: 36px;
+.hw-stage .hw-battery {
+  position: relative;
+  width: 17px;
+  height: 8px;
+  border-radius: 2.5px;
+  box-shadow: inset 0 0 0 1px var(--label-3);
 }
 
-.hw-canvas > b {
+.hw-stage .hw-battery::after {
+  content: "";
+  position: absolute;
+  inset: 2px 4px 2px 2px;
+  border-radius: 1px;
+  background: var(--label);
+}
+
+.hw-idle-view > img {
+  width: 46px;
+  height: 46px;
+  margin-top: 12px;
+}
+
+.hw-idle-view > b {
   margin-top: 8px;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   letter-spacing: -0.015em;
 }
 
-.hw-status {
+.hw-stage .hw-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   margin-top: 2px;
   color: var(--label-2);
-  font-size: 10px;
+  font-size: 9.5px;
 }
 
 .hw-status::before {
@@ -421,21 +610,20 @@
   box-shadow: inset 0 0 0 1.5px var(--label-2);
 }
 
-.hw-hints {
+.hw-stage .hw-hints {
   display: grid;
   gap: 7px;
   width: 100%;
   margin-top: 12px;
   padding: 9px 10px;
   border-radius: 10px;
-  background: var(--fill);
-  font-size: 9.5px;
+  background: var(--fill-2);
+  font-size: 9px;
   line-height: 1.35;
   text-align: left;
-  list-style: none;
 }
 
-.hw-hints li {
+.hw-stage .hw-hints > span {
   display: flex;
   gap: 6px;
   align-items: flex-start;
@@ -443,8 +631,8 @@
 
 .hw-hints svg {
   flex: none;
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   margin-top: 1px;
   stroke: var(--label);
   stroke-width: 1.6;
@@ -453,78 +641,47 @@
   stroke-linejoin: round;
 }
 
-/* Step 3's receiver: smaller, in landscape. */
-.hw-device-landscape {
-  width: 168px;
-  height: 112px;
-  padding: 5px;
-  border-radius: 18px;
-}
+/* ---------- Step 3's phone: waiting, then the Mac's desktop ---------- */
 
-.hw-canvas-small {
-  justify-content: center;
-  padding: 0;
-  border-radius: 13px;
-}
-
-.hw-ready {
+.hw-stage .hw-ready {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: 6px;
+  padding-top: 52px;
   opacity: 0;
 }
 
 .hw-ready img {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
 }
 
 .hw-ready .hw-status {
-  font-size: 9px;
+  font-size: 7.5px;
 }
 
-.hw-desktop {
+.hw-stage .hw-desktop {
   position: absolute;
   inset: 0;
-  background: linear-gradient(165deg, var(--fill-2), var(--fill) 60%), var(--surface);
+  background: var(--wallpaper);
 }
 
-.hw-menubar {
-  position: absolute;
-  left: 0;
-  right: 0;
+.hw-desktop .hw-menubar {
   top: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 11px;
-  padding: 0 9px;
-  background: var(--material);
-  box-shadow: inset 0 -0.5px 0 var(--separator);
+  height: 22px;
+  padding: 10px 8px 0;
 }
 
-.hw-menubar i {
-  height: 3px;
-  border-radius: 2px;
-  background: var(--label-3);
-}
-
-.hw-menubar i:nth-child(1) { width: 5px; height: 5px; border-radius: 50%; background: var(--label-2); }
-.hw-menubar i:nth-child(2) { width: 14px; background: var(--label-2); }
-.hw-menubar i:nth-child(3) { width: 11px; }
-.hw-menubar i:nth-child(4) { width: 16px; margin-left: auto; }
-
-.hw-doc {
+.hw-stage .hw-doc {
   position: absolute;
-  left: 22px;
-  top: 20px;
-  width: 92px;
-  height: 64px;
-  padding: 6px 8px;
+  left: 10px;
+  right: 10px;
+  top: 34px;
+  height: 70px;
+  padding: 6px 7px;
   border-radius: 6px;
   background: var(--surface);
   box-shadow: 0 0 0 0.5px var(--separator), 0 3px 10px rgba(0, 0, 0, 0.08);
@@ -539,7 +696,7 @@
   height: 5px;
 }
 
-.hw-lines {
+.hw-stage .hw-lines {
   display: grid;
   gap: 5px;
   margin-top: 8px;
@@ -552,15 +709,15 @@
 }
 
 .hw-lines i:nth-child(1) { width: 60%; height: 5px; background: var(--label-3); }
-.hw-lines i:nth-child(3) { width: 75%; }
+.hw-lines i:nth-child(3) { width: 80%; }
 
 /* The sender's pointer: the receiver draws the Mac's cursor. */
 .hw-pointer {
   position: absolute;
-  left: 104px;
-  top: 58px;
-  width: 13px;
-  height: 13px;
+  left: 58px;
+  top: 92px;
+  width: 12px;
+  height: 12px;
   filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
 }
 
@@ -573,7 +730,7 @@
 }
 
 .hw-stage-sender[data-phase="start"] :is(.hw-label, .hw-empty),
-.hw-stage-receiver[data-phase="start"] :is(.hw-status, .hw-hints li) {
+.hw-stage-receiver[data-phase="start"] :is(.hw-status, .hw-hints > span) {
   opacity: 0;
   transform: translateY(4px);
 }
@@ -592,14 +749,14 @@
 }
 
 .hw-stage-connect[data-phase="start"] .hw-link-line {
-  transform: scaleY(0);
+  transform: scaleX(0);
 }
 
 .hw-stage-connect[data-phase="start"] .hw-pointer {
-  transform: translate(14px, 18px);
+  transform: translate(10px, 14px);
 }
 
-/* ---------- Playing: once, calm, each step at its own pace ---------- */
+/* ---------- Playing: once, calm, each card at its own pace ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
   /* Step 1: the list says it's looking; its note settles in. */
@@ -612,21 +769,21 @@
   }
 
   /* Step 2: the status, then the hints, one after another. */
-  .hw-stage-receiver[data-phase="play"] :is(.hw-status, .hw-hints li) {
+  .hw-stage-receiver[data-phase="play"] :is(.hw-status, .hw-hints > span) {
     transition: opacity 380ms var(--ease-out), transform 380ms var(--ease-out);
   }
 
   .hw-stage-receiver[data-phase="play"] .hw-status { transition-delay: 60ms; }
-  .hw-stage-receiver[data-phase="play"] .hw-hints li:nth-child(1) { transition-delay: 220ms; }
-  .hw-stage-receiver[data-phase="play"] .hw-hints li:nth-child(2) { transition-delay: 290ms; }
-  .hw-stage-receiver[data-phase="play"] .hw-hints li:nth-child(3) { transition-delay: 360ms; }
+  .hw-stage-receiver[data-phase="play"] .hw-hints > span:nth-child(1) { transition-delay: 220ms; }
+  .hw-stage-receiver[data-phase="play"] .hw-hints > span:nth-child(2) { transition-delay: 290ms; }
+  .hw-stage-receiver[data-phase="play"] .hw-hints > span:nth-child(3) { transition-delay: 360ms; }
 
   .hw-stage-receiver[data-phase="play"] .hw-status::before {
     animation: hw-pulse 1100ms 500ms ease-in-out 2;
   }
 
   /* Step 3: Connect is pressed; the row and the status bar go live in green;
-     the link draws down; the iPad lights up with the Mac's desktop. */
+     the link draws across; the phone lights up with the Mac's desktop. */
   .hw-stage-connect[data-phase="play"] .hw-connect {
     animation: hw-press 300ms 520ms var(--ease-out) both;
   }
@@ -685,17 +842,17 @@
   }
 }
 
-/* The dashes travel down the line a few times, then rest. */
+/* The dashes travel along the line a few times, then rest. */
 @keyframes hw-flow {
   from {
     background-position: 0 0;
   }
   to {
-    background-position: 0 6px;
+    background-position: 6px 0;
   }
 }
 
-/* ---------- Text under the stages ---------- */
+/* ---------- Text under the cards ---------- */
 
 .how-steps-list .step {
   padding-top: 0;

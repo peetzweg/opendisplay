@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 
-// "How it works", drawn (styles/how.css): three stages, each saying at a
-// glance where it runs. A chip names the device; the sender is a macOS
-// window (traffic lights, title bar), the receiver a full-screen canvas in a
-// device's rounded corners, and step 3 shows both, joined by the link.
+// "How it works", drawn (styles/how.css): three cards, each saying at a
+// glance where it runs. A chip names the device; the sender sits on a
+// display (a thin bezel and a stand), the receiver is a phone (9:19.5, thin
+// bezel, Dynamic Island), and step 3 shows both, joined by the link. Every
+// frame starts on the same line and runs off the card's bottom edge.
 //
 // Every word is the apps' own:
 //   - the sender's ContentView, SessionRow and status bar
@@ -11,18 +12,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 //     device row with "USB · WiFi" and Connect, then "Disconnect" and
 //     "1 device connected" (or "Idle");
 //   - its status line "Extending to <device> (<w>×<h>)" (Mac/MacSender.swift);
-//   - the receiver's ConnectView (iOS/OpenSidecarPhoneApp.swift) with
-//     "Ready to connect" (Shared/StreamReceiver.swift).
+//   - the receiver's IdleView on iPhone (iOS/OpenSidecarPhoneApp.swift) with
+//     "Ready to connect" (Shared/StreamReceiver.swift). Its column is lifted a
+//     little so the hints show above the card's edge; "Settings & Help" and
+//     the shake tip sit below it, as on the phone.
 // The connected green is the apps' too: SwiftUI's .green (systemGreen) in
 // Mac/OpenSidecarMacApp.swift:1243 and :1173, iOS/OpenSidecarPhoneApp.swift:200
 // and MacReceiver/ReceiverPanel.swift:54; Android's IdleView.kt:132 sets the
 // same rgb(52, 199, 89).
 //
-// Each stage plays once when scrolled to; a tap plays it again. Under
+// Each card plays once when scrolled to; a tap plays it again. Under
 // reduced motion each shows its finished frame and nothing moves.
 
-const DEVICE = "iPad"
-const PANEL = "1640×2360" // an iPad Air in portrait, as the status line prints it
+// The phone is an iPhone 15 in portrait: its status line prints 1179×2556.
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(false)
@@ -65,10 +67,10 @@ const Laptop = () => (
     <path d="M1.5 12.5h13" />
   </svg>
 )
-const Tablet = () => (
+const Phone = () => (
   <svg className="hw-glyph" viewBox="0 0 16 16" aria-hidden="true">
-    <rect x="3.5" y="1.75" width="9" height="12.5" rx="1.8" />
-    <path d="M7 12h2" />
+    <rect x="4.5" y="1.5" width="7" height="13" rx="1.8" />
+    <path d="M7 3.6h2" />
   </svg>
 )
 const Arrow = () => (
@@ -87,60 +89,68 @@ function Lights() {
   )
 }
 
-/** The device row: found with Connect, then live with Disconnect (CSS, on play). */
-function DeviceRow() {
+/* ---------- Frames: one bezel colour, one radius scale ---------- */
+
+/** A display on a stand; its screen shows the Mac's desktop with a menu bar. */
+function Monitor({ children, size }: { children: ReactNode; size: "large" | "small" }) {
   return (
-    <div className="hw-row">
-      <span className="hw-dot" />
-      <span className="hw-what">
-        <b>{DEVICE}</b>
-        <span className="hw-swap">
-          <small className="hw-found">USB · WiFi</small>
-          <small className="hw-live">USB · Extending to {DEVICE} ({PANEL})</small>
+    <span className={`hw-monitor hw-monitor-${size}`}>
+      <span className="hw-neck" aria-hidden="true" />
+      <span className="hw-monitor-body">
+        <span className="hw-screen">
+          <span className="hw-menubar" aria-hidden="true"><i /><i /><i /><i /></span>
+          {children}
         </span>
       </span>
-      <span className="hw-swap hw-row-btn">
-        <span className="hw-btn hw-connect">Connect</span>
-        <span className="hw-btn hw-disconnect">Disconnect</span>
-      </span>
-    </div>
+    </span>
   )
 }
 
-/** Step 1: the sender's window, nothing found yet. */
+/** A phone at 9:19.5 with a thin bezel and the Dynamic Island. */
+function PhoneFrame({ children, size }: { children: ReactNode; size: "large" | "small" }) {
+  return (
+    <span className={`hw-phone hw-phone-${size}`}>
+      <span className="hw-phone-screen">
+        <span className="hw-island" aria-hidden="true" />
+        {children}
+      </span>
+    </span>
+  )
+}
+
+/* ---------- Step 1: the sender, on a display, nothing found yet ---------- */
+
 function SenderWindow() {
   return (
-    <div className="hw-window">
-      <div className="hw-titlebar">
+    <span className="hw-window">
+      <span className="hw-titlebar">
         <Lights />
-      </div>
-      <div className="hw-head">
-        <img src="logo.png" alt="" width="32" height="32" />
-        <div className="hw-head-text">
+      </span>
+      <span className="hw-head">
+        <img src="logo.png" alt="" width="28" height="28" />
+        <span className="hw-head-text">
           <b>OpenDisplay</b>
           <small>Your iPads, iPhones and Macs as extra displays</small>
-        </div>
-      </div>
-      <div className="hw-body">
-        <div className="hw-label">Devices</div>
-        <p className="hw-empty">
+        </span>
+      </span>
+      <span className="hw-body">
+        <span className="hw-label">Devices</span>
+        <span className="hw-empty">
           No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.
-        </p>
-        <div className="hw-setting">
+        </span>
+        <span className="hw-setting">
           <span>Mode</span>
           <span className="hw-seg">
             <span className="on">Extend</span>
             <span>Mirror</span>
           </span>
-        </div>
-        <div className="hw-setting">
-          <span>Quality</span>
-          <span className="hw-value">Best</span>
-        </div>
-      </div>
-    </div>
+        </span>
+      </span>
+    </span>
   )
 }
+
+/* ---------- Step 2: the receiver, on a phone, waiting ---------- */
 
 const CableIcon = () => (
   <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -160,73 +170,92 @@ const PlayIcon = () => (
   </svg>
 )
 
-/** Step 2: the receiver, full screen in a device's corners, waiting. */
-function ReceiverDevice() {
+function ReceiverIdle() {
   return (
-    <div className="hw-device">
-      <div className="hw-canvas">
-        <img src="logo.png" alt="" width="36" height="36" />
-        <b>OpenDisplay</b>
-        <span className="hw-status">Ready to connect</span>
-        <ul className="hw-hints">
-          <li><CableIcon />Plug in the USB cable and open OpenDisplay on your computer</li>
-          <li><WifiIcon />Or pick this {DEVICE} under WiFi in OpenDisplay on your computer</li>
-          <li><PlayIcon />Keep this app open. Streaming starts automatically.</li>
-        </ul>
-      </div>
-    </div>
+    <span className="hw-idle-view">
+      <span className="hw-statusline" aria-hidden="true">
+        <span>9:41</span>
+        <span className="hw-battery" />
+      </span>
+      <img src="logo.png" alt="" width="46" height="46" />
+      <b>OpenDisplay</b>
+      <span className="hw-status">Ready to connect</span>
+      <span className="hw-hints">
+        <span><CableIcon />Plug in the USB cable and open OpenDisplay on your computer</span>
+        <span><WifiIcon />Or pick this iPhone under WiFi in OpenDisplay on your computer</span>
+        <span><PlayIcon />Keep this app open. Streaming starts automatically.</span>
+      </span>
+    </span>
   )
 }
 
-/** Step 3: both. The sender connects; the link lights; the iPad shows the desktop. */
+/* ---------- Step 3: both, joined by the link ---------- */
+
+function ConnectWindow() {
+  return (
+    <span className="hw-window hw-window-compact">
+      <span className="hw-titlebar">
+        <Lights />
+        <span className="hw-title">OpenDisplay</span>
+      </span>
+      <span className="hw-row">
+        <span className="hw-dot" />
+        <span className="hw-what">
+          <b>iPhone</b>
+          <span className="hw-swap">
+            <small className="hw-found">USB · WiFi</small>
+            <small className="hw-live">USB · Extending to iPhone (1179×2556)</small>
+          </span>
+        </span>
+        <span className="hw-swap hw-row-btn">
+          <span className="hw-btn hw-connect">Connect</span>
+          <span className="hw-btn hw-disconnect">Disconnect</span>
+        </span>
+      </span>
+      <span className="hw-statusbar">
+        <span className="hw-dot hw-dot-bar" />
+        <span className="hw-swap">
+          <span className="hw-idle">Idle</span>
+          <span className="hw-connected">1 device connected</span>
+        </span>
+      </span>
+    </span>
+  )
+}
+
 function Connecting() {
   return (
-    <div className="hw-both">
-      <div className="hw-window hw-window-compact">
-        <div className="hw-titlebar">
-          <Lights />
-          <span className="hw-title">OpenDisplay</span>
-        </div>
-        <div className="hw-compact-body">
-          <DeviceRow />
-        </div>
-        <div className="hw-statusbar">
-          <span className="hw-dot hw-dot-bar" />
-          <span className="hw-swap">
-            <span className="hw-idle">Idle</span>
-            <span className="hw-connected">1 device connected</span>
-          </span>
-        </div>
-      </div>
-      <div className="hw-link" aria-hidden="true">
+    <span className="hw-both">
+      <Monitor size="small">
+        <ConnectWindow />
+      </Monitor>
+      <span className="hw-link" aria-hidden="true">
         <span className="hw-link-line" />
-        <span className="hw-link-label">USB or WiFi</span>
-      </div>
-      <div className="hw-device hw-device-landscape">
-        <div className="hw-canvas hw-canvas-small">
-          <div className="hw-ready">
-            <img src="logo.png" alt="" width="22" height="22" />
-            <span className="hw-status">Ready to connect</span>
-          </div>
-          {/* Connected: the Mac's desktop, extended onto it, with its pointer. */}
-          <div className="hw-desktop" aria-hidden="true">
-            <span className="hw-menubar"><i /><i /><i /><i /></span>
-            <span className="hw-doc">
-              <Lights />
-              <span className="hw-lines"><i /><i /><i /></span>
-            </span>
-            <svg className="hw-pointer" viewBox="0 0 24 24">
-              <path d="M5 2.5v17.2l4.6-4.3 2.9 6.7 2.9-1.3-2.8-6.6H19L5 2.5z" fill="#000" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
-            </svg>
-          </div>
-        </div>
-      </div>
-    </div>
+        <span className="hw-link-label">USB<br />or WiFi</span>
+      </span>
+      <PhoneFrame size="small">
+        <span className="hw-ready">
+          <img src="logo.png" alt="" width="24" height="24" />
+          <span className="hw-status">Ready to connect</span>
+        </span>
+        {/* Connected: the Mac's desktop, extended onto it, with its pointer. */}
+        <span className="hw-desktop" aria-hidden="true">
+          <span className="hw-menubar"><i /><i /><i /></span>
+          <span className="hw-doc">
+            <Lights />
+            <span className="hw-lines"><i /><i /><i /><i /></span>
+          </span>
+          <svg className="hw-pointer" viewBox="0 0 24 24">
+            <path d="M5 2.5v17.2l4.6-4.3 2.9 6.7 2.9-1.3-2.8-6.6H19L5 2.5z" fill="#000" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+        </span>
+      </PhoneFrame>
+    </span>
   )
 }
 
 /**
- * One step's stage. It plays once when scrolled to; a tap plays it again.
+ * One step's card. It plays once when scrolled to; a tap plays it again.
  * "Playing" flips a data attribute that CSS transitions follow, so a replay
  * mid-way retargets from where things are instead of jumping.
  */
@@ -235,7 +264,7 @@ function StepStage({ label, chip, children, kind }: { label: string; chip: React
   const reduced = usePrefersReducedMotion()
   const seen = useSeen(ref)
   // SSR and no-JS get the finished frame ("done"); the client starts at the
-  // beginning and plays once the stage is in view.
+  // beginning and plays once the card is in view.
   const [phase, setPhase] = useState<"done" | "start" | "play">("done")
   const raf = useRef(0)
 
@@ -280,7 +309,9 @@ export function HowSteps() {
     <ol className="steps how-steps-list">
       <li className="step" data-reveal style={{ "--i": 0 } as React.CSSProperties}>
         <StepStage label="Sender, on your computer" kind="sender" chip={<><Laptop />Mac · Linux (beta)</>}>
-          <SenderWindow />
+          <Monitor size="large">
+            <SenderWindow />
+          </Monitor>
         </StepStage>
         <span className="step-n">01 · On your computer</span>
         <h3>Sender</h3>
@@ -288,15 +319,17 @@ export function HowSteps() {
         <p className="step-for">macOS 14+ · Linux (beta)</p>
       </li>
       <li className="step" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-        <StepStage label="Receiver, on the extra display" kind="receiver" chip={<><Tablet />iPad · iPhone · Android · Mac · Linux (beta)</>}>
-          <ReceiverDevice />
+        <StepStage label="Receiver, on the extra display" kind="receiver" chip={<><Phone />iPad · iPhone · Android · Mac · Linux (beta)</>}>
+          <PhoneFrame size="large">
+            <ReceiverIdle />
+          </PhoneFrame>
         </StepStage>
         <span className="step-n">02 · On the extra display</span>
         <h3>Receiver</h3>
         <p>Install one on the device you want to use as your extra display.</p>
       </li>
       <li className="step" data-reveal style={{ "--i": 2 } as React.CSSProperties}>
-        <StepStage label="USB or WiFi, between the two" kind="connect" chip={<><Laptop />Mac<Arrow /><Tablet />iPad</>}>
+        <StepStage label="USB or WiFi, between the two" kind="connect" chip={<><Laptop />Mac<Arrow /><Phone />iPhone</>}>
           <Connecting />
         </StepStage>
         <span className="step-n">03 · Between the two</span>
