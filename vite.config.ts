@@ -13,7 +13,9 @@ import react from "@vitejs/plugin-react"
 async function starCount(): Promise<number | null> {
   try {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" }
-    if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`
+    // Read without Node's types (the tsconfig is the browser's).
+    const token = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.GITHUB_TOKEN
+    if (token) headers.Authorization = `Bearer ${token}`
     const res = await fetch("https://api.github.com/repos/peetzweg/opendisplay", {
       headers,
       signal: AbortSignal.timeout(4000),

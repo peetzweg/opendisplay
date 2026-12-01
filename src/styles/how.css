@@ -1,0 +1,934 @@
+/* ---------- How it works, drawn (components/HowArt.tsx) ----------
+   The sender's window and the receiver's waiting screen in the page's tokens.
+   Fixed pixel sizes inside fixed-height stages: nothing shifts, nothing
+   scales oddly. Radii: stage 24, window 12, row 9, control 6, screen 26.
+   Motion runs on transitions keyed to data attributes, so a replay or a jump
+   retargets from where things are. Reduced motion: the finished frame. */
+
+/* Which variant shows: ?how=merged sets html[data-how] (index.html). */
+.how-merged {
+  display: none;
+}
+
+html[data-how="merged"] .how-merged {
+  display: block;
+}
+
+html[data-how="merged"] .how-steps {
+  display: none;
+}
+
+/* ---------- The stage ---------- */
+
+.hw-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 320px;
+  margin-bottom: 18px;
+  border-radius: var(--radius-card);
+  background: var(--fill);
+  overflow: hidden;
+  text-align: left;
+  font: 400 12px/1.35 var(--sans);
+  color: var(--label);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button.hw-stage {
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out);
+}
+
+button.hw-stage:active {
+  transform: scale(0.985);
+}
+
+.hw-stage * {
+  box-sizing: border-box;
+}
+
+/* ---------- The sender's window ---------- */
+
+.hw-window {
+  position: relative;
+  flex: none;
+  width: 288px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: dark) {
+  .hw-window,
+  .hw-screen {
+    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), var(--float-sm);
+  }
+}
+
+.hw-titlebar {
+  height: 28px;
+  padding: 9px 12px 0;
+}
+
+.hw-lights {
+  display: flex;
+  gap: 6px;
+}
+
+.hw-lights i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--fill-2);
+  box-shadow: inset 0 0 0 0.5px var(--separator);
+}
+
+.hw-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 56px;
+  padding: 0 14px 6px;
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.hw-head img {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+
+.hw-head-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.hw-head-text b {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hw-head-text small {
+  display: block;
+  margin-top: 1px;
+  color: var(--label-2);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+/* A small bordered macOS button. */
+.hw-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--label-3), 0 0.5px 1px rgba(0, 0, 0, 0.08);
+  color: var(--label);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* Its space is always kept, so the header never reflows when it appears. */
+.hw-disconnect-all {
+  flex: none;
+  opacity: 0;
+}
+
+.hw-body {
+  padding: 10px 14px 12px;
+}
+
+.hw-label {
+  color: var(--label-2);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+/* One slot, two contents: the empty note or the device row. */
+.hw-slot {
+  display: grid;
+  height: 60px;
+  margin-top: 6px;
+}
+
+.hw-slot > * {
+  grid-area: 1 / 1;
+}
+
+.hw-empty {
+  align-self: center;
+  color: var(--label-2);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.hw-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px;
+  background: var(--fill);
+  opacity: 0;
+}
+
+.hw-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--label-3);
+  transition: background-color 200ms ease, box-shadow 200ms ease, transform 420ms var(--spring);
+}
+
+.hw-what {
+  flex: 1;
+  min-width: 0;
+}
+
+.hw-what b {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.hw-swap {
+  display: grid;
+}
+
+.hw-swap > * {
+  grid-area: 1 / 1;
+}
+
+.hw-what small {
+  display: block;
+  margin-top: 1px;
+  color: var(--label-2);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+/* The status wraps to two lines at most, as the sender draws it (lineLimit 2). */
+.hw-live {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.hw-live,
+.hw-disconnect {
+  opacity: 0;
+}
+
+.hw-row-btn {
+  flex: none;
+  justify-items: end;
+}
+
+.hw-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 30px;
+  font-size: 11.5px;
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.hw-setting:last-child {
+  box-shadow: none;
+}
+
+.hw-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--fill-2);
+  font-size: 10.5px;
+}
+
+.hw-seg span {
+  padding: 2px 9px;
+  border-radius: 5px;
+  color: var(--label-2);
+}
+
+.hw-seg span.on {
+  background: var(--surface);
+  color: var(--label);
+  font-weight: 500;
+  box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14);
+}
+
+.hw-value {
+  color: var(--label-2);
+}
+
+/* The window's states. Stage 1: the device is found. Stage 2: live. */
+.hw-window[data-stage="1"] .hw-empty,
+.hw-window[data-stage="2"] .hw-empty {
+  opacity: 0;
+}
+
+.hw-window[data-stage="1"] .hw-row,
+.hw-window[data-stage="2"] .hw-row {
+  opacity: 1;
+}
+
+.hw-window[data-stage="2"] .hw-dot {
+  background: var(--label);
+  box-shadow: none;
+}
+
+.hw-window[data-stage="2"] .hw-found,
+.hw-window[data-stage="2"] .hw-connect {
+  opacity: 0;
+}
+
+.hw-window[data-stage="2"] .hw-live,
+.hw-window[data-stage="2"] .hw-disconnect,
+.hw-window[data-stage="2"] .hw-disconnect-all {
+  opacity: 1;
+}
+
+/* ---------- The receiver ---------- */
+
+.hw-receiver {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.hw-screen {
+  position: relative;
+  width: 196px;
+  height: 266px;
+  border-radius: 26px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  overflow: hidden;
+}
+
+.hw-waiting {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 20px 12px 0;
+  text-align: center;
+}
+
+.hw-waiting img {
+  width: 36px;
+  height: 36px;
+}
+
+.hw-waiting b {
+  margin-top: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.hw-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+  color: var(--label-2);
+  font-size: 10px;
+}
+
+.hw-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--label-2);
+}
+
+.hw-hints {
+  display: grid;
+  gap: 7px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: var(--fill);
+  font-size: 9.5px;
+  line-height: 1.35;
+  text-align: left;
+  list-style: none;
+}
+
+.hw-hints li {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.hw-hints svg {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  margin-top: 1px;
+  stroke: var(--label);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Stage 1: the Mac's desktop, extended onto it. */
+.hw-desktop {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(165deg, var(--fill-2), var(--fill) 60%), var(--surface);
+  opacity: 0;
+}
+
+.hw-menubar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 14px;
+  padding: 0 12px;
+  background: var(--material);
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.hw-menubar i {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--label-3);
+}
+
+.hw-menubar i:nth-child(1) { width: 6px; height: 6px; border-radius: 50%; background: var(--label-2); }
+.hw-menubar i:nth-child(2) { width: 18px; background: var(--label-2); }
+.hw-menubar i:nth-child(3) { width: 14px; }
+.hw-menubar i:nth-child(4) { width: 22px; margin-left: auto; }
+
+.hw-doc {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  top: 44px;
+  height: 128px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--separator), 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.hw-doc .hw-lights i {
+  width: 6px;
+  height: 6px;
+}
+
+.hw-doc .hw-lights {
+  gap: 4px;
+}
+
+.hw-lines {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.hw-lines i {
+  height: 5px;
+  border-radius: 3px;
+  background: var(--fill-2);
+}
+
+.hw-lines i:nth-child(1) { width: 55%; height: 7px; background: var(--label-3); }
+.hw-lines i:nth-child(3) { width: 88%; }
+.hw-lines i:nth-child(5) { width: 64%; }
+
+.hw-screen[data-stage="1"] .hw-desktop {
+  opacity: 1;
+}
+
+/* The sender's pointer: the receiver draws the Mac's cursor. */
+.hw-pointer {
+  position: absolute;
+  left: 112px;
+  top: 150px;
+  width: 15px;
+  height: 15px;
+  filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.3));
+  transition: transform 700ms var(--ease-out);
+}
+
+.hw-screen[data-stage="0"] .hw-pointer {
+  transform: translate(18px, 26px);
+}
+
+.hw-platforms {
+  color: var(--label-3);
+  font: 500 10.5px/1 var(--mono);
+  white-space: nowrap;
+}
+
+/* ---------- A · Three steps ---------- */
+
+.how-steps-list .step {
+  padding-top: 0;
+  box-shadow: none;
+}
+
+.how-steps-list .step-n {
+  margin-top: 4px;
+}
+
+/* Before playing: the starting frame, set without motion. */
+.hw-stage[data-phase="start"] *,
+.hw-stage[data-phase="start"] *::before {
+  transition: none !important;
+}
+
+.hw-stage-sender[data-phase="start"] .hw-empty,
+.hw-stage-sender[data-phase="start"] .hw-label {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+.hw-stage-receiver[data-phase="start"] .hw-status,
+.hw-stage-receiver[data-phase="start"] .hw-hints li {
+  opacity: 0;
+  transform: translateY(4px);
+}
+
+/* Step 3 starts found, then goes live (same rules as stage 2). */
+.hw-stage-connect[data-phase="play"] .hw-empty,
+.hw-stage-connect[data-phase="done"] .hw-empty {
+  opacity: 0;
+}
+
+.hw-stage-connect[data-phase="play"] .hw-dot,
+.hw-stage-connect[data-phase="done"] .hw-dot {
+  background: var(--label);
+  box-shadow: none;
+}
+
+.hw-stage-connect[data-phase="play"] :is(.hw-found, .hw-connect),
+.hw-stage-connect[data-phase="done"] :is(.hw-found, .hw-connect) {
+  opacity: 0;
+}
+
+.hw-stage-connect[data-phase="play"] :is(.hw-live, .hw-disconnect, .hw-disconnect-all),
+.hw-stage-connect[data-phase="done"] :is(.hw-live, .hw-disconnect, .hw-disconnect-all) {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Step 1: the list says it's looking; its note settles in. */
+  .hw-stage-sender .hw-label,
+  .hw-stage-sender .hw-empty {
+    transition: opacity 420ms var(--ease-out), transform 420ms var(--ease-out);
+  }
+
+  .hw-stage-sender .hw-empty {
+    transition-delay: 180ms;
+  }
+
+  /* Step 2: the status, then the hints, one after another. */
+  .hw-stage-receiver .hw-status,
+  .hw-stage-receiver .hw-hints li {
+    transition: opacity 380ms var(--ease-out), transform 380ms var(--ease-out);
+  }
+
+  .hw-stage-receiver .hw-status { transition-delay: 60ms; }
+  .hw-stage-receiver .hw-hints li:nth-child(1) { transition-delay: 220ms; }
+  .hw-stage-receiver .hw-hints li:nth-child(2) { transition-delay: 290ms; }
+  .hw-stage-receiver .hw-hints li:nth-child(3) { transition-delay: 360ms; }
+
+  .hw-stage-receiver[data-phase="play"] .hw-status::before {
+    animation: hw-pulse 1100ms 500ms ease-in-out 2;
+  }
+
+  /* Step 3: Connect is pressed; the row goes live, then "Disconnect All". */
+  .hw-stage-connect[data-phase="play"] .hw-connect {
+    animation: hw-press 300ms 520ms var(--ease-out) both;
+  }
+
+  .hw-stage-connect :is(.hw-found, .hw-live, .hw-connect, .hw-disconnect, .hw-disconnect-all) {
+    transition: opacity 220ms ease;
+  }
+
+  .hw-stage-connect[data-phase="play"] :is(.hw-found, .hw-connect) {
+    transition-delay: 760ms;
+  }
+
+  .hw-stage-connect[data-phase="play"] :is(.hw-live, .hw-disconnect) {
+    transition-delay: 840ms;
+  }
+
+  .hw-stage-connect[data-phase="play"] .hw-disconnect-all {
+    transition-delay: 980ms;
+  }
+
+  .hw-stage-connect .hw-dot {
+    transition-delay: 0ms;
+  }
+
+  .hw-stage-connect[data-phase="play"] .hw-dot {
+    transition-delay: 800ms;
+  }
+
+  .hw-stage-connect[data-phase="start"] .hw-dot {
+    transform: scale(0.6);
+  }
+}
+
+@keyframes hw-press {
+  45% {
+    transform: scale(0.92);
+    filter: brightness(0.92);
+  }
+}
+
+@keyframes hw-pulse {
+  50% {
+    transform: scale(1.6);
+    opacity: 0.4;
+  }
+}
+
+/* ---------- B · Merged ---------- */
+
+.how-merged-inner {
+  margin-top: 36px;
+}
+
+.hw-merged {
+  height: 360px;
+  margin-bottom: 0;
+}
+
+.hw-pair {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.hw-side {
+  transition: opacity 360ms var(--ease-out), transform 480ms var(--ease-sheet);
+}
+
+/* The connection between them, once Connect is pressed. */
+.hw-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 72px;
+}
+
+.hw-link-line {
+  width: 100%;
+  height: 1px;
+  background: repeating-linear-gradient(90deg, var(--label-3) 0 4px, transparent 4px 8px);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 420ms var(--ease-out);
+}
+
+.hw-link-label {
+  color: var(--label-2);
+  font: 500 10px/1 var(--mono);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 260ms ease;
+}
+
+.hw-merged[data-stage="2"] .hw-link-line,
+.hw-merged[data-stage="3"] .hw-link-line {
+  transform: none;
+}
+
+.hw-merged[data-stage="2"] .hw-link-label,
+.hw-merged[data-stage="3"] .hw-link-label {
+  opacity: 1;
+  transition-delay: 160ms;
+}
+
+/* Stage 0: the receiver hasn't arrived yet. */
+.hw-merged[data-stage="0"] .hw-side-receiver {
+  opacity: 0;
+  transform: translateY(14px);
+}
+
+/* While it plays, the side that isn't speaking steps back a little (side by
+   side only; a phone shows one at a time). */
+@media (min-width: 620px) {
+  .hw-merged:not([data-done])[data-stage="1"] .hw-side-sender,
+  .hw-merged:not([data-done])[data-stage="3"] .hw-side-sender,
+  .hw-merged:not([data-done])[data-stage="2"] .hw-side-receiver {
+    opacity: 0.5;
+  }
+}
+
+/* The window and screen inside follow the stage. */
+.hw-merged .hw-empty,
+.hw-merged .hw-row,
+.hw-merged .hw-found,
+.hw-merged .hw-live,
+.hw-merged .hw-connect,
+.hw-merged .hw-disconnect,
+.hw-merged .hw-disconnect-all,
+.hw-merged .hw-desktop {
+  transition: opacity 260ms ease;
+}
+
+.hw-merged .hw-dot {
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+.hw-merged .hw-disconnect-all,
+.hw-merged .hw-live,
+.hw-merged .hw-disconnect {
+  transition-delay: 120ms;
+}
+
+.hw-merged .hw-desktop {
+  transition-duration: 420ms;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hw-merged[data-stage="2"][data-running] .hw-connect {
+    animation: hw-press 300ms var(--ease-out) both;
+  }
+
+  .hw-merged[data-stage="2"][data-running] .hw-found,
+  .hw-merged[data-stage="2"][data-running] .hw-connect {
+    transition-delay: 300ms;
+  }
+
+  .hw-merged[data-stage="2"][data-running] :is(.hw-live, .hw-disconnect) {
+    transition-delay: 380ms;
+  }
+
+  .hw-merged[data-stage="2"][data-running] .hw-disconnect-all {
+    transition-delay: 520ms;
+  }
+
+  .hw-merged[data-stage="2"][data-running] .hw-dot {
+    transition-delay: 340ms;
+  }
+
+  .hw-merged[data-stage="1"][data-running] .hw-status::before {
+    animation: hw-pulse 1100ms 300ms ease-in-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hw-side,
+  .hw-link-line {
+    transition: opacity 200ms ease;
+  }
+
+  .hw-merged[data-stage="0"] .hw-side-receiver {
+    transform: none;
+  }
+}
+
+/* A phone has room for one at a time: the one speaking. */
+@media (max-width: 619px) {
+  .hw-merged {
+    height: 340px;
+  }
+
+  .hw-pair {
+    position: relative;
+    width: 288px;
+    height: 290px;
+  }
+
+  .hw-side {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .hw-link {
+    display: none;
+  }
+
+  .hw-merged[data-stage="1"] .hw-side-sender,
+  .hw-merged[data-stage="3"] .hw-side-sender,
+  .hw-merged[data-stage="0"] .hw-side-receiver,
+  .hw-merged[data-stage="2"] .hw-side-receiver {
+    opacity: 0;
+    transform: translateX(-16px);
+    pointer-events: none;
+  }
+
+  .hw-merged[data-stage="0"] .hw-side-receiver,
+  .hw-merged[data-stage="2"] .hw-side-receiver {
+    transform: translateX(16px);
+  }
+
+  /* Finished on a phone: the sender, live, saying where it extends. */
+  .hw-merged[data-done] .hw-side-sender {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .hw-merged[data-done] .hw-side-receiver {
+    opacity: 0;
+    transform: translateX(16px);
+    pointer-events: none;
+  }
+}
+
+.hw-replay {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  color: var(--label-2);
+  font: 500 12px/1 var(--sans);
+  transition: color 140ms ease, transform 140ms var(--ease-out);
+  animation: fade 240ms var(--ease-out) both;
+}
+
+.hw-replay svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hw-replay:active {
+  transform: scale(0.95);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hw-replay:hover {
+    color: var(--label);
+  }
+}
+
+/* The step labels, in sync with the picture. */
+.hw-labels {
+  display: grid;
+  gap: 0 24px;
+  margin-top: 14px;
+  list-style: none;
+}
+
+@media (min-width: 760px) {
+  .hw-labels {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.hw-labels button {
+  display: block;
+  width: 100%;
+  padding: 12px 0;
+  text-align: left;
+  color: var(--label);
+  transition: opacity 260ms ease;
+}
+
+.hw-labels [data-state="next"] button {
+  opacity: 0.45;
+}
+
+.hw-progress {
+  display: block;
+  height: 2px;
+  margin-bottom: 12px;
+  border-radius: 1px;
+  background: var(--separator);
+  overflow: hidden;
+}
+
+.hw-progress i {
+  display: block;
+  height: 100%;
+  background: var(--label);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.hw-labels [data-state="done"] .hw-progress i,
+.hw-labels [data-state="active"] .hw-progress i {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hw-merged[data-running] + .hw-labels [data-state="active"] .hw-progress i {
+    animation: hw-fill var(--ms, 1500ms) linear both;
+  }
+}
+
+@keyframes hw-fill {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.hw-labels .step-n {
+  display: inline;
+  margin: 0 8px 0 0;
+}
+
+.hw-label-title {
+  font: 600 18px/1.2 var(--display);
+  letter-spacing: -0.02em;
+}
+
+.hw-label-text {
+  display: block;
+  margin-top: 6px;
+  color: var(--label-2);
+  font-size: 14px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Every label keeps its text at every moment: nothing below the picture
+   changes height while it plays. */
+@media (max-width: 759px) {
+  .hw-labels button {
+    padding: 10px 0;
+  }
+}
+
+.hw-merged-for {
+  margin-top: 6px;
+  color: var(--label-3);
+  font: 500 12px/1.5 var(--mono);
+}

@@ -5,6 +5,7 @@ import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
 import PlatformPanel from "./components/PlatformPanel"
+import { HowMerged, HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
@@ -288,29 +289,14 @@ export default function App() {
             your Mac (or Linux desktop) and a <strong>Receiver</strong> on the device you want to use as a
             display. Install both to get going.
           </p>
-          <ol className="steps">
-            <li className="step" data-reveal style={{ "--i": 0 } as React.CSSProperties}>
-              <span className="step-n" aria-hidden="true">01</span>
-              <h3>Sender</h3>
-              <p>Install this on the computer whose desktop you want to extend.</p>
-              <p className="step-for">macOS 14+ · Linux (beta)</p>
-            </li>
-            <li className="step" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-              <span className="step-n" aria-hidden="true">02</span>
-              <h3>Receiver</h3>
-              <p>Install one on the device you want to use as your extra display.</p>
-              <p className="step-for">iPhone · iPad · Android · Mac · Linux (beta)</p>
-            </li>
-            <li className="step" data-reveal style={{ "--i": 2 } as React.CSSProperties}>
-              <span className="step-n" aria-hidden="true">03</span>
-              <h3>USB or WiFi</h3>
-              <p>
-                Plug in the USB cable, or pick the device under WiFi in OpenDisplay on your Mac (or
-                let <code>od-sender</code> find it on Linux). No IP addresses to type.
-              </p>
-              <p className="step-for">Android connects over WiFi; a USB cable isn't supported yet.</p>
-            </li>
-          </ol>
+          {/* Two variants, both on the page; ?how=merged shows the second
+              (index.html, styles/how.css). */}
+          <div className="how-steps">
+            <HowSteps />
+          </div>
+          <div className="how-merged">
+            <HowMerged />
+          </div>
         </section>
 
         {/* 3 · Install */}
