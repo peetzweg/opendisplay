@@ -1,0 +1,268 @@
+// Checks the built landing page (`pnpm build && pnpm check`): the sections in
+// their order and the calm support path, every link and download the page has
+// always had, images with their sizes (nothing shifts), the link previews and
+// meta, the analytics tag and no other third-party script, dark mode, and the
+// phone details. Then, where a Chrome is around, it loads the page at 390 and
+// 1440 px, light and dark, and measures layout shift and sideways overflow.
+// Prints every check; exits 1 if any failed.
+//
+//   pnpm check              static checks, plus the browser pass if Chrome is found
+//   pnpm check --no-browser static checks only
+//   CHROME_PATH=…           a Chrome to use for the browser pass
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { join, dirname, extname } from "node:path"
+import { fileURLToPath } from "node:url"
+import { createServer } from "node:http"
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..")
+const DIST = join(ROOT, "docs")
+const SITE = "https://opendisplay.app"
+const ANALYTICS = '<script defer data-domain="opendisplay.app" src="https://analytics.466920160.xyz/js/script.hash.outbound-links.js"></script>'
+
+let failed = 0
+const check = (what, ok, detail = "") => {
+  console.log(`${ok ? "✓" : "✗"} ${what}${detail ? ` (${detail})` : ""}`)
+  if (!ok) failed++
+}
+const read = (file) => (existsSync(join(DIST, file)) ? readFileSync(join(DIST, file), "utf8") : "")
+
+const index = read("index.html")
+if (!index) {
+  console.log("✗ docs/index.html is missing: run `pnpm build` first")
+  process.exit(1)
+}
+const meta = (attr, key) => index.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, "\\$&")}" content="([^"]*)"`))?.[1]
+
+// ---------- The page's order and the support path ----------
+// The idea, how it works, install, what you get, what people say, why (and
+// why it's open), questions, contributing, support.
+const ORDER = ["hero", "how", "download", "features", "wall-of-love", "why", "faq", "contribute", "support"]
+const body = index.slice(index.indexOf('<main id="main">'))
+const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
+check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
+check("the nudge comes right after the hero and goes to #support", /<\/section><a class="support-nudge" href="#support">/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
+check("the bar has the Ko-fi cup to #support, with a label for when it's the cup alone", /<a class="nav-support" href="#support" aria-label="[^"]+"/.test(bar))
+check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
+const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? ""
+check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
+check("the hero draws the product instead of a picture of it", hero.includes('class="duo"') && hero.includes("Extending to iPad"))
+check("the support section keeps the costs and the Ko-fi button", /\$99 a year/.test(index) && /\$11 a year/.test(index) && /class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"/.test(index))
+
+// ---------- Links ----------
+// Every address the page had before the redesign. Losing one is a regression.
+const REQUIRED = [
+  "https://apps.apple.com/us/app/opendisplay/id6780264891",
+  "https://apps.apple.com/app/id6780264891",
+  "https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay",
+  "https://groups.google.com/g/opendisplay",
+  "https://play.google.com/apps/testing/com.peetzweg.opendisplay",
+  "https://testflight.apple.com/join/3NYaY11c",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
+  "https://github.com/peetzweg/opendisplay/releases/latest",
+  "https://github.com/peetzweg/opendisplay/releases",
+  "https://github.com/peetzweg/opendisplay",
+  "https://github.com/peetzweg/opendisplay#quick-start",
+  "https://github.com/peetzweg/opendisplay/issues",
+  "https://github.com/peetzweg/opendisplay/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22",
+  "https://github.com/peetzweg/opendisplay/blob/main/LICENSE",
+  "https://ko-fi.com/peetzweg",
+  "https://x.com/peetzweg",
+  "https://support.apple.com/en-us/HT210380",
+  "https://www.duetdisplay.com/",
+  "https://astropad.com/product/lunadisplay/",
+  "https://github.com/swellweb/targetBridge",
+  "https://github.com/amineross/sharp",
+  "https://www.retinarelay.com/",
+  "docs/",
+  "docs/linux/",
+  "docs/linux/receiver/",
+  "privacy.html",
+]
+const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))
+const missing = REQUIRED.filter((h) => !hrefs.has(h))
+check("every link and download the page had is still there", missing.length === 0, missing.join(", "))
+const anchors = [...hrefs].filter((h) => h.startsWith("#")).map((h) => h.slice(1))
+const lost = anchors.filter((id) => !index.includes(`id="${id}"`))
+check("every #link has its target", lost.length === 0, lost.join(", ") || anchors.join(", "))
+const local = [...hrefs].filter((h) => !/^(https?:|mailto:|#)/.test(h) && h !== "./")
+const unresolved = local.filter((h) => {
+  const path = join(DIST, h.split("#")[0])
+  return !(existsSync(path) && (statSync(path).isFile() || existsSync(join(path, "index.html"))))
+})
+check("every link inside the site resolves to a built file", unresolved.length === 0, unresolved.join(", "))
+check('the brew lines are the casks ("opendisplay", "opendisplay-receiver")', index.includes("<code>brew install --cask opendisplay</code>") && index.includes("<code>brew install --cask opendisplay-receiver</code>"))
+check("GPL-3.0 is named on the page and linked", /GPL-3\.0/.test(index) && hrefs.has("https://github.com/peetzweg/opendisplay/blob/main/LICENSE"))
+
+// ---------- Images: sized, served, sharp, at their own proportions ----------
+/** A PNG's, WebP's or SVG's size, from its header or root element. */
+function naturalSize(file) {
+  const buf = readFileSync(file)
+  if (buf.subarray(1, 4).toString() === "PNG") return [buf.readUInt32BE(16), buf.readUInt32BE(20)]
+  if (buf.subarray(0, 4).toString() === "RIFF" && buf.subarray(8, 12).toString() === "WEBP") {
+    const kind = buf.subarray(12, 16).toString()
+    if (kind === "VP8L") {
+      const b = buf.readUInt32LE(21)
+      return [(b & 0x3fff) + 1, ((b >> 14) & 0x3fff) + 1]
+    }
+    if (kind === "VP8X") return [buf.readUIntLE(24, 3) + 1, buf.readUIntLE(27, 3) + 1]
+    if (kind === "VP8 ") return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff]
+  }
+  if (extname(file) === ".svg") {
+    const svg = buf.toString("utf8").match(/<svg[^>]*>/)?.[0] ?? ""
+    const vb = svg.match(/viewBox="[\d.\s-]*?([\d.]+)\s+([\d.]+)"/)
+    if (vb) return [Number(vb[1]), Number(vb[2]), true]
+  }
+}
+// The page's own images (not the posts on the wall, which are X's).
+const imgs = [...index.matchAll(/<img ([^>]*)>/g)].map((m) => m[1]).filter((a) => !/pbs\.twimg\.com|abs\.twimg\.com/.test(a))
+const unsized = imgs.filter((a) => !/ width="\d+"/.test(a) || !/ height="\d+"/.test(a))
+check("every image of the page's own has a width and a height (nothing shifts)", unsized.length === 0, unsized.map((a) => a.match(/src="([^"]*)"/)?.[1]).join(", "))
+for (const a of imgs) {
+  const src = a.match(/src="([^"]*)"/)?.[1] ?? ""
+  if (/^https?:/.test(src)) continue
+  const file = join(DIST, src)
+  const w = Number(a.match(/ width="(\d+)"/)?.[1])
+  const h = Number(a.match(/ height="(\d+)"/)?.[1])
+  if (!existsSync(file)) {
+    check(`${src} is served`, false)
+    continue
+  }
+  const [nw, nh, vector] = naturalSize(file) ?? [0, 0]
+  const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
+  check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
+}
+check("the Ko-fi cup is in the bar, the nudge and the button; the wordmark in the support section", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 3 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+check("no thiings images", !/thiings/i.test(index))
+
+// ---------- Meta and link previews ----------
+check("a title and a description", /<title>[^<]{20,}<\/title>/.test(index) && Boolean(meta("name", "description")))
+check('<link rel="canonical"> is the site', index.includes(`<link rel="canonical" href="${SITE}/"`))
+for (const tag of ["og:type", "og:site_name", "og:title", "og:description", "og:url", "og:image", "og:image:width", "og:image:height", "og:image:alt"])
+  check(`${tag} is there and not empty`, Boolean(meta("property", tag)))
+check("og:image is an absolute https address on the site", meta("property", "og:image") === `${SITE}/og.png`)
+const og = join(DIST, "og.png")
+const ogSize = existsSync(og) ? naturalSize(og) : null
+check("og.png is 1200×630, as og:image:width/height say", ogSize?.[0] === 1200 && ogSize?.[1] === 630 && meta("property", "og:image:width") === "1200" && meta("property", "og:image:height") === "630")
+check('twitter:card is "summary_large_image", with an image', meta("name", "twitter:card") === "summary_large_image" && Boolean(meta("name", "twitter:image")))
+check("the Smart App Banner for the iOS receiver", index.includes('<meta name="apple-itunes-app" content="app-id=6780264891"'))
+{
+  const ld = index.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? ""
+  let ok = false
+  try {
+    ok = JSON.parse(ld)["@type"] === "SoftwareApplication"
+  } catch {}
+  check("the JSON-LD parses and describes the app", ok)
+}
+check("the analytics tag, exactly as before", index.includes(ANALYTICS))
+const scripts = [...index.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1])
+check("no third-party script but the analytics", scripts.every((s) => s.startsWith("./assets/") || s === "https://analytics.466920160.xyz/js/script.hash.outbound-links.js"), scripts.join(", "))
+check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]*\.js|storage\.ko-fi\.com/.test(index))
+
+// ---------- Phone and dark-mode details ----------
+const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
+check("the viewport reaches under the notch (viewport-fit=cover) and the CSS keeps clear of it", index.includes("viewport-fit=cover") && css.includes("safe-area-inset-top") && css.includes("safe-area-inset-bottom"))
+check("dark mode follows the system: color-scheme, both theme colours, dark tokens", index.includes('<meta name="color-scheme" content="light dark"') && index.includes('media="(prefers-color-scheme: dark)" content="#000000"') && /prefers-color-scheme:\s*dark/.test(css))
+check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.test(css))
+check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
+check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
+check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
+check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
+check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
+
+// ---------- The rest of the site ----------
+check("CNAME names the domain", read("CNAME").trim() === new URL(SITE).host)
+check("robots.txt and sitemap.xml are there", read("robots.txt").includes("User-agent") && read("sitemap.xml").includes("<urlset"))
+const privacy = read("privacy.html")
+check("privacy.html is there, follows dark mode, and keeps the analytics out", privacy.length > 0 && /prefers-color-scheme:\s*dark/.test(privacy) && !privacy.includes("analytics.466920160.xyz"))
+const docsPages = []
+const walk = (dir) => {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) walk(join(dir, e.name))
+    else if (e.name === "index.html") docsPages.push(join(dir, e.name))
+  }
+}
+if (existsSync(join(DIST, "docs"))) walk(join(DIST, "docs"))
+const badDocs = docsPages.filter((p) => {
+  const html = readFileSync(p, "utf8")
+  return !/<link rel="stylesheet"/.test(html) || !html.includes('media="(prefers-color-scheme: dark)"')
+})
+check(`the ${docsPages.length} docs pages share the stylesheet and the dark theme colour`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
+
+// ---------- In a browser: layout shift and sideways overflow ----------
+const CHROMES = [
+  process.env.CHROME_PATH,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/chromium",
+].filter(Boolean)
+const chrome = CHROMES.find((p) => existsSync(p))
+if (process.argv.includes("--no-browser")) {
+  console.log("– browser pass skipped (--no-browser)")
+} else if (!chrome) {
+  console.log("– browser pass skipped: no Chrome found (set CHROME_PATH)")
+} else {
+  const { chromium } = await import("playwright-core")
+  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".json": "application/json", ".mp4": "video/mp4", ".xml": "application/xml", ".txt": "text/plain" }
+  // Serve docs/ locally; the outside world (GitHub API, analytics, X's
+  // images) is cut off so the run measures only the page.
+  const server = createServer((req, res) => {
+    let path = decodeURIComponent(new URL(req.url, "http://x").pathname)
+    if (path.endsWith("/")) path += "index.html"
+    const file = join(DIST, path)
+    if (!file.startsWith(DIST) || !existsSync(file)) return res.writeHead(404).end()
+    res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" }).end(readFileSync(file))
+  })
+  await new Promise((r) => server.listen(0, "127.0.0.1", r))
+  const url = `http://127.0.0.1:${server.address().port}/`
+  const browser = await chromium.launch({ executablePath: chrome, headless: true })
+  for (const width of [390, 1440]) {
+    for (const scheme of ["light", "dark"]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: scheme, isMobile: width < 600, hasTouch: width < 600 })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      const errors = []
+      page.on("pageerror", (e) => errors.push(e.message))
+      await page.addInitScript(() => {
+        window.__cls = 0
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value
+        }).observe({ type: "layout-shift", buffered: true })
+      })
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(1200)
+      const loadCls = await page.evaluate(() => window.__cls)
+      // Scroll through the page as a visitor would.
+      await page.evaluate(async () => {
+        for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.7) {
+          scrollTo({ top: y, behavior: "instant" })
+          await new Promise((r) => setTimeout(r, 60))
+        }
+      })
+      await page.waitForTimeout(400)
+      const r = await page.evaluate(() => ({
+        cls: window.__cls,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        bg: getComputedStyle(document.body).backgroundColor,
+        tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
+        buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
+      }))
+      const tag = `${width}px ${scheme}`
+      check(`${tag}: no layout shift while loading (CLS ${loadCls.toFixed(3)})`, loadCls < 0.01)
+      check(`${tag}: no layout shift scrolling through (CLS ${r.cls.toFixed(3)})`, r.cls < 0.02)
+      check(`${tag}: nothing sticks out sideways`, r.overflow <= 0, `${r.overflow}px`)
+      check(`${tag}: the page is ${scheme}`, scheme === "dark" ? r.bg === "rgb(0, 0, 0)" : r.bg === "rgb(255, 255, 255)", r.bg)
+      check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
+      if (width < 600 && scheme === "light") {
+        check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
+      }
+      await ctx.close()
+    }
+  }
+  await browser.close()
+  server.close()
+}
+
+process.exit(failed ? 1 : 0)
