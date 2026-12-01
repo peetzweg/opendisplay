@@ -62,14 +62,21 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   // "How it works", drawn: three stages, each saying where it runs.
   const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
   check("the three drawn steps are on the page, and nothing else of a second variant", (how.match(/class="hw-stage hw-stage-/g) ?? []).length === 3 && !/how-merged|hw-merged|data-how/.test(index))
-  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPad (1640×2360)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically.", ">Idle<", "1 device connected"])
+  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPhone (1179×2556)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically.", ">Idle<", "1 device connected"])
     check(`the drawings use the apps' own words: "${text.replace(/[<>]/g, "")}"`, how.includes(text))
   // What runs where: a chip with a glyph on each stage, and the step labels.
   const chips = [...how.matchAll(/<span class="hw-chip">([\s\S]*?)<\/span><span class="hw-art">/g)].map((m) => ({ glyphs: (m[1].match(/class="hw-glyph"/g) ?? []).length, text: m[1].replace(/<[^>]+>/g, "") }))
-  check("each stage says where it runs, with a glyph: Mac · Linux (beta) / iPad · iPhone · Android · Mac · Linux (beta) / Mac → iPad",
-    chips.length === 3 && chips[0].text === "Mac · Linux (beta)" && chips[0].glyphs === 1 && chips[1].text === "iPad · iPhone · Android · Mac · Linux (beta)" && chips[1].glyphs === 1 && chips[2].text === "MaciPad" && chips[2].glyphs === 2,
+  check("each card says where it runs, with a glyph: Mac · Linux (beta) / iPad · iPhone · Android · Mac · Linux (beta) / Mac → iPhone",
+    chips.length === 3 && chips[0].text === "Mac · Linux (beta)" && chips[0].glyphs === 1 && chips[1].text === "iPad · iPhone · Android · Mac · Linux (beta)" && chips[1].glyphs === 1 && chips[2].text === "MaciPhone" && chips[2].glyphs === 2,
     chips.map((c) => `${c.text} (${c.glyphs})`).join(" | "))
-  check("the sender is a window (traffic lights), the receiver a device canvas, and step 3 shows both with the link", (how.match(/class="hw-window/g) ?? []).length === 2 && (how.match(/class="hw-device/g) ?? []).length === 2 && how.includes('class="hw-link-label">USB or WiFi<'))
+  {
+    // Steps 1 and 3 put the sender's window on a display; steps 2 and 3 show a phone.
+    const card = (kind) => how.match(new RegExp(`class="hw-stage hw-stage-${kind}"[\\s\\S]*?(?=class="step-n")`))?.[0] ?? ""
+    const onMonitor = (html) => /class="hw-monitor hw-monitor-[\w]+"[\s\S]*?class="hw-screen"[\s\S]*?class="hw-window/.test(html)
+    check("steps 1 and 3 show the sender's window on a display (bezel, screen, stand)", onMonitor(card("sender")) && onMonitor(card("connect")) && (how.match(/class="hw-neck"/g) ?? []).length === 2)
+    check("steps 2 and 3 show the receiver on a phone with the Dynamic Island", /class="hw-phone hw-phone-large"[\s\S]*?class="hw-island"/.test(card("receiver")) && /class="hw-phone hw-phone-small"[\s\S]*?class="hw-island"/.test(card("connect")))
+    check("step 3 joins them with a link labelled \"USB or WiFi\"", card("connect").includes('class="hw-link-label">USB<br/>or WiFi<'))
+  }
   check("the step labels say where: on your computer, on the extra display, between the two", how.includes("01 · On your computer") && how.includes("02 · On the extra display") && how.includes("03 · Between the two"))
 }
 check("the hero's sub-line names Android and the Linux sender and receiver (beta)", /Android phones and tablets are available on Google Play, over WiFi\. A Linux sender\s+and receiver are in beta\./.test(hero))
@@ -212,7 +219,8 @@ check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.tes
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
 check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
-check("the drawn stages have fixed heights (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-row\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-device\s*\{[^}]*height:\s*\d+px/.test(css))
+check("the drawn cards have fixed heights and one design box (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-art\s*\{[^}]*width:\s*352px/.test(css) && /\.hw-row\s*\{[^}]*height:\s*\d+px/.test(css))
+check("the phone frame is 9:19.5", /aspect-ratio:\s*9\s*\/\s*19\.5/.test(css))
 {
   // The apps' "connected" green (SwiftUI .green = systemGreen; Android
   // rgb(52, 199, 89)): light and dark values, and only on status dots.
@@ -387,14 +395,29 @@ if (process.argv.includes("--no-browser")) {
           await page.waitForTimeout(300)
           const r = await page.evaluate(() => ({ cls: window.__cls, overflow: document.documentElement.scrollWidth - innerWidth }))
           check(`${tag}: no layout shift (CLS ${r.cls.toFixed(3)}) and nothing sticks out`, r.cls < 0.02 && r.overflow <= 0, `${r.overflow}px`)
-          // Nothing in a stage spills over its edge or under its chip.
-          const fit = await page.evaluate(() => [...document.querySelectorAll(".hw-stage")].map((st) => {
-            const box = st.getBoundingClientRect()
-            const chip = st.querySelector(".hw-chip").getBoundingClientRect()
-            const art = st.querySelector(".hw-art > *").getBoundingClientRect()
-            return chip.right <= box.right - 8 && art.top >= chip.bottom && art.bottom <= box.bottom && art.left >= box.left && art.right <= box.right
-          }))
-          check(`${tag}: every drawing fits its stage, below its chip`, fit.every(Boolean), fit.join(","))
+          // The frames: a 9:19.5 phone; the frames start on one line across
+          // the row, below the chips, and run off the card's bottom edge,
+          // which crops them; nothing pokes out at the sides.
+          const frames = await page.evaluate(() => {
+            const r = (el) => el.getBoundingClientRect()
+            return [...document.querySelectorAll(".hw-stage")].map((st) => {
+              const card = r(st)
+              const chip = r(st.querySelector(".hw-chip"))
+              const els = [...st.querySelectorAll(".hw-monitor-body, .hw-neck, .hw-phone")]
+              const lead = r(st.querySelector(".hw-monitor-body, .hw-phone"))
+              return {
+                clipped: getComputedStyle(st).overflow === "hidden",
+                top: Math.round(lead.top - card.top),
+                belowChip: lead.top >= chip.bottom,
+                runsOff: els.filter((el) => r(el).bottom > card.bottom).length,
+                sides: els.every((el) => r(el).left >= card.left && r(el).right <= card.right),
+                phones: [...st.querySelectorAll(".hw-phone")].map((el) => +(r(el).height / r(el).width).toFixed(3)),
+              }
+            })
+          })
+          check(`${tag}: the phones are 9:19.5`, frames.flatMap((f) => f.phones).every((x) => Math.abs(x - 19.5 / 9) < 0.02), frames.flatMap((f) => f.phones).join(", "))
+          check(`${tag}: the frames start on one line across the cards, below the chips`, frames.every((f) => f.belowChip && Math.abs(f.top - frames[0].top) <= 1), frames.map((f) => f.top).join(", "))
+          check(`${tag}: every card crops its frames at its bottom edge, and nothing pokes out at the sides`, frames.every((f) => f.clipped && f.runsOff >= 1 && f.sides) && frames[2].runsOff >= 2, frames.map((f) => `${f.runsOff} off${f.sides ? "" : ", side!"}`).join(" | "))
         }
         check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
         await ctx.close()
