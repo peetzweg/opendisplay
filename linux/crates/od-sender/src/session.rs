@@ -681,19 +681,19 @@ fn conflict_or(e: anyhow::Error, receiver: String) -> Result<SessionEnd> {
     }
 }
 
-/// Destination endpoint for a session: network or USB cable.
+/// What a session dials: an address, or an iPhone/iPad on a USB cable
+/// through usbmuxd (§2.2).
 #[derive(Debug, Clone)]
 pub enum Endpoint {
     Network(SocketAddr),
-    Usb(Option<u32>),
+    Usb(crate::usbmux::Target),
 }
 
 impl std::fmt::Display for Endpoint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Endpoint::Network(addr) => write!(f, "{addr}"),
-            Endpoint::Usb(Some(id)) => write!(f, "USB device {id}"),
-            Endpoint::Usb(None) => write!(f, "USB"),
+            Endpoint::Usb(t) => write!(f, "{t}"),
         }
     }
 }
@@ -778,8 +778,8 @@ pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions
                     let _ = s.set_nodelay(true);
                     Ok::<_, anyhow::Error>((Stream::Tcp(s), Some(*addr)))
                 }
-                Endpoint::Usb(dev_id) => {
-                    let s = crate::usbmux::connect(*dev_id).await?;
+                Endpoint::Usb(target) => {
+                    let (s, _) = crate::usbmux::connect(target).await?;
                     Ok((Stream::Unix(s), None))
                 }
             }
@@ -973,7 +973,8 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> Result<SessionEnd> {
     let mut config = SenderConfig::default();
     if peer.is_none() {
-        // Must be false on the USB binding (§6.3).
+        // No peer address: the USB binding, which cannot carry UDP (§6.3).
+        // The side channel would have nowhere to send anyway.
         config.use_cursor_udp = false;
     }
     let mut sess = SenderSession::new(config);

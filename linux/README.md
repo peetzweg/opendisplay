@@ -38,7 +38,7 @@ Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/
 | **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
-| **Not supported yet** | X11 sessions, Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
+| **Not supported yet** | X11 sessions, Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
 On an unsupported desktop `od-sender` exits with a message that names what is
 missing.
@@ -127,7 +127,7 @@ od-sender doctor              # what od-sender will use on this desktop
 od-sender list                # receivers on the network: name, address, protocol version, id
 od-sender run                 # the only receiver on the network
 od-sender run --to iPhone     # or pick one by name, receiver id, or address (host:port)
-od-sender run --usb           # connect to an iPhone/iPad over USB cable (usbmuxd)
+od-sender run --usb           # an iPhone or iPad on a USB cable (usbmuxd)
 od-sender clean               # remove virtual displays left behind by a crashed sender
 ```
 
@@ -137,6 +137,16 @@ network it lists them and asks you to pick one with `--to` (or `to = "…"` in
 the [config file](#configuration)). `--to` matches part of a receiver's name
 or its full id, or connects straight to a `host:port`. `--wait` keeps looking
 until the receiver appears.
+
+**USB cable (iPhone and iPad).** `od-sender run --usb` (or `--to usb`) dials
+the first iPhone or iPad on a USB cable through usbmuxd instead of the
+network: no Wi-Fi needed, and no Wi-Fi hitches. Install `usbmuxd`
+(libimobiledevice; most distributions package it and start it when a device
+is plugged in), plug the device in with a data cable, unlock it and tap
+**Trust** the first time. `od-sender list` shows devices on a cable with
+their UDID; `--to usb:<UDID>` picks one of several, and
+`systemctl --user enable --now od-sender@usb.service` starts it on login.
+Android receivers are not reachable over the cable from Linux yet.
 
 Bonjour does not cross VPNs. When it finds nothing and
 [Tailscale](https://tailscale.com) is running, `run` and `list` also try the

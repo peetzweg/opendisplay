@@ -161,14 +161,27 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
     }
     println!("  (x264 and OpenH264 encode on the CPU; VA-API is not supported yet)");
 
-    println!("\nusb transport (usbmuxd):");
-    if std::path::Path::new(crate::usbmux::USBMUXD_SOCKET).exists() {
-        println!("  {}: present", crate::usbmux::USBMUXD_SOCKET);
-    } else {
+    println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
+    if !std::path::Path::new(crate::usbmux::SOCKET).exists() {
         println!(
-            "  {}: absent (start usbmuxd to connect over USB cable)",
-            crate::usbmux::USBMUXD_SOCKET
+            "  {} missing: install usbmuxd (libimobiledevice) to use a cable",
+            crate::usbmux::SOCKET
         );
+    } else {
+        match crate::usbmux::attached_blocking() {
+            Ok(d) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
+            Ok(d) => {
+                for (dev, name) in d {
+                    println!(
+                        "  {} {} (--to usb:{})",
+                        name.as_deref().unwrap_or("device"),
+                        dev.udid,
+                        dev.udid
+                    );
+                }
+            }
+            Err(e) => println!("  usbmuxd at {}: {e:#}", crate::usbmux::SOCKET),
+        }
     }
 
     let dir: PathBuf = lock::dir();

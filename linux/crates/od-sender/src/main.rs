@@ -12,7 +12,7 @@ mod latest;
 mod pipewire;
 mod session;
 mod tailscale;
-pub mod usbmux;
+mod usbmux;
 mod wayland;
 
 use std::net::SocketAddr;
@@ -80,15 +80,17 @@ enum Cmd {
     /// Ctrl+C disconnects.
     #[command(visible_alias = "connect")]
     Run {
-        /// Receiver: `host:port`, or a name/id to discover, or `usb` / `usb:<id>`.
-        /// Omitted: the only receiver on the network (several: pick one with --to).
-        #[arg(long, value_name = "NAME|ID|ADDR|usb")]
+        /// Receiver: `host:port`, a name or id to discover, or `usb` /
+        /// `usb:<UDID>` for an iPhone or iPad on a USB cable. Omitted: the
+        /// only receiver on the network (several: pick one with --to).
+        #[arg(long, value_name = "NAME|ID|ADDR|usb[:UDID]")]
         to: Option<String>,
         /// Same as --to: `od-sender connect iMac`.
         #[arg(value_name = "RECEIVER", conflicts_with = "to")]
         receiver: Option<String>,
-        /// Connect over USB cable via usbmuxd (Apple devices) (§2.2).
-        #[arg(long, conflicts_with_all = ["connect"])]
+        /// Dial an iPhone or iPad on a USB cable through usbmuxd (same as
+        /// `--to usb`; `--to usb:<UDID>` picks one of several).
+        #[arg(long, conflicts_with_all = ["to", "receiver", "connect", "name"])]
         usb: bool,
         /// Keep looking until the receiver appears instead of giving up after
         /// 10 s (for the systemd unit and login autostart).
@@ -146,7 +148,8 @@ enum Cmd {
         #[command(flatten)]
         backend: BackendArgs,
     },
-    /// List receivers on the local network.
+    /// List receivers on the local network, and iPhones or iPads on a USB
+    /// cable.
     List {
         /// How long to browse, in seconds.
         #[arg(long, default_value_t = 3.0)]
@@ -188,7 +191,8 @@ struct Receiver {
     name: String,
 }
 
-/// Resolve `--to` (or the legacy `--connect`/`--name`, or `--usb`) to an address or endpoint.
+/// Resolve `--to` (or `--usb`, or the legacy `--connect`/`--name`) to what
+/// to dial.
 /// `run` found no receiver (exit codes are documented in linux/README.md).
 const EXIT_NO_RECEIVER: i32 = 3;
 /// `run` without `--to` found several receivers.
@@ -203,21 +207,16 @@ fn resolve_receiver(
     usb: bool,
 ) -> Result<Receiver> {
     let to = to.or(name);
-    let is_usb = usb
-        || to.as_deref() == Some("usb")
-        || to.as_deref().is_some_and(|s| s.starts_with("usb:"));
-    if is_usb {
-        let dev_id = to
-            .as_deref()
-            .and_then(|t| t.strip_prefix("usb:"))
-            .and_then(|s| s.parse::<u32>().ok());
+    let usb_target = if usb {
+        Some(usbmux::Target::Any)
+    } else {
+        to.as_deref().and_then(usbmux::Target::parse)
+    };
+    if let Some(target) = usb_target {
         return Ok(Receiver {
-            endpoint: session::Endpoint::Usb(dev_id),
+            name: target.to_string(),
+            endpoint: session::Endpoint::Usb(target),
             id: None,
-            name: match dev_id {
-                Some(id) => format!("USB:{id}"),
-                None => "USB".into(),
-            },
         });
     }
     let direct = |addr: SocketAddr| Receiver {
@@ -395,9 +394,24 @@ fn real_main() -> Result<i32> {
                 println!("{}", serde_json::to_string_pretty(&found)?);
                 return Ok(if found.is_empty() { 1 } else { 0 });
             }
+            // iPhones and iPads on a cable, listed whether or not their app
+            // is open (usbmuxd cannot tell); errors only mean "none".
+            let usb = usbmux::attached_blocking().unwrap_or_default();
+            if !usb.is_empty() {
+                println!("on a USB cable (dial with --to usb:<UDID>):");
+                for (dev, name) in &usb {
+                    println!("  {}  {}", name.as_deref().unwrap_or("device"), dev.udid);
+                }
+                if !found.is_empty() {
+                    println!();
+                }
+            }
             if found.is_empty() {
-                println!("no receivers found.\n{}", discover::NO_RECEIVER_HINT);
-                return Ok(1);
+                if usb.is_empty() {
+                    println!("no receivers found.\n{}", discover::NO_RECEIVER_HINT);
+                    return Ok(1);
+                }
+                return Ok(0);
             }
             let w = found
                 .iter()

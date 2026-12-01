@@ -3,7 +3,7 @@ title: Use the Linux sender
 nav: Usage
 description: First run of od-sender, picking a receiver, using several devices, putting a workspace on the receiver, and starting the OpenDisplay Linux sender on login.
 order: 2
-updated: 2026-10-22
+updated: 2026-12-01
 ---
 
 ## First run
@@ -62,6 +62,23 @@ od-sender run --to iPhone           # part of the name
 od-sender run --to 192.168.1.42:9000  # an address, no discovery
 od-sender run --to iMac --wait      # wait until the iMac shows up
 ```
+
+## Over a USB cable (iPhone and iPad)
+
+`od-sender run --usb` (or `--to usb`) dials an iPhone or iPad on a USB cable
+through usbmuxd instead of the network: no Wi-Fi needed, and no Wi-Fi
+hitches.
+
+1. Install `usbmuxd` (libimobiledevice). Most distributions package it and
+   start it when a device is plugged in.
+2. Plug the device in with a data cable, unlock it, and tap **Trust** the
+   first time.
+3. Open OpenDisplay on the device and run `od-sender run --usb`.
+
+`od-sender list` shows the devices on a cable with their UDID;
+`--to usb:<UDID>` picks one of several. To start on login,
+`systemctl --user enable --now od-sender@usb.service`. Android receivers are
+not reachable over the cable from Linux yet.
 
 ## Placing the display
 
