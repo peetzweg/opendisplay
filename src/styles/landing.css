@@ -1372,6 +1372,14 @@ thead th a {
   max-width: 10em;
 }
 
+.contribute .lede + .lede {
+  margin-top: 12px;
+}
+
+.contribute .lede a {
+  color: var(--label);
+}
+
 /* ---------- Support ---------- */
 
 .support-inner {

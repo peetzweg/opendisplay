@@ -685,19 +685,17 @@ export default function App() {
           <p className="lede" data-reveal>
             OpenDisplay is developed entirely on GitHub — the whole stack, from Mac
             capture and H.264 encoding to the iOS receiver, is yours to read, build, and improve.
-            Bug reports, feature ideas, and pull requests are all welcome. Build-and-run instructions
-            live in the README.
+            The <a href="https://github.com/peetzweg/opendisplay#quick-start">README quick-start</a> builds
+            both apps.
+          </p>
+          <p className="lede" data-reveal>
+            Issues and pull requests help more than you'd think. OpenDisplay doesn't track usage, so
+            they're how I learn what breaks and what you'd like next.
           </p>
           <div className="actions" data-reveal>
             <a className="button big primary" href={GITHUB_URL}>View on GitHub <span className="arrow out" aria-hidden="true">↗</span></a>
             <a className="button big" href="https://github.com/peetzweg/opendisplay/issues">Open an issue <span className="arrow out" aria-hidden="true">↗</span></a>
           </div>
-          <p className="small-print" data-reveal>
-            New here? Start with the{" "}
-            <a href="https://github.com/peetzweg/opendisplay#quick-start">README quick-start</a>{" "}
-            to build both apps, or browse the{" "}
-            <a href="https://github.com/peetzweg/opendisplay/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22">good first issues</a>.
-          </p>
         </section>
 
       </main>

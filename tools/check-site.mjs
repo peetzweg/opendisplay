@@ -109,7 +109,6 @@ const REQUIRED = [
   "https://github.com/peetzweg/opendisplay",
   "https://github.com/peetzweg/opendisplay#quick-start",
   "https://github.com/peetzweg/opendisplay/issues",
-  "https://github.com/peetzweg/opendisplay/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22",
   "https://github.com/peetzweg/opendisplay/blob/main/LICENSE",
   "https://ko-fi.com/peetzweg",
   "https://x.com/peetzweg",
@@ -127,6 +126,9 @@ const REQUIRED = [
 const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))
 const missing = REQUIRED.filter((h) => !hrefs.has(h))
 check("every link and download the page had is still there", missing.length === 0, missing.join(", "))
+// The repo has no "good first issue" label, so that link led to an empty list (owner, 2026-12-02).
+check("no \"good first issue\" link", !/good[+ %20]*first[+ %20]*issue/i.test(index))
+check("Contribute asks for issues and PRs, in a real sentence", /<section class="contribute" id="contribute">[\s\S]*?Issues and pull requests help more than you&#x27;d think\. OpenDisplay doesn&#x27;t track usage/.test(index) || /Issues and pull requests help more than you'd think\. OpenDisplay doesn't track usage/.test(index))
 const anchors = [...hrefs].filter((h) => h.startsWith("#")).map((h) => h.slice(1))
 const lost = anchors.filter((id) => !index.includes(`id="${id}"`))
 check("every #link has its target", lost.length === 0, lost.join(", ") || anchors.join(", "))
