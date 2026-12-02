@@ -2,6 +2,7 @@ import SwiftUI
 import Network
 import Combine
 import Sparkle
+import ServiceManagement
 
 /// How the app presents itself. One bundle, switched at runtime via the
 /// activation policy — like Raycast/Hammerspoon style background agents.
@@ -54,6 +55,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if presentation != .menuBar {
             MainWindow.show()
         }
+        applyOpenAtLogin()
+    }
+
+    /// Open at login, so the iPad is a display as soon as you log in, like a
+    /// monitor. `defaults write <bundle id> openAtLogin -bool true|false`
+    /// (tools/hz120/login-item.sh); applied at every launch, absent = untouched.
+    private func applyOpenAtLogin() {
+        guard let wanted = UserDefaults.standard.object(forKey: "openAtLogin") as? Bool else { return }
+        let service = SMAppService.mainApp
+        do {
+            if wanted, service.status != .enabled { try service.register() }
+            if !wanted, service.status == .enabled { try service.unregister() }
+        } catch {
+            Log.info("open at login: could not \(wanted ? "register" : "unregister"): \(error.localizedDescription)")
+        }
+        let status: String
+        switch service.status {
+        case .enabled: status = "on"
+        case .requiresApproval: status = "waiting for approval in System Settings → General → Login Items"
+        case .notRegistered: status = "off"
+        case .notFound: status = "not found"
+        @unknown default: status = "unknown"
+        }
+        Log.info("open at login: \(status)")
     }
 
     // Background/Dock modes: opening the app again (Spotlight, Finder, Dock
@@ -225,6 +250,12 @@ final class SenderController: ObservableObject {
     @Published var mode = CaptureMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .extend
     @Published var quality = StreamQuality(rawValue: UserDefaults.standard.string(forKey: "quality") ?? "") ?? .best {
         didSet { UserDefaults.standard.set(quality.rawValue, forKey: "quality") }
+    }
+    @Published var returnPointerAfterTouch = PointerHandoff.shared.enabled {
+        didSet {
+            UserDefaults.standard.set(returnPointerAfterTouch, forKey: PointerHandoff.defaultsKey)
+            PointerHandoff.shared.enabled = returnPointerAfterTouch
+        }
     }
 
     var running: Bool { !sessions.isEmpty }
@@ -1104,6 +1135,13 @@ struct ContentView: View {
                     }
                     .onChange(of: controller.quality) { controller.restartAll() }
                     Text(controller.quality.explanation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Touch leaves the pointer where it was", isOn: $controller.returnPointerAfterTouch)
+                    Text("Touching a device hides the pointer there; your mouse or trackpad picks up where you left it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

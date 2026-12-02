@@ -77,8 +77,61 @@ final class StreamReceiver: ObservableObject {
     /// Mac protocol version from the most recent `welcome` message.
     @Published private(set) var macProtocolVersion = WireProtocol.assumedWhenAbsent
 
+    /// Input features from the most recent `welcome.input` (see InputFeature).
+    @Published private(set) var macInputFeatures: Set<String> = []
+    /// System actions from the most recent `welcome.actions`, in the Mac's order.
+    @Published private(set) var macActions: [String] = []
+
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
+
+    /// True when the connected Mac takes `touch.button` (right click by touch).
+    var macSupportsTouchButtons: Bool { macInputFeatures.contains(InputFeature.button) }
+
+    /// True when the connected Mac takes `scroll.phase` (trackpad-like scrolling).
+    var macSupportsScrollPhase: Bool { macInputFeatures.contains(InputFeature.scrollPhase) }
+
+    /// True when the connected Mac takes `magnify` (pinch to zoom).
+    var macSupportsMagnify: Bool { macInputFeatures.contains(InputFeature.magnify) }
+
+    /// True when the connected Mac takes `rotate` (two-finger rotation).
+    var macSupportsRotate: Bool { macInputFeatures.contains(InputFeature.rotate) }
+
+    /// True when the connected Mac takes `tool: "eraser"` on pencil messages.
+    var macSupportsEraser: Bool { macInputFeatures.contains(InputFeature.eraser) }
+
+    /// True when the connected Mac takes raw `touches` frames (passthrough).
+    var macSupportsTouches: Bool { macInputFeatures.contains(InputFeature.touches) }
+
+    /// Features this receiver asks the Mac for in its hello (ReceiverFeature).
+    /// The iPad app sets `touchRegions`; the Mac receiver asks for nothing.
+    var helloFeatures: [String] = []
+
+    /// Change what the hello asks for. The Mac builds its display from the
+    /// first hello of a session, so a change during one ends the session; the
+    /// Mac redials within seconds and builds the display for the new hello.
+    func setHelloFeatures(_ features: [String]) {
+        guard features != helloFeatures else { return }
+        helloFeatures = features
+        guard let connection else { return }
+        Log.info("hello features now \(features): reconnecting so the Mac rebuilds the display")
+        connection.cancel()
+    }
+
+    /// The panel's colour gamut for the hello (`"p3"` / `"srgb"`), so the Mac
+    /// can make the display P3 like a real P3 monitor. Nil: not announced.
+    var displayGamut: String?
+    /// The panel's physical size in the current orientation, for the hello,
+    /// so the Mac's display reports its true size. Nil: not announced.
+    var panelMillimeters: CGSize?
+
+    /// Where a touch goes to a debug-Chrome tab on the Mac as a real touch,
+    /// from the latest `touchRegions` (normalized to this display).
+    @Published private(set) var touchRegions = TouchRegions()
+
+    /// The current stream is Display P3 (`streamConfig.colorSpace`), not sRGB.
+    /// Read by the Metal renderer for every frame; written on the network queue.
+    private(set) var streamIsDisplayP3 = false
 
     private var listener: NWListener?
     private var listenerHealthy = false
@@ -189,6 +242,10 @@ final class StreamReceiver: ObservableObject {
     // Metal renderer path (experimental, "metalRenderer" setting): we decode
     // explicitly and hand BGRA buffers out; called on the receiver queue.
     var onDecodedFrame: ((_ pixelBuffer: CVPixelBuffer, _ captureMs: Double?) -> Void)?
+    // AVSampleBufferDisplayLayer path: called on the receiver queue each time
+    // a frame is handed to the layer. The iOS video view uses it to tell a
+    // moving picture from a still one (iOS/PanelRateHold.swift).
+    var onFrameEnqueued: (() -> Void)?
     private var decompressionSession: VTDecompressionSession?
     private var decodeWindow: [Double] = []
     private var photonWindow: [Double] = []
@@ -845,17 +902,37 @@ final class StreamReceiver: ObservableObject {
             // older than we support, it's the Mac that needs updating — and an
             // old Mac can't diagnose that itself, so we surface it here.
             let macPV = obj["pv"] as? Int ?? WireProtocol.assumedWhenAbsent
+            let input = Set(obj["input"] as? [String] ?? [])
+            let actions = input.contains(InputFeature.gesture) ? obj["actions"] as? [String] ?? [] : []
             DispatchQueue.main.async {
                 self.macProtocolVersion = macPV
+                self.macInputFeatures = input
+                if self.macActions != actions { self.macActions = actions }
+                // A new session: the previous Mac's regions mean nothing here.
+                self.touchRegions = TouchRegions()
             }
             if macPV < WireProtocol.minSupportedPeer {
                 let msg = "OpenDisplay on the connecting computer is too old for this \(deviceKind) app. Update it there to reconnect."
                 DispatchQueue.main.async { self.peerSignal = .updateMac(message: msg) }
             }
+        case "touchRegions":
+            let rects: (Any?) -> [CGRect] = { value in
+                (value as? [[NSNumber]] ?? []).compactMap { v in
+                    v.count == 4 ? CGRect(x: v[0].doubleValue, y: v[1].doubleValue,
+                                          width: v[2].doubleValue, height: v[3].doubleValue) : nil
+                }
+            }
+            let regions = TouchRegions(include: rects(obj["include"]), exclude: rects(obj["exclude"]))
+            DispatchQueue.main.async { if self.touchRegions != regions { self.touchRegions = regions } }
         case WireMessage.streamConfig:
             // H.264 remains implicit for old senders. New senders announce the
             // codec before the first binary frame.
             let codec = (obj["codec"] as? String)?.lowercased() ?? "h264"
+            let p3 = (obj["colorSpace"] as? String) == "displayP3"
+            if p3 != streamIsDisplayP3 {
+                streamIsDisplayP3 = p3
+                Log.info("stream colour: \(p3 ? "Display P3" : "sRGB")")
+            }
             guard codec == "h264" || (codec == "hevc" && hevcCapability != nil) else {
                 Log.info("unsupported stream codec selected: \(codec)")
                 return
@@ -949,6 +1026,11 @@ final class StreamReceiver: ObservableObject {
             "pv": WireProtocol.version,   // issue #132 — absent on old receivers
             "displayMaxFrameRate": displayMaxFrameRate,
         ]
+        if !helloFeatures.isEmpty { hello["features"] = helloFeatures }
+        if let displayGamut { hello["gamut"] = displayGamut }
+        if let mm = panelMillimeters {
+            hello["panelMillimeters"] = [(mm.width * 10).rounded() / 10, (mm.height * 10).rounded() / 10]
+        }
         let panel = panelOverride ?? PanelAnnouncement(
             pixelsWide: devicePixelsWide, pixelsHigh: devicePixelsHigh, scale: deviceScale)
         hello["panel"] = panel.json
@@ -1055,21 +1137,57 @@ final class StreamReceiver: ObservableObject {
     /// Touch events: x/y normalized [0,1] in video space, origin top-left.
     /// Stamped in *Mac* clock time (our clock + sync offset) so the Mac can
     /// measure touch→injection latency without doing its own clock sync.
-    func sendTouch(phase: String, x: Double, y: Double) {
+    /// `button` is `"right"` for a secondary press; only send it when
+    /// `macSupportsTouchButtons`, since older Macs would treat it as left.
+    func sendTouch(phase: String, x: Double, y: Double, button: String? = nil) {
         var msg: [String: Any] = ["type": "touch", "phase": phase, "x": x, "y": y]
+        if let button { msg["button"] = button }
         if let offset = clockOffsetMs { msg["t"] = nowMs + offset }
         sendControl(msg)
     }
 
     /// Two-finger scroll: dx/dy in video pixels (natural-scrolling sign).
-    func sendScroll(dx: Double, dy: Double) {
-        sendControl(["type": "scroll", "dx": dx, "dy": dy])
+    /// `phase` (PROTOCOL.md 6.1) only when `macSupportsScrollPhase`.
+    func sendScroll(dx: Double, dy: Double, phase: String? = nil) {
+        var msg: [String: Any] = ["type": "scroll", "dx": dx, "dy": dy]
+        if let phase { msg["phase"] = phase }
+        sendControl(msg)
     }
 
-    /// Apple Pencil stroke/hover. azimuth and altitude are radians.
-    /// rotation is always 0 until Apple Pencil Pro barrel roll is wired up.
+    /// Pinch: `magnification` is the relative scale change since the last
+    /// message. Only when `macSupportsMagnify`.
+    func sendMagnify(phase: String, magnification: Double) {
+        sendControl(["type": "magnify", "phase": phase, "m": magnification])
+    }
+
+    /// Ask the Mac to perform a system action named in `macActions`.
+    func sendGesture(action: String) {
+        sendControl(["type": "gesture", "action": action])
+    }
+
+    /// One passthrough frame: every finger still down after this change
+    /// (normalized, radius in points, force 0...1), empty after the last
+    /// lift. Only when `macSupportsTouches`.
+    func sendTouches(phase: String, points: [(id: Int, x: Double, y: Double, r: Double, f: Double)]) {
+        sendControl([
+            "type": InputFeature.touches,
+            "phase": phase,
+            "points": points.map { ["id": $0.id, "x": $0.x, "y": $0.y, "r": $0.r, "f": $0.f] },
+        ])
+    }
+
+    /// Two-finger rotation: `rotation` is degrees since the previous message,
+    /// counterclockwise positive (NSEvent.rotation). Only when `macSupportsRotate`.
+    func sendRotate(phase: String, rotation: Double) {
+        sendControl(["type": "rotate", "phase": phase, "rotation": rotation])
+    }
+
+    /// Apple Pencil stroke/hover. azimuth, altitude and rotation (barrel roll,
+    /// Apple Pencil Pro on iPadOS 17.5+, else 0) are radians. `tool` goes on
+    /// the wire only when the Mac announced `eraser`.
     func sendPencil(phase: String, x: Double, y: Double,
-                    pressure: Double, azimuth: Double, altitude: Double) {
+                    pressure: Double, azimuth: Double, altitude: Double,
+                    rotation: Double = 0, tool: PencilTool = .pen) {
         var msg: [String: Any] = [
             "type": "pencil",
             "phase": phase,
@@ -1077,14 +1195,17 @@ final class StreamReceiver: ObservableObject {
             "pressure": pressure,
             "azimuth": azimuth,
             "altitude": altitude,
-            "rotation": 0,   // TODO: UIKit rollAngle once Pencil Pro is available
+            "rotation": rotation,
         ]
+        if macSupportsEraser { msg["tool"] = tool.rawValue }
         if let offset = clockOffsetMs { msg["t"] = nowMs + offset }
         sendControl(msg)
     }
 
-    func sendProximity(entering: Bool, x: Double, y: Double) {
-        sendControl(["type": "proximity", "entering": entering, "x": x, "y": y])
+    func sendProximity(entering: Bool, x: Double, y: Double, tool: PencilTool = .pen) {
+        var msg: [String: Any] = ["type": "proximity", "entering": entering, "x": x, "y": y]
+        if macSupportsEraser { msg["tool"] = tool.rawValue }
+        sendControl(msg)
     }
 
     private func sendControl(_ message: [String: Any], on conn: NWConnection? = nil,
@@ -1296,7 +1417,13 @@ final class StreamReceiver: ObservableObject {
         }
         if let formatDesc {
             let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
-            Log.info("HEVC format description built: \(dims.width)x\(dims.height)")
+            let tag: (CFString) -> String = {
+                (CMFormatDescriptionGetExtension(formatDesc, extensionKey: $0) as? String) ?? "-"
+            }
+            Log.info("HEVC format description built: \(dims.width)x\(dims.height) "
+                + "primaries=\(tag(kCMFormatDescriptionExtension_ColorPrimaries)) "
+                + "transfer=\(tag(kCMFormatDescriptionExtension_TransferFunction)) "
+                + "matrix=\(tag(kCMFormatDescriptionExtension_YCbCrMatrix))")
             DispatchQueue.main.async {
                 self.videoSize = CGSize(width: Int(dims.width), height: Int(dims.height))
             }
@@ -1375,6 +1502,7 @@ final class StreamReceiver: ObservableObject {
                 decodeFlushes += 1
                 displayLayer.flush()
             }
+            onFrameEnqueued?()
             displayLayer.enqueue(sample)
         }
 
@@ -1576,6 +1704,8 @@ final class StreamReceiver: ObservableObject {
             self.connected = value
             if !value {
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
+                self.macInputFeatures = []
+                self.macActions = []
             }
         }
         if !value { setStatus("Ready to connect") }
@@ -1615,5 +1745,19 @@ struct PanelAnnouncement: Equatable, CustomStringConvertible {
     var description: String {
         "\(pixelsWide)x\(pixelsHigh) @\(scale)"
             + (pointsWide.map { " points \($0)x\(pointsHigh ?? 0)" } ?? "")
+    }
+}
+
+/// Where a touch goes to a debug-Chrome tab on the Mac as a real touch
+/// (`touchRegions`, tools/hz120/touch-passthrough/PLAN.md): inside an include
+/// rect and outside every exclude rect (a window in front of the tab).
+/// Normalized to the receiver's display, top-left origin.
+struct TouchRegions: Equatable {
+    var include: [CGRect] = []
+    var exclude: [CGRect] = []
+
+    func contains(x: Double, y: Double) -> Bool {
+        let p = CGPoint(x: x, y: y)
+        return include.contains { $0.contains(p) } && !exclude.contains { $0.contains(p) }
     }
 }

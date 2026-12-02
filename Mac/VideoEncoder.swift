@@ -243,6 +243,7 @@ final class VideoEncoder {
                      bitrate: Int? = nil,
                      lowLatencyRateControl: Bool = true,
                      maxInFlight: Int = 1,
+                     colorP3: Bool = false,
                      outputQueue: DispatchQueue,
                      log: @escaping (String) -> Void = { Log.info($0) },
                      onPersistentFailure: @escaping (VideoEncoder) -> Void = { _ in }) throws {
@@ -250,6 +251,7 @@ final class VideoEncoder {
                       attempts: Self.specifications(codec: configuration.codec,
                                                     lowLatency: lowLatencyRateControl),
                       lowLatencyRateControl: lowLatencyRateControl, maxInFlight: maxInFlight,
+                      colorP3: colorP3,
                       outputQueue: outputQueue, log: log, onPersistentFailure: onPersistentFailure)
     }
 
@@ -259,13 +261,15 @@ final class VideoEncoder {
                  attempts: [[CFString: Any]],
                  lowLatencyRateControl: Bool,
                  maxInFlight: Int,
+                 colorP3: Bool = false,
                  outputQueue: DispatchQueue,
                  log: @escaping (String) -> Void,
                  onPersistentFailure: @escaping (VideoEncoder) -> Void) throws {
         let made = try Self.makeSession(for: configuration,
                                         bitrate: bitrate ?? configuration.bitrate,
                                         attempts: attempts,
-                                        lowLatency: lowLatencyRateControl, log: log)
+                                        lowLatency: lowLatencyRateControl,
+                                        colorP3: colorP3, log: log)
         self.configuration = configuration
         self.rateControl = made.rateControl
         self.maxInFlight = max(1, maxInFlight)
@@ -543,6 +547,7 @@ final class VideoEncoder {
 
     private static func makeSession(for configuration: VideoStreamConfiguration, bitrate: Int,
                                     attempts: [[CFString: Any]], lowLatency: Bool,
+                                    colorP3: Bool = false,
                                     log: (String) -> Void) throws -> (session: VTCompressionSession, rateControl: RateControl) {
         var created: VTCompressionSession?
         var status = noErr
@@ -575,6 +580,28 @@ final class VideoEncoder {
         }
         for property in properties(for: configuration, bitrate: bitrate) {
             VTSessionSetProperty(session, key: property.key, value: property.value)
+        }
+        if colorP3 {
+            // A P3 receiver gets the desktop in Display P3 (the capture is
+            // P3 too) and the stream UNTAGGED: the iPad then shows the values
+            // as they are on its native P3 panel, which is exact. Measured on
+            // an iPad Pro M5 (tools/hz120/colour, 2026-12-02): untagged gave
+            // greys and P3 primaries within 1 level; tagging P3 primaries made
+            // iOS clip them to sRGB, and adding the sRGB curve tag also lifted
+            // midtones by up to 11 levels (washed out). Dev knob `p3Tags` =
+            // none (default), primaries or full, for re-measuring.
+            let mode = UserDefaults.standard.string(forKey: "p3Tags") ?? "none"
+            if mode == "full" || mode == "primaries" {
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ColorPrimaries,
+                                     value: kCVImageBufferColorPrimaries_P3_D65)
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_YCbCrMatrix,
+                                     value: kCVImageBufferYCbCrMatrix_ITU_R_709_2)
+            }
+            if mode == "full" {
+                VTSessionSetProperty(session, key: kVTCompressionPropertyKey_TransferFunction,
+                                     value: kCVImageBufferTransferFunction_sRGB)
+            }
+            log("stream colour: Display P3, tags \(mode)")
         }
         let prepareStatus = VTCompressionSessionPrepareToEncodeFrames(session)
         if prepareStatus != noErr, configuration.codec == VideoStreamConfiguration.hevcCodec {

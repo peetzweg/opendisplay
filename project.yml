@@ -158,6 +158,11 @@ targets:
       - Mac/PhoneInfo.swift
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
+      - Mac/PointerHandoff.swift
+      - Mac/ClickCounter.swift
+      - Mac/ScrollPhaser.swift
+      - Mac/ScrollSmoother.swift
+      - Mac/SystemActions.swift
       - Mac/AndroidUSBFunction.swift
       - Mac/USBAccessory.swift
       - Mac/Log.swift
@@ -166,6 +171,7 @@ targets:
       - Mac/MacSender.swift
       - Mac/VirtualDisplay.swift
       - Mac/InputInjector.swift
+      - Mac/ChromeTouchBridge.swift
       - Mac/Usbmux.swift
       - Mac/TestPatternWindow.swift
       - Shared/AppStore.swift
@@ -174,6 +180,7 @@ targets:
       - Shared/LogSnapshot.swift
       - MacReceiver/FullscreenPreference.swift
       - iOS/ReceiverPanelGeometry.swift
+      - iOS/PanelRateHold.swift
     settings:
       base:
         # A hostless test bundle: the sources under test are compiled straight
@@ -197,7 +204,9 @@ targets:
     info:
       path: iOS/Info.plist
       properties:
-        CFBundleDisplayName: OpenDisplay
+        # 120 Hz fork: its own name and bundle ID so it installs next to the
+        # App Store app and signs with a personal team.
+        CFBundleDisplayName: OpenDisplay 120
         CFBundleIconName: AppIcon
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
@@ -207,6 +216,12 @@ targets:
         # 27 multitasking); the receiver reports whatever window it gets.
         UIRequiresFullScreen: true
         UIRequiresFullScreenIgnoredStartingWithVersion: "27"
+        # A ProMotion iPhone caps an app's display links and Core Animation
+        # animations at 60 Hz unless the app carries this key. The app has one
+        # display link, iOS/PanelRateHold.swift, which keeps the panel at
+        # 120 Hz while a stream is shown and needs the cap lifted. iPads have
+        # no such cap.
+        CADisableMinimumFrameDurationOnPhone: true
         NSLocalNetworkUsageDescription: OpenDisplay advertises itself on the local network so your Mac can connect over WiFi.
         NSBonjourServices: ["_opensidecar._tcp"]
         UISupportedInterfaceOrientations:
@@ -216,6 +231,6 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.peetzweg.opensidecar.ios
+        PRODUCT_BUNDLE_IDENTIFIER: com.opendisplay120.ios.xcfc5eb
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon

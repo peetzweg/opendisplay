@@ -1,0 +1,43 @@
+label: wifi-ping-during-120   settings: defaults   sampled: 35s   at: Wed Dec  2 11:18:32 IST 2026
+fork: df65202 + working tree
+
+== session
+[11:17:51.532] phone hello: panel 2420x1668 @2.0
+[11:17:51.894] virtual display created: id=39 1210x834pt @2x 120Hz
+[11:17:52.005] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[11:17:52.010] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[11:17:52.062] capture started: 2420x1668 display 39 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+    WiFi       116       118        19        26        88         8        11         2       4.6        16
+    WiFi       115       118        21        27        93         8        12         3       4.7        30
+    WiFi        89        92        12        21        84        10        22        19       3.7         2
+    WiFi        99       102        17        24        92         9        19        21       3.9         2
+    WiFi        97        96        17        24        89        10        17        13       3.9         6
+    WiFi        91        95        20        27        89        10        19        12       4.2        10
+    WiFi        95        85        16        23        87         9        19        27       3.9         2
+
+transport: WiFi
+median      fps: 97
+median   capFps: 96
+median    enc50: 17
+median    e2e50: 24
+median    int50: 9
+median encDrops: 6
+
+== iPad panel (receiver log, sample window only)
+[11:17:57.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:02.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:07.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:12.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:17.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:22.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:27.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:18:32.152] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

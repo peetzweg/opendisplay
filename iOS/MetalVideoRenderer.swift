@@ -16,6 +16,7 @@ import Foundation
 import Metal
 import QuartzCore
 import CoreVideo
+import simd
 
 final class MetalVideoRenderer {
     let metalLayer = CAMetalLayer()
@@ -26,7 +27,23 @@ final class MetalVideoRenderer {
 
     private let renderQueue = DispatchQueue(label: "metal.render", qos: .userInteractive)
     private let lock = NSLock()
-    private var pendingFrame: (buffer: CVPixelBuffer, captureMs: Double?)?
+    private var pendingFrame: (buffer: CVPixelBuffer, captureMs: Double?, p3: Bool)?
+    /// The layer's colour space: Display P3 while the stream is P3 (the Mac
+    /// made its display and capture P3 for this receiver), else sRGB. The
+    /// shader writes the stream's values unchanged, so the layer's space is
+    /// what makes them exact on the P3 panel (tools/hz120/colour).
+    private var layerIsP3: Bool?
+    /// Linear Display P3 → linear sRGB (both D65), or identity for an sRGB
+    /// stream. Columns, as Metal's float3x3 expects.
+    private var toSRGB = matrix_identity_float3x3
+    private static let p3ToSRGB = simd_float3x3(columns: (
+        SIMD3<Float>(1.2249401, -0.0420569, -0.0196376),
+        SIMD3<Float>(-0.2249404, 1.0420571, -0.0786361),
+        SIMD3<Float>(0, 0, 1.0982735)))
+
+    /// Draws a Display P3 stream exactly: converted in the shader into the
+    /// float layer's extended linear sRGB, which every supported iOS shows.
+    static var presentsDisplayP3: Bool { true }
 
     /// presentedTime (CACurrentMediaTime base) + the capture timestamp that
     /// was threaded through render(_:captureMs:).
@@ -53,17 +70,29 @@ final class MetalVideoRenderer {
         }
         fragment float4 fmain(VOut in [[stage_in]],
                               texture2d<float> texY [[texture(0)]],
-                              texture2d<float> texCbCr [[texture(1)]]) {
+                              texture2d<float> texCbCr [[texture(1)]],
+                              constant float3x3 &toSRGB [[buffer(0)]]) {
             constexpr sampler s(filter::linear);
             float y = texY.sample(s, in.uv).r;
             float2 cbcr = texCbCr.sample(s, in.uv).rg;
             float yn = 1.1644 * (y - 0.0627);
             float cb = cbcr.x - 0.5;
             float cr = cbcr.y - 0.5;
-            return float4(yn + 1.7927 * cr,
-                          yn - 0.2133 * cb - 0.5329 * cr,
-                          yn + 2.1124 * cb,
-                          1.0);
+            float3 rgb = saturate(float3(yn + 1.7927 * cr,
+                                         yn - 0.2133 * cb - 0.5329 * cr,
+                                         yn + 2.1124 * cb));
+            // The stream carries sRGB-curve values (sRGB or Display P3); the
+            // float drawable is linear, so decode the curve here. The layer's
+            // colour space says which primaries these linear values are in.
+            float3 lin = select(pow((rgb + 0.055) / 1.055, 2.4), rgb / 12.92, rgb <= 0.04045);
+            // The drawable is bgr10_xr: extended-range sRGB, the iOS wide-colour
+            // format. A P3 stream is converted to linear sRGB, where colours
+            // outside sRGB go below 0 or above 1, then re-encoded with the
+            // sRGB curve, sign kept. iOS shows -0.75...1.25 on a P3 panel.
+            float3 linSRGB = toSRGB * lin;
+            float3 mag = abs(linSRGB);
+            float3 enc = select(1.055 * pow(mag, 1.0 / 2.4) - 0.055, mag * 12.92, mag <= 0.0031308);
+            return float4(sign(linSRGB) * enc, 1.0);
         }
         """
         let lib: MTLLibrary
@@ -77,12 +106,18 @@ final class MetalVideoRenderer {
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = vfn
         desc.fragmentFunction = ffn
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        // bgr10_xr, extended-range sRGB: iOS clamped an 8-bit drawable and a
+        // float one to the sRGB gamut whatever colour space they were tagged
+        // with (measured, tools/hz120/colour); this format carries wide colour.
+        desc.colorAttachments[0].pixelFormat = .bgr10_xr
         do { pipeline = try device.makeRenderPipelineState(descriptor: desc) }
         catch { Log.info("Metal pipeline failed: \(error)"); return nil }
 
         metalLayer.device = device
-        metalLayer.pixelFormat = .bgra8Unorm
+        metalLayer.pixelFormat = .bgr10_xr
+        // Without this opt-in iOS clamped the extended-range values to 0...1 on
+        // composite, so P3 red still showed as sRGB red (tools/hz120/colour).
+        if #available(iOS 16.0, *) { metalLayer.wantsExtendedDynamicRangeContent = true }
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
         // Best measured config (photon p50 ~58ms): 3 drawables, plain
@@ -96,10 +131,10 @@ final class MetalVideoRenderer {
     }
 
     /// Called on the receiver's queue — returns immediately.
-    func render(_ pixelBuffer: CVPixelBuffer, captureMs: Double?) {
+    func render(_ pixelBuffer: CVPixelBuffer, captureMs: Double?, p3: Bool = false) {
         lock.lock()
         let hadPending = pendingFrame != nil
-        pendingFrame = (pixelBuffer, captureMs)
+        pendingFrame = (pixelBuffer, captureMs, p3)
         lock.unlock()
         // A pending frame means a drain is already queued and will pick up
         // the newer buffer we just stored.
@@ -114,7 +149,18 @@ final class MetalVideoRenderer {
         pendingFrame = nil
         lock.unlock()
         guard let frame else { return }
+        setLayerColour(p3: frame.p3)
         draw(frame.buffer, captureMs: frame.captureMs)
+    }
+
+    private func setLayerColour(p3: Bool) {
+        guard layerIsP3 != p3 else { return }
+        layerIsP3 = p3
+        // Tagging the layer's colorspace as Display P3 had no effect (P3 red
+        // still showed as sRGB red, measured with tools/hz120/colour), so the
+        // shader converts P3 into the drawable's extended-range sRGB instead.
+        toSRGB = p3 ? Self.p3ToSRGB : matrix_identity_float3x3
+        Log.info("metal layer colour: \(p3 ? "Display P3" : "sRGB")")
     }
 
     private func draw(_ pixelBuffer: CVPixelBuffer, captureMs: Double?) {
@@ -145,6 +191,7 @@ final class MetalVideoRenderer {
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentTexture(texY, index: 0)
         encoder.setFragmentTexture(texCbCr, index: 1)
+        encoder.setFragmentBytes(&toSRGB, length: MemoryLayout<simd_float3x3>.stride, index: 0)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
 

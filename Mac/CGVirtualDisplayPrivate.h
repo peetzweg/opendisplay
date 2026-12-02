@@ -64,6 +64,12 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic) unsigned int productID;
 @property(nonatomic) unsigned int vendorID;
 @property(copy, nonatomic) void (^terminationHandler)(id, CGVirtualDisplay*);
+// Chromaticities (CIE 1931 xy) the display reports as its colour space.
+// Present on macOS 14+ (class_copyPropertyList); Chromium sets them too.
+@property(nonatomic) CGPoint redPrimary;
+@property(nonatomic) CGPoint greenPrimary;
+@property(nonatomic) CGPoint bluePrimary;
+@property(nonatomic) CGPoint whitePoint;
 
 - (instancetype)init;
 - (nullable dispatch_queue_t)dispatchQueue;

@@ -302,12 +302,16 @@ Coordinates use the conventions of section 7.
 
 | `type` | Since | Fields | Purpose |
 |---|---|---|---|
-| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
+| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`?, `features`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
 | `ping` | pv 1 | `t` | Liveness + clock sync probe |
-| `touch` | pv 1 | `phase`, `x`, `y`, `t`? | Finger input |
-| `scroll` | pv 1 | `dx`, `dy` | Two-finger scroll |
+| `touch` | pv 1 | `phase`, `x`, `y`, `t`?, `button`? | Finger input |
+| `scroll` | pv 1 | `dx`, `dy`, `phase`? | Two-finger scroll |
 | `pencil` | pv 3 | `phase`, `x`, `y`, `pressure`, `azimuth`, `altitude`, `rotation`, `t`? | Stylus input |
-| `proximity` | pv 3 | `entering`, `x`, `y` | Stylus hover enter/leave |
+| `proximity` | pv 3 | `entering`, `x`, `y`, `tool`? | Stylus hover enter/leave |
+| `magnify` | pv 3 (additive) | `phase`, `m` | Two-finger pinch |
+| `rotate` | pv 3 (additive) | `phase`, `rotation` | Two-finger rotation |
+| `touches` | pv 3 (additive) | `phase`, `points` | Raw multi-touch for touch passthrough |
+| `gesture` | pv 3 (additive) | `action` | Ask for a system action |
 | `kf` | pv 1 | none | Request an IDR (section 5.3) |
 | `stats` | pv 1 | free-form | Receiver-side telemetry for the sender's log |
 | `sleeping` | pv 2 | none | Device locked; session ends, reconnect on wake expected |
@@ -376,22 +380,90 @@ cadence is load-bearing.
 sender's clock** (the receiver adds its measured clock offset before
 stamping, so the sender can compute input latency without its own sync).
 Senders MUST tolerate an absent `t` (it is omitted until the offset is
-known).
+known). `button` (string, optional, additive at `pv` 3): `"left"` (the
+default when absent) or `"right"`. It is read on `"began"`; the rest of that
+press follows the button it began with. A receiver MUST NOT send `button`
+unless `welcome.input` contains `"button"` (an older sender ignores the field
+and would turn a secondary click into a primary one). The official receiver
+sends `"right"` for a press held still for 0.5 s and released without moving,
+and for a two-finger tap. With a sender that lists both `"button"` and
+`"scrollPhase"` it also treats one finger like a touchscreen: dragging right
+away sends phased `scroll` (the pointer is first moved to where the finger
+landed), and only a drag that starts after a 0.5 s hold sends a
+`"began"`/`"moved"`/`"ended"` press, for selecting and dragging.
 
 **`scroll`** carries `dx`, `dy` (numbers): scroll deltas in **video
 pixels** (section 7) with **natural-scrolling sign** (content follows the
 fingers: fingers moving down produce positive `dy` and the scrolled content
-moves down).
+moves down). `phase` (string, optional, additive at `pv` 3) makes the
+scroll behave like a trackpad's: `"began"`, `"changed"`, `"ended"` while
+fingers are down, then `"momentumBegan"`, `"momentumChanged"`,
+`"momentumEnded"` while the content coasts after a flick. Each carries
+`dx`/`dy` (0 on the ending phases). The receiver generates momentum, since
+it has the real finger velocity; the official one decays it by 0.96 per
+1/60 s and stops below 0.3 points per frame, and a new touch ends it with
+`"momentumEnded"`. Senders map phases to the platform's trackpad scroll
+phases and SHOULD close an open phase themselves if the receiver goes away
+mid-gesture. A receiver MUST NOT send `phase` unless `welcome.input`
+contains `"scrollPhase"`; without it, `scroll` is a plain delta.
 
 **`pencil`** (pv 3) carries `phase` (string): `"down"`, `"move"`, `"up"`,
 or `"hover"`; `x`, `y`: normalized position; `pressure` (number): 0 to 1;
 `azimuth`, `altitude` (numbers): stylus orientation in radians (altitude
 pi/2 = perpendicular to the screen); `rotation` (number): barrel roll in
-radians, currently always 0; `t`: as in `touch`. A `"move"` while the pen
-is up is a hover move.
+radians (`UITouch.rollAngle`, Apple Pencil Pro on iPadOS 17.5+; 0 when the
+stylus reports none); `pressure` spans the stylus's whole range (force over
+the maximum possible force); `t`: as in `touch`. A `"move"` while the pen
+is up is a hover move. `tool` (string, additive): `"pen"` or `"eraser"`,
+absent meaning pen; see `proximity`.
 
 **`proximity`** (pv 3) carries `entering` (bool) and the normalized `x`,
-`y` where the stylus entered or left hover range.
+`y` where the stylus entered or left hover range, and optionally `tool`
+(`"pen"` or `"eraser"`). The sender reports the tool to the platform the way
+a tablet does when its pen is turned over: an exit for the old end and an
+entry for the new one, so drawing apps switch to their eraser. A `proximity`
+`entering` with a different `tool` while already in range is such a flip; a
+flip never happens mid-stroke. A receiver MUST NOT send `tool` unless
+`welcome.input` contains `"eraser"`.
+
+**`magnify`** (additive at `pv` 3) carries `phase` (string): `"began"`,
+`"changed"`, `"ended"` or `"cancelled"`, and `m` (number): the relative
+scale change since the previous message (a pinch from scale 1.0 to 1.1 is
+`m` = 0.1; the product of all `1 + m` equals the pinch scale), the
+semantics of `NSEvent.magnification`. The sender applies it to whatever
+sits under the pointer, so receivers move the pointer to the pinch first
+(a `touch` `"moved"`). A receiver MUST NOT send `magnify` unless
+`welcome.input` contains `"magnify"`; an older sender would drop it.
+
+**`touches`** (additive at `pv` 3): raw multi-touch for *touch passthrough*,
+where the sender delivers the fingers to an app as real touches instead of
+interpreting them (the macOS sender injects them into a Chrome tab running
+with the DevTools port, as trusted touch events). `phase` (string):
+`"began"` (a finger was added), `"moved"`, `"ended"` (a finger lifted) or
+`"cancelled"` (abort the gesture); `points` (array): every finger still
+down after this change, each `{id, x, y, r, f}` with a small integer `id`
+stable for the gesture, normalized `x`/`y`, contact radius `r` in points and
+force `f` 0..1; empty after the last lift. A receiver sends a whole gesture
+as `touches` or none of it, decided when its first finger lands, by
+`touchRegions` (below), and runs no local gesture rules on it. A receiver
+MUST NOT send `touches` unless `welcome.input` contains `"touches"`.
+
+**`rotate`** (additive at `pv` 3) carries `phase` (string): `"began"`,
+`"changed"`, `"ended"` or `"cancelled"`, and `rotation` (number): degrees
+since the previous message, counterclockwise positive, the semantics of
+`NSEvent.rotation`. It may run alongside `magnify` (one two-finger
+gesture). Receivers SHOULD hold it back until the fingers have turned about
+10°, so a pinch does not also rotate. A receiver MUST NOT send `rotate`
+unless `welcome.input` contains `"rotate"`.
+
+**`gesture`** (additive at `pv` 3) carries `action` (string): one of the
+names the sender listed in `welcome.actions`. The name says what, never
+which keys: each sender decides how. Defined names: `"missionControl"`,
+`"appExpose"` (the front app's windows), `"showDesktop"`, `"apps"` (the app
+launcher), `"spotlight"`, `"spaceLeft"`, `"spaceRight"` (previous / next
+Space on the receiver's display). Senders MUST ignore names they don't know.
+A receiver MUST NOT send `gesture` unless `welcome.input` contains
+`"gesture"`, and SHOULD offer only the listed actions.
 
 **Pencil fallback (normative):** a receiver MUST NOT send `pencil` or
 `proximity` to a sender whose `pv` is below 3; it MUST degrade the stylus
@@ -422,10 +494,11 @@ section 4.
 | `ping` | pv 1 | `drops`?, `encDrops`?, `netDrops`?, `pending`?, `inp50`?, `inp95`?, `capFps`? | Liveness + sender health |
 | `cursor` | pv 1 | `x`?, `y`?, `v` | Cursor position/visibility |
 | `cursorImg` | pv 1 | `nw`, `nh`, `ax`, `ay`, `png` | Cursor sprite |
-| `welcome` | pv 2 | `pv`, `min` | Sender's side of the version handshake |
+| `welcome` | pv 2 | `pv`, `min`, `input`?, `actions`? | Sender's side of the version handshake |
 | `updateRequired` | pv 2 | `target`, `store`, `message` | Peer must update to continue |
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
+| `touchRegions` | pv 3 (additive) | `include`, `exclude` | Where a touch is passed through (receivers that ask in `hello.features`) |
 
 **`pong`** echoes the `t` from the receiver's `ping` unchanged and adds
 `mt`: milliseconds since the Unix epoch on the sender's clock at the moment
@@ -546,6 +619,16 @@ only party that can detect an outdated sender and SHOULD tell its user to
 update the sender. A receiver that never gets a `welcome` at all is talking
 to a pre-pv-2 sender and MUST assume sender `pv` 1.
 
+`input` (array of strings, optional, additive at `pv` 3): input features the
+sender handles beyond the `pv` baseline. Absent means none. Receivers MUST
+ignore names they don't know and MUST NOT use a feature the sender didn't
+list. Defined names: `"button"` (`touch.button`, section 6.1),
+`"scrollPhase"` (`scroll.phase`, section 6.1), `"magnify"` (`magnify`,
+section 6.1), `"gesture"` (`gesture`, section 6.1).
+
+`actions` (array of strings, optional, additive at `pv` 3): the `gesture`
+actions this sender can perform, in the order it suggests showing them.
+
 **`updateRequired`**: the sender declares the pairing unsupported until the
 receiver updates. `target` names the end that must act (`"ios"` today),
 `store` is a platform-appropriate update URL, `message` is user-facing
@@ -556,6 +639,35 @@ block its own UI. At `pv` 3 this is only sent when
 `hello.pv < welcome.min`, which never happens while `min` is 1; the
 machinery exists so a future floor raise degrades into a clear message
 instead of a silent failure.
+
+**`touchRegions`** (additive at `pv` 3) tells a receiver where a touch is
+passed through as a real touch (see `touches`): `include` and `exclude`
+(arrays of `[x, y, w, h]`, normalized to the receiver's display, top-left
+origin). A point is passed through when it lies in an `include` rect and in
+no `exclude` rect (a window in front). Sent when the regions change; an
+empty `include` means nothing is. A sender MUST NOT send it unless the
+receiver's `hello.features` contains `"touchRegions"`. The sender re-checks
+at the start of each passed-through gesture and drops it if the regions
+were stale, then sends fresh ones.
+
+`hello.features` (array of strings, additive): what the receiver asks the
+sender for. Defined:
+
+- `"touchRegions"`: send `touchRegions`.
+- `"p3Video"`: the receiver presents a Display P3 stream exactly, so the
+  sender may make its display, capture and stream Display P3 for a receiver
+  whose `hello.gamut` is `"p3"`.
+
+Absent means nothing extra. A receiver that changes `p3Video` mid-session
+reconnects, because the sender fixes a display's colours when it creates it.
+
+`hello.gamut` (string, additive): `"p3"` or `"srgb"`, the panel's colour gamut.
+`hello.panelMillimeters` (array of 2 numbers, additive): the panel's physical
+size in the current orientation; the sender uses it when the OS accepts it.
+
+`streamConfig.colorSpace` (string, additive): `"displayP3"` or `"sRGB"`, what
+the stream's (untagged) values are. A receiver presenting P3 switches to it
+only when the stream says so.
 
 **`streamConfig`** announces the sender's selected video configuration before
 the first video frame and again after a reconnect or stream reconfiguration.

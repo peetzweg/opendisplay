@@ -119,13 +119,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let encoder else { return false }
         return encoder.inFlight >= encoder.maxInFlight
     }
-    /// The limit the next encoder is created with.
-    private var maxPendingEncodes: Int {
-        #if DEBUG
+    /// The limit the next encoder is created with: three, at any rate. One
+    /// slot cannot keep up on the M4 Pro this was tuned on: a 2420x1668 HEVC
+    /// frame spent 9-20 ms from capture to socket (it drifts between runs).
+    /// Measured with the moving test pattern (tools/hz120/results):
+    /// - 120 fps over USB: one slot with low-latency rate control 44.5 fps,
+    ///   three slots without it 106.
+    /// - 60 fps over Wi-Fi: one slot with low-latency 34 fps, three without 60.
+    private func maxPendingEncodes(for configuration: VideoStreamConfiguration) -> Int {
         let override = UserDefaults.standard.integer(forKey: "maxPendingEncodes")
         if override > 0 { return override }   // A/B knob: -maxPendingEncodes N
-        #endif
-        return 1
+        return 3
     }
 
     // ── Outstanding send backpressure (maxPendingSends = 3) ──────────────────
@@ -229,6 +233,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // Escape hatch: `defaults write com.peetzweg.opensidecar.mac localCursor -bool false`.
     private let localCursor = UserDefaults.standard.object(forKey: "localCursor") == nil
         || UserDefaults.standard.bool(forKey: "localCursor")
+    /// Touch mode's pointer handoff hides the pointer on the receiver and gives
+    /// it back from the cursor-echo poll, so it needs the echo.
+    private var pointerHandoff: PointerHandoff? { localCursor ? .shared : nil }
     // Cursor sampling must not share ScreenCaptureKit's serial callback queue:
     // a 4K encode submission can otherwise delay the next poll long before the
     // dedicated UDP channel gets a chance to help. Sampling lives here; only
@@ -298,6 +305,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // Only touched on `cursorQueue`.
     private var cursorSessionGeneration: UInt64 = 0
     private var captureDisplayID: CGDirectDisplayID = 0
+    /// The receiver's panel is Display P3 (hello `gamut`): the virtual
+    /// display, the capture and the stream are P3 (set from the hello).
+    private var streamIsP3 = false
     /// Only touched on `queue` (the SCK sample queue).
     private var captureSourceCheck = CaptureSourceCheck()
     /// #391 re-attaches this session. If a fresh stream is misbound too,
@@ -670,7 +680,24 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let bootstrapCanvas = canvasPlan.bootstrap
         let pointsWide = bootstrapCanvas.pointsWide
         let pointsHigh = bootstrapCanvas.pointsHigh
-        let mm = VirtualCanvasSizing.physicalSizeInMillimeters(for: canvas)
+        let receiverMM = info.panelMillimeters.flatMap {
+            $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil
+        }
+        let mm = VirtualCanvasSizing.physicalSizeInMillimeters(for: canvas, receiverMillimeters: receiverMM)
+        // A P3 display is OFF unless the dev knob `p3Display` is set. Measured
+        // on an iPad Pro M5 (tools/hz120/colour, 2026-12-02): the iPad's video
+        // layer treats an untagged stream as sRGB, so a P3 display made
+        // everyday sRGB colours duller (sRGB red shown as 234,51,33), and a
+        // P3-tagged stream was clipped to sRGB with midtones lifted. The
+        // generic display with an untagged stream reproduces greys and sRGB
+        // colours within 1 level. True P3 needs a P3 presentation path on the
+        // iPad (e.g. a CAMetalLayer in Display P3), not just the Mac side.
+        // Since 2026-12-02 the iPad's Metal renderer draws into a Display P3
+        // layer and announces `p3Video`; only then is the display made P3.
+        streamIsP3 = Self.wantsP3(info)
+        Log.info("display identity: \(Int(mm.width))x\(Int(mm.height)) mm"
+            + (receiverMM == nil || mm == receiverMM ? "" : " (receiver's own size not usable here)")
+            + ", colour \(streamIsP3 ? "Display P3" : "default")")
 
         // USB sessions can start before lockdown resolves the device name —
         // fall back to the kind from the hello rather than the generic label.
@@ -735,6 +762,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     return VirtualDisplay(name: displayName,
                                           pointsWide: pointsWide, pointsHigh: pointsHigh,
                                           scale: bootstrapCanvas.scale,
+                                          refreshRate: VideoStreamConfiguration.displayRefreshRate(
+                                              displayMaxFrameRate: info.displayMaxFrameRate,
+                                              receiverCapabilities: info.videoCaps),
+                                          colorP3: self.streamIsP3,
                                           descriptorMaxPixelsPerAxis: canvasPlan.descriptorMaxPixelsPerAxis,
                                           sizeInMillimeters: mm,
                                           serialNum: serial &+ totalOffset,
@@ -834,7 +865,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
 
         try ensureActiveDisplay(vd)
-        inputInjector = InputInjector(displayID: vd.displayID)
+        inputInjector = InputInjector(displayID: vd.displayID, pointerHandoff: pointerHandoff)
         try await startCapture(display: captureDisplay,
                                sourcePixelsWide: vd.pixelsWide,
                                sourcePixelsHigh: vd.pixelsHigh,
@@ -929,7 +960,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                         sourcePixelsHigh: displayMode?.pixelHeight ?? display.height,
                         receiver: target)
                 case .extend:
-                    if try await resizeExistingDisplay(for: target) {
+                    // A colour change needs a new display: its primaries are
+                    // fixed at creation, so a resize would keep the old ones.
+                    if Self.wantsP3(target) == streamIsP3,
+                       try await resizeExistingDisplay(for: target) {
                         // The display identity survived, so WindowServer has no
                         // reason to migrate this device's windows to a sibling.
                     } else {
@@ -986,9 +1020,19 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// Make the display, capture and stream Display P3 for this receiver: a P3
+    /// panel that presents P3 exactly (`p3Video`, the iPad's Metal renderer),
+    /// or the dev knob `p3Display`. See the measurements in setupExtend.
+    static func wantsP3(_ info: PhoneInfo) -> Bool {
+        info.isP3 && (info.features?.contains(ReceiverFeature.p3Video) == true
+                      || UserDefaults.standard.bool(forKey: "p3Display"))
+    }
+
     private func streamSelectionInputsChanged(from old: PhoneInfo,
                                               to new: PhoneInfo) -> Bool {
         let receiverConstraintsChanged = old.maxEncodeWide != new.maxEncodeWide
+            // The display's colour space is fixed when it is created.
+            || Self.wantsP3(old) != Self.wantsP3(new)
             || old.maxEncodeHigh != new.maxEncodeHigh
             || old.displayMaxFrameRate != new.displayMaxFrameRate
             || old.videoCaps != new.videoCaps
@@ -1062,7 +1106,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                receiver: info)
         try ensureActiveDisplay(vd)
         if dimensionsChanged {
-            inputInjector = InputInjector(displayID: vd.displayID)
+            inputInjector = InputInjector(displayID: vd.displayID, pointerHandoff: pointerHandoff)
         }
 
         if dimensionsChanged, UserDefaults.standard.bool(forKey: "testPattern") {
@@ -1094,7 +1138,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                    sourcePixelsHigh: canvas.pixelsHigh,
                                    receiver: info)
             try ensureActiveDisplay(vd)
-            inputInjector = InputInjector(displayID: vd.displayID)
+            inputInjector = InputInjector(displayID: vd.displayID, pointerHandoff: pointerHandoff)
             return true
         } catch {
             try ensureActiveDisplay(vd)
@@ -1300,15 +1344,23 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let config = SCStreamConfiguration()
         config.width = pixelsWide
         config.height = pixelsHigh
-        // Ask for 120 even though the virtual display is 60Hz: requesting
-        // exactly 1/60 makes SCK's rate limiter skip frames that arrive a
-        // hair early (beat frequency) — measured ~51fps instead of 60.
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+        // Ask for twice the stream rate (120 for a 60 Hz display, 240 for a
+        // 120 Hz one): requesting exactly 1/60 makes SCK's rate limiter skip
+        // frames that arrive a hair early (beat frequency) — measured ~51fps
+        // instead of 60. The frame-rate limiter paces the encoder.
+        config.minimumFrameInterval = CMTime(
+            value: 1, timescale: CMTimeScale(max(120, 2 * selected.framesPerSecond)))
         // 420v matches the encoder's native input — skips a BGRA→YUV conversion
         // inside VideoToolbox. (`-pixfmt bgra` reverts for A/B testing.)
         config.pixelFormat = UserDefaults.standard.string(forKey: "pixfmt") == "bgra"
             ? kCVPixelFormatType_32BGRA
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        if streamIsP3 {
+            // Keep the P3 desktop P3 through capture; the encoder tags it
+            // (VideoEncoder colorP3) so the receiver shows it as P3.
+            config.colorSpaceName = CGColorSpace.displayP3
+            config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        }
         // One buffer is held permanently (keyframe replay) and one sits in
         // the encoder for ~13ms — headroom prevents SCK starvation drops.
         config.queueDepth = 8
@@ -1396,6 +1448,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         stopped = true
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
+        queue.async { [weak self] in self?.stopTouchRegions() }
+        inputInjector?.endScrollGestures()
+        pointerHandoff?.returnPointer()
         cursorImageTimer?.cancel()
         cursorImageTimer = nil
         stream?.stopCapture { _ in }
@@ -2247,6 +2302,52 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    // MARK: - Touch passthrough regions (Mac -> receiver)
+
+    // Where a touch on this receiver goes to a debug-Chrome tab as a real
+    // touch (tools/hz120/touch-passthrough/PLAN.md). Only receivers that list
+    // `touchRegions` in their hello get them. State lives on `queue`.
+    private var receiverWantsTouchRegions = false
+    private var touchRegionsTimer: DispatchSourceTimer?
+    private var lastTouchRegionsJSON = ""
+
+    private func startTouchRegions() {
+        // `defaults write … touchPassthrough -bool false` turns it off.
+        guard UserDefaults.standard.object(forKey: "touchPassthrough") as? Bool ?? true else { return }
+        ChromeTouchBridge.shared.start()
+        guard touchRegionsTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(250))
+        timer.setEventHandler { [weak self] in self?.pushTouchRegions() }
+        timer.resume()
+        touchRegionsTimer = timer
+    }
+
+    private func stopTouchRegions() {
+        touchRegionsTimer?.cancel()
+        touchRegionsTimer = nil
+        lastTouchRegionsJSON = ""
+    }
+
+    /// The bridge's latest snapshot for the display this session shows,
+    /// normalized to it; sent only when it changed.
+    private func pushTouchRegions() {
+        guard connectionReady, receiverWantsTouchRegions else { return }
+        let bounds = CGDisplayBounds(captureDisplayID)
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let regions = ChromeTouchBridge.shared.regions(on: captureDisplayID)
+        func normalized(_ r: CGRect) -> String {
+            let v = [(r.minX - bounds.minX) / bounds.width, (r.minY - bounds.minY) / bounds.height,
+                     r.width / bounds.width, r.height / bounds.height]
+            return "[" + v.map { String(format: "%.4f", $0) }.joined(separator: ",") + "]"
+        }
+        let json = "{\"type\":\"touchRegions\",\"include\":[\(regions.include.map(normalized).joined(separator: ","))],"
+            + "\"exclude\":[\(regions.exclude.map(normalized).joined(separator: ","))]}"
+        guard json != lastTouchRegionsJSON else { return }
+        lastTouchRegionsJSON = json
+        sendJSONFrame(json)
+    }
+
     // MARK: - Local cursor echo (Mac -> phone)
 
     private func startCursorEcho() {
@@ -2300,7 +2401,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
               let loc = CGEvent(source: nil)?.location else { return }
         let bounds = CGDisplayBounds(displayID)
         guard bounds.width > 0, bounds.height > 0 else { return }
-        if bounds.contains(loc) {
+        // A real mouse moving the pointer takes it back from touch; until
+        // then the receiver draws none, like any touchscreen.
+        PointerHandoff.shared.pointerSampled(at: loc)
+        if bounds.contains(loc), !PointerHandoff.shared.touchOwnsPointer {
             let x = (loc.x - bounds.minX) / bounds.width
             let y = (loc.y - bounds.minY) / bounds.height
             if !lastCursorSent.visible
@@ -2581,6 +2685,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 if let selected = activeStreamConfigurationSnapshot, peerAcceptsActiveCodec {
                     sendStreamConfiguration(selected)
                 }
+                receiverWantsTouchRegions = info.features?.contains(ReceiverFeature.touchRegions) == true
+                lastTouchRegionsJSON = ""   // every hello gets the current regions again
+                if receiverWantsTouchRegions { startTouchRegions() } else { stopTouchRegions() }
                 if info.protocolVersion < WireProtocol.minSupportedPeer {
                     Log.info("receiver protocol \(info.protocolVersion) below supported \(WireProtocol.minSupportedPeer) — requesting update")
                     sendUpdateRequired(kind: info.kind)
@@ -2596,7 +2703,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,
                let y = obj["y"] as? Double {
-                inputInjector?.handleTouch(phase: phase, x: x, y: y)
+                inputInjector?.handleTouch(phase: phase, x: x, y: y,
+                                           button: obj["button"] as? String)
                 if let t = obj["t"] as? Double {
                     let delta = Date().timeIntervalSince1970 * 1000 - t
                     if delta > -50, delta < 1000 {
@@ -2607,7 +2715,41 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }
         case "scroll":
             if let dx = obj["dx"] as? Double, let dy = obj["dy"] as? Double {
-                inputInjector?.handleScroll(dx: dx, dy: dy)
+                inputInjector?.handleScroll(dx: dx, dy: dy, phase: obj["phase"] as? String)
+            }
+        case "magnify":
+            if let phase = obj["phase"] as? String {
+                inputInjector?.handleMagnify(phase: phase, magnification: obj["m"] as? Double ?? 0)
+            }
+        case "rotate":
+            if let phase = obj["phase"] as? String {
+                inputInjector?.handleRotate(phase: phase, rotation: obj["rotation"] as? Double ?? 0)
+            }
+        case InputFeature.touches:
+            // Touch passthrough: raw fingers for a debug-Chrome tab, injected
+            // there as trusted touch events (touch-passthrough/PLAN.md).
+            if let phase = obj["phase"] as? String, let raw = obj["points"] as? [[String: Any]] {
+                let bounds = CGDisplayBounds(captureDisplayID)
+                let points = raw.compactMap { p -> ChromeTouchBridge.TouchPoint? in
+                    guard let id = (p["id"] as? NSNumber)?.intValue,
+                          let x = (p["x"] as? NSNumber)?.doubleValue,
+                          let y = (p["y"] as? NSNumber)?.doubleValue else { return nil }
+                    return ChromeTouchBridge.TouchPoint(
+                        id: id,
+                        location: CGPoint(x: bounds.minX + x * bounds.width,
+                                          y: bounds.minY + y * bounds.height),
+                        radius: CGFloat((p["r"] as? NSNumber)?.doubleValue ?? 10),
+                        force: (p["f"] as? NSNumber)?.doubleValue ?? 0.5)
+                }
+                if !ChromeTouchBridge.shared.dispatch(phase: phase, points: points) {
+                    // Not over a debug-Chrome tab after all (the receiver's
+                    // regions were stale): send it fresh ones at the next tick.
+                    lastTouchRegionsJSON = ""
+                }
+            }
+        case "gesture":
+            if let action = obj["action"] as? String {
+                inputInjector?.handleSystemAction(action)
             }
         case "pencil":
             if let phase = obj["phase"] as? String,
@@ -2618,7 +2760,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     pressure: obj["pressure"] as? Double ?? 0,
                     azimuth: obj["azimuth"] as? Double ?? 0,
                     altitude: obj["altitude"] as? Double ?? (.pi / 2),
-                    rotation: obj["rotation"] as? Double ?? 0)
+                    rotation: obj["rotation"] as? Double ?? 0,
+                    tool: (obj["tool"] as? String).flatMap(PencilTool.init(rawValue:)) ?? .pen)
                 if let t = obj["t"] as? Double {
                     let delta = Date().timeIntervalSince1970 * 1000 - t
                     if delta > -50, delta < 1000 {
@@ -2631,7 +2774,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let entering = obj["entering"] as? Bool,
                let x = obj["x"] as? Double,
                let y = obj["y"] as? Double {
-                inputInjector?.handleProximity(entering: entering, x: x, y: y)
+                inputInjector?.handleProximity(
+                    entering: entering, x: x, y: y,
+                    tool: (obj["tool"] as? String).flatMap(PencilTool.init(rawValue:)) ?? .pen)
             }
         case "kf":
             // The phone's decoder lost sync (e.g. it attached mid-GOP and
@@ -2702,8 +2847,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         #endif
         // Low-latency rate control, with a fallback for Macs that have none:
         // see `VideoEncoder.specifications`. (`-lowlatency NO` for A/B.)
-        let lowLatency = UserDefaults.standard.object(forKey: "lowlatency") == nil
-            || UserDefaults.standard.bool(forKey: "lowlatency")
+        // Off by default: it cost throughput at every slot count and rate
+        // tried (see `maxPendingEncodes(for:)`).
+        let lowLatency = UserDefaults.standard.bool(forKey: "lowlatency")
         #if DEBUG
         // -bitrate <Mbps>: dev override for the wired-bitrate A/B (#322 step 1).
         let bitrateOverride = UserDefaults.standard.integer(forKey: "bitrate")
@@ -2715,7 +2861,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             created = try VideoEncoder(
                 configuration: configuration, bitrate: bitrate,
-                lowLatencyRateControl: lowLatency, maxInFlight: maxPendingEncodes,
+                lowLatencyRateControl: lowLatency,
+                maxInFlight: maxPendingEncodes(for: configuration),
+                colorP3: streamIsP3,
                 outputQueue: queue,
                 onPersistentFailure: { [weak self] failing in self?.handlePersistentFailure(of: failing) })
         } catch {
@@ -3022,10 +3170,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // MARK: - Version handshake (issue #132)
 
-    /// Identify ourselves to the receiver: our protocol version and the oldest
-    /// receiver version we still support.
+    /// Identify ourselves to the receiver: our protocol version, the oldest
+    /// receiver version we still support, and the input features we handle.
     private func sendWelcome() {
-        sendJSONFrame("{\"type\":\"\(WireMessage.welcome)\",\"pv\":\(WireProtocol.version),\"min\":\(WireProtocol.minSupportedPeer)}")
+        let input = InputFeature.sender.map { "\"\($0)\"" }.joined(separator: ",")
+        let actions = SystemAction.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
+        sendJSONFrame("{\"type\":\"\(WireMessage.welcome)\",\"pv\":\(WireProtocol.version),\"min\":\(WireProtocol.minSupportedPeer),\"input\":[\(input)],\"actions\":[\(actions)]}")
     }
 
     /// Announce the operating point before video. Legacy receivers ignore the
@@ -3038,6 +3188,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             "width": configuration.encodedSize.width,
             "height": configuration.encodedSize.height,
             "framesPerSecond": configuration.framesPerSecond,
+            // The stream's colours (additive): a receiver with a P3 layer
+            // switches it to Display P3 only when the stream really is P3.
+            "colorSpace": streamIsP3 ? "displayP3" : "sRGB",
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: selected),
               let json = String(data: data, encoding: .utf8) else { return }

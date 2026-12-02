@@ -22,6 +22,9 @@ final class VirtualDisplay {
     private(set) var scale: Int
     var pixelsWide: Int { pointsWide * scale }
     var pixelsHigh: Int { pointsHigh * scale }
+    /// Refresh rate of the display's only mode: the stream's rate, so
+    /// WindowServer composites as often as the receiver's panel can show.
+    let refreshRate: Int
 
     private var originRestore: OriginRestore
     private let onOriginChange: ((CGPoint, CGSize) -> Void)?
@@ -41,12 +44,15 @@ final class VirtualDisplay {
     /// `onOriginChange` reports where the display sits afterwards, so the
     /// caller can persist user drags.
     init?(name: String, pointsWide: Int, pointsHigh: Int, scale: Int = 2,
+          refreshRate: Int = VideoStreamConfiguration.defaultFramesPerSecond,
+          colorP3: Bool = false,
           descriptorMaxPixelsPerAxis: Int, sizeInMillimeters: CGSize,
           serialNum: UInt32 = 0x0001, productID: UInt32 = 0x4F53,
           restoreOrigin: CGPoint? = nil,
           onOriginChange: ((CGPoint, CGSize) -> Void)? = nil) {
         self.pointsWide = pointsWide
         self.pointsHigh = pointsHigh
+        self.refreshRate = max(1, refreshRate)
         self.scale = scale < 2 ? 1 : 2
         // Reserve the longer orientation on both axes. The fixed headroom also
         // covers later receiver scaling changes (for example Larger Text to
@@ -70,6 +76,14 @@ final class VirtualDisplay {
                                            // abandoned (see MacSender)
         descriptor.vendorID = 0x5043       // "PC"
         descriptor.serialNum = serialNum
+        if colorP3, descriptor.responds(to: NSSelectorFromString("setRedPrimary:")) {
+            // Display P3 (D65): macOS colour-manages for the receiver's real
+            // P3 panel instead of a generic profile, like a P3 monitor.
+            descriptor.redPrimary = CGPoint(x: 0.680, y: 0.320)
+            descriptor.greenPrimary = CGPoint(x: 0.265, y: 0.690)
+            descriptor.bluePrimary = CGPoint(x: 0.150, y: 0.060)
+            descriptor.whitePoint = CGPoint(x: 0.3127, y: 0.3290)
+        }
         descriptor.terminationHandler = { _, _ in
             Log.info("virtual display terminated by the system")
         }
@@ -79,13 +93,14 @@ final class VirtualDisplay {
         settings = CGVirtualDisplaySettings()
         settings.hiDPI = self.scale == 2 ? 1 : 0
         settings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh),
+                                 refreshRate: CGFloat(self.refreshRate))
         ]
         guard display.apply(settings) else {
             Log.info("CGVirtualDisplay applySettings FAILED")
             return nil
         }
-        Log.info("virtual display created: id=\(display.displayID) \(pointsWide)x\(pointsHigh)pt @\(self.scale)x")
+        Log.info("virtual display created: id=\(display.displayID) \(pointsWide)x\(pointsHigh)pt @\(self.scale)x \(self.refreshRate)Hz")
 
         // macOS defaults the new display to its 1x mode AND can restore a
         // stale saved mode for this serial asynchronously, seconds after the
@@ -136,7 +151,8 @@ final class VirtualDisplay {
         let newSettings = CGVirtualDisplaySettings()
         newSettings.hiDPI = scale == 2 ? 1 : 0
         newSettings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh),
+                                 refreshRate: CGFloat(refreshRate))
         ]
         // The enforcement tick must not run between the new mode and its
         // placement: it would re-apply the old origin target, or report

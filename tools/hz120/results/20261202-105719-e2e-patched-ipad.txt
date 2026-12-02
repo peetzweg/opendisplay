@@ -1,0 +1,34 @@
+label: e2e-patched-ipad   settings: defaults   sampled: 40s   at: Wed Dec  2 10:59:06 IST 2026
+fork: df65202 + working tree
+
+== session
+[10:58:19.615] phone hello: panel 2420x1668 @2.0
+[10:58:20.030] virtual display created: id=27 1210x834pt @2x 120Hz
+[10:58:20.145] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[10:58:20.152] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[10:58:20.201] capture started: 2420x1668 display 27 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+     USB       111       118         9        12        14         8        19        10      20.1         0
+     USB       117       119         9        12        14         8        11         2      16.7         0
+     USB       114       115         9        12        25         9        15        10      26.6         2
+     USB       118       110        11        14        24         9        11         1      17.8         0
+     USB       118       117         9        12        15         8        12         2       7.1         0
+     USB       119       120        10        13        15         9        12         4      35.9         0
+     USB       120       119         9        13        15         8        11         1        19         0
+     USB       116       119        12        15        25         8        13         6        22         1
+
+transport: USB
+median      fps: 117.5
+median   capFps: 118.5
+median    enc50: 9.0
+median    e2e50: 12.5
+median    int50: 8.0
+median encDrops: 0.0
