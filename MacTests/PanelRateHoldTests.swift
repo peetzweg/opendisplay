@@ -13,13 +13,19 @@ final class PanelRateHoldTests: XCTestCase {
         /// Live links that are not paused: what the panel is asked for.
         var asking: Int { all.filter { !$0.invalidated && !$0.isPaused }.count }
         private var all: [Link] = []
+        /// A display link belongs to the main thread: every time one is made,
+        /// paused, unpaused or invalidated anywhere else is counted here.
+        let offMainTouches = OffMainCounter()
 
         final class Link: PanelRateLink {
-            var isPaused = true   // made paused, like the real one
+            var isPaused = true {   // made paused, like the real one
+                didSet { owner?.offMainTouches.note() }
+            }
             private(set) var invalidated = false
             private weak var owner: Links?
             init(owner: Links) { self.owner = owner }
             func invalidate() {
+                owner?.offMainTouches.note()
                 XCTAssertFalse(invalidated, "a link is invalidated once")
                 invalidated = true
                 owner?.live -= 1
@@ -27,6 +33,7 @@ final class PanelRateHoldTests: XCTestCase {
         }
 
         func make() -> PanelRateLink {
+            offMainTouches.note()
             made += 1
             live += 1
             let link = Link(owner: self)
@@ -36,11 +43,23 @@ final class PanelRateHoldTests: XCTestCase {
         }
     }
 
+    /// Counts calls that arrive on any thread but the main one.
+    private final class OffMainCounter {
+        private let lock = NSLock()
+        private var value = 0
+        var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+        func note() {
+            guard !Thread.isMainThread else { return }
+            lock.lock(); value += 1; lock.unlock()
+        }
+    }
+
     /// Stands in for the idle-check timer: the test fires it.
     private final class Timers {
         private(set) var made = 0
         private(set) var live = 0
         private var current: Timer?
+        let offMainTouches = OffMainCounter()
 
         final class Timer: PanelRateTimer {
             let handler: () -> Void
@@ -51,6 +70,7 @@ final class PanelRateHoldTests: XCTestCase {
                 self.handler = handler
             }
             func cancel() {
+                owner?.offMainTouches.note()
                 guard !cancelled else { return }
                 cancelled = true
                 owner?.live -= 1
@@ -58,6 +78,7 @@ final class PanelRateHoldTests: XCTestCase {
         }
 
         func make(handler: @escaping () -> Void) -> PanelRateTimer {
+            offMainTouches.note()
             made += 1
             live += 1
             let timer = Timer(owner: self, handler: handler)
@@ -361,22 +382,30 @@ final class PanelRateHoldTests: XCTestCase {
         XCTAssertEqual(timers.made, 10)
     }
 
-    func testFramesFromAnotherThreadResumeOnTheMainThread() {
+    /// Frames arrive on the receiver's queue; the link and its timer belong
+    /// to the main thread. Asserted on the thread each of them is touched
+    /// from, not on "the link is still paused once the frames are noted":
+    /// waiting for the background work spins the main run loop, so the
+    /// resume it asked for may or may not have run by then.
+    func testFramesFromAnotherThreadTouchTheLinkOnlyOnTheMainThread() {
         let hold = makeHold()
         hold.panelRate = 120
         let noted = expectation(description: "frames noted")
         DispatchQueue.global().async {
-            hold.noteFrame()
-            hold.noteFrame()
+            for _ in 1...100 { hold.noteFrame() }
             noted.fulfill()
         }
         wait(for: [noted], timeout: 2)
-        XCTAssertFalse(hold.isAsking, "the link is only touched on the main thread")
 
-        let resumed = expectation(description: "main queue drained")
-        DispatchQueue.main.async { resumed.fulfill() }
-        wait(for: [resumed], timeout: 2)
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+
         XCTAssertTrue(hold.isAsking)
+        XCTAssertEqual(links.made, 1)
+        XCTAssertEqual(timers.live, 1)
+        XCTAssertEqual(links.offMainTouches.count, 0, "the link is only touched on the main thread")
+        XCTAssertEqual(timers.offMainTouches.count, 0, "the idle timer is only touched on the main thread")
     }
 
     func testDroppingTheLinkWhileItAsksStopsItsTimer() {
