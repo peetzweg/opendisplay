@@ -83,16 +83,18 @@ pub enum Decision {
 }
 
 impl Environment {
-    /// An X11 session, not Xwayland inside a Wayland one: the session type
-    /// says so, or there is an X display and no sign of Wayland at all. A
-    /// missing WAYLAND_DISPLAY alone is not enough: systemd user units and
-    /// ssh shells often lack it (and XDG_SESSION_TYPE) inside a Wayland
-    /// session, which the desktop checks below still recognise.
+    /// An X11 session, not Xwayland inside a Wayland one: a local X
+    /// display, no WAYLAND_DISPLAY, and the session type says x11 or
+    /// nothing hints at Wayland. A missing WAYLAND_DISPLAY alone is not
+    /// enough: systemd user units and ssh shells often lack it (and
+    /// XDG_SESSION_TYPE) inside a Wayland session, which the desktop checks
+    /// below still recognise. A forwarded display (`ssh -X`) is not the
+    /// desktop the receiver should extend; `--backend x11` still tries it.
     fn x11_session(&self) -> bool {
-        self.display.is_some()
+        self.display.as_deref().is_some_and(local_display)
+            && self.wayland_display.is_none()
             && (self.session_type.as_deref() == Some("x11")
-                || (self.wayland_display.is_none()
-                    && self.session_type.as_deref() != Some("wayland")
+                || (self.session_type.as_deref() != Some("wayland")
                     && !self.wayland_socket_exists()))
     }
 
@@ -111,6 +113,18 @@ impl Environment {
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
         })
     }
+}
+
+/// `:N`, `:N.M`, `unix:N` or `unix:N.M`: an X server on this machine,
+/// reached over its Unix socket. `localhost:10.0` (ssh -X) and `host:0`
+/// are TCP.
+fn local_display(d: &str) -> bool {
+    let Some(rest) = d.strip_prefix(':').or_else(|| d.strip_prefix("unix:")) else {
+        return false;
+    };
+    let (n, screen) = rest.split_once('.').unwrap_or((rest, "0"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    digits(n) && digits(screen)
 }
 
 fn x11_decision(env: &Environment, output: Option<String>) -> Decision {
@@ -345,6 +359,11 @@ pub fn decide(
 
     // X11 before the desktop checks: GNOME and Plasma on Xorg set the same
     // XDG_CURRENT_DESKTOP as on Wayland.
+    if let Some(d) = env.display.as_deref().filter(|d| !local_display(d)) {
+        steps.push(format!(
+            "DISPLAY={d} is not a local X server (ssh -X?); --backend x11 tries it anyway"
+        ));
+    }
     if env.x11_session() {
         steps.push(format!(
             "X11 session (XDG_SESSION_TYPE={}, DISPLAY={})",
@@ -970,6 +989,89 @@ mod tests {
         assert_gnome(&w);
         assert_eq!(calls, 0);
         let _ = std::fs::remove_dir_all(rt);
+    }
+
+    #[test]
+    fn only_local_displays_are_x11_sessions() {
+        for d in [":0", ":1.0", ":12", "unix:0", "unix:3.1"] {
+            assert!(local_display(d), "{d}");
+        }
+        for d in [
+            "localhost:10.0",
+            "host:0",
+            "127.0.0.1:0",
+            ":",
+            ":x",
+            ":0.",
+            "unix:",
+            "",
+        ] {
+            assert!(!local_display(d), "{d}");
+        }
+        // ssh -X into an X11 desktop: not picked on its own.
+        let env = Environment {
+            session_type: Some("x11".into()),
+            display: Some("localhost:10.0".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), None);
+        assert!(unsupported(&w).contains("no supported compositor"));
+        assert!(
+            w.steps.iter().any(|s| s.contains("not a local X server")),
+            "{:?}",
+            w.steps
+        );
+        let req = Request {
+            output: Some("DP-1".into()),
+            ..Default::default()
+        };
+        assert!(!matches!(
+            run(&env, &req, None).0.decision,
+            Decision::X11 { .. }
+        ));
+        // Asked for, it is tried (and refused later if capture cannot work).
+        let forced = Request {
+            backend: Some(BackendId::X11),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&env, &forced, None).0.decision,
+            x11("localhost:10.0", None)
+        );
+        let env = Environment {
+            display: Some("unix:0".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&env, &Request::default(), None).0.decision,
+            x11("unix:0", None)
+        );
+    }
+
+    #[test]
+    fn wayland_display_beats_an_x11_session_type() {
+        // A Wayland compositor started from an X11 login (or a stale
+        // XDG_SESSION_TYPE): WAYLAND_DISPLAY says where the desktop is.
+        let env = Environment {
+            session_type: Some("x11".into()),
+            wayland_display: Some("wayland-0".into()),
+            display: Some(":0".into()),
+            current_desktop: Some("GNOME".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(Snapshot::default()));
+        assert_gnome(&w);
+        let req = Request {
+            output: Some("DP-1".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &req, Some(full_globals()));
+        assert_eq!(
+            w.decision,
+            Decision::Adopt {
+                output: "DP-1".into()
+            }
+        );
     }
 
     #[test]
