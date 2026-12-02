@@ -288,8 +288,11 @@ The OpenDisplay Linux sender (`od-sender`) extends a Linux desktop onto any
 OpenDisplay receiver (iPhone, iPad, Android, or a spare Mac) by creating a
 virtual display sized for it. The beta is tested on **Omarchy / Hyprland 0.56
 on Apple silicon (Asahi)**; x86_64 is expected to work. **Sway 1.10+, KDE
-Plasma 6.8+ and GNOME 48+** are experimental. Video is CPU-encoded for now
-(VA-API planned), and the stream is not encrypted, so use a network you trust.
+Plasma 6.8+ and GNOME 48+** are experimental, and so are **X11 desktops**
+(Linux Mint, Kubuntu, Xfce, Plasma 5 and others on Xorg, through a free HDMI
+or DisplayPort socket) and a **USB cable** to an iPhone or iPad (through
+usbmuxd). Video is CPU-encoded for now (VA-API planned), and the stream is
+not encrypted, so use a network you trust.
 
 Install it from the
 [latest release](https://github.com/peetzweg/opendisplay/releases/latest) (Linux ships in every OpenDisplay release, same version as the Mac and iOS apps):
@@ -302,6 +305,7 @@ OpenDisplay app open on the receiver:
 ```sh
 od-sender doctor              # what it will use on this desktop
 od-sender run --to iPhone     # or just `od-sender run` with one receiver on the network
+od-sender run --usb           # an iPhone or iPad on a USB cable
 ```
 
 Setup, the supported matrix, desktop notes, troubleshooting and how to report
@@ -311,7 +315,8 @@ a problem are in [linux/README.md](linux/README.md).
 
 `od-receiver` turns a Linux machine's screen into the display, for a Mac or
 a Linux desktop. It is tested windowed on Asahi Linux / Hyprland (aarch64),
-at 24 ms end to end; other desktops are expected to work. Install it from
+at 24 ms end to end; other desktops are expected to work, Wayland or X11
+(Linux Mint Xfce or Cinnamon, for example). Install it from
 the same release as a Flatpak bundle (any distribution) or, on Arch /
 Omarchy, build its package from this repository with `makepkg -si`; see
 [linux/README.md#linux-receiver-beta](linux/README.md#linux-receiver-beta).
@@ -322,8 +327,8 @@ Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
 OpenDisplay's own apps cover the Mac and Linux senders and receivers for
 iPhone, iPad, Mac, Android and Linux. Fans have also built their own clients
 against the same protocol ([PROTOCOL.md](PROTOCOL.md)), for example for
-de-Googled Android phones, iPads too old for the official app, or Linux X11
-desktops. Requirements, install steps and comparisons are in the docs:
+de-Googled Android phones, iPads too old for the official app, or other
+Linux senders. Requirements, install steps and comparisons are in the docs:
 [opendisplay.app/docs/third-party](https://opendisplay.app/docs/third-party/).
 
 **Older iOS receivers** ([docs](https://opendisplay.app/docs/third-party/older-ios/))

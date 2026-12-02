@@ -3,7 +3,7 @@ title: OpenDisplay on Linux
 nav: Linux
 description: The OpenDisplay Linux sender (beta) extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver (beta) makes a Linux machine the display.
 order: 10
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 ## What the Linux sender does
@@ -12,7 +12,8 @@ The OpenDisplay Linux sender, `od-sender`, extends a Linux desktop onto an
 OpenDisplay receiver: an iPhone, iPad, Android device or spare Mac running the
 OpenDisplay app. It creates a **virtual display** on your desktop sized for
 the receiver (an "output", in compositor terms), captures it, encodes it as
-H.264 and streams it over Wi-Fi. Taps and two-finger scrolls on the receiver
+H.264 and streams it over Wi-Fi, or a USB cable to an iPhone or iPad
+(experimental). Taps and two-finger scrolls on the receiver
 come back as pointer input, and rotating the device rebuilds the virtual
 display in portrait.
 
