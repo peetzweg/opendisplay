@@ -703,18 +703,6 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   vertical-align: middle;
 }
 
-.beta-tag {
-  display: inline-block;
-  margin-left: 10px;
-  padding: 4px 9px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--separator);
-  color: var(--label-2);
-  font: 600 11px/1 var(--mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  vertical-align: middle;
-}
 
 .dl-sub {
   margin-top: 8px;

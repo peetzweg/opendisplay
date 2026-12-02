@@ -14,8 +14,8 @@ const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 const ANDROID_STORE_URL = "https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay"
 const ANDROID_BETA_GROUP_URL = "https://groups.google.com/g/opendisplay"
 const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzweg.opendisplay"
-// The Linux sender (od-sender) and receiver (od-receiver) are betas, shipped
-// with the shared vX.Y.Z release: sender tarballs with an installer, receiver
+// The Linux sender (od-sender) and receiver (od-receiver) ship with the
+// shared vX.Y.Z release: sender tarballs with an installer, receiver
 // Flatpak bundles, and in-repo PKGBUILDs for Arch (the AUR package follows
 // once AUR registration reopens). Docs: /docs/linux/ (content/docs/linux/,
 // prerendered by tools/docs.mjs); linux/README.md mirrors them for GitHub.
@@ -313,13 +313,13 @@ export default function App() {
                 </p>
               </div>
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-                <div className="platform">Linux<span className="beta-tag">Beta</span></div>
+                <div className="platform">Linux</div>
                 <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
                 <div className="card-action">
                   <a className="button" href={LINUX_DOCS_URL}>Get started</a>
                 </div>
                 <p className="note">
-                  Hyprland tested; Sway, KDE Plasma and GNOME experimental.{" "}
+                  Tested on Hyprland; Sway, KDE Plasma and GNOME should work but are less tested.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
@@ -390,7 +390,7 @@ export default function App() {
                 </p>
               </div>
               <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-                <div className="platform">Linux<span className="beta-tag">Beta</span></div>
+                <div className="platform">Linux</div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
                 <div className="card-action">
                   <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>
@@ -617,17 +617,17 @@ export default function App() {
             </details>
             <details>
               <summary>Does it work on Linux?</summary>
-              <p>Yes, as a sender in beta: the OpenDisplay Linux sender (<code>od-sender</code>)
+              <p>Yes. The OpenDisplay Linux sender (<code>od-sender</code>)
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
               with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on
               Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+
-              and GNOME 50+ are experimental. It encodes on the CPU for now (VA-API is planned).
+              and GNOME 50+ should work but are less tested. It encodes on the CPU for now (VA-API is planned).
               Install it from the latest release: a tarball with an installer for any
               distribution, or on Arch / Omarchy the package built from the repository with
               makepkg. The stream is not encrypted, so use a network you trust. See the{" "}
               <a href={LINUX_DOCS_URL}>Linux docs</a> for setup and known issues.</p>
-              <p>A Linux <em>receiver</em>, which turns a Linux machine into the display, is in
-              beta too: a Flatpak bundle for any distribution, or the Arch package built with
+              <p>There's a Linux <em>receiver</em> too, which turns a Linux machine into the
+              display: a Flatpak bundle for any distribution, or the Arch package built with
               makepkg. See the <a href={LINUX_RECEIVER_URL}>Linux receiver docs</a>.</p>
             </details>
             <details>

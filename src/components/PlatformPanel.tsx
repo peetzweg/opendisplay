@@ -1,6 +1,6 @@
 // The hero's picture is the reach itself, set in type: where the sender runs
-// and where the desktop can go. Names and a glyph only; the requirements and
-// the beta status live with each download card, and every entry jumps there.
+// and where the desktop can go. Names and a glyph only; the requirements live
+// with each download card, and every entry jumps there.
 type Glyph = "laptop" | "monitor" | "tablet" | "phone"
 
 const SENDERS: { name: string; glyph: Glyph; href: string }[] = [

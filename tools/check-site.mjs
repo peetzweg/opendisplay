@@ -51,12 +51,12 @@ check("the hero has exactly one primary action", (hero.match(/class="button[^"]*
 check("no drawn device illustrations; the hero sets the platforms in type", !index.includes('class="duo"') && !/class="mini[ "]/.test(index) && hero.includes('class="reach"'))
 {
   // The reach: names and a glyph only, each jumping to its download card,
-  // where the requirements and the beta status live.
+  // where the requirements live.
   const reach = hero.match(/<div class="reach"[\s\S]*?<\/div><\/div>/)?.[0] ?? ""
   const entries = [...reach.matchAll(/<a href="#([\w-]+)"><svg class="reach-glyph"[\s\S]*?<\/svg><span class="reach-name">([^<]+)<\/span><\/a>/g)].map((m) => ({ id: m[1], name: m[2].replace(/&amp;/g, "&") }))
   check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers, each with a glyph", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", entries.map((e) => e.name).join(", "))
   check("each reach entry goes to its download card", entries.length === 6 && entries.every((e) => index.includes(`<div class="card" id="${e.id}"`)))
-  check("the reach carries no small print (requirements, beta, licence)", !/reach-req|reach-foot|\(beta\)|\d\+|GPL/.test(reach))
+  check("the reach carries no small print (requirements, licence)", !/reach-req|reach-foot|\(beta\)|\d\+|GPL/.test(reach))
 }
 {
   // "How it works", drawn: a MacBook, an iPad, then both, connected.
@@ -77,10 +77,10 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
 }
 {
   // One home per fact (owner, 2026-12-02): free and open source said once,
-  // in the hero's lede ("Forever free and open source."); platforms, Android and the Linux beta in Download; the
+  // in the hero's lede ("Forever free and open source."); platforms and Android in Download; the
   // licence in the footer and the FAQ.
   check("the hero says \"Forever free and open source\" once, in its lede, with no kicker or small print repeating it", /Your next monitor is probably already in a drawer\.[\s\S]*?Forever free and open source\./.test(hero) && (index.match(/Forever free and open source/g) ?? []).length === 1 && !/Free &amp; open source|class="kicker"|class="small-print"/.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
-  check("the hero leaves platforms and the beta to Download", !/Google Play|beta|Linux sender/i.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
+  check("the hero leaves platform details to Download", !/Google Play|beta|Linux sender/i.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
   const body = index.slice(index.indexOf("<body"))
   const footer = body.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? ""
   const faq = body.match(/<section class="faq-sec" id="faq">[\s\S]*?<\/section>/)?.[0] ?? ""
@@ -260,6 +260,19 @@ const badDocs = docsPages.filter((p) => {
   return !/<link rel="stylesheet"/.test(html) || !html.includes('media="(prefers-color-scheme: dark)"')
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and the dark theme colour`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
+{
+  // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):
+  // not on the page, not in the meta or the JSON-LD, not in the docs pages.
+  // The iOS TestFlight and the Google Play beta track are a different beta
+  // and stay; people's quoted posts on the wall are theirs.
+  const text = (html) => html.replace(/<section class="wall" id="wall-of-love">[\s\S]*?<\/section>/, "").replace(/<\/(td|th|tr|li|p|h\d|summary|dt|dd)>|<br\s*\/?>/gi, " . ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
+  // Sentences end at ". ", "! " or "? " (not inside "7.0+").
+  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
+  const onPage = linuxBeta(text(index))
+  check("no \"beta\" on Linux on the page, in the meta or in the JSON-LD (TestFlight and the Play beta track aside)", onPage.length === 0 && !/beta-tag/.test(index), onPage.join(" | ").slice(0, 200))
+  const docsBeta = docsPages.flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
+  check("no \"beta\" on Linux in the docs pages", docsBeta.length === 0, docsBeta.join(" | ").slice(0, 200))
+}
 
 // ---------- In a browser: layout shift and sideways overflow ----------
 const CHROMES = [

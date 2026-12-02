@@ -21,7 +21,7 @@ const TODAY = [
 // Android phones and tablets run the Android receiver (Android 7.0+).
 export const ANDROID_WORDS = ["partner's Pixel", "old Galaxy Tab", "Android tablet", "kid's Galaxy Tab", "spare Pixel"]
 
-// The Linux receiver (beta) turns a Linux machine into the display.
+// The Linux receiver turns a Linux machine into the display.
 export const LINUX_WORDS = ["old ThinkPad", "spare ThinkPad", "Linux laptop", "dusty ThinkPad"]
 
 const IPHONE_FIRST = ["iPhone", "partner's iPad", "girlfriend's iPad", "mother's iPad", "kid's iPad", "dusty iPad", "iPad"]
