@@ -39,6 +39,12 @@ checks the files and moves "latest". If a build fails, that job is skipped
 and the old release stays latest; re-running the failed jobs runs it too.
 It never moves "latest" back to an older version.
 
+The uploads replace files that are already there, so a re-run can finish a
+half-done upload. The catch: the manual `workflow_dispatch` rebuild (run it
+from `main`) replaces the DMGs of a release that already shipped with a new
+build of the same version and rewrites the Sparkle feeds for it. Use it only
+for a release whose builds never finished.
+
 ## One version for every platform
 
 Every app ships in lockstep under one version: the `vX.Y.Z` tag that
