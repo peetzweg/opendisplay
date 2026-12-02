@@ -15,7 +15,7 @@ shows what it detected and which protocols it found.
 | Hyprland 0.55+ | Tested on 0.56 (Omarchy, Asahi) | Created and removed by the sender |
 | Sway 1.10+ | Experimental, verified headless only | Created and removed by the sender |
 | KDE Plasma 6.8+ | Experimental, verified headless only | Created by the sender, removed by KWin |
-| GNOME 50+ | Experimental, verified headless only | Created by the sender, removed by Mutter |
+| GNOME 48+ | Experimental, verified headless only | Created by the sender, removed by Mutter |
 | X11 (any desktop on Xorg) | Experimental, tried on KDE Plasma 5.27 | A free video connector turned on by the sender |
 | niri, COSMIC, river, labwc, Wayfire… | Existing outputs only | You create it, `--output <name>` |
 
@@ -102,9 +102,12 @@ Untested. The root filesystem is read-only, so use the tarball's
 
 ## GNOME
 
-GNOME 50 or newer (Mutter 50), **experimental**: verified on a headless Mutter
-in CI, so please report whether it holds on your desktop. Older GNOME may
-work, untested.
+GNOME 48 or newer (Mutter 48), **experimental**: verified in CI on a headless
+Mutter 48 (Debian 13) and the current Mutter (Arch). An earlier build was
+reported working on a Debian 13 desktop with GNOME 48, but sized the virtual
+display 1280x720 there; the fix for that is only verified headless so far, so
+please report whether it holds on yours.
+Older GNOME is untested.
 
 `od-sender` uses Mutter's own screen-cast and remote-desktop interfaces, so
 there is no sharing dialog. To set the scale and position it applies a

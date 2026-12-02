@@ -131,6 +131,13 @@ pub enum Dev {
         /// Display size, WxH.
         #[arg(long, default_value = "640x480")]
         size: String,
+        /// Refresh rate to ask for.
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..=1000))]
+        hz: u32,
+        /// After capturing, reconfigure the display to this size (WxH; a
+        /// rotation swaps the size) and capture `--frames` again.
+        #[arg(long)]
+        resize: Option<String>,
         #[arg(long, default_value_t = 30)]
         frames: u32,
         #[arg(long, default_value_t = 20.0)]
@@ -260,6 +267,8 @@ pub fn run(cmd: Dev) -> Result<()> {
         } => cursor_test(&output, Duration::from_secs_f64(seconds), save, save_raw),
         Dev::Smoke {
             size,
+            hz,
+            resize,
             frames,
             timeout,
             scale,
@@ -269,7 +278,7 @@ pub fn run(cmd: Dev) -> Result<()> {
             backend,
         } => smoke(
             &backend.request(),
-            &size,
+            (&size, hz, resize.as_deref()),
             (scale, position),
             (workspace, Duration::from_secs_f64(hold)),
             frames,
@@ -727,20 +736,21 @@ fn parse_size(s: &str) -> Result<(u32, u32)> {
 /// instead of encoding locally.
 fn smoke(
     req: &detect::Request,
-    size: &str,
+    (size, hz, resize): (&str, u32, Option<&str>),
     (scale, position): (f64, Position),
     (workspace, hold): (Option<String>, Duration),
     frames: u32,
     timeout: Duration,
 ) -> Result<()> {
     let (width, height) = parse_size(size)?;
+    let resize = resize.map(parse_size).transpose()?;
     let mut backend = detect::detect(req)?;
     info!("smoke: backend {}", backend.describe());
-    let spec = DisplaySpec {
+    let mut spec = DisplaySpec {
         name: "od-smoke".into(),
         width,
         height,
-        hz: 60,
+        hz,
         scale,
         position,
     };
@@ -763,63 +773,35 @@ fn smoke(
     let move_pointer = workspace.is_none();
     info!("smoke: display {}", vd.info());
 
-    let (tx, rx) = std::sync::mpsc::sync_channel::<CaptureEvent>(2);
-    vd.start_capture(
-        CaptureOptions { cursor: true },
-        Box::new(move |ev| {
-            let _ = tx.try_send(ev);
-        }),
-    )?;
-    let mut input = vd.input()?;
     let mut enc: Option<encoder::Encoder> = None;
     let (mut captured, mut encoded) = (0u32, 0u32);
     let start = Instant::now();
-    let mut step = 0u32;
-    let result: Result<()> = (|| {
-        while captured < frames {
-            if start.elapsed() > timeout {
-                bail!("only {captured}/{frames} frames within {timeout:?}");
-            }
-            // The cursor is painted into the frames, so motion is damage.
-            if move_pointer {
-                step += 1;
-                let t = step as f64 * 0.05;
-                input.touch(&Touch {
-                    phase: TouchPhase::Moved,
-                    x: 0.5 + 0.3 * t.cos(),
-                    y: 0.5 + 0.3 * t.sin(),
-                    t: None,
-                });
-            }
-            match rx.recv_timeout(Duration::from_millis(30)) {
-                Ok(CaptureEvent::Frame(f)) => {
-                    captured += 1;
-                    let (w, h) = f.dimensions();
-                    let e = match &mut enc {
-                        Some(e) => e,
-                        None => enc.insert(encoder::Encoder::new(
-                            w,
-                            h,
-                            encoder::EncoderSettings {
-                                backend: encoder::Backend::Auto,
-                                bitrate_bps: 8_000_000,
-                                max_fps: 60.0,
-                                threads: threads_or_all(0),
-                            },
-                        )?),
-                    };
-                    encoded += e.encode(&f, captured == 1)?.len() as u32;
-                }
-                Ok(CaptureEvent::Ended(why)) => bail!("capture ended: {why}"),
-                Err(_) => {}
-            }
-        }
-        if move_pointer {
-            input.scroll(&Scroll { dx: 0.0, dy: 40.0 });
-        }
-        Ok(())
-    })();
-    drop(input);
+    let mut result = smoke_capture(
+        vd.as_mut(),
+        frames,
+        timeout,
+        move_pointer,
+        &mut enc,
+        (&mut captured, &mut encoded),
+    );
+    if let (Ok(()), Some((width, height))) = (&result, resize) {
+        // As the session does on a resize or rotation: a new size, a new
+        // encoder, input bound again.
+        vd.stop_capture();
+        (spec.width, spec.height) = (width, height);
+        result = vd.reconfigure(&spec).and_then(|()| {
+            info!("smoke: reconfigured to {}", vd.info());
+            enc = None;
+            smoke_capture(
+                vd.as_mut(),
+                frames,
+                timeout,
+                move_pointer,
+                &mut enc,
+                (&mut captured, &mut encoded),
+            )
+        });
+    }
     if !hold.is_zero() {
         info!("smoke: holding {} for {hold:?}", vd.info().name);
         std::thread::sleep(hold);
@@ -832,5 +814,71 @@ fn smoke(
         enc.as_ref().map_or("-", |e| e.label()),
         start.elapsed().as_secs_f64()
     );
+    Ok(())
+}
+
+/// Capture and encode `frames` frames of `vd` within `timeout`, counting
+/// into `captured` and `encoded`.
+fn smoke_capture(
+    vd: &mut dyn crate::backend::VirtualDisplay,
+    frames: u32,
+    timeout: Duration,
+    move_pointer: bool,
+    enc: &mut Option<encoder::Encoder>,
+    (captured, encoded): (&mut u32, &mut u32),
+) -> Result<()> {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<CaptureEvent>(2);
+    vd.start_capture(
+        CaptureOptions { cursor: true },
+        Box::new(move |ev| {
+            let _ = tx.try_send(ev);
+        }),
+    )?;
+    let mut input = vd.input()?;
+    let start = Instant::now();
+    let mut got = 0u32;
+    let mut step = 0u32;
+    while got < frames {
+        if start.elapsed() > timeout {
+            bail!("only {got}/{frames} frames within {timeout:?}");
+        }
+        // The cursor is painted into the frames, so motion is damage.
+        if move_pointer {
+            step += 1;
+            let t = step as f64 * 0.05;
+            input.touch(&Touch {
+                phase: TouchPhase::Moved,
+                x: 0.5 + 0.3 * t.cos(),
+                y: 0.5 + 0.3 * t.sin(),
+                t: None,
+            });
+        }
+        match rx.recv_timeout(Duration::from_millis(30)) {
+            Ok(CaptureEvent::Frame(f)) => {
+                got += 1;
+                *captured += 1;
+                let (w, h) = f.dimensions();
+                let e = match enc {
+                    Some(e) => e,
+                    None => enc.insert(encoder::Encoder::new(
+                        w,
+                        h,
+                        encoder::EncoderSettings {
+                            backend: encoder::Backend::Auto,
+                            bitrate_bps: 8_000_000,
+                            max_fps: 60.0,
+                            threads: threads_or_all(0),
+                        },
+                    )?),
+                };
+                *encoded += e.encode(&f, got == 1)?.len() as u32;
+            }
+            Ok(CaptureEvent::Ended(why)) => bail!("capture ended: {why}"),
+            Err(_) => {}
+        }
+    }
+    if move_pointer {
+        input.scroll(&Scroll { dx: 0.0, dy: 40.0 });
+    }
     Ok(())
 }

@@ -436,7 +436,7 @@ pub fn decide(
     done(
         steps,
         Decision::Unsupported(hyprland_hint(format!(
-            "no supported compositor found ({desktop}). od-sender creates displays on Hyprland 0.55+, Sway 1.10+, KDE Plasma 6.8+, GNOME 50+ and X11; on other Wayland compositors pass --output <name> to use an output you created. See {README_SETUPS}"
+            "no supported compositor found ({desktop}). od-sender creates displays on Hyprland 0.55+, Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; on other Wayland compositors pass --output <name> to use an output you created. See {README_SETUPS}"
         ))),
     )
 }
