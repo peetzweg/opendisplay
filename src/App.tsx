@@ -261,7 +261,7 @@ export default function App() {
               A true extended display, not a mirror: USB or WiFi, Retina-sharp, with touch and
               scroll.
             </p>
-            <p className="hook" style={{ "--i": 7 } as React.CSSProperties}>No subscription. No dongle. No account.</p>
+            <p className="hook" style={{ "--i": 7 } as React.CSSProperties}>No subscription. No dongle. No account. No analytics.</p>
             <div className="actions" style={{ "--i": 8 } as React.CSSProperties}>
               <a className="button big primary" href="#download">
                 Download <span className="arrow down" aria-hidden="true">↓</span>
