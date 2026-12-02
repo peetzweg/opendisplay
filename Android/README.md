@@ -19,12 +19,12 @@ immersive insets) are used when present.
 - Smoother on 120 Hz screens (Android 11 and later): while a stream is shown
   and its picture moves, the app asks the panel for twice the stream rate,
   or the next whole multiple of it the panel has, never more than 120 Hz.
-  For a 60 fps stream that is 120 Hz, so every frame gets a refresh of its
-  own. A panel with no such rate (60 Hz only, or 60/90 Hz) is left alone.
-  Half a second without a new frame takes the request back, so a still
+  For a 60 fps stream that is 120 Hz, so nearly every frame gets a refresh
+  of its own. A panel with no such rate (60 Hz only, or 60/90 Hz) is left
+  alone. Half a second without motion takes the request back, so a still
   desktop lets the panel idle as before; a lone frame (a blinking caret, the
-  clock) does not bring it back. It is a request: Battery Saver and a
-  switched-off Smooth Display keep the panel at 60 Hz.
+  clock) neither brings it back nor keeps it. It is a request: Battery Saver
+  and a switched-off Smooth Display keep the panel at 60 Hz.
 - The panel (`hello.panel`) is the window in its current orientation at the
   real density, so rotating the device re-shapes the Mac's virtual display.
 - Cursor: the Mac pointer is drawn over the video from `cursor`/`cursorImg`,

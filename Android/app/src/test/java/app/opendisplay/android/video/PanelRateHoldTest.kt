@@ -91,6 +91,71 @@ class PanelRateHoldTest {
         assertFalse(hold.isMoving)
     }
 
+    /**
+     * Lone frames [everyMs] apart for [forMs] after motion, with the idle
+     * check running every [PanelRateHold.IDLE_CHECK_MS] as the app runs it.
+     * Returns how long after the last motion the picture was found still,
+     * or null if it never was.
+     */
+    private fun loneFramesAfterMotion(everyMs: Long, forMs: Long): Long? {
+        frame(0)
+        assertEquals(1, stream(everyMs = 17, forMs = 1_000))
+        val lastMotion = now
+        var nextCheck = now + PanelRateHold.IDLE_CHECK_MS
+        var nextFrame = now + everyMs
+        val end = now + forMs
+        while (now < end) {
+            now = minOf(nextCheck, nextFrame)
+            if (now == nextFrame) {
+                assertFalse("a lone frame must not start motion", hold.noteFrame())
+                nextFrame += everyMs
+            }
+            if (now == nextCheck) {
+                if (hold.isStillNow()) return now - lastMotion
+                nextCheck += PanelRateHold.IDLE_CHECK_MS
+            }
+        }
+        return null
+    }
+
+    @Test
+    fun loneFramesAfterMotionDoNotHoldTheVote() {
+        // A caret after a scroll: two edges per 530 ms, or one frame every
+        // half second. No frame is ever half a second old, yet nothing moves.
+        for (everyMs in listOf(265L, 500L, 400L, 151L)) {
+            now = 10_000L
+            hold.reset()
+            val stillAfter = loneFramesAfterMotion(everyMs, forMs = 120_000)
+            assertTrue("frames every $everyMs ms held the vote", stillAfter != null && stillAfter <= 1_000)
+            assertFalse(hold.isMoving)
+        }
+    }
+
+    @Test
+    fun theVoteGoesHalfASecondAfterTheLastMotionNotTheLastFrame() {
+        frame(0)
+        frame(17)                              // motion, last at this frame
+        val lastMotion = now
+        frame(300)                             // a lone frame: not motion
+        now = lastMotion + PanelRateHold.IDLE_AFTER_MS - 1
+        assertFalse(hold.isStillNow())
+        now = lastMotion + PanelRateHold.IDLE_AFTER_MS
+        assertTrue(hold.isStillNow())          // 200 ms after the lone frame
+    }
+
+    @Test
+    fun loneFramesFromAStillPictureNeitherStartNorHoldAnything() {
+        var nextCheck = now + PanelRateHold.IDLE_CHECK_MS
+        repeat(240) {
+            assertFalse(frame(500))
+            while (nextCheck <= now) {
+                assertTrue(hold.isStillNow())
+                nextCheck += PanelRateHold.IDLE_CHECK_MS
+            }
+        }
+        assertFalse(hold.isMoving)
+    }
+
     @Test
     fun slowButSteadyMotionKeepsTheVote() {
         // 10 fps: every gap is motion, and none is as long as the idle time.

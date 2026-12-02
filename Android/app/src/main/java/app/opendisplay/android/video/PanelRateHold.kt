@@ -7,14 +7,16 @@ package app.opendisplay.android.video
  * The sender sends only frames that changed, so a still desktop sends none,
  * and a standing vote would pin the panel at its fast rate where Android
  * otherwise lets it idle. Frames that follow each other closely are motion;
- * half a second without a frame is a still picture. A lone frame (a blinking
- * caret, the menu bar clock, a keystroke) is not motion.
+ * half a second without such a pair is a still picture. A lone frame (a
+ * blinking caret, the menu bar clock, a keystroke) is not motion: it neither
+ * starts the vote nor keeps it once the motion before it is over.
  *
  * Same rule and the same numbers as the iOS receiver's `PanelRateHold`.
  * Pure Kotlin, so it is unit tested with a stand-in clock. Any thread.
  */
 class PanelRateHold(private val nowMs: () -> Long = android.os.SystemClock::elapsedRealtime) {
     private var lastFrameAt: Long? = null
+    private var lastMotionAt: Long? = null
 
     /** The picture moves right now, as far as the frames seen so far say. */
     @get:Synchronized
@@ -30,6 +32,7 @@ class PanelRateHold(private val nowMs: () -> Long = android.os.SystemClock::elap
         val now = nowMs()
         val isMotion = lastFrameAt?.let { now - it <= MOTION_GAP_MS } ?: false
         lastFrameAt = now
+        if (isMotion) lastMotionAt = now
         if (isMoving || !isMotion) return false
         isMoving = true
         return true
@@ -42,7 +45,9 @@ class PanelRateHold(private val nowMs: () -> Long = android.os.SystemClock::elap
      */
     @Synchronized
     fun isStillNow(): Boolean {
-        val last = lastFrameAt
+        // Motion, not any frame: a caret that blinks every half second must
+        // not hold the vote.
+        val last = lastMotionAt
         if (isMoving && (last == null || nowMs() - last >= IDLE_AFTER_MS)) isMoving = false
         return !isMoving
     }
@@ -52,12 +57,13 @@ class PanelRateHold(private val nowMs: () -> Long = android.os.SystemClock::elap
     fun reset() {
         isMoving = false
         lastFrameAt = null
+        lastMotionAt = null
     }
 
     companion object {
         /** Two frames no further apart than this are motion (7 fps and up). */
         const val MOTION_GAP_MS = 150L
-        /** No frame for this long is a still picture. */
+        /** No motion for this long is a still picture. */
         const val IDLE_AFTER_MS = 500L
         /** How often a moving picture is checked for that. */
         const val IDLE_CHECK_MS = 250L
