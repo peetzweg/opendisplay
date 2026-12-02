@@ -231,7 +231,6 @@ export default function App() {
               width="88"
               height="88"
             />
-            <p className="kicker" style={{ "--i": 1 } as React.CSSProperties}>Free &amp; open source</p>
             <h1>
               <span className="pair">
               <span className="line" style={{ "--i": 2 } as React.CSSProperties}>Use your</span>{" "}
@@ -269,10 +268,6 @@ export default function App() {
                 Download <span className="arrow down" aria-hidden="true">↓</span>
               </a>
             </div>
-            <p className="small-print" style={{ "--i": 8 } as React.CSSProperties}>
-              Android phones and tablets are available on Google Play, over WiFi. A Linux sender
-              and receiver are in beta.
-            </p>
           </div>
           <PlatformPanel />
         </section>
@@ -286,7 +281,7 @@ export default function App() {
           <h2 data-reveal>Two apps that work together.</h2>
           <p className="lede" data-reveal>
             OpenDisplay is <strong>two apps that work together</strong> — the <strong>Sender</strong> on
-            your Mac (or Linux desktop) and a <strong>Receiver</strong> on the device you want to use as a
+            your Mac and a <strong>Receiver</strong> on the device you want to use as a
             display. Install both to get going.
           </p>
           <HowSteps />
@@ -426,7 +421,7 @@ export default function App() {
                 Philip. It's not a company. It's just me.
               </p>
               <p>
-                It's free, open source, and funded out of my own pocket. The fixed costs
+                It's free, and funded out of my own pocket. The fixed costs
                 are modest but real: <strong>$99 a year</strong> for the Apple Developer
                 membership behind the signed, one-click installs, and <strong>$11 a year</strong>{" "}
                 for the domain. On top of that go a lot of unpaid evenings and weekends.
@@ -465,7 +460,7 @@ export default function App() {
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">008</span><h3>Portrait mode</h3><p>Rotate the phone and the virtual display rebuilds as a vertical monitor — perfect for chat, logs, or docs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">009</span><h3>Private by design</h3><p>One direct TCP connection between your devices. No servers, no accounts, no telemetry. Read the code.</p></div>
             <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor.</p></div>
-            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling. The app is released on Google Play for Android 7.0 and later, with an optional beta for early builds. Get it through the Download section above.</p></div>
+            <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling.</p></div>
           </div>
         </section>
 
@@ -502,8 +497,9 @@ export default function App() {
             </div>
             <div className="row highlight" data-reveal>
               <div className="name">OpenDisplay</div>
-              <p>Free, open source, auditable. The device you already own becomes a real additional
-              display. If you were about to build your own — contribute here instead.</p>
+              <p>The device you already own becomes a real additional display, and every line of
+              how it does that is yours to read. If you were about to build your own — contribute
+              here instead.</p>
             </div>
           </div>
 
@@ -689,7 +685,7 @@ export default function App() {
           <p className="kicker" data-reveal>Contribute</p>
           <h2 data-reveal>Open source, and built in the open.</h2>
           <p className="lede" data-reveal>
-            OpenDisplay is GPL-3.0 and developed entirely on GitHub — the whole stack, from Mac
+            OpenDisplay is developed entirely on GitHub — the whole stack, from Mac
             capture and H.264 encoding to the iOS receiver, is yours to read, build, and improve.
             Bug reports, feature ideas, and pull requests are all welcome. Build-and-run instructions
             live in the README.

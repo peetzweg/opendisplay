@@ -50,13 +50,13 @@ const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? 
 check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
 check("no drawn device illustrations; the hero sets the platforms in type", !index.includes('class="duo"') && !/class="mini[ "]/.test(index) && hero.includes('class="reach"'))
 {
-  // Each platform in the reach jumps to its own download card.
-  const reach = hero.match(/<div class="reach"[\s\S]*?<p class="reach-foot">/)?.[0] ?? ""
-  const entries = [...reach.matchAll(/<a href="#([\w-]+)"><span class="reach-name">([^<]+)<\/span><span class="reach-req">([\s\S]*?)<\/span><\/a>/g)].map((m) => ({ id: m[1], name: m[2].replace(/&amp;/g, "&"), req: m[3].replace(/<[^>]+>/g, "") }))
-  const names = entries.map((e) => `${e.name} (${e.req})`).join(", ")
-  check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", names)
+  // The reach: names and a glyph only, each jumping to its download card,
+  // where the requirements and the beta status live.
+  const reach = hero.match(/<div class="reach"[\s\S]*?<\/div><\/div>/)?.[0] ?? ""
+  const entries = [...reach.matchAll(/<a href="#([\w-]+)"><svg class="reach-glyph"[\s\S]*?<\/svg><span class="reach-name">([^<]+)<\/span><\/a>/g)].map((m) => ({ id: m[1], name: m[2].replace(/&amp;/g, "&") }))
+  check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers, each with a glyph", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", entries.map((e) => e.name).join(", "))
   check("each reach entry goes to its download card", entries.length === 6 && entries.every((e) => index.includes(`<div class="card" id="${e.id}"`)))
-  check('the Linux sender and receiver say "(beta)" in the reach', entries.filter((e) => e.name === "Linux").every((e) => /\(beta\)/.test(e.req)))
+  check("the reach carries no small print (requirements, beta, licence)", !/reach-req|reach-foot|\(beta\)|\d\+|GPL/.test(reach))
 }
 {
   // "How it works", drawn: three stages, each saying where it runs.
@@ -79,10 +79,21 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   }
   check("the step labels say where: on your computer, on the extra display, between the two", how.includes("01 · On your computer") && how.includes("02 · On the extra display") && how.includes("03 · Between the two"))
 }
-check("the hero's sub-line names Android and the Linux sender and receiver (beta)", /Android phones and tablets are available on Google Play, over WiFi\. A Linux sender\s+and receiver are in beta\./.test(hero))
 {
-  const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
-  check('"How it works" names Android and Linux, with "(beta)" for Linux', /Android/.test(how) && /Linux \(beta\)/.test(how) && /Linux desktop/.test(how))
+  // One home per fact (owner, 2026-12-02): free/open source said once in the
+  // hero's lede; platforms, Android and the Linux beta in Download; the
+  // licence in the footer and the FAQ.
+  check("the hero says \"free, open-source\" once, in its lede, with no kicker or small print repeating it", /A free, open-source alternative/.test(hero) && !/Free &amp; open source|class="kicker"|class="small-print"/.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
+  check("the hero leaves platforms and the beta to Download", !/Google Play|beta|Linux sender/i.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
+  const body = index.slice(index.indexOf("<body"))
+  const footer = body.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? ""
+  const faq = body.match(/<section class="faq-sec" id="faq">[\s\S]*?<\/section>/)?.[0] ?? ""
+  // The wall of love quotes people's own posts; their words aren't our copy.
+  const wall = body.match(/<section class="wall" id="wall-of-love">[\s\S]*?<\/section>/)?.[0] ?? ""
+  const elsewhere = body.replace(footer, "").replace(faq, "").replace(wall, "")
+  check("GPL-3.0 is on the page only in the footer and the FAQ (people's quoted posts aside)", footer.includes("GPL-3.0") && faq.includes("GPL-3.0") && !elsewhere.includes("GPL-3.0"), `${(elsewhere.match(/GPL-3\.0/g) ?? []).length} elsewhere`)
+  check("the comparison and Contribute don't restate it (\"Free, open source, auditable\", \"OpenDisplay is GPL-3.0\")", !/Free, open source, auditable|OpenDisplay is GPL-3\.0/.test(body))
+  check("feature 011 keeps Android without the store and beta details", /<h3>Android phones &amp; tablets<\/h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling\.<\/p>/.test(body))
 }
 check("the support section keeps the costs and the Ko-fi button", /\$99 a year/.test(index) && /\$11 a year/.test(index) && /class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"/.test(index))
 
