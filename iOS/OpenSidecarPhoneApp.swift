@@ -799,7 +799,7 @@ struct VideoLayerView: UIViewRepresentable {
             view.layer.addSublayer(displayLayer)
             let hold = PanelRateHold.forVideoView()
             view.panelRateHold = hold
-            receiver.onFrameEnqueued = { [weak hold] in hold?.noteFrame() }
+            receiver.setOnFrameEnqueued { [weak hold] in hold?.noteFrame() }
         }
 
         view.inputEngine.normalize = { [weak view] point in view?.normalized(point) }
@@ -845,8 +845,8 @@ struct VideoLayerView: UIViewRepresentable {
     final class VideoView: UIView {
         weak var receiver: StreamReceiver?
         var metalRenderer: MetalVideoRenderer?
-        /// AVSampleBufferDisplayLayer path only: keeps a ProMotion panel at
-        /// 120 Hz while this view shows a moving picture.
+        /// AVSampleBufferDisplayLayer path, iPhone only: keeps a ProMotion
+        /// panel at 120 Hz while this view shows a moving picture.
         var panelRateHold: PanelRateHold?
         let inputEngine = InputCaptureEngine()
 

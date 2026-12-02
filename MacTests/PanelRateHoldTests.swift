@@ -102,8 +102,9 @@ final class PanelRateHoldTests: XCTestCase {
     private var time: TimeInterval = 1000
     private var lowPowerMode = false
 
-    private func makeHold(isForegroundNow: Bool = true) -> PanelRateHold {
+    private func makeHold(isForegroundNow: Bool = true, isPhone: Bool = true) -> PanelRateHold {
         let hold = PanelRateHold(
+            isPhone: isPhone,
             makeLink: { [links] in links.make() },
             makeTimer: { [timers] interval, handler in
                 XCTAssertEqual(interval, PanelRateHold.idleCheckInterval)
@@ -136,6 +137,19 @@ final class PanelRateHoldTests: XCTestCase {
         }
     }
 
+    /// Two frames from a background thread while the main thread is blocked
+    /// (a semaphore, not a run loop wait), so the wake they ask for stays
+    /// queued for the main thread until the test lets it run.
+    private func noteFramesOffMainWhileMainIsBlocked(_ hold: PanelRateHold) {
+        let noted = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            hold.noteFrame()
+            hold.noteFrame()
+            noted.signal()
+        }
+        noted.wait()
+    }
+
     /// No frames for `seconds`; the idle check keeps coming due.
     private func stayStill(seconds: TimeInterval) {
         let end = time + seconds
@@ -149,11 +163,27 @@ final class PanelRateHoldTests: XCTestCase {
 
     func testOnlyScreensFasterThan60HzGetALink() {
         for rate in [0, 30, 60, 61, 62] {
-            XCTAssertFalse(PanelRateHold.wantsLink(panelRate: rate), "\(rate) Hz")
+            XCTAssertFalse(PanelRateHold.wantsLink(panelRate: rate, isPhone: true), "\(rate) Hz")
         }
         for rate in [63, 90, 120, 144] {
-            XCTAssertTrue(PanelRateHold.wantsLink(panelRate: rate), "\(rate) Hz")
+            XCTAssertTrue(PanelRateHold.wantsLink(panelRate: rate, isPhone: true), "\(rate) Hz")
         }
+    }
+
+    /// Measured on an iPhone only: a ProMotion iPad keeps today's behaviour
+    /// until one has been measured.
+    func testAProMotionIPadGetsNoLink() {
+        XCTAssertFalse(PanelRateHold.wantsLink(panelRate: 120, isPhone: false))
+
+        let hold = makeHold(isPhone: false)
+        hold.panelRate = 120
+        stream(hold, seconds: 1)
+        center.post(name: background, object: nil)
+        center.post(name: foreground, object: nil)
+
+        XCTAssertEqual(links.made, 0)
+        XCTAssertEqual(timers.made, 0)
+        XCTAssertFalse(hold.isHolding)
     }
 
     func testA60HzScreenNeverGetsALink() {
@@ -408,6 +438,48 @@ final class PanelRateHoldTests: XCTestCase {
         XCTAssertEqual(timers.offMainTouches.count, 0, "the idle timer is only touched on the main thread")
     }
 
+    /// A wake that is still queued for the main thread when the link goes
+    /// away (the view left its window) must find nothing to resume.
+    func testAQueuedWakeAfterTheLinkIsDroppedDoesNothing() {
+        let hold = makeHold()
+        hold.panelRate = 120
+        noteFramesOffMainWhileMainIsBlocked(hold)
+        XCTAssertFalse(hold.isAsking)
+
+        hold.panelRate = 0
+        XCTAssertEqual(links.live, 0)
+
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+
+        XCTAssertEqual(links.made, 1)
+        XCTAssertEqual(timers.made, 0)
+        XCTAssertEqual(links.offMainTouches.count, 0)
+    }
+
+    /// The same, but a new link exists by the time the wake runs (the view
+    /// came back): it starts asking and is paused again by the idle check
+    /// if nothing moves.
+    func testAQueuedWakeThatFindsANewLinkIsPausedAgainByTheIdleCheck() {
+        let hold = makeHold()
+        hold.panelRate = 120
+        noteFramesOffMainWhileMainIsBlocked(hold)
+        hold.panelRate = 0
+        hold.panelRate = 120
+        XCTAssertEqual(links.made, 2)
+
+        let drained = expectation(description: "main queue drained")
+        DispatchQueue.main.async { drained.fulfill() }
+        wait(for: [drained], timeout: 2)
+        XCTAssertEqual(links.live, 1)
+        XCTAssertEqual(timers.live, 1)
+
+        stayStill(seconds: 1)
+        XCTAssertFalse(hold.isAsking)
+        XCTAssertEqual(timers.live, 0)
+    }
+
     func testDroppingTheLinkWhileItAsksStopsItsTimer() {
         let hold = makeHold()
         hold.panelRate = 120
@@ -469,6 +541,8 @@ final class PanelRateHoldTests: XCTestCase {
         wait(for: [drained], timeout: 2)
 
         XCTAssertEqual(links.live, 0)
+        XCTAssertEqual(links.offMainTouches.count, 0, "the link is only touched on the main thread")
+        XCTAssertEqual(timers.offMainTouches.count, 0)
     }
 
     // MARK: Nothing grows
@@ -540,7 +614,7 @@ final class PanelRateHoldTests: XCTestCase {
     // MARK: The real timer
 
     func testTheMainQueueTimerPausesAStillPicture() {
-        let hold = PanelRateHold(makeLink: { [links] in links.make() })   // real timer, real clock
+        let hold = PanelRateHold(isPhone: true, makeLink: { [links] in links.make() })   // real timer, real clock
         hold.panelRate = 120
         hold.noteFrame()
         hold.noteFrame()
