@@ -126,8 +126,12 @@ grep -q "smoke: display od-smoke = 1170x2532 @30 " "$logs/rotate.log" || fail "n
 grep -q "smoke: reconfigured to od-smoke = 2532x1170 @30 " "$logs/rotate.log" || fail "not reconfigured to 2532x1170 at 30 Hz (see rotate.log)"
 grep -q "smoke ok: 20 frames captured" "$logs/rotate.log" || fail "rotate smoke did not capture 10 + 10 frames"
 [ "$(removed)" -ge $((before + 2)) ] || fail "a virtual monitor was not removed after the rotate smoke"
-# Whether the new monitor reused the old one's connector name.
-grep -o "Mutter added .*" "$logs/rotate.log" | sed 's/^/   /'
+grep -q "pipewire format .* max 30/1" "$logs/rotate.log" || fail "PipeWire did not negotiate 30 Hz (see rotate.log)"
+# Two monitors with their own serials, whether or not the name was reused.
+ours=$(grep -o "Meta-[0-9]* 0x[0-9a-f]*, monitors before: .*)" "$logs/rotate.log" || true)
+[ "$(cut -d, -f1 <<<"$ours" | sort -u | grep -c .)" -eq 2 ] ||
+  fail "not two virtual monitors with different serials (see rotate.log)"
+sed 's/^/   /' <<<"$ours"
 
 echo "5. kill -9"
 before=$(removed)

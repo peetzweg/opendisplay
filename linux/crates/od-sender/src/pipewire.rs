@@ -335,3 +335,71 @@ fn run(
     debug!("pipewire capture done");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spa::param::format::FormatProperties;
+    use spa::pod::deserialize::PodDeserializer;
+    use spa::pod::{ChoiceValue, Value};
+    use spa::utils::{Choice, ChoiceEnum, Fraction, Rectangle};
+
+    fn props(exact: Option<u32>) -> Vec<(u32, Value)> {
+        let bytes = format_param((1170, 2532), exact).unwrap();
+        let Value::Object(obj) = PodDeserializer::deserialize_any_from(&bytes).unwrap().1 else {
+            panic!("not an object");
+        };
+        obj.properties
+            .into_iter()
+            .map(|p| (p.key, p.value))
+            .collect()
+    }
+
+    fn prop(props: &[(u32, Value)], key: FormatProperties) -> Option<&Value> {
+        props.iter().find(|p| p.0 == key.as_raw()).map(|p| &p.1)
+    }
+
+    fn rate_range(v: Option<&Value>) -> (u32, u32, u32) {
+        match v {
+            Some(Value::Choice(ChoiceValue::Fraction(Choice(
+                _,
+                ChoiceEnum::Range { default, min, max },
+            )))) => (default.num, min.num, max.num),
+            v => panic!("not a framerate range: {v:?}"),
+        }
+    }
+
+    #[test]
+    fn exact_offers_the_size_and_tops_the_rates_at_hz() {
+        let p = props(Some(30));
+        assert_eq!(
+            prop(&p, FormatProperties::VideoSize),
+            Some(&Value::Rectangle(Rectangle {
+                width: 1170,
+                height: 2532
+            }))
+        );
+        assert_eq!(
+            prop(&p, FormatProperties::VideoMaxFramerate),
+            Some(&Value::Fraction(Fraction { num: 30, denom: 1 }))
+        );
+        assert_eq!(
+            rate_range(prop(&p, FormatProperties::VideoFramerate)),
+            (30, 0, 30)
+        );
+    }
+
+    #[test]
+    fn without_exact_the_size_and_rate_are_ranges() {
+        let p = props(None);
+        assert!(matches!(
+            prop(&p, FormatProperties::VideoSize),
+            Some(Value::Choice(ChoiceValue::Rectangle(_)))
+        ));
+        assert_eq!(prop(&p, FormatProperties::VideoMaxFramerate), None);
+        assert_eq!(
+            rate_range(prop(&p, FormatProperties::VideoFramerate)),
+            (60, 0, 1000)
+        );
+    }
+}

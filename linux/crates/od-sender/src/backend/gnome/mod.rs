@@ -230,8 +230,8 @@ impl GnomeDisplay {
     ) -> Self {
         let info = info_of(&spec.name, &vm);
         info!(
-            "virtual display {} ({}, PipeWire node {})",
-            info, vm.placement.connector, vm.node
+            "virtual display {} (PipeWire node {}, {})",
+            info, vm.node, vm.origin
         );
         Self {
             capture: Some(capture),
@@ -274,7 +274,7 @@ impl VirtualDisplay for GnomeDisplay {
         }
         let (vm, capture) = create(spec, self.cursor)?;
         self.info = info_of(&spec.name, &vm);
-        info!("virtual display {} ({})", self.info, vm.placement.connector);
+        info!("virtual display {} ({})", self.info, vm.origin);
         self.capture = Some(capture);
         self.vm = Some(vm);
         Ok(())
