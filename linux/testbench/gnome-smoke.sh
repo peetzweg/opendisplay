@@ -13,8 +13,8 @@
 #
 #   linux/testbench/gnome-smoke.sh <od-sender> [<logdir>]
 #
-# Needs mutter (>= 50 for explicit sizes; older sizes the monitor from the
-# PipeWire format), pipewire, wireplumber, dbus-run-session.
+# Needs mutter (>= 48; 48 and 49 size the monitor from the PipeWire format,
+# 50+ from `modes`), pipewire, wireplumber, dbus-run-session.
 # MUTTER_ROOT=<dir> runs a Mutter unpacked into <dir> instead of the
 # installed one, e.g. on a non-GNOME machine:
 #   mkdir pkgs && cd pkgs && for u in $(pacman -Sp mutter); do curl -fLO "$u" -O "$u.sig"; done
@@ -23,9 +23,12 @@
 # 1. `od-sender doctor` with XDG_CURRENT_DESKTOP=GNOME picks the gnome backend.
 # 2. `dev smoke --backend gnome`: a 1170x2532 virtual monitor (no dialog),
 #    PipeWire frames, x264, pointer input; afterwards the monitor is gone.
-# 3. `--scale 3 --position auto-left`: snapped to 2 (what Mutter offers for
-#    the mode) and placed left, through a temporary DisplayConfig change.
-# 4. Crash: `kill -9` a running sender; Mutter removes its monitor itself.
+# 3. `--scale 3 --position auto-left --hz 120`: snapped to 2 (what Mutter
+#    offers for the mode) and placed left, through a temporary DisplayConfig
+#    change, at the asked refresh rate.
+# 4. `--hz 30 --resize`: a rotation recreates the monitor (Mutter names it
+#    Meta-1 again); the new one is found, at 30 Hz, and captured.
+# 5. Crash: `kill -9` a running sender; Mutter removes its monitor itself.
 set -euo pipefail
 
 if [ -z "${OD_GNOME_INNER:-}" ]; then
@@ -105,17 +108,32 @@ grep -q "smoke ok: 30 frames captured" "$logs/smoke.log" || fail "smoke did not 
 grep -q "1170x2532" "$logs/smoke.log" || fail "virtual monitor not 1170x2532"
 [ "$(removed)" -gt "$before" ] || fail "virtual monitor not removed after smoke"
 
-echo "3. scale and position"
+echo "3. scale, position and refresh rate"
 before=$(removed)
 RUST_LOG=info "$OD_SENDER" dev smoke --backend gnome --size 1170x2532 --scale 3 --position auto-left \
-  --frames 5 --timeout 30 >"$logs/scale.log" 2>&1 || fail "scale smoke (see scale.log)"
+  --hz 120 --frames 5 --timeout 30 >"$logs/scale.log" 2>&1 || fail "scale smoke (see scale.log)"
 # 3 is not offered for 1170x2532 (Mutter: 1, 1.5, 2): the nearest is used,
 # and the monitor sits left of the headless one at 0,0.
 grep -q "using 2" "$logs/scale.log" || fail "scale 3 was not snapped to 2"
-grep -q "od-smoke = 1170x2532 @60 scale 2 at 0,0" "$logs/scale.log" || fail "not scale 2 at 0,0 (see scale.log)"
+grep -q "od-smoke = 1170x2532 @120 scale 2 at 0,0" "$logs/scale.log" || fail "not 120 Hz, scale 2 at 0,0 (see scale.log)"
 [ "$(removed)" -gt "$before" ] || fail "virtual monitor not removed after scale smoke"
 
-echo "4. kill -9"
+echo "4. rotate"
+before=$(removed)
+RUST_LOG=info "$OD_SENDER" dev smoke --backend gnome --size 1170x2532 --resize 2532x1170 --hz 30 \
+  --frames 10 --timeout 30 >"$logs/rotate.log" 2>&1 || fail "rotate smoke (see rotate.log)"
+grep -q "smoke: display od-smoke = 1170x2532 @30 " "$logs/rotate.log" || fail "not 1170x2532 at 30 Hz (see rotate.log)"
+grep -q "smoke: reconfigured to od-smoke = 2532x1170 @30 " "$logs/rotate.log" || fail "not reconfigured to 2532x1170 at 30 Hz (see rotate.log)"
+grep -q "smoke ok: 20 frames captured" "$logs/rotate.log" || fail "rotate smoke did not capture 10 + 10 frames"
+[ "$(removed)" -ge $((before + 2)) ] || fail "a virtual monitor was not removed after the rotate smoke"
+grep -q "pipewire format .* max 30/1" "$logs/rotate.log" || fail "PipeWire did not negotiate 30 Hz (see rotate.log)"
+# Two monitors with their own serials, whether or not the name was reused.
+ours=$(grep -o "Meta-[0-9]* 0x[0-9a-f]*, monitors before: .*)" "$logs/rotate.log" || true)
+[ "$(cut -d, -f1 <<<"$ours" | sort -u | grep -c .)" -eq 2 ] ||
+  fail "not two virtual monitors with different serials (see rotate.log)"
+sed 's/^/   /' <<<"$ours"
+
+echo "5. kill -9"
 before=$(removed)
 "$OD_SENDER" dev smoke --backend gnome --size 800x600 --frames 100000000 --timeout 120 \
   >"$logs/crash.log" 2>&1 &

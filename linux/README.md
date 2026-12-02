@@ -36,7 +36,7 @@ Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/
 |---|---|
 | **Tested** | Arch / Omarchy, Hyprland 0.56, aarch64 (Asahi Linux on an M1 Pro), CPU encoding. Receivers: iPhone (App Store), Mac receiver app (Intel iMac) |
 | **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
-| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
+| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
 | **Not supported yet** | X11 sessions, Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
@@ -310,8 +310,11 @@ the tarball's `./install.sh` (into `~/.local/bin`), log out and in, and check
 
 ### GNOME
 
-GNOME 50 or newer (Mutter 50); verified on a headless Mutter in CI, so please
-report whether it holds on your desktop. `od-sender` uses Mutter's own
+GNOME 48 or newer (Mutter 48); verified in CI on a headless Mutter 48
+(Debian 13) and the current Mutter (Arch). An earlier build was reported
+working on a Debian 13 desktop with GNOME 48, but sized the virtual display
+1280x720 there; the fix for that is only verified headless so far, so please
+report whether it holds on yours. `od-sender` uses Mutter's own
 screen-cast and remote-desktop interfaces, so there is no sharing dialog. To
 set the scale and position it applies a temporary display configuration that
 keeps all your other monitors exactly as they are, and GNOME restores your
