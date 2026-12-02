@@ -1534,15 +1534,6 @@ thead th a {
   margin-bottom: 12px;
 }
 
-.support .kofi-logo img {
-  width: 160px;
-  height: 44px;
-}
-
-.support .kofi-logo {
-  margin-bottom: 16px;
-}
-
 .support h2 {
   max-width: 18em;
   margin: 0 auto;
@@ -1572,21 +1563,27 @@ thead th a {
   font-weight: 600;
 }
 
-/* Centred, white in light and dark, so the cup reads as it is. */
+/* "Support on" + Ko-fi's wordmark. White with a hairline in light and dark,
+   so the dark wordmark always reads; even padding at both ends; the
+   section's one button, centred. */
 .support-button {
   display: flex;
   width: fit-content;
-  gap: 10px;
-  margin: 20px auto 0;
-  padding-left: 18px;
+  gap: 8px;
+  margin: 22px auto 0;
+  padding: 0 24px;
   background: #fff;
   color: #1d1d1f;
-  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
-.support-button .kofi-mark {
-  padding: 0;
-  background: none;
+/* Sized to the label: the name's letters about cap height, sitting on its
+   baseline (the PNG carries a little air above and below). */
+.support-wordmark {
+  flex: none;
+  width: 80px;
+  height: 22px;
+  transform: translateY(0.5px);
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1597,19 +1594,10 @@ thead th a {
 }
 
 /* On a phone the section fits one screen at body size: the heading says
-   what the kicker says, so it goes, and the wordmark is smaller. */
+   what the kicker says, so it goes. */
 @media (max-width: 599px) {
   .support .kicker {
     display: none;
-  }
-
-  .support .kofi-logo {
-    margin-bottom: 12px;
-  }
-
-  .support .kofi-logo img {
-    width: 124px;
-    height: 34px;
   }
 
   .support h2 {
@@ -1630,24 +1618,11 @@ thead th a {
   }
 }
 
-/* Dark mode's white backing for the wordmark, slimmer on a phone. */
-@media (max-width: 599px) and (prefers-color-scheme: dark) {
-  .support .kofi-logo {
-    padding: 6px 10px;
-    border-radius: 12px;
-  }
-}
-
 /* Narrow phones: a little tighter still, so the section fits a 360×740
    screen at body size. */
 @media (max-width: 374px) {
   .support-inner {
     padding: 18px 16px;
-  }
-
-  /* The button carries Ko-fi's cup; the wordmark above it can go. */
-  .support .kofi-logo {
-    display: none;
   }
 
   .support h2 {

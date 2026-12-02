@@ -181,7 +181,15 @@ for (const a of imgs) {
   const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
 }
-check("the Ko-fi cup is in the nudge and the button; the wordmark in the support section", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 2 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 1 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+{
+  // The Support section leads with its heading; Ko-fi's wordmark sits in the
+  // button: "Support on" + the wordmark (alt "Ko-fi").
+  const sup = index.match(/<section class="support" id="support">[\s\S]*?<\/section>/)?.[0] ?? ""
+  const top = sup.slice(0, sup.indexOf("<h2"))
+  check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo/.test(top) && /<h2>If OpenDisplay saved you a monitor/.test(sup))
+  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><img class="support-wordmark" src="kofi-logo\.png" alt="Ko-fi"[^>]*\/><\/a>/.test(sup))
+}
 {
   // The star count, as the live site shows it: from the GitHub API, here
   // baked in at build time and refreshed in the browser, in a slot that
@@ -352,6 +360,15 @@ if (process.argv.includes("--no-browser")) {
         bg: getComputedStyle(document.body).backgroundColor,
         tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
         buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
+        wordmark: (() => {
+          // The link's name from its text and the image's alt; the button's
+          // own background behind the wordmark must be light in either scheme.
+          const a = document.querySelector(".support-button")
+          const name = [...a.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.tagName === "IMG" ? n.alt : n.textContent)).join(" ").replace(/\s+/g, " ").trim()
+          const bg = getComputedStyle(a).backgroundColor
+          const [r, g, b] = bg.match(/\d+(\.\d+)?/g).map(Number)
+          return { name, bg, light: 0.2126 * r + 0.7152 * g + 0.0722 * b > 200 }
+        })(),
         support: (() => {
           const sec = document.querySelector("#support").getBoundingClientRect()
           const btn = document.querySelector(".support-button").getBoundingClientRect()
@@ -366,6 +383,7 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: the page is ${scheme}`, scheme === "dark" ? r.bg === "rgb(20, 20, 22)" : r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
+      check(`${tag}: the Support button is named "Support on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Support on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
       check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
 
       if (width < 600 && scheme === "light") {

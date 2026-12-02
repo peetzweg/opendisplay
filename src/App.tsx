@@ -410,9 +410,6 @@ export default function App() {
         <section className="support" id="support">
           <div className="support-inner" data-reveal>
             <p className="kicker">Support the project</p>
-            <span className="kofi-logo">
-              <img src="kofi-logo.png" alt="Ko-fi" width="160" height="44" />
-            </span>
             <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
             <div className="support-note">
               <p>
@@ -436,11 +433,11 @@ export default function App() {
                 Thank you.
               </p>
             </div>
+            {/* "Support on" and Ko-fi's own wordmark (cup and name) as one label:
+                its accessible name reads "Support on Ko-fi". */}
             <a className="button big support-button" href="https://ko-fi.com/peetzweg">
-              <span className="kofi-mark">
-                <img src="kofi-mark.webp" alt="" width="35" height="28" />
-              </span>
-              Support on Ko-fi
+              <span>Support on</span>
+              <img className="support-wordmark" src="kofi-logo.png" alt="Ko-fi" width="80" height="22" />
             </a>
           </div>
         </section>
