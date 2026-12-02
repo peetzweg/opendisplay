@@ -8,6 +8,12 @@
        before the first paint so nothing shows and then hides again. Skipped
        for anyone who asked for less motion. -->
   <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.setAttribute("data-ready", "")</script>
+  <!-- The hero's rotating word puts the visitor's platform first
+       (src/lib/heroWords.ts). Read here, on the device only, before the first
+       paint; the word stays hidden until the app has the order in, and shows
+       anyway after 1.5 s should the app not load. ChromeOS counts as
+       "everything else": neither receiver is verified on it. -->
+  <script>(function () { var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || "", r = document.documentElement, k = /Android/i.test(ua + p) ? "android" : /iPhone|iPod/.test(ua) ? "iphone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ipad" : !/CrOS|Chrome OS/i.test(ua + p) && /Linux/i.test(ua + p) ? "linux" : ""; if (k) { r.setAttribute("data-platform", k); setTimeout(function () { r.setAttribute("data-rotor", "") }, 1500) } })()</script>
   <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
   <meta name="description" content="OpenDisplay is a free, open-source alternative to Apple Sidecar and Duet Display. Turn your spare iPhone, iPad, Mac or Android device into a true extended display for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account. A Linux sender and a Linux receiver are in beta (sender tested on Hyprland; Sway, KDE Plasma and GNOME experimental)." />
   <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac" />

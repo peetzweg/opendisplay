@@ -346,9 +346,34 @@ if (process.argv.includes("--no-browser")) {
       await ctx.close()
     }
   }
+  // The hero's rotating word, per platform (src/lib/heroWords.ts): with a
+  // spoofed user agent, the first word after the app is in belongs to that
+  // platform's set, and it's showing.
+  const { ANDROID_WORDS, LINUX_WORDS, IOS_WORDS, ALL_WORDS } = await import("../src/lib/heroWords.ts")
+  const AGENTS = {
+    android: ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", ANDROID_WORDS],
+    linux: ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", LINUX_WORDS],
+    iphone: ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", IOS_WORDS],
+    mac: ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15", ["partner's iPad"]],
+  }
+  check("the prerendered hero keeps today's first word (no-JS and search engines)", /<span class="sr-only">partner&#x27;s iPad<\/span>|<span class="sr-only">partner's iPad<\/span>/.test(index))
+  for (const [name, [userAgent, set]] of Object.entries(AGENTS)) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, reducedMotion: "reduce" })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(400)
+    const r = await page.evaluate(() => ({
+      word: document.querySelector(".rotator-pill .sr-only").textContent,
+      shown: getComputedStyle(document.querySelector(".rotator-pill")).visibility === "visible",
+      platform: document.documentElement.dataset.platform ?? "",
+    }))
+    check(`hero word for ${name}: "${r.word}" is from that platform's set, and showing`, set.includes(r.word) && r.shown, `data-platform=${r.platform || "none"}`)
+    await ctx.close()
+  }
+
   // Phones: nothing sticks out of any section at 320, 360 and 390, and every
   // rotating word fits the hero's column at 320.
-  const words = ["partner's iPad", "5K iMac", "spare MacBook", "iPhone", "girlfriend's iPad", "mother's iPad", "kid's iPad", "dusty iPad", "Android tablet", "iPad"]
   for (const width of [320, 360, 390]) {
     const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" })
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
@@ -369,9 +394,9 @@ if (process.argv.includes("--no-browser")) {
       const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
       const tooWide = words.filter((t) => c.measureText(t).width + pad > room)
       return { overflow: document.documentElement.scrollWidth - vw, out, tooWide, room: Math.round(room) }
-    }, words)
+    }, ALL_WORDS)
     check(`${width}px phone: no section sticks out sideways`, r.overflow <= 0 && r.out.length === 0, r.out.join(", "))
-    if (width === 320) check(`320px phone: all ${words.length} rotating words fit the hero's column (${r.room}px)`, r.tooWide.length === 0, r.tooWide.join(", "))
+    if (width === 320) check(`320px phone: all ${ALL_WORDS.length} rotating words fit the hero's column (${r.room}px)`, r.tooWide.length === 0, r.tooWide.join(", "))
     await ctx.close()
   }
 

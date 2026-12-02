@@ -7,6 +7,7 @@ import TextRotate from "./components/TextRotate"
 import PlatformPanel from "./components/PlatformPanel"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
+import { wordsFor, type Platform } from "./lib/heroWords"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 // The released Android receiver is on Google Play; beta enrollment stays optional.
@@ -25,18 +26,6 @@ const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/dow
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
 
-const HERO_WORDS = [
-  "partner's iPad",
-  "5K iMac",
-  "spare MacBook",
-  "iPhone",
-  "girlfriend's iPad",
-  "mother's iPad",
-  "kid's iPad",
-  "dusty iPad",
-  "Android tablet",
-  "iPad",
-]
 
 function GitHubLogo() {
   return (
@@ -85,6 +74,16 @@ export default function App() {
   const [showNavLogo, setShowNavLogo] = useState(false)
   // The rotating word holds still for anyone who asked for less motion.
   const [rotate, setRotate] = useState(true)
+  // The visitor's platform words first (lib/heroWords.ts). index.html set
+  // html[data-platform] before the first paint; the prerender has none, so
+  // its first word stays today's. The word is hidden until this order is in
+  // (html[data-rotor]), so the prerendered word never flashes first.
+  const [heroWords] = useState(() =>
+    wordsFor(typeof document === "undefined" ? undefined : (document.documentElement.dataset.platform as Platform))
+  )
+  useEffect(() => {
+    document.documentElement.setAttribute("data-rotor", "")
+  }, [])
 
   usePageMotion()
 
@@ -237,7 +236,7 @@ export default function App() {
               <span className="line" style={{ "--i": 3 } as React.CSSProperties}>
                 <TextRotate
                   as="span"
-                  texts={HERO_WORDS}
+                  texts={heroWords}
                   auto={rotate}
                   mainClassName="rotator-pill"
                   splitLevelClassName="rotator-line"

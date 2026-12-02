@@ -303,6 +303,13 @@ main h3 {
   overflow: hidden;
 }
 
+/* Until the app has put the visitor's platform first, a non-default
+   platform's word is kept hidden (its space held), so the prerendered word
+   never shows and then swaps. */
+html[data-platform]:not([data-rotor]) .rotator-pill {
+  visibility: hidden;
+}
+
 /* Each split level clips the sliding characters. */
 .rotator-line {
   overflow: hidden;
