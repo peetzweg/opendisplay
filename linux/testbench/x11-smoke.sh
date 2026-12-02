@@ -93,8 +93,8 @@ echo "--- doctor"
 grep -q "^  => x11 ($DISPLAY)" "$logdir/doctor.log" || { cat "$logdir/doctor.log"; echo "doctor did not pick X11"; exit 1; }
 grep -q "free connectors: DUMMY1," "$logdir/doctor.log" || { cat "$logdir/doctor.log"; echo "doctor lists no free connector"; exit 1; }
 
-# Damage source: a terminal printing about 100 lines a second, with bash
-# builtins only, so the capture rate (not this loop) is what is measured.
+# Damage source: a terminal printing up to 100 lines a second (bash printf,
+# one forked sleep per line), well above the capture rate it is measured by.
 xterm -geometry 60x20+0+0 -e bash -c 'while :; do printf "%(%T)T %s\n" -1 "$RANDOM"; sleep 0.01; done' &
 pids+=($!)
 xterm_win=
@@ -119,10 +119,14 @@ stop_receiver() {
   receiver_pid=
 }
 # The display is gone, the screen is back and no od-* mode is left.
+# grep -q reads from a string, never a pipe: it exits at the first match,
+# the writer dies of SIGPIPE, and under pipefail the pipeline fails.
 gone() { # gone <output> <when>
-  active | grep -qx "$1" && { echo "$1 still on $2"; exit 1; }
+  local xr
+  xr="$(xrandr)"
+  grep -qx "$1" <<< "$(active)" && { echo "$1 still on $2"; exit 1; }
   [ "$(screen_size)" = "$base_size" ] || { echo "screen $(screen_size) $2, not back to $base_size"; exit 1; }
-  xrandr | grep -q " od-" && { xrandr; echo "an od-* mode was left behind $2"; exit 1; }
+  grep -q " od-" <<< "$xr" && { echo "$xr"; echo "an od-* mode was left behind $2"; exit 1; }
   return 0
 }
 new_output() { # new_output <outputs on before>: the one that came on
@@ -185,7 +189,7 @@ kill -9 "$run_pid"
 wait "$run_pid" 2> /dev/null || true
 run_pid=
 stop_receiver
-active | grep -qx "$made" || { echo "$made vanished with the sender"; exit 1; }
+grep -qx "$made" <<< "$(active)" || { echo "$made vanished with the sender"; exit 1; }
 "$sender" doctor > "$logdir/doctor-after-crash.log" 2>&1 || true
 grep -q "left on by earlier senders: od-[0-9a-f]* on $made" "$logdir/doctor-after-crash.log" ||
   { cat "$logdir/doctor-after-crash.log"; echo "doctor does not list the leftover"; exit 1; }

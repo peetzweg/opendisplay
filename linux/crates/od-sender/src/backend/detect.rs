@@ -84,7 +84,7 @@ pub enum Decision {
 
 impl Environment {
     /// An X11 session, not Xwayland inside a Wayland one: a local X
-    /// display, no WAYLAND_DISPLAY, and the session type says x11 or
+    /// display, no live WAYLAND_DISPLAY, and the session type says x11 or
     /// nothing hints at Wayland. A missing WAYLAND_DISPLAY alone is not
     /// enough: systemd user units and ssh shells often lack it (and
     /// XDG_SESSION_TYPE) inside a Wayland session, which the desktop checks
@@ -92,10 +92,28 @@ impl Environment {
     /// desktop the receiver should extend; `--backend x11` still tries it.
     fn x11_session(&self) -> bool {
         self.display.as_deref().is_some_and(local_display)
-            && self.wayland_display.is_none()
+            && !self.wayland_display_live()
             && (self.session_type.as_deref() == Some("x11")
                 || (self.session_type.as_deref() != Some("wayland")
                     && !self.wayland_socket_exists()))
+    }
+
+    /// WAYLAND_DISPLAY is set and its socket exists (relative to
+    /// XDG_RUNTIME_DIR, or an absolute path). A systemd user manager can
+    /// keep a stale one from an earlier Wayland login; that one does not
+    /// count. Without a runtime dir to look in, a set one counts.
+    fn wayland_display_live(&self) -> bool {
+        let Some(d) = &self.wayland_display else {
+            return false;
+        };
+        let path = std::path::Path::new(d);
+        if path.is_absolute() {
+            return path.exists();
+        }
+        match &self.runtime_dir {
+            Some(rt) => rt.join(path).exists(),
+            None => true,
+        }
     }
 
     /// A compositor's `wayland-N` socket in XDG_RUNTIME_DIR.
@@ -1072,6 +1090,49 @@ mod tests {
                 output: "DP-1".into()
             }
         );
+    }
+
+    #[test]
+    fn a_stale_wayland_display_does_not_hide_an_x11_session() {
+        // A systemd user manager kept WAYLAND_DISPLAY from an earlier
+        // Wayland login; this X11 login has no such socket.
+        let rt = std::env::temp_dir().join(format!("od-detect-stale-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        let env = Environment {
+            runtime_dir: Some(rt.clone()),
+            session_type: Some("x11".into()),
+            wayland_display: Some("wayland-1".into()),
+            display: Some(":0".into()),
+            current_desktop: Some("XFCE".into()),
+            ..Default::default()
+        };
+        let (w, calls) = run(&env, &Request::default(), None);
+        assert_eq!(w.decision, x11(":0", None), "{:?}", w.steps);
+        assert_eq!(calls, 0);
+        // An absolute path that is gone is stale too.
+        let abs = Environment {
+            wayland_display: Some(rt.join("wayland-1").to_string_lossy().into()),
+            ..env.clone()
+        };
+        assert_eq!(
+            run(&abs, &Request::default(), None).0.decision,
+            x11(":0", None)
+        );
+        // The socket is there: Wayland wins.
+        std::fs::write(rt.join("wayland-1"), b"").unwrap();
+        assert!(!matches!(
+            run(&env, &Request::default(), Some(Snapshot::default()))
+                .0
+                .decision,
+            Decision::X11 { .. }
+        ));
+        assert!(!matches!(
+            run(&abs, &Request::default(), Some(Snapshot::default()))
+                .0
+                .decision,
+            Decision::X11 { .. }
+        ));
+        let _ = std::fs::remove_dir_all(rt);
     }
 
     #[test]

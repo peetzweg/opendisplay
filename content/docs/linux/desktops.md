@@ -120,7 +120,7 @@ Flatpak.
 Any desktop running on Xorg (KDE Plasma 5, Cinnamon, Xfce, MATE, GNOME on
 Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`, or when
 there is a local X display and no sign of a Wayland session (`startx`);
-`--backend x11` forces it. A set `WAYLAND_DISPLAY` always means Wayland, and a
+`--backend x11` forces it. A `WAYLAND_DISPLAY` whose socket exists means Wayland, and a
 forwarded display (`ssh -X`, `DISPLAY=localhost:10.0`) is never picked on its
 own: capture needs MIT-SHM on a local X server, so even forced it is refused
 there.

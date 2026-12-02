@@ -131,6 +131,20 @@ pub fn place(position: Position, w: i32, h: i32, others: &[LayoutRect]) -> (i32,
     }
 }
 
+/// A placement this desktop can never honour (X11: left of or above the
+/// screen, or past its maximum size). Retrying will not help, so the
+/// session ends instead of redialing.
+#[derive(Debug)]
+pub struct Unplaceable(pub String);
+
+impl fmt::Display for Unplaceable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unplaceable {}
+
 /// What the session asks for, derived from `hello`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DisplaySpec {

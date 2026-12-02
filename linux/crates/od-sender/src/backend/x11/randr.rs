@@ -15,7 +15,7 @@ use x11rb::protocol::randr::{
 use x11rb::protocol::xproto::{ConnectionExt as _, Window};
 use x11rb::rust_connection::RustConnection;
 
-use crate::backend::{LayoutRect, Position, place};
+use crate::backend::{LayoutRect, Position, Unplaceable, place};
 
 /// Mode names this sender creates start with this (the lock names do too).
 pub const PREFIX: &str = "od-";
@@ -113,9 +113,11 @@ pub struct Randr {
     /// Screen size in mm per pixel at connect time, kept when resizing so
     /// the DPI the desktop reports does not change.
     mm_per_px: (f64, f64),
-    /// The screen size before this connection first grew it; teardown
-    /// shrinks no further than this.
-    base_size: Cell<Option<(i32, i32)>>,
+    /// Room the screen had beyond the other outputs when this connection
+    /// first lit a display ([`spare`]); teardown keeps it.
+    spare: Cell<Option<(i32, i32)>>,
+    /// This connection grew the screen; teardown shrinks only then.
+    grew: Cell<bool>,
     /// Nesting depth of [`Grab`]s on this connection.
     grabs: Cell<u32>,
 }
@@ -187,7 +189,8 @@ impl Randr {
             root,
             screen,
             mm_per_px,
-            base_size: Cell::new(None),
+            spare: Cell::new(None),
+            grew: Cell::new(false),
             grabs: Cell::new(0),
         })
     }
@@ -338,8 +341,9 @@ impl Randr {
     }
 
     /// Turn on a `width`x`height` display for `name`: reuse one a crashed
-    /// sender left on, else take a free connector. Under a server grab, so
-    /// what is free is still free when it is taken.
+    /// sender left on, else take a free connector. Each step runs under a
+    /// server grab and checks again inside it, so what is free is still
+    /// free when it is taken, without freezing the desktop across retries.
     pub fn create(
         &self,
         name: &str,
@@ -348,30 +352,31 @@ impl Randr {
         hz: f64,
         position: Position,
     ) -> Result<Placed> {
-        let _grab = self.grab()?;
-        let mut snap = self.snapshot()?;
-        if let Some(p) = self.existing(&snap, name)? {
-            if !self.plugged(&p)? {
-                debug!("{name} is already on {}; using it", p.output_name);
-                return self.resize(&p, name, width, height, hz);
+        let free = {
+            let _grab = self.grab()?;
+            let mut snap = self.snapshot()?;
+            if let Some(p) = self.existing(&snap, name)? {
+                if !self.plugged(&p)? {
+                    debug!("{name} is already on {}; using it", p.output_name);
+                    return self.resize(&p, name, width, height, hz);
+                }
+                // That socket has a monitor now: leave it to the desktop.
+                debug!("a monitor is in {}; moving {name} off it", p.output_name);
+                self.disable(&p)?;
+                snap = self.snapshot()?;
             }
-            // That socket has a monitor now: leave it to the desktop.
-            debug!("a monitor is in {}; moving {name} off it", p.output_name);
-            self.disable(&p)?;
-            snap = self.snapshot()?;
-        }
-        // A leftover mode that is not on any output (turned off from under
-        // a running sender, or by hand).
-        if let Some(m) = snap.mode_named(name) {
-            self.destroy_mode(m.id).ok();
-        }
-        let free = self.free(&snap)?;
+            // A leftover mode that is not on any output (turned off from
+            // under a running sender, or by hand).
+            if let Some(m) = snap.mode_named(name) {
+                self.destroy_mode(m.id).ok();
+            }
+            self.free(&snap)?
+        };
         if free.is_empty() {
             bail!(
                 "no free connector for a virtual display: it needs a disconnected output (HDMI, DP, VIRTUAL) and a CRTC no monitor uses. `xrandr` lists them; see the X11 section of the README"
             );
         }
-        let others = self.layout(&snap, None)?;
         // A driver may refuse one connector (bandwidth, a clone-only CRTC)
         // and take the next.
         let mut last = None;
@@ -384,7 +389,7 @@ impl Randr {
                 width,
                 height,
                 hz,
-                |w, h| place(position, w, h, &others),
+                |w, h, others| place(position, w, h, others),
             ) {
                 Ok(p) => return Ok(p),
                 Err(e) if e.is::<Unplaceable>() => return Err(e),
@@ -400,9 +405,13 @@ impl Randr {
     /// Give `p` a new size in place (rotation): off, new mode, on again at
     /// the same top-left.
     fn resize(&self, p: &Placed, name: &str, width: u32, height: u32, hz: f64) -> Result<Placed> {
-        let (x, y) = self.position(p)?;
+        let c = self.conn.randr_get_crtc_info(p.crtc, 0)?.reply()?;
+        let (x, y) = (c.x as i32, c.y as i32);
         let want = cvt(width, height, hz);
-        if (want.width as u32, want.height as u32) == (p.width, p.height) {
+        // Turned on again also when rotated: that resets the rotation.
+        if (want.width as u32, want.height as u32) == (p.width, p.height)
+            && c.rotation == Rotation::ROTATE0
+        {
             return Ok(Placed { x, y, ..p.clone() });
         }
         self.disable(p)?;
@@ -414,7 +423,7 @@ impl Randr {
             width,
             height,
             hz,
-            |_, _| (x, y),
+            |_, _, _| (x, y),
         )
     }
 
@@ -428,7 +437,7 @@ impl Randr {
         width: u32,
         height: u32,
         hz: f64,
-        at: impl FnOnce(i32, i32) -> (i32, i32),
+        at: impl FnOnce(i32, i32, &[LayoutRect]) -> (i32, i32),
     ) -> Result<Placed> {
         let mode_info = ModeInfo {
             name_len: name.len() as u16,
@@ -436,15 +445,41 @@ impl Randr {
         };
         let (w, h) = (mode_info.width as u32, mode_info.height as u32);
         let refresh_hz = refresh_of(&mode_info);
+        let _grab = self.grab()?;
+        let snap = self.snapshot()?;
+        // Inside the grab: the connector and CRTC must still be free (or
+        // ours, when resizing in place).
+        self.still_usable(&snap, output, crtc)
+            .with_context(|| format!("taking {output_name}"))?;
+        let others = self.layout(&snap, Some(crtc))?;
         // Before anything is created: a refusal leaves the server as it was.
-        let (x, y) = at(w as i32, h as i32);
+        let (x, y) = at(w as i32, h as i32, &others);
         if x < 0 || y < 0 {
             return Err(Unplaceable(format!(
                 "{w}x{h} at {x},{y}: X11 screens start at 0,0, so nothing goes left of or above the desktop; use --position auto-right or auto-down"
             ))
             .into());
         }
-        let _grab = self.grab()?;
+        let mut rects = others.clone();
+        rects.push(LayoutRect {
+            x,
+            y,
+            width: w as i32,
+            height: h as i32,
+        });
+        let now = self.screen_size()?;
+        let want = grown(now, bbox(&rects));
+        let range = self.conn.randr_get_screen_size_range(self.root)?.reply()?;
+        if want.0 > range.max_width as i32 || want.1 > range.max_height as i32 {
+            return Err(Unplaceable(format!(
+                "{w}x{h} at {x},{y}: the X screen would be {}x{}, more than its maximum {}x{}",
+                want.0, want.1, range.max_width, range.max_height
+            ))
+            .into());
+        }
+        if self.spare.get().is_none() {
+            self.spare.set(Some(spare(now, bbox(&others))));
+        }
         let mode = self
             .conn
             .randr_create_mode(self.root, mode_info, name.as_bytes())?
@@ -462,38 +497,26 @@ impl Randr {
             .check()
             .with_context(|| format!("adding mode {name} to {output_name}"))
             .map_err(undo)?;
-        let snap = self.snapshot().map_err(undo)?;
-        // Inside the grab: the connector and CRTC must still be free (or
-        // ours, when resizing in place).
-        self.still_usable(&snap, output, crtc)
-            .with_context(|| format!("taking {output_name}"))
-            .map_err(undo)?;
-        let mut rects = self.layout(&snap, Some(crtc)).map_err(undo)?;
-        rects.push(LayoutRect {
-            x,
-            y,
-            width: w as i32,
-            height: h as i32,
-        });
-        let before = self.grow_screen(&rects).map_err(undo)?;
+        if want != now {
+            self.set_screen_size(want.0, want.1).map_err(undo)?;
+            self.grew.set(true);
+        }
         // Any failure from here puts the screen back to its size before.
         let unfit = |e: anyhow::Error| {
-            if self.screen_size().ok() != Some(before) {
-                if let Err(e) = self.set_screen_size(before.0, before.1) {
-                    warn!(
-                        "putting the X screen back to {}x{}: {e:#}",
-                        before.0, before.1
-                    );
+            if want != now {
+                if let Err(e) = self.set_screen_size(now.0, now.1) {
+                    warn!("putting the X screen back to {}x{}: {e:#}", now.0, now.1);
                 }
             }
             undo(e)
         };
+        let ts = self.snapshot().map_err(unfit)?.res.config_timestamp;
         let r = self
             .conn
             .randr_set_crtc_config(
                 crtc,
                 x11rb::CURRENT_TIME,
-                snap.res.config_timestamp,
+                ts,
                 x as i16,
                 y as i16,
                 mode,
@@ -621,46 +644,16 @@ impl Randr {
         Ok((g.width as i32, g.height as i32))
     }
 
-    /// Grow the screen to hold `rects`, never shrinking it. Returns the
-    /// size it had, and keeps the first such size for teardown.
-    fn grow_screen(&self, rects: &[LayoutRect]) -> Result<(i32, i32)> {
-        let (cw, ch) = self.screen_size()?;
-        let (bw, bh) = bbox(rects);
-        let (w, h) = (bw.max(cw), bh.max(ch));
-        if (w, h) == (cw, ch) {
-            return Ok((cw, ch));
-        }
-        let range = self.conn.randr_get_screen_size_range(self.root)?.reply()?;
-        if w > range.max_width as i32 || h > range.max_height as i32 {
-            bail!(
-                "the X screen would be {w}x{h}, more than its maximum {}x{}",
-                range.max_width,
-                range.max_height
-            );
-        }
-        if self.base_size.get().is_none() {
-            self.base_size.set(Some((cw, ch)));
-        }
-        self.set_screen_size(w, h)?;
-        Ok((cw, ch))
-    }
-
-    /// Shrink the screen to what `rects` need, but not below its size
-    /// before this connection grew it, within the screen's limits.
+    /// Shrink the screen to what `rects` need plus the room it had before
+    /// our first display ([`teardown_size`]).
     fn restore_screen(&self, rects: &[LayoutRect]) -> Result<()> {
-        let (bw, bh) = bbox(rects);
-        let (ow, oh) = self.base_size.get().unwrap_or((0, 0));
         let range = self.conn.randr_get_screen_size_range(self.root)?.reply()?;
-        let w = bw
-            .max(ow)
-            .clamp(range.min_width as i32, range.max_width as i32);
-        let h = bh
-            .max(oh)
-            .clamp(range.min_height as i32, range.max_height as i32);
-        if (w, h) == self.screen_size()? {
-            return Ok(());
+        let now = self.screen_size()?;
+        let min = (range.min_width as i32, range.min_height as i32);
+        match teardown_size(now, bbox(rects), self.spare.get(), self.grew.get(), min) {
+            Some((w, h)) => self.set_screen_size(w, h),
+            None => Ok(()),
         }
-        self.set_screen_size(w, h)
     }
 
     fn set_screen_size(&self, w: i32, h: i32) -> Result<()> {
@@ -679,7 +672,8 @@ impl Randr {
     }
 
     /// Whether `p` is still on as created; `Some(why)` when not. A move
-    /// alone is not drift: capture follows it (`capture.rs`). `created`:
+    /// alone is not drift: capture follows it (`capture.rs`). A rotation,
+    /// a new size or another CRTC is. `created`:
     /// we lit it on a free connector, so a monitor plugged into that
     /// socket is drift too, and the display moves off it.
     pub fn drifted(&self, p: &Placed, created: bool) -> Result<Option<String>> {
@@ -695,10 +689,26 @@ impl Randr {
         if info.crtc == 0 {
             return Ok(Some(format!("{} was turned off", p.output_name)));
         }
+        // Capture and input follow the CRTC, at its size: anything else is
+        // drift, not just a different mode.
+        if info.crtc != p.crtc {
+            return Ok(Some(format!("{} moved to another CRTC", p.output_name)));
+        }
         let c = self.conn.randr_get_crtc_info(info.crtc, ts)?.reply()?;
         if c.mode != p.mode {
             let now = snap.mode_name(c.mode).unwrap_or("another mode");
             return Ok(Some(format!("{} switched to {now}", p.output_name)));
+        }
+        if (c.width as u32, c.height as u32) != (p.width, p.height) {
+            return Ok(Some(format!(
+                "{} is {}x{} now",
+                p.output_name, c.width, c.height
+            )));
+        }
+        // An adopted output may be rotated for good (a portrait monitor);
+        // then only a size change above counts.
+        if created && c.rotation != Rotation::ROTATE0 {
+            return Ok(Some(format!("{} was rotated", p.output_name)));
         }
         Ok(None)
     }
@@ -707,12 +717,6 @@ impl Randr {
     pub fn plugged(&self, p: &Placed) -> Result<bool> {
         let info = self.conn.randr_get_output_info(p.output, 0)?.reply()?;
         Ok(info.connection == randr::Connection::CONNECTED && self.has_edid(p.output)?)
-    }
-
-    /// Where `p` is now (it may have been moved in the display settings).
-    pub fn position(&self, p: &Placed) -> Result<(i32, i32)> {
-        let c = self.conn.randr_get_crtc_info(p.crtc, 0)?.reply()?;
-        Ok((c.x as i32, c.y as i32))
     }
 
     /// Every `od-*` mode, with the display it is on if any.
@@ -744,23 +748,49 @@ impl Randr {
     }
 }
 
-/// A placement X11 cannot honour; trying another connector will not help.
-#[derive(Debug)]
-pub struct Unplaceable(pub String);
-
-impl std::fmt::Display for Unplaceable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for Unplaceable {}
-
-/// The bottom-right corner of `rects`, at least 1x1.
+/// The bottom-right corner of `rects`; 0x0 for none.
 fn bbox(rects: &[LayoutRect]) -> (i32, i32) {
     let w = rects.iter().map(|r| r.x + r.width).max().unwrap_or(0);
     let h = rects.iter().map(|r| r.y + r.height).max().unwrap_or(0);
-    (w.max(1), h.max(1))
+    (w.max(0), h.max(0))
+}
+
+/// A screen of size `now` grown to hold `need`; never smaller.
+fn grown(now: (i32, i32), need: (i32, i32)) -> (i32, i32) {
+    (now.0.max(need.0), now.1.max(need.1))
+}
+
+/// Room a screen of size `now` has beyond the outputs in `others` (their
+/// bounding box): a virtual or panning screen's own space, which teardown
+/// keeps. Room held by outputs is not counted; they may be gone by then.
+fn spare(now: (i32, i32), others: (i32, i32)) -> (i32, i32) {
+    ((now.0 - others.0).max(0), (now.1 - others.1).max(0))
+}
+
+/// The size teardown leaves a screen of size `now` at, or `None` to leave
+/// it alone: what the outputs left (`rest`, their bounding box) need plus
+/// `spare`, at least `min`, and never larger than now. With `spare` from
+/// this connection's first display but no grow, the screen was never ours
+/// to shrink. Without `spare` (a display another process lit: `clean`, a
+/// restart) it shrinks to what is left.
+fn teardown_size(
+    now: (i32, i32),
+    rest: (i32, i32),
+    spare: Option<(i32, i32)>,
+    grew: bool,
+    min: (i32, i32),
+) -> Option<(i32, i32)> {
+    let extra = match spare {
+        Some(_) if !grew => return None,
+        Some(s) => s,
+        None => (0, 0),
+    };
+    let fit = |n: i32, r: i32, e: i32, lo: i32| (r + e).max(lo).max(1).min(n);
+    let size = (
+        fit(now.0, rest.0, extra.0, min.0),
+        fit(now.1, rest.1, extra.1, min.1),
+    );
+    (size != now).then_some(size)
 }
 
 fn per_px(mm: u16, px: u16) -> f64 {
@@ -782,6 +812,58 @@ mod tests {
             [m.width, m.hsync_start, m.hsync_end, m.htotal],
             [m.height, m.vsync_start, m.vsync_end, m.vtotal],
         )
+    }
+
+    #[test]
+    fn teardown_never_grows_and_keeps_only_real_spare_room() {
+        let min = (64, 64);
+        // A desktop of 1024x768; we grew it to 1536x768 for 512x384.
+        let s = spare((1024, 768), (1024, 768));
+        assert_eq!(s, (0, 0));
+        assert_eq!(grown((1024, 768), (1536, 768)), (1536, 768));
+        assert_eq!(
+            teardown_size((1536, 768), (1024, 768), Some(s), true, min),
+            Some((1024, 768))
+        );
+        // Two senders: A grew to 1536; B starts there, grows to 2048. A
+        // exits first (B is still right of it), then B: back to 1024, no
+        // dead strip where A was.
+        let b = spare((1536, 768), (1536, 768));
+        assert_eq!(
+            teardown_size((2048, 768), (2048, 768), Some((0, 0)), true, min),
+            None
+        );
+        assert_eq!(
+            teardown_size((2048, 768), (1024, 768), Some(b), true, min),
+            Some((1024, 768))
+        );
+        // A monitor unplugged mid-session: the desktop shrank the screen
+        // already; teardown never grows it back.
+        assert_eq!(
+            teardown_size((1536, 768), (0, 0), Some((0, 0)), true, min),
+            Some((64, 64))
+        );
+        assert_eq!(
+            teardown_size((800, 600), (1024, 768), Some((0, 0)), true, min),
+            None
+        );
+        // A panning screen with room beyond its monitor keeps that room.
+        let s = spare((2048, 2048), (1024, 768));
+        assert_eq!(s, (1024, 1280));
+        assert_eq!(
+            teardown_size((2560, 2048), (1024, 768), Some(s), true, min),
+            Some((2048, 2048))
+        );
+        // Never grown by us: left alone.
+        assert_eq!(
+            teardown_size((1536, 768), (1024, 768), Some((0, 0)), false, min),
+            None
+        );
+        // A leftover from another process (`clean`): shrink to what is left.
+        assert_eq!(
+            teardown_size((1536, 768), (1024, 768), None, false, min),
+            Some((1024, 768))
+        );
     }
 
     #[test]
