@@ -427,7 +427,8 @@ export default function App() {
               <p>
                 Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
                 everyone, including the people who can't afford to chip in. My goal is to
-                make this the greatest display companion app there is for iPad.
+                make this the greatest display companion app there is, for any device, so the
+                hardware we already own, new and old, gets a second life.
               </p>
               <p>
                 If it saved you from buying a monitor, a small tip helps keep it going.
