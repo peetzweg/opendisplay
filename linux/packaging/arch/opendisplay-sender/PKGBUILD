@@ -27,6 +27,7 @@ depends=(
   'gcc-libs'
   'glibc'
 )
+optdepends=('usbmuxd: iPhone/iPad over a USB cable')
 makedepends=('cargo' 'pkgconf' 'clang')  # clang: bindgen for ffmpeg-sys-next
 makedepends_x86_64=('nasm')              # OpenH264's x86 assembly (fallback encoder)
 # No provides=(): it names packages, and nothing depends on one called
