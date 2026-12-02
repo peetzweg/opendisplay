@@ -59,25 +59,21 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   check("the reach carries no small print (requirements, beta, licence)", !/reach-req|reach-foot|\(beta\)|\d\+|GPL/.test(reach))
 }
 {
-  // "How it works", drawn: three stages, each saying where it runs.
+  // "How it works", drawn: a MacBook, an iPad, then both, connected.
   const how = index.match(/<section class="how" id="how">([\s\S]*?)<\/section>/)?.[1] ?? ""
+  const card = (kind) => how.match(new RegExp(`class="hw-stage hw-stage-${kind}"[\\s\\S]*?(?=class="step-n")`))?.[0] ?? ""
   check("the three drawn steps are on the page, and nothing else of a second variant", (how.match(/class="hw-stage hw-stage-/g) ?? []).length === 3 && !/how-merged|hw-merged|data-how/.test(index))
-  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Ready to connect", "Disconnect<", "Connect<", "USB · WiFi", "USB · Extending to iPhone (1179×2556)", "Your iPads, iPhones and Macs as extra displays", "Keep this app open. Streaming starts automatically.", ">Idle<", "1 device connected"])
+  for (const text of ["No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.", "Your iPads, iPhones and Macs as extra displays", "Ready to connect", "Or pick this iPad under WiFi in OpenDisplay on your computer", "Keep this app open. Streaming starts automatically.", ">Idle<", "1 device connected"])
     check(`the drawings use the apps' own words: "${text.replace(/[<>]/g, "")}"`, how.includes(text))
-  // What runs where: a chip with a glyph on each stage, and the step labels.
-  const chips = [...how.matchAll(/<span class="hw-chip">([\s\S]*?)<\/span><span class="hw-art">/g)].map((m) => ({ glyphs: (m[1].match(/class="hw-glyph"/g) ?? []).length, text: m[1].replace(/<[^>]+>/g, "") }))
-  check("each card says where it runs, with a glyph: Mac · Linux (beta) / iPad · iPhone · Android · Mac · Linux (beta) / Mac → iPhone",
-    chips.length === 3 && chips[0].text === "Mac · Linux (beta)" && chips[0].glyphs === 1 && chips[1].text === "iPad · iPhone · Android · Mac · Linux (beta)" && chips[1].glyphs === 1 && chips[2].text === "MaciPhone" && chips[2].glyphs === 2,
-    chips.map((c) => `${c.text} (${c.glyphs})`).join(" | "))
-  {
-    // Steps 1 and 3 put the sender's window on a display; steps 2 and 3 show a phone.
-    const card = (kind) => how.match(new RegExp(`class="hw-stage hw-stage-${kind}"[\\s\\S]*?(?=class="step-n")`))?.[0] ?? ""
-    const onMonitor = (html) => /class="hw-monitor hw-monitor-[\w]+"[\s\S]*?class="hw-screen"[\s\S]*?class="hw-window/.test(html)
-    check("steps 1 and 3 show the sender's window on a display (bezel, screen, stand)", onMonitor(card("sender")) && onMonitor(card("connect")) && (how.match(/class="hw-neck"/g) ?? []).length === 2)
-    check("steps 2 and 3 show the receiver on a phone with the Dynamic Island", /class="hw-phone hw-phone-large"[\s\S]*?class="hw-island"/.test(card("receiver")) && /class="hw-phone hw-phone-small"[\s\S]*?class="hw-island"/.test(card("connect")))
-    check("step 3 joins them with a link labelled \"USB or WiFi\"", card("connect").includes('class="hw-link-label">USB<br/>or WiFi<'))
-  }
-  check("the step labels say where: on your computer, on the extra display, between the two", how.includes("01 · On your computer") && how.includes("02 · On the extra display") && how.includes("03 · Between the two"))
+  const macbook = (html, size) => new RegExp(`class="hw-macbook hw-macbook-${size}"><span class="hw-lid"><span class="hw-screen"><span class="hw-notch"[\\s\\S]*?class="hw-deck"`).test(html)
+  const ipad = (html, size) => new RegExp(`class="hw-ipad hw-ipad-${size}"><span class="hw-camera"[^>]*></span><span class="hw-ipad-screen">`).test(html)
+  check("step 1 is the sender's window on a MacBook (lid, notch, deck)", macbook(card("sender"), "large") && /class="hw-screen"[\s\S]*?class="hw-window"/.test(card("sender")))
+  check("step 2 is the receiver's waiting screen on an iPad (camera, no island, no home button)", ipad(card("receiver"), "large") && card("receiver").includes("Ready to connect") && !/hw-island|hw-home/.test(how))
+  check("step 3 is a MacBook and an iPad side by side, the desktop continuing (one wallpaper) and a window moved across", macbook(card("connect"), "small") && ipad(card("connect"), "small") && card("connect").includes('class="hw-wall hw-wall-mac"') && card("connect").includes('class="hw-wall hw-wall-ipad"') && card("connect").includes("hw-doc-ipad") && card("connect").includes('class="hw-dock"'))
+  check("step 3 says one thing, once: the sender's status, no captions or resolution strings", (card("connect").match(/class="hw-state"/g) ?? []).length === 1 && !/×|USB or WiFi|hw-link|Ready to connect/.test(card("connect")))
+  check("no monitors, phones or stands are left", !/hw-monitor|hw-phone|hw-neck|hw-island/.test(how))
+  check("How it works carries no small print: no chips, no step-for lines, no Linux or Android asides", !/hw-chip|step-for|od-sender|\(beta\)|Linux|Android/.test(how))
+  check("the step labels say where: on your Mac, on your iPad, together", how.includes("01 · On your Mac") && how.includes("02 · On your iPad") && how.includes("03 · Together"))
 }
 {
   // One home per fact (owner, 2026-12-02): free/open source said once in the
@@ -230,14 +226,13 @@ check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.tes
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
 check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\s*\{\s*font-size:\s*max\(16px/.test(css))
-check("the drawn cards have fixed heights and one design box (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-art\s*\{[^}]*width:\s*352px/.test(css) && /\.hw-row\s*\{[^}]*height:\s*\d+px/.test(css))
-check("the phone frame is 9:19.5", /aspect-ratio:\s*9\s*\/\s*19\.5/.test(css))
+check("the drawn cards have fixed heights and one design box (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-art\s*\{[^}]*width:\s*352px[^}]*height:\s*224px/.test(css))
 {
   // The apps' "connected" green (SwiftUI .green = systemGreen; Android
   // rgb(52, 199, 89)): light and dark values, and only on status dots.
   const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--status-green\)[^{}]*\}/g)].map((m) => m[1].trim())
   check("the connected green is the apps' systemGreen: #34c759 light, #30d158 dark", /--status-green:\s*#34c759/i.test(css) && /--status-green:\s*#30d158/i.test(css))
-  check("…and it's only on the drawn status dots", uses.length > 0 && uses.every((sel) => /^\.hw-dot$/.test(sel)), uses.join(" | "))
+  check("…and it's only on step 3's one status dot", uses.length === 1 && /^\.hw-stage \.hw-dot$/.test(uses[0]), uses.join(" | "))
   const colours = [...css.matchAll(/#34c759|#30d158/gi)].length
   check("…and nowhere else as a literal", colours === 2, `${colours}`)
 }
@@ -355,10 +350,13 @@ if (process.argv.includes("--no-browser")) {
   // layout shift, at 390 and 1440.
   const howState = () => {
     const how = document.querySelector("#how")
-    const dot = document.querySelector(".hw-stage-connect .hw-row .hw-dot")
+    const dot = document.querySelector(".hw-stage-connect .hw-state .hw-dot")
+    const op = (sel) => Number(getComputedStyle(document.querySelector(sel)).opacity)
     return {
       phases: [...document.querySelectorAll(".hw-stage")].map((el) => el.dataset.phase).join(","),
       dot: getComputedStyle(dot).backgroundColor,
+      // Green means the iPad shows the Mac's desktop, never "waiting".
+      consistent: op(".hw-stage-connect .hw-connected") === 1 && op(".hw-stage-connect .hw-desktop") === 1 && op(".hw-stage-connect .hw-ready") === 0 && op(".hw-stage-connect .hw-doc-ipad") === 1 && op(".hw-stage-connect .hw-doc-mac") === 0,
       moving: document.getAnimations().filter((a) => a.playState === "running" && how.contains(a.effect?.target)).length,
     }
   }
@@ -389,14 +387,14 @@ if (process.argv.includes("--no-browser")) {
           const a = await page.evaluate(howState)
           await page.waitForTimeout(1500)
           const b = await page.evaluate(howState)
-          check(`${tag}: a finished frame that holds still`, a.phases === "done,done,done" && JSON.stringify(a) === JSON.stringify(b) && a.moving === 0, JSON.stringify(b))
+          check(`${tag}: a finished frame that holds still, connected and extended`, a.phases === "done,done,done" && a.consistent && JSON.stringify(a) === JSON.stringify(b) && a.moving === 0, JSON.stringify(b))
           check(`${tag}: the connected dot is the apps' green (${green})`, b.dot === green, b.dot)
         } else {
           await page.waitForTimeout(250)
           const playing = await page.evaluate(howState)
           await page.waitForTimeout(3500)
           const after = await page.evaluate(howState)
-          check(`${tag}: step 3 plays when it's in view, goes green, and comes to rest`, playing.phases.split(",")[2] === "play" && after.dot === green && after.moving === 0, `${playing.phases} → ${after.dot}`)
+          check(`${tag}: step 3 plays when it's in view, goes green with the desktop on the iPad, and comes to rest`, playing.phases.split(",")[2] === "play" && after.dot === green && after.consistent && after.moving === 0, `${playing.phases} → ${after.dot}`)
           await page.evaluate(async () => {
             for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.7) {
               scrollTo({ top: y, behavior: "instant" })
@@ -406,29 +404,30 @@ if (process.argv.includes("--no-browser")) {
           await page.waitForTimeout(300)
           const r = await page.evaluate(() => ({ cls: window.__cls, overflow: document.documentElement.scrollWidth - innerWidth }))
           check(`${tag}: no layout shift (CLS ${r.cls.toFixed(3)}) and nothing sticks out`, r.cls < 0.02 && r.overflow <= 0, `${r.overflow}px`)
-          // The frames: a 9:19.5 phone; the frames start on one line across
-          // the row, below the chips, and run off the card's bottom edge,
-          // which crops them; nothing pokes out at the sides.
+          // The frames: the MacBooks' decks rest on the card's bottom edge, the
+          // step-2 iPad runs off it; steps 1 and 2 start on one line; the
+          // iPads have an iPad Air's 2360×1640 screen; nothing pokes out.
           const frames = await page.evaluate(() => {
             const r = (el) => el.getBoundingClientRect()
             return [...document.querySelectorAll(".hw-stage")].map((st) => {
               const card = r(st)
-              const chip = r(st.querySelector(".hw-chip"))
-              const els = [...st.querySelectorAll(".hw-monitor-body, .hw-neck, .hw-phone")]
-              const lead = r(st.querySelector(".hw-monitor-body, .hw-phone"))
+              const lead = st.querySelector(".hw-lid, .hw-ipad")
+              const els = [...st.querySelectorAll(".hw-lid, .hw-deck, .hw-ipad")]
               return {
                 clipped: getComputedStyle(st).overflow === "hidden",
-                top: Math.round(lead.top - card.top),
-                belowChip: lead.top >= chip.bottom,
-                runsOff: els.filter((el) => r(el).bottom > card.bottom).length,
+                top: Math.round(r(lead).top - card.top),
+                decks: [...st.querySelectorAll(".hw-deck")].map((el) => Math.round(card.bottom - r(el).bottom)),
+                ipadsOff: [...st.querySelectorAll(".hw-ipad")].filter((el) => r(el).bottom > card.bottom + 2).length,
                 sides: els.every((el) => r(el).left >= card.left && r(el).right <= card.right),
-                phones: [...st.querySelectorAll(".hw-phone")].map((el) => +(r(el).height / r(el).width).toFixed(3)),
+                screens: [...st.querySelectorAll(".hw-ipad-screen")].map((el) => +(r(el).width / r(el).height).toFixed(3)),
               }
             })
           })
-          check(`${tag}: the phones are 9:19.5`, frames.flatMap((f) => f.phones).every((x) => Math.abs(x - 19.5 / 9) < 0.02), frames.flatMap((f) => f.phones).join(", "))
-          check(`${tag}: the frames start on one line across the cards, below the chips`, frames.every((f) => f.belowChip && Math.abs(f.top - frames[0].top) <= 1), frames.map((f) => f.top).join(", "))
-          check(`${tag}: every card crops its frames at its bottom edge, and nothing pokes out at the sides`, frames.every((f) => f.clipped && f.runsOff >= 1 && f.sides) && frames[2].runsOff >= 2, frames.map((f) => `${f.runsOff} off${f.sides ? "" : ", side!"}`).join(" | "))
+          check(`${tag}: steps 1 and 2 start on one line`, Math.abs(frames[0].top - frames[1].top) <= 1, frames.map((f) => f.top).join(", "))
+          check(`${tag}: the MacBooks rest on the card's bottom edge (steps 1 and 3)`, [frames[0], frames[2]].every((f) => f.decks.length === 1 && Math.abs(f.decks[0]) <= 1), frames.map((f) => f.decks.join("/")).join(" | "))
+          check(`${tag}: step 2's iPad runs off the card, which crops it`, frames[1].clipped && frames[1].ipadsOff === 1)
+          check(`${tag}: nothing pokes out at the sides`, frames.every((f) => f.sides))
+          check(`${tag}: the iPads' screens are an iPad Air's (2360×1640)`, frames.flatMap((f) => f.screens).length === 2 && frames.flatMap((f) => f.screens).every((x) => Math.abs(x - 2360 / 1640) < 0.03), frames.flatMap((f) => f.screens).join(", "))
         }
         check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
         await ctx.close()
