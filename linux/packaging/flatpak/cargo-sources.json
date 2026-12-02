@@ -1068,6 +1068,32 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gdk4-x11/gdk4-x11-0.11.5.crate",
+    "sha256": "519725adee2c62e6ae4cc39e2ec9137b04f0c894f1c673ce17ab8753850534a3",
+    "dest": "cargo/vendor/gdk4-x11-0.11.5"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"519725adee2c62e6ae4cc39e2ec9137b04f0c894f1c673ce17ab8753850534a3\", \"files\": {}}",
+    "dest": "cargo/vendor/gdk4-x11-0.11.5",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gdk4-x11-sys/gdk4-x11-sys-0.11.5.crate",
+    "sha256": "cbf4849da10d077290e2bb8805278a0afd980af7928fbbb5a915821eb4b2b099",
+    "dest": "cargo/vendor/gdk4-x11-sys-0.11.5"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"cbf4849da10d077290e2bb8805278a0afd980af7928fbbb5a915821eb4b2b099\", \"files\": {}}",
+    "dest": "cargo/vendor/gdk4-x11-sys-0.11.5",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/getrandom/getrandom-0.3.4.crate",
     "sha256": "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd",
     "dest": "cargo/vendor/getrandom-0.3.4"
@@ -1367,6 +1393,32 @@
   {
     "type": "archive",
     "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gstreamer-gl-egl/gstreamer-gl-egl-0.25.0.crate",
+    "sha256": "ff3c29e6d4b92ef22b0bacc2cff02902d40516942fead63c656d7fccc75221e8",
+    "dest": "cargo/vendor/gstreamer-gl-egl-0.25.0"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"ff3c29e6d4b92ef22b0bacc2cff02902d40516942fead63c656d7fccc75221e8\", \"files\": {}}",
+    "dest": "cargo/vendor/gstreamer-gl-egl-0.25.0",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gstreamer-gl-egl-sys/gstreamer-gl-egl-sys-0.25.4.crate",
+    "sha256": "3ed05197968a7377c9ca94bf53a24915c9d763d16e7a264044627d3a74b93b7e",
+    "dest": "cargo/vendor/gstreamer-gl-egl-sys-0.25.4"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"3ed05197968a7377c9ca94bf53a24915c9d763d16e7a264044627d3a74b93b7e\", \"files\": {}}",
+    "dest": "cargo/vendor/gstreamer-gl-egl-sys-0.25.4",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
     "url": "https://static.crates.io/crates/gstreamer-gl-sys/gstreamer-gl-sys-0.25.4.crate",
     "sha256": "f533eaf84f0155f105cadddc61e4191e933bd9cf784dcb121dc503ecefc0bc9e",
     "dest": "cargo/vendor/gstreamer-gl-sys-0.25.4"
@@ -1401,6 +1453,32 @@
     "type": "inline",
     "contents": "{\"package\": \"b9a3cdb454672cc1d50483bec972142bf450c42c1586f199115c0e75b8b35694\", \"files\": {}}",
     "dest": "cargo/vendor/gstreamer-gl-wayland-sys-0.25.4",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gstreamer-gl-x11/gstreamer-gl-x11-0.25.0.crate",
+    "sha256": "642d86fed827466e2d1ff4f430313fdab5d113bc2bf1e9c9736a873e8832c6ca",
+    "dest": "cargo/vendor/gstreamer-gl-x11-0.25.0"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"642d86fed827466e2d1ff4f430313fdab5d113bc2bf1e9c9736a873e8832c6ca\", \"files\": {}}",
+    "dest": "cargo/vendor/gstreamer-gl-x11-0.25.0",
+    "dest-filename": ".cargo-checksum.json"
+  },
+  {
+    "type": "archive",
+    "archive-type": "tar-gzip",
+    "url": "https://static.crates.io/crates/gstreamer-gl-x11-sys/gstreamer-gl-x11-sys-0.25.4.crate",
+    "sha256": "69e6467e79e878fee2c5ea7b93703934e2da32eb91e39fc09a37b24f4df6bda3",
+    "dest": "cargo/vendor/gstreamer-gl-x11-sys-0.25.4"
+  },
+  {
+    "type": "inline",
+    "contents": "{\"package\": \"69e6467e79e878fee2c5ea7b93703934e2da32eb91e39fc09a37b24f4df6bda3\", \"files\": {}}",
+    "dest": "cargo/vendor/gstreamer-gl-x11-sys-0.25.4",
     "dest-filename": ".cargo-checksum.json"
   },
   {

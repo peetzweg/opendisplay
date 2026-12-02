@@ -72,9 +72,9 @@ pub struct VideoConfig {
     pub output: Option<String>,
     /// Insert `videoconvert` before the sink (see `launch_description`).
     pub videoconvert: bool,
-    /// `Gtk` only: GDK can make a GL context, so frames go through
-    /// `glsinkbin` (GL upload/convert, dmabuf import) instead of
-    /// `videoconvert` into system memory.
+    /// `Gtk` only: `gtk4paintablesink` can share GDK's GL context, so
+    /// frames go through `glsinkbin` (GL upload/convert, dmabuf import)
+    /// instead of `videoconvert` into system memory.
     pub gl: bool,
 }
 
@@ -228,12 +228,25 @@ pub mod gst_out {
         )
     }
 
+    /// Registers the statically linked `gtk4paintablesink`, once per process.
+    #[cfg(feature = "gtk")]
+    pub fn register_gtk_sink() -> Result<()> {
+        static REGISTERED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        REGISTERED
+            .get_or_init(|| {
+                gst::init().map_err(|e| e.to_string())?;
+                gstgtk4::plugin_register_static().map_err(|e| e.to_string())
+            })
+            .clone()
+            .map_err(|e| anyhow!("registering gtk4paintablesink: {e}"))
+    }
+
     impl GstOutput {
         pub fn new(cfg: &VideoConfig) -> Result<Self> {
             gst::init().context("initialising GStreamer")?;
             #[cfg(feature = "gtk")]
             if cfg.sink == SinkKind::Gtk {
-                gstgtk4::plugin_register_static().context("registering gtk4paintablesink")?;
+                register_gtk_sink()?;
             }
             for required in ["appsrc", "h264parse", "queue"] {
                 if gst::ElementFactory::find(required).is_none() {
