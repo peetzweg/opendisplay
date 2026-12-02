@@ -749,7 +749,11 @@ impl AsyncWrite for Stream {
     }
 }
 
-pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions) -> Result<()> {
+pub async fn run(
+    mut endpoint: Endpoint,
+    backend: &mut dyn Backend,
+    opts: RunOptions,
+) -> Result<()> {
     let start = Instant::now();
     info!(
         "backend {}: {} ({})",
@@ -766,6 +770,9 @@ pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions
             anyhow::bail!("{held} for {}; stop it first", opts.receiver_name);
         }
     }
+    // The last failed dial's message: the same failure again (no device on
+    // the cable, app closed) is logged at debug level, not every few seconds.
+    let mut last_failure: Option<String> = None;
     loop {
         let mut lasted = None;
         if *shutdown.borrow() || opts.duration.is_some_and(|d| start.elapsed() >= d) {
@@ -776,11 +783,11 @@ pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions
                 Endpoint::Network(addr) => {
                     let s = TcpStream::connect(addr).await?;
                     let _ = s.set_nodelay(true);
-                    Ok::<_, anyhow::Error>((Stream::Tcp(s), Some(*addr)))
+                    Ok::<_, anyhow::Error>((Stream::Tcp(s), Some(*addr), None))
                 }
                 Endpoint::Usb(target) => {
-                    let (s, _) = crate::usbmux::connect(target).await?;
-                    Ok((Stream::Unix(s), None))
+                    let (s, dev) = crate::usbmux::connect(target).await?;
+                    Ok((Stream::Unix(s), None, Some(dev)))
                 }
             }
         };
@@ -789,7 +796,22 @@ pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions
             _ = shutdown.changed() => break,
         };
         match dialed {
-            Ok((stream, peer)) => {
+            Ok((stream, peer, usb)) => {
+                last_failure = None;
+                if let (Endpoint::Usb(target), Some(dev)) = (&mut endpoint, usb) {
+                    if target.pin(&dev) {
+                        // Best effort and off the session's path: lockdownd
+                        // answers on its own connection.
+                        tokio::spawn(async move {
+                            let name = crate::usbmux::device_name(&dev).await;
+                            info!(
+                                "using {} ({}) on the USB cable; redials stay with it",
+                                name.as_deref().unwrap_or("the device"),
+                                dev.udid
+                            );
+                        });
+                    }
+                }
                 info!("connected to receiver {endpoint}");
                 let began = Instant::now();
                 let end = session(
@@ -823,7 +845,16 @@ pub async fn run(endpoint: Endpoint, backend: &mut dyn Backend, opts: RunOptions
                     Err(e) => warn!("session error: {e:#}"),
                 }
             }
-            Err(e) => warn!("dial {endpoint}: {e}"),
+            Err(e) if !opts.reconnect => return Err(e.context(format!("dial {endpoint}"))),
+            Err(e) => {
+                let msg = format!("{e:#}");
+                if last_failure.as_ref() == Some(&msg) {
+                    debug!("dial {endpoint}: {msg}");
+                } else {
+                    warn!("dial {endpoint}: {msg}");
+                }
+                last_failure = Some(msg);
+            }
         }
         if !opts.reconnect || *shutdown.borrow() {
             break;

@@ -92,8 +92,9 @@ enum Cmd {
         /// `--to usb`; `--to usb:<UDID>` picks one of several).
         #[arg(long, conflicts_with_all = ["to", "receiver", "connect", "name"])]
         usb: bool,
-        /// Keep looking until the receiver appears instead of giving up after
-        /// 10 s (for the systemd unit and login autostart).
+        /// Keep looking until the receiver (or, with --usb, a device on the
+        /// cable) appears instead of giving up after 10 s (for the systemd
+        /// unit and login autostart).
         #[arg(long)]
         wait: bool,
         /// Receiver address (same as `--to host:port`).
@@ -154,7 +155,9 @@ enum Cmd {
         /// How long to browse, in seconds.
         #[arg(long, default_value_t = 3.0)]
         timeout: f64,
-        /// Print a JSON array of {name, addr, id, pv} (for scripts and agents).
+        /// Print a JSON array of {name, addr, id, pv, transport} (for scripts
+        /// and agents); devices on a USB cable have transport "usb", addr
+        /// `usb:<UDID>`, pv null.
         #[arg(long)]
         json: bool,
     },
@@ -191,14 +194,17 @@ struct Receiver {
     name: String,
 }
 
-/// Resolve `--to` (or `--usb`, or the legacy `--connect`/`--name`) to what
-/// to dial.
 /// `run` found no receiver (exit codes are documented in linux/README.md).
 const EXIT_NO_RECEIVER: i32 = 3;
 /// `run` without `--to` found several receivers.
 const EXIT_SEVERAL_RECEIVERS: i32 = 4;
+/// How long `run` looks for a receiver (or a device on a cable) without
+/// `--wait`.
+const FIND_TIMEOUT: Duration = Duration::from_secs(10);
 
-fn resolve_receiver(
+/// Resolve `--to` (or `--usb`, or the legacy `--connect`/`--name`) to what
+/// to dial.
+async fn resolve_receiver(
     to: Option<String>,
     connect: Option<SocketAddr>,
     name: Option<String>,
@@ -212,7 +218,21 @@ fn resolve_receiver(
     } else {
         to.as_deref().and_then(usbmux::Target::parse)
     };
+    let timeout = (!wait).then_some(FIND_TIMEOUT);
     if let Some(target) = usb_target {
+        // Like discovery: a device on the cable (its app may still be
+        // closed; the redial loop covers that, as for a `host:port`).
+        if wait {
+            match &target {
+                usbmux::Target::Any => {
+                    info!("waiting for an iPhone or iPad on a USB cable (Ctrl+C to stop)")
+                }
+                usbmux::Target::Udid(u) => {
+                    info!("waiting for device {u} on a USB cable (Ctrl+C to stop)")
+                }
+            }
+        }
+        usbmux::wait_for(&target, timeout).await?;
         return Ok(Receiver {
             name: target.to_string(),
             endpoint: session::Endpoint::Usb(target),
@@ -236,7 +256,6 @@ fn resolve_receiver(
             None => info!("waiting for a receiver to appear (Ctrl+C to stop)"),
         }
     }
-    let timeout = (!wait).then_some(Duration::from_secs(10));
     let found = discover::find(to.as_deref(), timeout, tailscale)?;
     if to.is_none() {
         info!(
@@ -253,6 +272,44 @@ fn resolve_receiver(
         id: found.id,
         name: found.instance,
     })
+}
+
+/// One `list --json` entry: a receiver as before (`name`, `addr`, `id`,
+/// `pv`) with `transport: "network"`, or a device on a cable with
+/// `transport: "usb"`, `addr` what `--to` takes, `pv` null (unknown until
+/// dialed) and `udid`.
+#[derive(serde::Serialize)]
+struct ListEntry<'a> {
+    name: &'a str,
+    addr: String,
+    id: Option<&'a str>,
+    pv: Option<u32>,
+    transport: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    udid: Option<&'a str>,
+}
+
+fn list_json<'a>(
+    found: &'a [discover::Found],
+    usb: &'a [(usbmux::UsbDevice, Option<String>)],
+) -> Vec<ListEntry<'a>> {
+    let net = found.iter().map(|f| ListEntry {
+        name: &f.instance,
+        addr: f.addr.to_string(),
+        id: f.id.as_deref(),
+        pv: Some(f.pv),
+        transport: "network",
+        udid: None,
+    });
+    let cabled = usb.iter().map(|(dev, name)| ListEntry {
+        name: name.as_deref().unwrap_or(&dev.udid),
+        addr: usbmux::Target::Udid(dev.udid.clone()).to_string(),
+        id: None,
+        pv: None,
+        transport: "usb",
+        udid: Some(&dev.udid),
+    });
+    net.chain(cabled).collect()
 }
 
 /// The config file: `--config` (must exist) or the default path (optional).
@@ -279,7 +336,9 @@ fn main() {
             error!("{e:#}");
             if e.downcast_ref::<detect::Unsupported>().is_some() {
                 detect::EXIT_UNSUPPORTED
-            } else if e.downcast_ref::<discover::NoReceiver>().is_some() {
+            } else if e.downcast_ref::<discover::NoReceiver>().is_some()
+                || e.downcast_ref::<usbmux::NoDevice>().is_some()
+            {
                 EXIT_NO_RECEIVER
             } else if e.downcast_ref::<discover::SeveralReceivers>().is_some() {
                 EXIT_SEVERAL_RECEIVERS
@@ -347,7 +406,8 @@ fn real_main() -> Result<i32> {
                     wait,
                     config.tailscale.unwrap_or(true),
                     usb,
-                )?;
+                )
+                .await?;
                 session::run(
                     receiver.endpoint,
                     backend.as_mut(),
@@ -390,13 +450,20 @@ fn real_main() -> Result<i32> {
                 .and_then(|c| c.tailscale)
                 .unwrap_or(true);
             let found = discover::list(Duration::from_secs_f64(timeout), tailscale)?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&found)?);
-                return Ok(if found.is_empty() { 1 } else { 0 });
-            }
             // iPhones and iPads on a cable, listed whether or not their app
             // is open (usbmuxd cannot tell); errors only mean "none".
             let usb = usbmux::attached_blocking().unwrap_or_default();
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&list_json(&found, &usb))?
+                );
+                return Ok(if found.is_empty() && usb.is_empty() {
+                    1
+                } else {
+                    0
+                });
+            }
             if !usb.is_empty() {
                 println!("on a USB cable (dial with --to usb:<UDID>):");
                 for (dev, name) in &usb {
@@ -452,4 +519,50 @@ fn real_main() -> Result<i32> {
         Cmd::Dev { cmd } => dev::run(cmd)?,
     }
     Ok(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn list_json_keeps_the_receiver_fields_and_adds_usb_devices() {
+        let found = [discover::Found {
+            instance: "iMac".into(),
+            addr: "192.168.1.5:9000".parse().unwrap(),
+            id: Some("B2".into()),
+            pv: 3,
+        }];
+        let usb = [
+            (
+                usbmux::UsbDevice {
+                    device_id: 7,
+                    udid: "00008130-001A".into(),
+                },
+                Some("Alice's iPhone".into()),
+            ),
+            (
+                usbmux::UsbDevice {
+                    device_id: 9,
+                    udid: "00008120-0006".into(),
+                },
+                None,
+            ),
+        ];
+        let text = serde_json::to_string(&list_json(&found, &usb)).unwrap();
+        // Field order as before: name, addr, id, pv.
+        assert!(
+            text.starts_with(r#"[{"name":"iMac","addr":"192.168.1.5:9000","id":"B2","pv":3,"#),
+            "{text}"
+        );
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!([
+                {"name": "iMac", "addr": "192.168.1.5:9000", "id": "B2", "pv": 3, "transport": "network"},
+                {"name": "Alice's iPhone", "addr": "usb:00008130-001A", "id": null, "pv": null, "transport": "usb", "udid": "00008130-001A"},
+                {"name": "00008120-0006", "addr": "usb:00008120-0006", "id": null, "pv": null, "transport": "usb", "udid": "00008120-0006"},
+            ])
+        );
+    }
 }

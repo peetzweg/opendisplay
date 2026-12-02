@@ -21,8 +21,8 @@ pub struct Running {
 }
 
 /// Whether `r` is the sender `wanted` names: part of its display name, or a
-/// word of its command line (`iMac` from `--to iMac` / `connect iMac`).
-/// Case-insensitive. `None` matches every sender.
+/// word of its command line (`iMac` from `--to iMac` / `connect iMac`; `usb`
+/// from `--usb` too). Case-insensitive. `None` matches every sender.
 pub fn matches(r: &Running, wanted: Option<&str>) -> bool {
     let Some(w) = wanted.map(str::to_lowercase) else {
         return true;
@@ -34,6 +34,7 @@ pub fn matches(r: &Running, wanted: Option<&str>) -> bool {
         || r.cmdline
             .split_whitespace()
             .skip(1) // the binary path itself
+            .map(|a| if a == "--usb" { "usb" } else { a })
             .filter(|a| !a.starts_with('-'))
             .any(|a| a.to_lowercase().contains(&w))
 }
@@ -152,5 +153,13 @@ mod tests {
         // Flags and the binary path never match.
         assert!(!matches(&imac, Some("--to")));
         assert!(!matches(&imac, Some(".local")));
+        // `--usb` is `--to usb`.
+        let usb = r("od-anon", "od-sender run --usb --wait");
+        assert!(matches(&usb, Some("usb")));
+        assert!(!matches(&usb, Some("wait")));
+        assert!(matches(
+            &r("od-anon", "od-sender run --to usb:0000"),
+            Some("usb")
+        ));
     }
 }

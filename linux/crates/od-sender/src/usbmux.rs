@@ -6,15 +6,21 @@
 //! (`ConnectionType` "USB"; usbmuxd also lists Wi-Fi-paired ones), and a
 //! device is named by its UDID, which survives a replug, unlike usbmuxd's
 //! `DeviceID`.
+//!
+//! udev starts usbmuxd when an Apple device is plugged in, and usbmuxd exits
+//! after the last one is unplugged, usually leaving its socket file behind.
+//! A missing socket or a refused connection therefore means "no device on a
+//! cable", not "usbmuxd is not installed".
 
+use std::io::ErrorKind;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use plist::{Dictionary, Value};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
-use tracing::info;
+use tracing::{debug, warn};
 
 /// Where libimobiledevice's usbmuxd (and macOS's) listens.
 pub const SOCKET: &str = "/var/run/usbmuxd";
@@ -26,6 +32,9 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 const LOCKDOWN_PORT: u16 = 62078;
 /// usbmuxd's plist message type (version 1 framing).
 const PLIST_MESSAGE: u32 = 8;
+/// How often a wait for a device asks usbmuxd. `Listen` would push attaches,
+/// but there is no usbmuxd to listen to until a device is plugged in.
+const POLL: Duration = Duration::from_millis(500);
 
 /// An iPhone or iPad on a USB cable.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,23 +48,113 @@ pub struct UsbDevice {
 /// Which device `--to usb[:<UDID>]` asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// The first device on a cable.
+    /// Whichever device on a cable accepts first.
     Any,
     Udid(String),
 }
 
 impl Target {
-    /// `usb` or `usb:<UDID>` (case-insensitive prefix); anything else is not
-    /// a USB target.
+    /// `usb` or `usb:<UDID>` (case-insensitive prefix; `usb:` alone is
+    /// `usb`); anything else is not a USB target.
     pub fn parse(to: &str) -> Option<Self> {
         let lower = to.to_ascii_lowercase();
         if lower == "usb" {
             return Some(Target::Any);
         }
-        lower
-            .strip_prefix("usb:")
-            .map(|_| Target::Udid(to[4..].trim().to_string()))
+        lower.strip_prefix("usb:").map(|_| match to[4..].trim() {
+            "" => Target::Any,
+            u => Target::Udid(u.to_string()),
+        })
     }
+
+    /// Stay with `dev` from now on: after the first session, redials go to
+    /// the same device instead of whichever is listed first. True when this
+    /// changed the target.
+    pub fn pin(&mut self, dev: &UsbDevice) -> bool {
+        if *self != Target::Any {
+            return false;
+        }
+        *self = Target::Udid(dev.udid.clone());
+        true
+    }
+
+    fn wants(&self, d: &UsbDevice) -> bool {
+        match self {
+            Target::Any => true,
+            Target::Udid(u) => d.udid.eq_ignore_ascii_case(u),
+        }
+    }
+}
+
+/// No device `target` names is on a cable (exit code 3, like a receiver
+/// that discovery did not find).
+#[derive(Debug)]
+pub struct NoDevice {
+    pub target: Target,
+    /// UDIDs of the devices that are on a cable.
+    pub attached: Vec<String>,
+    pub timeout: Option<Duration>,
+    /// Whether a usbmuxd binary exists here ([`usbmuxd_installed`]).
+    pub installed: bool,
+}
+
+impl NoDevice {
+    fn new(target: &Target, attached: &[UsbDevice], timeout: Option<Duration>) -> Self {
+        Self {
+            target: target.clone(),
+            attached: attached.iter().map(|d| d.udid.clone()).collect(),
+            timeout,
+            // A usbmuxd that listed devices is installed, wherever it is.
+            installed: !attached.is_empty() || usbmuxd_installed(),
+        }
+    }
+}
+
+impl std::fmt::Display for NoDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let within = self
+            .timeout
+            .map(|t| format!(" within {t:?}"))
+            .unwrap_or_default();
+        match &self.target {
+            Target::Any => write!(
+                f,
+                "no iPhone or iPad on a USB cable{within}: plug one in with a data cable, unlock it and trust this computer"
+            )?,
+            Target::Udid(u) if self.attached.is_empty() => write!(
+                f,
+                "no device with UDID {u} on a USB cable{within} (none attached)"
+            )?,
+            Target::Udid(u) => write!(
+                f,
+                "no device with UDID {u} on a USB cable{within} (attached: {})",
+                self.attached.join(", ")
+            )?,
+        }
+        if !self.installed {
+            write!(
+                f,
+                "; usbmuxd is not installed: install usbmuxd (libimobiledevice)"
+            )?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for NoDevice {}
+
+/// Whether a usbmuxd binary is on `PATH` or in the usual system directories
+/// (the service's `/usr/sbin` is often not on a user's `PATH`).
+pub fn usbmuxd_installed() -> bool {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .chain(["/usr/sbin", "/usr/bin", "/sbin", "/usr/local/sbin"].map(Into::into))
+        .any(|d| d.join("usbmuxd").is_file())
+}
+
+/// Whether usbmuxd answers on its socket now.
+pub fn running() -> bool {
+    std::os::unix::net::UnixStream::connect(SOCKET).is_ok()
 }
 
 impl std::fmt::Display for Target {
@@ -135,12 +234,9 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 async fn open(socket: &Path) -> Result<UnixStream> {
-    UnixStream::connect(socket).await.with_context(|| {
-        format!(
-            "connecting to usbmuxd at {} (is usbmuxd installed and running?)",
-            socket.display()
-        )
-    })
+    UnixStream::connect(socket)
+        .await
+        .with_context(|| format!("connecting to usbmuxd at {}", socket.display()))
 }
 
 /// The devices on a cable in a `ListDevices` reply, in usbmuxd's order.
@@ -164,16 +260,23 @@ pub fn parse_device_list(reply: &Dictionary) -> Result<Vec<UsbDevice>> {
         .collect())
 }
 
-/// iPhones and iPads on a cable. No usbmuxd socket means none.
+/// iPhones and iPads on a cable. usbmuxd not running (no socket, or a stale
+/// one that refuses) means none.
 pub async fn list_devices() -> Result<Vec<UsbDevice>> {
     list_devices_at(Path::new(SOCKET)).await
 }
 
 pub async fn list_devices_at(socket: &Path) -> Result<Vec<UsbDevice>> {
-    if !socket.exists() {
-        return Ok(Vec::new());
-    }
-    let mut s = open(socket).await?;
+    let mut s = match UnixStream::connect(socket).await {
+        Ok(s) => s,
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused) => {
+            return Ok(Vec::new());
+        }
+        Err(e) => {
+            return Err(e)
+                .with_context(|| format!("connecting to usbmuxd at {}", socket.display()));
+        }
+    };
     let reply = exchange(&mut s, request("ListDevices"), 1).await?;
     parse_device_list(&reply)
 }
@@ -207,40 +310,75 @@ async fn connect_device(socket: &Path, dev: &UsbDevice, port: u16) -> Result<Uni
     }
 }
 
-/// The device `target` names among `devices`.
-pub fn pick<'a>(devices: &'a [UsbDevice], target: &Target) -> Result<&'a UsbDevice> {
-    match target {
-        Target::Any => devices.first().context(
-            "no iPhone or iPad on a USB cable: plug one in with a data cable, unlock it and trust this computer",
-        ),
-        Target::Udid(u) => devices
-            .iter()
-            .find(|d| d.udid.eq_ignore_ascii_case(u))
-            .with_context(|| {
-                let have: Vec<&str> = devices.iter().map(|d| d.udid.as_str()).collect();
-                format!("no device with UDID {u} on a USB cable (attached: {have:?})")
-            }),
+/// The devices `target` names among `devices`, in usbmuxd's order.
+pub fn pick<'a>(devices: &'a [UsbDevice], target: &Target) -> Result<Vec<&'a UsbDevice>> {
+    let picked: Vec<_> = devices.iter().filter(|d| target.wants(d)).collect();
+    if picked.is_empty() {
+        return Err(NoDevice::new(target, devices, None).into());
+    }
+    Ok(picked)
+}
+
+/// Wait until a device `target` names is on a cable, at most `timeout`
+/// (`None`: for good).
+pub async fn wait_for(target: &Target, timeout: Option<Duration>) -> Result<()> {
+    wait_for_at(Path::new(SOCKET), target, timeout).await
+}
+
+pub async fn wait_for_at(socket: &Path, target: &Target, timeout: Option<Duration>) -> Result<()> {
+    let deadline = timeout.map(|t| Instant::now() + t);
+    let mut warned = false;
+    loop {
+        let attached = match list_devices_at(socket).await {
+            Ok(d) if d.iter().any(|d| target.wants(d)) => return Ok(()),
+            Ok(d) => d,
+            // usbmuxd starting up or shutting down, or broken: say so once,
+            // and ask again.
+            Err(e) if warned => {
+                debug!("usbmuxd: {e:#}");
+                Vec::new()
+            }
+            Err(e) => {
+                warn!("usbmuxd: {e:#}");
+                warned = true;
+                Vec::new()
+            }
+        };
+        if deadline.is_some_and(|d| Instant::now() >= d) {
+            return Err(NoDevice::new(target, &attached, timeout).into());
+        }
+        tokio::time::sleep(POLL).await;
     }
 }
 
 /// Dial the receiver on `target` through usbmuxd: OpenDisplay's port (§1),
-/// then the socket carries the protocol exactly as TCP would (§2.2).
+/// then the socket carries the protocol exactly as TCP would (§2.2). For
+/// [`Target::Any`], each device on a cable in turn until one accepts (the
+/// first may have its app closed while another's is open).
 pub async fn connect(target: &Target) -> Result<(UnixStream, UsbDevice)> {
     connect_at(Path::new(SOCKET), target).await
 }
 
 pub async fn connect_at(socket: &Path, target: &Target) -> Result<(UnixStream, UsbDevice)> {
-    if !socket.exists() {
-        bail!(
-            "usbmuxd is not running ({} is missing); install usbmuxd (libimobiledevice)",
-            socket.display()
-        );
-    }
     let devices = list_devices_at(socket).await?;
-    let dev = pick(&devices, target)?.clone();
-    let s = connect_device(socket, &dev, opendisplay_proto::DEFAULT_PORT).await?;
-    info!("connected to {} over USB (usbmuxd)", dev.udid);
-    Ok((s, dev))
+    let mut errors = Vec::new();
+    for dev in pick(&devices, target)? {
+        match connect_device(socket, dev, opendisplay_proto::DEFAULT_PORT).await {
+            Ok(s) => {
+                debug!("connected to {} over USB (usbmuxd)", dev.udid);
+                return Ok((s, dev.clone()));
+            }
+            Err(e) => {
+                debug!("usbmuxd connect to {}: {e:#}", dev.udid);
+                errors.push(e);
+            }
+        }
+    }
+    if errors.len() == 1 {
+        return Err(errors.remove(0));
+    }
+    let all: Vec<String> = errors.iter().map(|e| format!("{e:#}")).collect();
+    bail!("no device on a USB cable accepted: {}", all.join("; "))
 }
 
 /// The device's own name ("Alice's iPhone") from lockdownd, which answers
@@ -300,6 +438,8 @@ pub fn attached_blocking() -> Result<Vec<(UsbDevice, Option<String>)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
     use tokio::net::UnixListener;
 
     /// The shape usbmuxd really sends: devices under DeviceList, their
@@ -380,6 +520,8 @@ mod tests {
     fn targets_parse_and_pick_by_udid() {
         assert_eq!(Target::parse("usb"), Some(Target::Any));
         assert_eq!(Target::parse("USB"), Some(Target::Any));
+        assert_eq!(Target::parse("usb:"), Some(Target::Any));
+        assert_eq!(Target::parse("usb: "), Some(Target::Any));
         assert_eq!(
             Target::parse("usb:00008120-00061D2A01080032"),
             Some(Target::Udid("00008120-00061D2A01080032".into()))
@@ -388,13 +530,70 @@ mod tests {
         assert_eq!(Target::parse("usbstick"), None);
 
         let devices = parse_device_list(&list()).unwrap();
-        assert_eq!(pick(&devices, &Target::Any).unwrap().device_id, 7);
-        let ipad = Target::Udid("00008120-00061d2a01080032".into());
-        assert_eq!(pick(&devices, &ipad).unwrap().device_id, 9);
+        let ids = |t: &Target| -> Vec<u64> {
+            pick(&devices, t)
+                .unwrap()
+                .iter()
+                .map(|d| d.device_id)
+                .collect()
+        };
+        assert_eq!(ids(&Target::Any), [7, 9]);
+        assert_eq!(ids(&Target::Udid("00008120-00061d2a01080032".into())), [9]);
         // A Wi-Fi-paired device is not a USB target.
         let net = Target::Udid("00008130-NETWORK".into());
-        assert!(pick(&devices, &net).is_err());
+        let e = pick(&devices, &net).unwrap_err();
+        assert!(e.downcast_ref::<NoDevice>().is_some(), "{e}");
+        assert!(
+            e.to_string()
+                .contains("attached: 00008130-001A196A3AA0001C, "),
+            "{e}"
+        );
         assert!(pick(&[], &Target::Any).is_err());
+    }
+
+    #[test]
+    fn pinning_turns_any_into_the_chosen_udid_once() {
+        let a = UsbDevice {
+            device_id: 7,
+            udid: "A".into(),
+        };
+        let b = UsbDevice {
+            device_id: 9,
+            udid: "B".into(),
+        };
+        let mut t = Target::Any;
+        assert!(t.pin(&a));
+        assert_eq!(t, Target::Udid("A".into()));
+        assert!(!t.pin(&b));
+        assert_eq!(t, Target::Udid("A".into()));
+        let mut named = Target::Udid("B".into());
+        assert!(!named.pin(&a));
+        assert_eq!(named, Target::Udid("B".into()));
+    }
+
+    #[test]
+    fn no_device_says_install_only_without_usbmuxd() {
+        let mut e = NoDevice {
+            target: Target::Any,
+            attached: Vec::new(),
+            timeout: Some(Duration::from_secs(10)),
+            installed: true,
+        };
+        let msg = e.to_string();
+        assert!(
+            msg.starts_with("no iPhone or iPad on a USB cable within 10s"),
+            "{msg}"
+        );
+        assert!(!msg.contains("install"), "{msg}");
+        e.installed = false;
+        assert!(e.to_string().contains("install usbmuxd"), "{e}");
+        e.target = Target::Udid("X".into());
+        e.timeout = None;
+        assert!(
+            e.to_string()
+                .starts_with("no device with UDID X on a USB cable (none attached)"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -437,20 +636,27 @@ mod tests {
         );
     }
 
-    /// A fake usbmuxd: answers ListDevices, then Connect with `result`; on
-    /// success the socket becomes an echo pipe, as usbmuxd's does.
-    async fn fake_usbmuxd(dir: &Path, result: u64) -> std::path::PathBuf {
+    /// A fake usbmuxd: answers ListDevices with [`DEVICE_LIST`] (devices 7
+    /// and 9 on a cable), then Connect with success for the device ids in
+    /// `accept` and "nothing listening" for the rest; an accepted socket
+    /// becomes an echo pipe, as usbmuxd's does. Returns the socket and the
+    /// device ids Connect was asked for, in order.
+    fn fake_usbmuxd(dir: &Path, accept: &'static [u64]) -> (PathBuf, Arc<Mutex<Vec<u64>>>) {
         let path = dir.join("usbmuxd");
         let listener = UnixListener::bind(&path).unwrap();
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
         tokio::spawn(async move {
             loop {
                 let Ok((mut s, _)) = listener.accept().await else {
                     return;
                 };
+                let log = log.clone();
                 tokio::spawn(async move {
                     let Ok(req) = read_message(&mut s).await else {
                         return;
                     };
+                    let mut ok = false;
                     let reply = match req.get("MessageType").and_then(Value::as_string) {
                         Some("ListDevices") => list(),
                         Some("Connect") => {
@@ -459,42 +665,46 @@ mod tests {
                                 Some(u64::from(9000u16.to_be())),
                                 "port in network byte order"
                             );
-                            assert_eq!(
-                                req.get("DeviceID").and_then(Value::as_unsigned_integer),
-                                Some(9)
-                            );
+                            let id = req
+                                .get("DeviceID")
+                                .and_then(Value::as_unsigned_integer)
+                                .unwrap();
+                            log.lock().unwrap().push(id);
+                            ok = accept.contains(&id);
                             let mut d = Dictionary::new();
                             d.insert("MessageType".into(), "Result".into());
-                            d.insert("Number".into(), result.into());
+                            d.insert("Number".into(), (if ok { 0u64 } else { 3 }).into());
                             d
                         }
                         _ => return,
                     };
                     s.write_all(&encode(reply, 1).unwrap()).await.unwrap();
-                    if result == 0 {
+                    if ok {
                         let (mut r, mut w) = s.split();
                         let _ = tokio::io::copy(&mut r, &mut w).await;
                     }
                 });
             }
         });
-        path
+        (path, asked)
     }
 
-    fn temp_dir(tag: &str) -> std::path::PathBuf {
+    fn temp_dir(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("od-usbmux-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
     }
 
+    const IPAD: &str = "00008120-00061D2A01080032";
+
     #[tokio::test]
     async fn connect_tunnels_to_the_named_device() {
         let dir = temp_dir("ok");
-        let sock = fake_usbmuxd(&dir, 0).await;
-        let target = Target::Udid("00008120-00061D2A01080032".into());
-        let (mut s, dev) = connect_at(&sock, &target).await.unwrap();
+        let (sock, asked) = fake_usbmuxd(&dir, &[7, 9]);
+        let (mut s, dev) = connect_at(&sock, &Target::Udid(IPAD.into())).await.unwrap();
         assert_eq!(dev.device_id, 9);
+        assert_eq!(*asked.lock().unwrap(), [9]);
         s.write_all(b"hello").await.unwrap();
         let mut buf = [0u8; 5];
         s.read_exact(&mut buf).await.unwrap();
@@ -505,18 +715,111 @@ mod tests {
     #[tokio::test]
     async fn a_closed_app_is_explained() {
         let dir = temp_dir("refused");
-        let sock = fake_usbmuxd(&dir, 3).await;
-        let target = Target::Udid("00008120-00061D2A01080032".into());
-        let e = connect_at(&sock, &target).await.unwrap_err();
+        let (sock, _) = fake_usbmuxd(&dir, &[]);
+        let e = connect_at(&sock, &Target::Udid(IPAD.into()))
+            .await
+            .unwrap_err();
         assert!(e.to_string().contains("open the OpenDisplay app"), "{e}");
+        // With several devices, each one's reason.
+        let e = connect_at(&sock, &Target::Any).await.unwrap_err();
+        let msg = e.to_string();
+        assert!(msg.contains("00008130-001A196A3AA0001C"), "{msg}");
+        assert!(msg.contains(IPAD), "{msg}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]
-    async fn no_usbmuxd_means_no_devices_and_a_clear_dial_error() {
+    async fn any_skips_a_device_whose_app_is_closed() {
+        let dir = temp_dir("any");
+        // Device 7 is listed first but its app is closed; 9's is open.
+        let (sock, asked) = fake_usbmuxd(&dir, &[9]);
+        let mut target = Target::Any;
+        let (_s, dev) = connect_at(&sock, &target).await.unwrap();
+        assert_eq!(dev.udid, IPAD);
+        assert_eq!(*asked.lock().unwrap(), [7, 9]);
+        // Pinned, a redial goes to 9 only, even when 7 would accept.
+        assert!(target.pin(&dev));
+        asked.lock().unwrap().clear();
+        let (_s, dev) = connect_at(&sock, &target).await.unwrap();
+        assert_eq!(dev.device_id, 9);
+        assert_eq!(*asked.lock().unwrap(), [9]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_pinned_device_is_not_swapped_for_another() {
+        let dir = temp_dir("pinned");
+        // 9 was chosen, then its app closed; 7 accepts but is not 9.
+        let (sock, asked) = fake_usbmuxd(&dir, &[7]);
+        let e = connect_at(&sock, &Target::Udid(IPAD.into()))
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("open the OpenDisplay app"), "{e}");
+        assert_eq!(*asked.lock().unwrap(), [9]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn no_usbmuxd_or_a_stale_socket_means_no_device() {
         let missing = Path::new("/nonexistent/usbmuxd");
         assert!(list_devices_at(missing).await.unwrap().is_empty());
         let e = connect_at(missing, &Target::Any).await.unwrap_err();
-        assert!(e.to_string().contains("usbmuxd is not running"), "{e}");
+        assert!(e.downcast_ref::<NoDevice>().is_some(), "{e}");
+        assert!(
+            e.to_string().contains("no iPhone or iPad on a USB cable"),
+            "{e}"
+        );
+
+        // usbmuxd exited and left its socket file: connections are refused.
+        let dir = temp_dir("stale");
+        let stale = dir.join("usbmuxd");
+        drop(UnixListener::bind(&stale).unwrap());
+        assert!(stale.exists());
+        assert!(list_devices_at(&stale).await.unwrap().is_empty());
+        let e = connect_at(&stale, &Target::Any).await.unwrap_err();
+        assert!(e.downcast_ref::<NoDevice>().is_some(), "{e}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn waiting_gives_up_after_the_timeout() {
+        let dir = temp_dir("timeout");
+        let (sock, _) = fake_usbmuxd(&dir, &[]);
+        let started = Instant::now();
+        let e = wait_for_at(
+            &sock,
+            &Target::Udid("ABSENT".into()),
+            Some(Duration::from_millis(700)),
+        )
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() >= Duration::from_millis(700));
+        let nd = e.downcast_ref::<NoDevice>().expect("NoDevice");
+        assert_eq!(nd.attached.len(), 2);
+        // A device that is there needs no wait.
+        wait_for_at(&sock, &Target::Udid(IPAD.into()), Some(Duration::ZERO))
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn waiting_sees_usbmuxd_start_when_a_device_is_plugged_in() {
+        let dir = temp_dir("plug");
+        let sock = dir.join("usbmuxd");
+        let started = Instant::now();
+        let plug = {
+            let dir = dir.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                fake_usbmuxd(&dir, &[]);
+                // Keep the fake's runtime task alive until the test ends.
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            })
+        };
+        wait_for_at(&sock, &Target::Any, None).await.unwrap();
+        assert!(started.elapsed() >= Duration::from_millis(600));
+        plug.abort();
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

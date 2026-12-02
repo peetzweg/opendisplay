@@ -162,11 +162,14 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
     println!("  (x264 and OpenH264 encode on the CPU; VA-API is not supported yet)");
 
     println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
-    if !std::path::Path::new(crate::usbmux::SOCKET).exists() {
-        println!(
-            "  {} missing: install usbmuxd (libimobiledevice) to use a cable",
-            crate::usbmux::SOCKET
-        );
+    // udev starts usbmuxd when a device is plugged in and it exits after the
+    // last one leaves: not running is normal with nothing on a cable.
+    if !crate::usbmux::running() {
+        if crate::usbmux::usbmuxd_installed() {
+            println!("  no device on a cable (usbmuxd starts when one is plugged in)");
+        } else {
+            println!("  usbmuxd not found: install usbmuxd (libimobiledevice) to use a cable");
+        }
     } else {
         match crate::usbmux::attached_blocking() {
             Ok(d) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
