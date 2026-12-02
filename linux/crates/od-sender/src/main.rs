@@ -316,6 +316,10 @@ fn real_main() -> Result<i32> {
                     .flatten()
             });
             let mut backend = detect::detect(&backend.request_with(config.capture))?;
+            let position = eff.position.unwrap_or(Position::AutoRight);
+            if let Some(why) = backend.refuse_position(position) {
+                return Err(anyhow::anyhow!(detect::Unsupported(why)));
+            }
             let rt = tokio::runtime::Runtime::new()?;
             let ran = rt.block_on(async {
                 let receiver =
@@ -336,7 +340,7 @@ fn real_main() -> Result<i32> {
                         } else {
                             cursor.or(config.cursor).unwrap_or_default()
                         },
-                        position: eff.position.unwrap_or(Position::AutoRight),
+                        position,
                         workspace: eff.workspace.clone(),
                         keep_output,
                         reconnect: !no_reconnect,

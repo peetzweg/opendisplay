@@ -11,7 +11,7 @@ use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{BUTTON_PRESS_EVENT, BUTTON_RELEASE_EVENT, MOTION_NOTIFY_EVENT};
 use x11rb::protocol::xtest::ConnectionExt as _;
 
-use super::capture::Rect;
+use super::capture::{Origin, Rect};
 use crate::backend::InputSink;
 use crate::bounded::{BoundedThread, DROP_JOIN};
 
@@ -47,6 +47,12 @@ impl Mapper {
             pressed: false,
             acc: (0.0, 0.0),
         }
+    }
+
+    /// The display moved (same size): taps land at its new place.
+    pub fn move_to(&mut self, (x, y): (i32, i32)) {
+        self.rect.x = x;
+        self.rect.y = y;
     }
 
     pub fn touch(&mut self, t: &Touch) -> Vec<Call> {
@@ -115,7 +121,8 @@ pub struct XTestInput {
 }
 
 impl XTestInput {
-    pub fn start(display: Option<&str>, mut mapper: Mapper) -> Result<Self> {
+    /// Inject through `mapper`, kept at `origin` (which capture moves).
+    pub fn start(display: Option<&str>, mut mapper: Mapper, origin: Origin) -> Result<Self> {
         let (conn, screen) = x11rb::connect(display).context("connecting to the X server")?;
         let root = conn.setup().roots[screen].root;
         conn.xtest_get_version(2, 2)?
@@ -153,6 +160,7 @@ impl XTestInput {
                 }
             };
             while let Ok(first) = rx.recv() {
+                mapper.move_to(origin.get());
                 let mut calls = Vec::new();
                 for cmd in std::iter::once(first).chain(rx.try_iter()) {
                     calls.extend(match cmd {
@@ -246,6 +254,12 @@ mod tests {
         assert!(m.release().is_empty());
         m.touch(&touch(TouchPhase::Began, 0.1, 0.1));
         assert_eq!(m.release(), [Call::Button(1, false)]);
+        // Moved by the desktop: the same tap follows it.
+        m.move_to((0, 1080));
+        assert_eq!(
+            m.touch(&touch(TouchPhase::Moved, 0.5, 0.5)),
+            [Call::Motion(196, 1080 + 422)]
+        );
     }
 
     #[test]

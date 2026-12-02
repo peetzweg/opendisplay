@@ -17,14 +17,14 @@ use tracing::{info, warn};
 use x11rb::connection::RequestConnection;
 use x11rb::protocol::{damage, shm, xfixes, xtest};
 
-use self::capture::{Capture, Rect};
+use self::capture::{Capture, Follow, Origin, Rect};
 use self::cursor::CursorThread;
 use self::input::{Mapper, XTestInput};
 use self::randr::{Placed, Randr};
 use super::lock::{OutputLock, lock_output, try_lock};
 use super::{
     Backend, BackendId, Caps, CaptureOptions, CursorSink, DisplayInfo, DisplaySpec, DriftProbe,
-    FrameSink, InputSink, VirtualDisplay,
+    FrameSink, InputSink, Position, VirtualDisplay,
 };
 
 pub struct X11Backend {
@@ -44,7 +44,9 @@ const EXTENSIONS: [(&str, &str); 4] = [
 
 impl X11Backend {
     /// Connect and check that the server has what the backend needs and,
-    /// unless an output is adopted, a connector to put a display on.
+    /// unless an output is adopted, a connector to put a display on. All
+    /// before anything is lit: a server capture cannot use must not get a
+    /// display turned on and off on every redial.
     pub fn connect(display: Option<String>, adopt: Option<String>) -> Result<Self> {
         let r = Randr::connect(display.as_deref())?;
         let mut missing = Vec::new();
@@ -56,6 +58,7 @@ impl X11Backend {
         if !missing.is_empty() {
             bail!("the X server lacks {}", missing.join(", "));
         }
+        capture::probe(&r.conn, r.screen)?;
         let display_name = display.clone().unwrap_or_else(|| "$DISPLAY".into());
         let describe = match &adopt {
             Some(o) => {
@@ -130,6 +133,20 @@ impl Backend for X11Backend {
 
     fn set_capture(&mut self, _: super::capture::CapturePath) {}
 
+    fn refuse_position(&self, position: Position) -> Option<String> {
+        let left_or_above = match position {
+            Position::AutoLeft | Position::AutoUp => true,
+            Position::At(x, y) => x < 0 || y < 0,
+            Position::AutoRight | Position::AutoDown => false,
+        };
+        (self.adopt.is_none() && left_or_above).then(|| {
+            format!(
+                "--position {}: X11 screens start at 0,0, so a display cannot go left of or above the desktop; use auto-right, auto-down or x,y with x and y >= 0",
+                position_arg(position)
+            )
+        })
+    }
+
     fn open(&mut self, spec: &DisplaySpec) -> Result<Box<dyn VirtualDisplay>> {
         let lock = lock_output(&spec.name)?;
         let r = Randr::connect(self.display.as_deref())?;
@@ -146,6 +163,7 @@ impl Backend for X11Backend {
         let d = X11Display {
             capture: None,
             cursor: None,
+            origin: Origin::new(placed.x, placed.y),
             display: self.display.clone(),
             randr: r,
             info: info_of(spec, &placed),
@@ -187,6 +205,16 @@ impl Backend for X11Backend {
     }
 }
 
+fn position_arg(p: Position) -> String {
+    match p {
+        Position::AutoRight => "auto-right".into(),
+        Position::AutoLeft => "auto-left".into(),
+        Position::AutoUp => "auto-up".into(),
+        Position::AutoDown => "auto-down".into(),
+        Position::At(x, y) => format!("{x},{y}"),
+    }
+}
+
 /// The output size for `spec`: its pixels divided by its scale.
 fn logical(spec: &DisplaySpec) -> (u32, u32) {
     let s = if spec.scale.is_finite() && spec.scale > 0.0 {
@@ -223,6 +251,8 @@ pub struct X11Display {
     /// Field order is drop order: capture and cursor before the output.
     capture: Option<Capture>,
     cursor: Option<CursorThread>,
+    /// Where the output is now; capture moves it when the desktop does.
+    origin: Origin,
     display: Option<String>,
     randr: Randr,
     placed: Placed,
@@ -244,6 +274,11 @@ impl VirtualDisplay for X11Display {
         self.capture = Some(Capture::spawn(
             self.display.as_deref(),
             rect_of(&self.placed),
+            self.origin.clone(),
+            Follow {
+                crtc: self.placed.crtc,
+                mode: self.placed.mode,
+            },
             self.info.refresh_hz.clamp(30.0, 120.0),
             opts.cursor,
             sink,
@@ -258,6 +293,7 @@ impl VirtualDisplay for X11Display {
         self.cursor = Some(CursorThread::spawn(
             self.display.as_deref(),
             rect_of(&self.placed),
+            self.origin.clone(),
             sink,
         )?);
         Ok(())
@@ -285,9 +321,10 @@ impl VirtualDisplay for X11Display {
     fn drift_probe(&mut self) -> Option<DriftProbe> {
         let display = self.display.clone();
         let placed = self.placed.clone();
+        let created = self.created;
         Some(Box::new(move || {
             let r = Randr::connect(display.as_deref()).ok()?;
-            match r.drifted(&placed) {
+            match r.drifted(&placed, created) {
                 Ok(d) => d,
                 Err(e) => {
                     warn!("checking {}: {e:#}", placed.output_name);
@@ -309,6 +346,7 @@ impl VirtualDisplay for X11Display {
             self.randr.find_output(&self.placed.output_name)?
         };
         self.info = info_of(spec, &self.placed);
+        self.origin.set(self.placed.x, self.placed.y);
         info!(
             "virtual display {} ({})",
             self.info, self.placed.output_name
@@ -320,6 +358,7 @@ impl VirtualDisplay for X11Display {
         Ok(Box::new(XTestInput::start(
             self.display.as_deref(),
             Mapper::new(rect_of(&self.placed)),
+            self.origin.clone(),
         )?))
     }
 
@@ -368,5 +407,38 @@ mod tests {
         assert_eq!(logical(&spec(2360, 1640, 2.0)), (1180, 820));
         assert_eq!(logical(&spec(1080, 2424, 2.625)), (411, 923));
         assert_eq!(logical(&spec(1920, 1080, 0.0)), (1920, 1080));
+    }
+
+    #[test]
+    fn nothing_goes_left_of_or_above_an_x11_screen() {
+        let b = |adopt: Option<&str>| X11Backend {
+            display: None,
+            adopt: adopt.map(Into::into),
+            describe: String::new(),
+        };
+        for p in [
+            Position::AutoLeft,
+            Position::AutoUp,
+            Position::At(-1600, 0),
+            Position::At(0, -1),
+        ] {
+            let why = b(None).refuse_position(p).expect("refused");
+            assert!(why.contains("auto-right"), "{why}");
+            // An adopted output is wherever it already is.
+            assert_eq!(b(Some("DP-1")).refuse_position(p), None);
+        }
+        for p in [
+            Position::AutoRight,
+            Position::AutoDown,
+            Position::At(1920, 0),
+        ] {
+            assert_eq!(b(None).refuse_position(p), None);
+        }
+        assert!(
+            b(None)
+                .refuse_position(Position::At(-1600, 0))
+                .unwrap()
+                .contains("--position -1600,0")
+        );
     }
 }

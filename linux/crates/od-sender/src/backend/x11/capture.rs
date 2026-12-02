@@ -2,9 +2,13 @@
 //! when XDamage reports a change inside it (plus a slow refresh in case
 //! something draws without damage). An X server never includes the pointer
 //! in `GetImage`, so a painted cursor is blended in here.
+//!
+//! The rectangle follows the output when the desktop moves it (RandR CRTC
+//! notifies), through an [`Origin`] that cursor and input share.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -12,6 +16,7 @@ use tracing::{debug, warn};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
 use x11rb::protocol::damage::{self, ConnectionExt as _};
+use x11rb::protocol::randr::{self, ConnectionExt as _};
 use x11rb::protocol::shm::ConnectionExt as _;
 use x11rb::protocol::xfixes::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, Rectangle, Window};
@@ -30,6 +35,44 @@ pub struct Rect {
     pub y: i32,
     pub w: u32,
     pub h: u32,
+}
+
+/// The display's top-left in root coordinates, shared by capture, cursor
+/// and input. A desktop moving the output without resizing it is followed
+/// here, not rebuilt.
+#[derive(Debug, Clone)]
+pub struct Origin(Arc<AtomicU64>);
+
+impl Origin {
+    pub fn new(x: i32, y: i32) -> Self {
+        let o = Self(Arc::new(AtomicU64::new(0)));
+        o.set(x, y);
+        o
+    }
+
+    pub fn get(&self) -> (i32, i32) {
+        let v = self.0.load(Ordering::Relaxed);
+        ((v >> 32) as u32 as i32, v as u32 as i32)
+    }
+
+    pub fn set(&self, x: i32, y: i32) {
+        let v = ((x as u32 as u64) << 32) | y as u32 as u64;
+        self.0.store(v, Ordering::Relaxed);
+    }
+
+    /// `size` at this origin.
+    pub fn rect(&self, size: Rect) -> Rect {
+        let (x, y) = self.get();
+        Rect { x, y, ..size }
+    }
+}
+
+/// The CRTC and mode a capture follows: a CRTC change with the same mode
+/// and size is a move.
+#[derive(Debug, Clone, Copy)]
+pub struct Follow {
+    pub crtc: randr::Crtc,
+    pub mode: randr::Mode,
 }
 
 impl Rect {
@@ -59,14 +102,22 @@ unsafe impl Send for ShmBuf {}
 impl ShmBuf {
     fn new(conn: &RustConnection, len: usize) -> Result<Self> {
         use std::os::fd::AsRawFd;
-        conn.shm_query_version()?
+        let v = conn
+            .shm_query_version()?
             .reply()
             .context("the X server has no MIT-SHM extension")?;
+        if (v.major_version, v.minor_version) < (1, 2) {
+            bail!(
+                "MIT-SHM {}.{} is too old; od-sender needs 1.2 (CreateSegment)",
+                v.major_version,
+                v.minor_version
+            );
+        }
         let seg = conn.generate_id()?;
         let reply = conn
             .shm_create_segment(seg, len as u32, false)?
             .reply()
-            .context("creating a MIT-SHM segment")?;
+            .context("creating a MIT-SHM segment (it needs a local X server: not a TCP or ssh -X DISPLAY)")?;
         // SAFETY: mapping the fresh segment the server just handed over, for
         // exactly the size it was created with.
         let ptr = unsafe {
@@ -123,6 +174,15 @@ fn check_format(conn: &RustConnection, screen: usize) -> Result<()> {
             bpp
         ),
     }
+}
+
+/// What capture needs from the server, checked before anything is lit:
+/// the pixel format, and a MIT-SHM segment the server can hand over.
+pub fn probe(conn: &RustConnection, screen: usize) -> Result<()> {
+    check_format(conn, screen)?;
+    let buf = ShmBuf::new(conn, 4096)?;
+    conn.shm_detach(buf.seg)?.check()?;
+    Ok(())
 }
 
 /// The pointer sprite, premultiplied ARGB as XFixes hands it out.
@@ -184,10 +244,13 @@ pub struct Capture {
 }
 
 impl Capture {
-    /// Connect, check the screen format and start the capture thread.
+    /// Connect, check the screen format and start the capture thread on
+    /// `size` (`w`, `h`) at `origin`, which it keeps up to date.
     pub fn spawn(
         display: Option<&str>,
-        rect: Rect,
+        size: Rect,
+        origin: Origin,
+        follow: Follow,
         hz: f64,
         paint_cursor: bool,
         mut sink: FrameSink,
@@ -201,7 +264,15 @@ impl Capture {
         conn.damage_query_version(1, 1)?
             .reply()
             .context("the X server has no DAMAGE extension")?;
-        let shm = ShmBuf::new(&conn, (rect.w * rect.h * 4) as usize)?;
+        conn.randr_query_version(1, 3)?.reply()?;
+        // Subscribe first, then read: a move in between is not lost.
+        conn.randr_select_input(root, randr::NotifyMask::CRTC_CHANGE)?
+            .check()?;
+        let c = conn.randr_get_crtc_info(follow.crtc, 0)?.reply()?;
+        if c.mode == follow.mode && (c.width as u32, c.height as u32) == (size.w, size.h) {
+            origin.set(c.x as i32, c.y as i32);
+        }
+        let shm = ShmBuf::new(&conn, (size.w * size.h * 4) as usize)?;
         let dmg = conn.generate_id()?;
         conn.damage_create(dmg, root, damage::ReportLevel::BOUNDING_BOX)?
             .check()
@@ -214,9 +285,17 @@ impl Capture {
         let (stop_t, paint_t) = (stop.clone(), paint.clone());
         let period = Duration::from_secs_f64(1.0 / hz.clamp(1.0, 240.0));
         let thread = BoundedThread::spawn("x11-capture", move || {
-            let why = run(
-                &conn, root, dmg, &shm, rect, period, &stop_t, &paint_t, &mut sink,
-            );
+            // A panic in here (or in the sink) must still tell the session
+            // that capture is gone, so it rebuilds instead of idling.
+            let why = std::panic::catch_unwind(AssertUnwindSafe(|| {
+                run(
+                    &conn, root, dmg, &shm, size, &origin, follow, period, &stop_t, &paint_t,
+                    &mut sink,
+                )
+            }))
+            .unwrap_or_else(|_| {
+                (!stop_t.load(Ordering::Relaxed)).then(|| "the capture thread panicked".into())
+            });
             let _ = conn.damage_destroy(dmg);
             let _ = conn.shm_detach(shm.seg);
             let _ = conn.flush();
@@ -257,7 +336,9 @@ fn run(
     root: Window,
     dmg: damage::Damage,
     shm: &ShmBuf,
-    r: Rect,
+    size: Rect,
+    origin: &Origin,
+    follow: Follow,
     period: Duration,
     stop: &AtomicBool,
     paint: &AtomicBool,
@@ -271,10 +352,24 @@ fn run(
     let (mut frames, mut damaged) = (0u64, 0u64);
     while !stop.load(Ordering::Relaxed) {
         let mut dirty = false;
+        let mut r = origin.rect(size);
         loop {
             match conn.poll_for_event() {
                 Ok(Some(Event::DamageNotify(n))) => dirty |= r.overlaps(&n.area),
                 Ok(Some(Event::XfixesCursorNotify(_))) => sprite_stale = true,
+                Ok(Some(Event::RandrNotify(n))) if n.sub_code == randr::Notify::CRTC_CHANGE => {
+                    let c = n.u.as_cc();
+                    if c.crtc == follow.crtc
+                        && c.mode == follow.mode
+                        && (c.width as u32, c.height as u32) == (size.w, size.h)
+                        && (c.x as i32, c.y as i32) != (r.x, r.y)
+                    {
+                        debug!("display moved to {},{}", c.x, c.y);
+                        origin.set(c.x as i32, c.y as i32);
+                        r = origin.rect(size);
+                        dirty = true;
+                    }
+                }
                 Ok(Some(_)) => {}
                 Ok(None) => break,
                 Err(e) => return Some(format!("X connection: {e}")),

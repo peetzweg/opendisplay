@@ -243,6 +243,11 @@ pub trait Backend: Send {
     fn lock_name(&self, spec: &DisplaySpec) -> String {
         spec.name.clone()
     }
+    /// Why displays can never go at `position` here, so `run` refuses it
+    /// before a receiver connects; `None` when they can.
+    fn refuse_position(&self, _position: Position) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
