@@ -5,6 +5,7 @@ import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
 import PlatformPanel from "./components/PlatformPanel"
+import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 import { wordsFor, type Platform } from "./lib/heroWords"
@@ -301,7 +302,7 @@ export default function App() {
             </div>
             <div className="cards">
               <div className="card" id="dl-mac" data-reveal>
-                <div className="platform">macOS{macVer && <span className="ver">{macVer}</span>}</div>
+                <div className="platform"><PlatformLogo name="apple" />macOS{macVer && <span className="ver">{macVer}</span>}</div>
                 <p className="dl-sub">Captures a virtual display and streams it.</p>
                 <div className="card-action">
                   <a className="button primary" href={MAC_DMG_URL}>Download</a>
@@ -317,7 +318,7 @@ export default function App() {
                 </p>
               </div>
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-                <div className="platform">Linux</div>
+                <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
                 <div className="card-action">
                   <a className="button" href={LINUX_DOCS_URL}>Get started</a>
@@ -339,7 +340,7 @@ export default function App() {
               <div className="card" id="dl-ios" data-reveal>
                 <div className="card-head">
                   <div>
-                    <div className="platform">iOS<span className="amp">&amp;</span>iPadOS</div>
+                    <div className="platform"><PlatformLogo name="apple" />iOS<span className="amp">&amp;</span>iPadOS</div>
                     <p className="dl-sub">The receiver app for your iPhone and iPad.</p>
                   </div>
                   <span className="qr">
@@ -358,7 +359,7 @@ export default function App() {
               <div className="card" id="dl-android" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="card-head">
                   <div>
-                    <div className="platform">Android</div>
+                    <div className="platform"><PlatformLogo name="android" />Android</div>
                     <p className="dl-sub">The receiver app for your Android phone and tablet.</p>
                   </div>
                   <span className="qr">
@@ -380,7 +381,7 @@ export default function App() {
                 </p>
               </div>
               <div className="card" id="dl-mac-receiver" data-reveal>
-                <div className="platform">macOS</div>
+                <div className="platform"><PlatformLogo name="apple" />macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display.</p>
                 <div className="card-action">
                   <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
@@ -394,7 +395,7 @@ export default function App() {
                 </p>
               </div>
               <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
-                <div className="platform">Linux</div>
+                <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
                 <div className="card-action">
                   <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>

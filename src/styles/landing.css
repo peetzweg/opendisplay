@@ -700,6 +700,31 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   letter-spacing: -0.04em;
 }
 
+/* The platform's logo (components/PlatformLogo.tsx), set like a glyph of
+   the title: cap-height tall, on its optical centre, in the title's ink. */
+.platform-logo {
+  display: inline-block;
+  width: 0.86em;
+  height: 0.86em;
+  margin-right: 0.3em;
+  vertical-align: -0.1em;
+  color: var(--label);
+}
+
+/* The robot is a wider mark than the apple: a touch smaller. */
+.platform-logo[data-logo="android"] {
+  width: 0.82em;
+  height: 0.82em;
+  vertical-align: -0.07em;
+}
+
+/* Tux is an open outline: drawn a little larger to carry the same weight. */
+.platform-logo[data-logo="linux"] {
+  width: 0.92em;
+  height: 0.92em;
+  vertical-align: -0.12em;
+}
+
 .platform .amp {
   color: var(--label-3);
   font-weight: 600;

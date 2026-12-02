@@ -261,6 +261,13 @@ const badDocs = docsPages.filter((p) => {
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and the dark theme colour`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
+  // Each Download card names its platform with its logo (Simple Icons, CC0),
+  // inline and in currentColor: Apple, the Android robot, Tux.
+  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux" }
+  const got = Object.keys(want).map((id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?<div class="platform"><svg class="platform-logo"[^>]*data-logo="(\\w+)"><path fill="currentColor"`))?.[1] ?? "none")
+  check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
+}
+{
   // The two Linux cards share one structure (title, one line, Get started to
   // the docs, one note with the format), and the copy matches main's Linux
   // apps: X11, GNOME 48+, USB to iPhone and iPad.
