@@ -416,6 +416,17 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   transform: rotate(90deg);
 }
 
+/* Narrow phones (up to 384px): one platform per row, so "iPhone & iPad" has room. */
+@media (max-width: 384px) {
+  .reach ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .reach li:nth-last-child(2) a {
+    box-shadow: inset 0 -0.5px 0 var(--separator);
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .reach li a:hover .reach-glyph {
     stroke: var(--label);

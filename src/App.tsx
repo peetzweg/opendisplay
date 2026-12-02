@@ -260,7 +260,11 @@ export default function App() {
               iPad, Android device or old laptop into a real extended display for your Mac or
               Linux computer, over USB or WiFi. Forever free and open source.
             </p>
-            <p className="hook" style={{ "--i": 7 } as React.CSSProperties}>No subscription. No dongle. No account. No analytics.</p>
+            <p className="hook" style={{ "--i": 7 } as React.CSSProperties}><span className="no-break">No subscription.</span>{" "}
+              <span className="no-break">No dongle.</span>{" "}
+              <span className="no-break">No account.</span>{" "}
+              <span className="no-break">No analytics.</span>
+            </p>
             <div className="actions" style={{ "--i": 8 } as React.CSSProperties}>
               <a className="button big primary" href="#download">
                 Download <span className="arrow down" aria-hidden="true">↓</span>
