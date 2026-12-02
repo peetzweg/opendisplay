@@ -408,9 +408,12 @@ if (process.argv.includes("--no-browser")) {
       const room = document.querySelector(".hero-text").getBoundingClientRect().right - pill.closest(".line").getBoundingClientRect().left
       const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
       const tooWide = words.filter((t) => c.measureText(t).width + pad > room)
-      return { overflow: document.documentElement.scrollWidth - vw, out, tooWide, room: Math.round(room) }
+      const support = document.querySelector("#support").getBoundingClientRect().height
+      const room2 = innerHeight - document.querySelector(".bar").getBoundingClientRect().height
+      return { overflow: document.documentElement.scrollWidth - vw, out, tooWide, room: Math.round(room), support: Math.round(support), room2: Math.round(room2) }
     }, ALL_WORDS)
     check(`${width}px phone: no section sticks out sideways`, r.overflow <= 0 && r.out.length === 0, r.out.join(", "))
+    if (width === 360) check(`360×740 phone: the support section fits one screen below the bar (${r.support} ≤ ${r.room2} px)`, r.support <= r.room2)
     if (width === 320) check(`320px phone: all ${ALL_WORDS.length} rotating words fit the hero's column (${r.room}px)`, r.tooWide.length === 0, r.tooWide.join(", "))
     await ctx.close()
   }

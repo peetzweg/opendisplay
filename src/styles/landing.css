@@ -1494,6 +1494,11 @@ thead th a {
     padding: 18px 16px;
   }
 
+  /* The button carries Ko-fi's cup; the wordmark above it can go. */
+  .support .kofi-logo {
+    display: none;
+  }
+
   .support h2 {
     font-size: 21px;
   }
