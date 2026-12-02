@@ -1,6 +1,6 @@
 pkgbase = opendisplay-sender
 	pkgdesc = OpenDisplay sender for Wayland: extend a Linux desktop onto an iPhone, iPad, Android device or Mac
-	pkgver = 1.30.3
+	pkgver = 1.31.0
 	pkgrel = 1
 	url = https://opendisplay.app
 	arch = x86_64
@@ -15,8 +15,8 @@ pkgbase = opendisplay-sender
 	depends = glibc
 	optdepends = usbmuxd: iPhone/iPad over a USB cable
 	options = !lto
-	source = opendisplay-sender-1.30.3.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/v1.30.3.tar.gz
-	sha256sums = ba824da2f534315b3ab2ca6ec936a231a020573e6cdfd8f6b8352afeb9eb977f
+	source = opendisplay-sender-1.31.0.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/v1.31.0.tar.gz
+	sha256sums = d07ac82cd17bdb268b8beda22d3b635daf44dedb8dd9834d0f77ada06ef1463f
 	makedepends_x86_64 = nasm
 
 pkgname = opendisplay-sender
