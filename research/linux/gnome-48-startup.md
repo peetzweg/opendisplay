@@ -46,6 +46,8 @@ cannot distinguish failure to create from cleanup after creation.
 
 A concurrent hotplug can still make connector-difference attribution ambiguous.
 This patch does not claim to solve stream-to-connector attribution generally.
+(Superseded, see the follow-up below: the detector now compares the whole
+monitor id, connector, vendor, product and serial.)
 
 ## Change
 
@@ -108,9 +110,9 @@ Logs: `build/gnome-48-fix/build.log` and
 `build/gnome-48-fix/frame-retention-build.log` and
 `build/gnome-48-fix/frame-retention-test.log` for the frame-retention follow-up.
 
-`bash linux/testbench/gnome-api-tests.sh` also passed all 10 Mutter/layout unit
-tests, including two new monitor-readiness tests. This smaller harness does not
-exercise a live D-Bus service or PipeWire. Formatting and git diff checks passed.
+The Mutter/layout unit tests, including two new monitor-readiness tests, are
+part of `cargo test -p od-sender`; they do not exercise a live D-Bus service or
+PipeWire. Formatting and git diff checks passed.
 
 In the GNOME user's terminal, start monitoring **before** the sender:
 
@@ -165,3 +167,39 @@ unit-test coverage but has not yet been confirmed on the iPad.
 Separate results for scale 1 versus scale 2, pointer input, reconnection,
 reconfiguration, and monitor/layout cleanup have not been reported; the steps
 above remain the procedure for checking those cases.
+
+## Follow-up: exact size, refresh rate and recreated monitors
+
+The confirmed build above made a **1280x720** monitor whatever the receiver
+asked for. Mutter 48's virtual stream has no specs
+(`meta_screen_cast_virtual_stream_src_get_specs` returns false), so it offers
+`size` as a range with its `DEFAULT_SIZE` 1280x720 as the default, and
+`maxFramerate` as a range defaulting to 60. The consumer offered a size range
+too (the wanted size preferred), and PipeWire settled on Mutter's default.
+`create_virtual_monitor` then takes width, height **and refresh rate** from the
+negotiated format (`max_framerate`).
+
+So for GNOME the consumer now offers a fixed size and a fixed `maxFramerate`
+of the requested Hz (`PwSource.exact`). KDE keeps the ranges: KWin resamples to
+whatever is negotiated. Mutter 50+ sizes the monitor from `RecordVirtual`
+`modes` and offers that size, and a `maxFramerate` range up to the mode's
+rate, so the fixed values still intersect.
+
+Recreating the monitor (resize, rotation) stops the old session and creates a
+new one. Mutter gives the new monitor the same connector name (Meta-1) and
+applies a destroy through an idle reload, so the baseline can still list the
+old Meta-1. Monitors are now told apart by (connector, vendor, product,
+serial): the virtual serial comes from a static counter in
+`create_virtual_monitor` (`0x%.6x`, `++virtual_monitor_src_seq`) that does not
+repeat within a Mutter process. Among new monitors one of the requested size
+is preferred.
+
+When Mutter refuses a size it logs `Failed to create virtual monitor with
+size` and the stream does not fail, so the sender only times out; the timeout
+error names the size and points at `journalctl --user -b | grep -i 'virtual
+monitor'`.
+
+`linux/testbench/gnome-smoke.sh` covers this in CI on headless Mutter 48
+(Debian 13) and the current Mutter (Arch): exact sizes, 120 Hz and 30 Hz read
+back from `GetCurrentState`, and a rotation (`dev smoke --resize`) that
+recreates the monitor. Not yet confirmed on a real GNOME 48 desktop.

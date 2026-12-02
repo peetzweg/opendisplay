@@ -104,8 +104,10 @@ Untested. The root filesystem is read-only, so use the tarball's
 ## GNOME
 
 GNOME 48 or newer (Mutter 48), **experimental**: verified in CI on a headless
-Mutter 48 (Debian 13) and the current Mutter (Arch), and reported working on a
-Debian 13 desktop with GNOME 48, so please report whether it holds on yours.
+Mutter 48 (Debian 13) and the current Mutter (Arch). An earlier build was
+reported working on a Debian 13 desktop with GNOME 48, but sized the virtual
+display 1280x720 there; the fix for that is only verified headless so far, so
+please report whether it holds on yours.
 Older GNOME is untested.
 
 `od-sender` uses Mutter's own screen-cast and remote-desktop interfaces, so

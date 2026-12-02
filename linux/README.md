@@ -285,8 +285,10 @@ the tarball's `./install.sh` (into `~/.local/bin`), log out and in, and check
 ### GNOME
 
 GNOME 48 or newer (Mutter 48); verified in CI on a headless Mutter 48
-(Debian 13) and the current Mutter (Arch), and reported working on a Debian 13
-desktop with GNOME 48, so please report whether it holds on yours. `od-sender` uses Mutter's own
+(Debian 13) and the current Mutter (Arch). An earlier build was reported
+working on a Debian 13 desktop with GNOME 48, but sized the virtual display
+1280x720 there; the fix for that is only verified headless so far, so please
+report whether it holds on yours. `od-sender` uses Mutter's own
 screen-cast and remote-desktop interfaces, so there is no sharing dialog. To
 set the scale and position it applies a temporary display configuration that
 keeps all your other monitors exactly as they are, and GNOME restores your
