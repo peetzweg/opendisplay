@@ -799,16 +799,26 @@ pub async fn run(
             Ok((stream, peer, usb)) => {
                 last_failure = None;
                 if let (Endpoint::Usb(target), Some(dev)) = (&mut endpoint, usb) {
+                    let left = match &*target {
+                        crate::usbmux::Target::Pinned(u) => Some(u.clone()),
+                        _ => None,
+                    };
                     if target.pin(&dev) {
                         // Best effort and off the session's path: lockdownd
                         // answers on its own connection.
                         tokio::spawn(async move {
                             let name = crate::usbmux::device_name(&dev).await;
-                            info!(
-                                "using {} ({}) on the USB cable; redials stay with it",
-                                name.as_deref().unwrap_or("the device"),
-                                dev.udid
-                            );
+                            let name = name.as_deref().unwrap_or("the device");
+                            match left {
+                                Some(old) => info!(
+                                    "{old} left the USB cable; switched to {name} ({}); redials stay with it",
+                                    dev.udid
+                                ),
+                                None => info!(
+                                    "using {name} ({}) on the USB cable; redials stay with it while it is there",
+                                    dev.udid
+                                ),
+                            }
                         });
                     }
                 }
@@ -842,6 +852,7 @@ pub async fn run(
                         break;
                     }
                     Ok(SessionEnd::Ended) => info!("connection ended"),
+                    Err(e) if !opts.reconnect => return Err(e.context("session")),
                     Err(e) => warn!("session error: {e:#}"),
                 }
             }
@@ -851,7 +862,9 @@ pub async fn run(
                 if last_failure.as_ref() == Some(&msg) {
                     debug!("dial {endpoint}: {msg}");
                 } else {
-                    warn!("dial {endpoint}: {msg}");
+                    warn!(
+                        "dial {endpoint}: {msg}; retrying (every 10 s at most), repeats of this error at debug level"
+                    );
                 }
                 last_failure = Some(msg);
             }

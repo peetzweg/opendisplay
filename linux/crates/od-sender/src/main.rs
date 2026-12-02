@@ -141,6 +141,8 @@ enum Cmd {
         /// Leave the virtual display in place when the sender exits (development).
         #[arg(long)]
         keep_output: bool,
+        /// Stop when the connection ends instead of redialing. A failed dial
+        /// or a session error then exits 1 (3: no device on the USB cable).
         #[arg(long)]
         no_reconnect: bool,
         /// Stop after this many seconds.
@@ -227,7 +229,7 @@ async fn resolve_receiver(
                 usbmux::Target::Any => {
                     info!("waiting for an iPhone or iPad on a USB cable (Ctrl+C to stop)")
                 }
-                usbmux::Target::Udid(u) => {
+                usbmux::Target::Udid(u) | usbmux::Target::Pinned(u) => {
                     info!("waiting for device {u} on a USB cable (Ctrl+C to stop)")
                 }
             }
@@ -289,10 +291,7 @@ struct ListEntry<'a> {
     udid: Option<&'a str>,
 }
 
-fn list_json<'a>(
-    found: &'a [discover::Found],
-    usb: &'a [(usbmux::UsbDevice, Option<String>)],
-) -> Vec<ListEntry<'a>> {
+fn list_json<'a>(found: &'a [discover::Found], usb: &'a [usbmux::Named]) -> Vec<ListEntry<'a>> {
     let net = found.iter().map(|f| ListEntry {
         name: &f.instance,
         addr: f.addr.to_string(),
@@ -334,20 +333,25 @@ fn main() {
         Ok(code) => code,
         Err(e) => {
             error!("{e:#}");
-            if e.downcast_ref::<detect::Unsupported>().is_some() {
-                detect::EXIT_UNSUPPORTED
-            } else if e.downcast_ref::<discover::NoReceiver>().is_some()
-                || e.downcast_ref::<usbmux::NoDevice>().is_some()
-            {
-                EXIT_NO_RECEIVER
-            } else if e.downcast_ref::<discover::SeveralReceivers>().is_some() {
-                EXIT_SEVERAL_RECEIVERS
-            } else {
-                1
-            }
+            exit_code(&e)
         }
     };
     std::process::exit(code);
+}
+
+/// The exit code for an error `run` (or another command) returned.
+fn exit_code(e: &anyhow::Error) -> i32 {
+    if e.downcast_ref::<detect::Unsupported>().is_some() {
+        detect::EXIT_UNSUPPORTED
+    } else if e.downcast_ref::<discover::NoReceiver>().is_some()
+        || e.downcast_ref::<usbmux::NoDevice>().is_some()
+    {
+        EXIT_NO_RECEIVER
+    } else if e.downcast_ref::<discover::SeveralReceivers>().is_some() {
+        EXIT_SEVERAL_RECEIVERS
+    } else {
+        1
+    }
 }
 
 fn real_main() -> Result<i32> {
@@ -452,7 +456,10 @@ fn real_main() -> Result<i32> {
             let found = discover::list(Duration::from_secs_f64(timeout), tailscale)?;
             // iPhones and iPads on a cable, listed whether or not their app
             // is open (usbmuxd cannot tell); errors only mean "none".
-            let usb = usbmux::attached_blocking().unwrap_or_default();
+            let usb = usbmux::attached_blocking()
+                .ok()
+                .flatten()
+                .unwrap_or_default();
             if json {
                 println!(
                     "{}",
@@ -524,6 +531,29 @@ fn real_main() -> Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn no_device_on_the_cable_exits_like_no_receiver() {
+        // What `run --usb` without --wait gets after its timeout, and with
+        // --no-reconnect after a failed dial (wrapped in context).
+        let missing = std::path::Path::new("/nonexistent/usbmuxd");
+        let started = std::time::Instant::now();
+        let e = usbmux::wait_for_at(
+            missing,
+            &usbmux::Target::Any,
+            Some(Duration::from_millis(300)),
+        )
+        .await
+        .unwrap_err();
+        assert!(started.elapsed() >= Duration::from_millis(300));
+        assert_eq!(exit_code(&e), EXIT_NO_RECEIVER);
+        let dial = usbmux::connect_at(missing, &usbmux::Target::Any)
+            .await
+            .unwrap_err()
+            .context("dial usb");
+        assert_eq!(exit_code(&dial), EXIT_NO_RECEIVER);
+        assert_eq!(exit_code(&anyhow::anyhow!("other")), 1);
+    }
 
     #[test]
     fn list_json_keeps_the_receiver_fields_and_adds_usb_devices() {

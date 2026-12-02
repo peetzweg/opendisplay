@@ -13,7 +13,7 @@ Wi-Fi** as your computer. Then:
 
 ```sh
 od-sender doctor              # what od-sender will use on this desktop
-od-sender list                # receivers on the network: name, address, protocol version, id
+od-sender list                # receivers on the network (name, address, protocol version, id) and devices on a USB cable
 od-sender connect iMac        # connect to a receiver by name (case doesn't matter)
 od-sender connect             # no name: the only receiver, or pick from a list
 od-sender disconnect iMac     # from any terminal; no name disconnects all
@@ -30,7 +30,10 @@ answer. Scripts and agents get no prompt: `connect` then exits with code 4
 (several receivers) or 3 (none matching) and prints the list, and
 `od-sender list --json` returns the receivers as JSON (`name`, `addr`, `id`,
 `pv`, and `transport`: `network`, or `usb` for a device on a USB cable, whose
-`addr` is what `--to` takes and whose `pv` is `null`).
+`addr` is what `--to` takes and whose `pv` is `null`). `list --json` exits 0
+when it found anything, which can be only an iPhone or iPad on a cable:
+usbmuxd lists any Apple device on a cable, whether OpenDisplay is open on it
+or not.
 
 `od-sender` detects your desktop (Hyprland, Sway, KDE Plasma or GNOME) and
 creates the virtual display there, by default to the right of your current
@@ -79,7 +82,8 @@ hitches.
 Like discovery, `run` waits up to 10 seconds for a device on the cable and
 exits with code 3 if none appears; `--wait` waits as long as it takes. With
 several devices on cables it uses the first whose OpenDisplay app accepts,
-says which, and stays with that one for the rest of the run.
+says which, and stays with that one while it is on the cable; once it is
+unplugged, the next device that connects takes over.
 
 `od-sender list` shows the devices on a cable with their UDID;
 `--to usb:<UDID>` picks one of several. To start on login:

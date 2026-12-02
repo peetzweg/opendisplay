@@ -28,8 +28,12 @@ your config file. It changes nothing.
 | 0 | Done |
 | 1 | Error |
 | 2 | Unsupported desktop, or a config file that does not parse |
-| 3 | No receiver found (or, with `--usb`, no device on a USB cable) |
+| 3 | No receiver found (or, for a USB target, no device on a USB cable) |
 | 4 | Several receivers found and no `--to` |
+
+With `--no-reconnect`, `run` stops when the connection ends; a failed dial or
+a session error then exits 1 (3 when a USB target has no device on the
+cable).
 
 ## "no receiver found" (exit 3)
 
@@ -45,6 +49,15 @@ straight to the device's address:
 ```sh
 od-sender run --to <device-ip>:9000
 ```
+
+## "no iPhone or iPad on a USB cable" (exit 3)
+
+With `--usb` or `--to usb[:<UDID>]`:
+
+- Use a data cable; some cables only charge.
+- Unlock the device and tap **Trust** the first time.
+- usbmuxd starts when an Apple device is plugged in. `od-sender doctor` says
+  whether it is installed and lists the devices it sees.
 
 ## "several receivers found" (exit 4)
 

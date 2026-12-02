@@ -164,27 +164,25 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
     println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
     // udev starts usbmuxd when a device is plugged in and it exits after the
     // last one leaves: not running is normal with nothing on a cable.
-    if !crate::usbmux::running() {
-        if crate::usbmux::usbmuxd_installed() {
-            println!("  no device on a cable (usbmuxd starts when one is plugged in)");
-        } else {
-            println!("  usbmuxd not found: install usbmuxd (libimobiledevice) to use a cable");
+    match crate::usbmux::attached_blocking() {
+        Ok(None) if crate::usbmux::usbmuxd_installed() => {
+            println!("  no device on a cable (usbmuxd starts when one is plugged in)")
         }
-    } else {
-        match crate::usbmux::attached_blocking() {
-            Ok(d) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
-            Ok(d) => {
-                for (dev, name) in d {
-                    println!(
-                        "  {} {} (--to usb:{})",
-                        name.as_deref().unwrap_or("device"),
-                        dev.udid,
-                        dev.udid
-                    );
-                }
+        Ok(None) => {
+            println!("  usbmuxd not found: install usbmuxd (libimobiledevice) to use a cable")
+        }
+        Ok(Some(d)) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
+        Ok(Some(d)) => {
+            for (dev, name) in d {
+                println!(
+                    "  {} {} (--to usb:{})",
+                    name.as_deref().unwrap_or("device"),
+                    dev.udid,
+                    dev.udid
+                );
             }
-            Err(e) => println!("  usbmuxd at {}: {e:#}", crate::usbmux::SOCKET),
         }
+        Err(e) => println!("  {e:#}"),
     }
 
     let dir: PathBuf = lock::dir();
