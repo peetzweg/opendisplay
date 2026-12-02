@@ -1,7 +1,7 @@
 //! Frames from a PipeWire video node as CPU buffers: KWin's virtual outputs
-//! (zkde_screencast) today, Mutter / portal ScreenCast streams next. No
-//! modifiers are offered, so the producer falls back to memfd/shm buffers;
-//! the dmabuf path comes with hardware encode.
+//! (zkde_screencast) and Mutter's virtual monitors (ScreenCast
+//! `RecordVirtual`). No modifiers are offered, so the producer falls back to
+//! memfd/shm buffers; the dmabuf path comes with hardware encode.
 
 // Built for a backend; with the feature alone nothing calls it yet.
 #![cfg_attr(not(any(feature = "kde", feature = "gnome")), allow(dead_code))]
@@ -29,11 +29,13 @@ pub struct PwSource {
     /// A PipeWire remote handed out by a portal (`OpenPipeWireRemote`);
     /// `None` connects to the session's daemon.
     pub remote_fd: Option<OwnedFd>,
-    /// Offer only the wanted size instead of a range around it. Mutter's
-    /// virtual monitor takes its size from the negotiated format, and with
-    /// a range Mutter 48 picks its own 1280x720 default (#471). KWin
-    /// resamples to whatever is negotiated, so it keeps the range.
-    pub exact_size: bool,
+    /// `Some(hz)`: offer only the wanted size, and `hz` as the maximum frame
+    /// rate, instead of ranges. Mutter 48 sizes its virtual monitor from the
+    /// negotiated format: from a size range it picks its own 1280x720
+    /// default (#471), and the refresh rate is the negotiated maximum frame
+    /// rate, 60 unless asked. KWin resamples to whatever is negotiated, so
+    /// it keeps the ranges (`None`).
+    pub exact: Option<u32>,
 }
 
 pub struct PwCapture {
@@ -49,7 +51,7 @@ impl PwCapture {
         let (quit_tx, quit_rx) = pw::channel::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let thread = std::thread::Builder::new()
-            .name("kde-pipewire".into())
+            .name("pipewire".into())
             .spawn(move || {
                 if let Err(e) = run(src, size, sink, quit_rx, &ready_tx) {
                     let _ = ready_tx.send(Err(e));
@@ -107,9 +109,9 @@ fn pixel_format(f: VideoFormat) -> Option<PixelFormat> {
     }
 }
 
-fn format_param((width, height): (u32, u32), exact_size: bool) -> Result<Vec<u8>> {
+fn format_param((width, height): (u32, u32), exact: Option<u32>) -> Result<Vec<u8>> {
     use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
-    let size = if exact_size {
+    let size = if exact.is_some() {
         spa::pod::property!(
             FormatProperties::VideoSize,
             Rectangle,
@@ -134,7 +136,7 @@ fn format_param((width, height): (u32, u32), exact_size: bool) -> Result<Vec<u8>
             }
         )
     };
-    let obj = spa::pod::object!(
+    let mut obj = spa::pod::object!(
         spa::utils::SpaTypes::ObjectParamFormat,
         spa::param::ParamType::EnumFormat,
         spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
@@ -164,6 +166,14 @@ fn format_param((width, height): (u32, u32), exact_size: bool) -> Result<Vec<u8>
             }
         ),
     );
+    if let Some(hz) = exact {
+        // Mutter offers a range: up to the mode's rate (50+) or to 1000 (48).
+        obj.properties.push(spa::pod::property!(
+            FormatProperties::VideoMaxFramerate,
+            Fraction,
+            spa::utils::Fraction { num: hz, denom: 1 }
+        ));
+    }
     Ok(spa::pod::serialize::PodSerializer::serialize(
         std::io::Cursor::new(Vec::new()),
         &spa::pod::Value::Object(obj),
@@ -238,13 +248,16 @@ fn run(
             }
             d.pixel = pixel_format(d.format.format());
             let size = d.format.size();
+            let (rate, max) = (d.format.framerate(), d.format.max_framerate());
             info!(
-                "pipewire format {:?} {}x{} @{}/{}",
+                "pipewire format {:?} {}x{} @{}/{} max {}/{}",
                 d.format.format(),
                 size.width,
                 size.height,
-                d.format.framerate().num,
-                d.format.framerate().denom
+                rate.num,
+                rate.denom,
+                max.num,
+                max.denom
             );
             if d.pixel.is_none() {
                 d.end(format!(
@@ -300,7 +313,7 @@ fn run(
         })
         .register()?;
 
-    let values = format_param(size, src.exact_size)?;
+    let values = format_param(size, src.exact)?;
     let mut params = [Pod::from_bytes(&values).context("format pod")?];
     stream.connect(
         spa::utils::Direction::Input,

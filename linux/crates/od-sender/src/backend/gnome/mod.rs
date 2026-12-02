@@ -107,7 +107,7 @@ fn create(spec: &DisplaySpec, cursor: CursorMode) -> Result<(VirtualMonitor, Cap
             hz: spec.hz,
             cursor,
         },
-        |node| Capture::connect(node, (spec.width, spec.height)),
+        |node| Capture::connect(node, (spec.width, spec.height), spec.hz),
         |capture| lock(&capture.delivery).ended.clone(),
     )?;
     match vm.arrange(spec.scale, spec.position) {
@@ -142,8 +142,11 @@ struct Capture {
     delivery: Arc<Mutex<Delivery>>,
 }
 
-/// The delivery state survives a panicking sink: the PipeWire thread that
-/// ran it dies, but stopping the capture must not panic the session too.
+/// The delivery state survives a panicking sink. A panic in the PipeWire
+/// callback aborts the process (it would unwind out of an `extern "C"` fn),
+/// so the lock is only poisoned by one on the session thread: the sink
+/// `Delivery::start` hands the pending frame to. Stopping the capture must
+/// not panic again.
 fn lock(d: &Mutex<Delivery>) -> std::sync::MutexGuard<'_, Delivery> {
     d.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -186,7 +189,7 @@ impl Delivery {
 }
 
 impl Capture {
-    fn connect(node: u32, size: (u32, u32)) -> Result<Self> {
+    fn connect(node: u32, size: (u32, u32), hz: u32) -> Result<Self> {
         let delivery = Arc::new(Mutex::new(Delivery::default()));
         let target = delivery.clone();
         let stream = PwCapture::spawn(
@@ -194,7 +197,7 @@ impl Capture {
                 node,
                 serial: None,
                 remote_fd: None,
-                exact_size: true,
+                exact: Some(hz),
             },
             size,
             Box::new(move |event| {
