@@ -1,7 +1,10 @@
 # Extends the graphical session onto one receiver, chosen by name, id or
 # address (the instance name), and keeps it there across reconnects:
 #   systemctl --user enable --now 'od-sender@iPhone.service'
-# Names with spaces or slashes need escaping: `systemd-escape 'Pixel 8'`.
+#   systemctl --user enable --now 'od-sender@usb.service'   (USB cable)
+# Names with spaces, dashes or slashes need escaping, a UDID too:
+#   systemctl --user enable --now "od-sender@$(systemd-escape 'Pixel 8').service"
+#   systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"
 # Override arguments with `systemctl --user edit od-sender@.service`.
 [Unit]
 Description=OpenDisplay Linux sender to %I
@@ -9,8 +12,9 @@ PartOf=graphical-session.target
 After=graphical-session.target
 
 [Service]
-# --wait: keep looking until the receiver is on the network (phone asleep,
-# app closed) instead of failing every 10 s and filling the journal.
+# --wait: keep looking until the receiver is on the network, or the device on
+# the cable (phone asleep, app closed), instead of failing every 10 s and
+# filling the journal.
 ExecStart=/usr/bin/od-sender run --to %I --wait
 Restart=on-failure
 RestartSec=15

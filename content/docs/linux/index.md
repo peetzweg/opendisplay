@@ -3,7 +3,7 @@ title: OpenDisplay on Linux
 nav: Linux
 description: The OpenDisplay Linux sender (beta) extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver (beta) makes a Linux machine the display.
 order: 10
-updated: 2026-10-22
+updated: 2026-12-01
 ---
 
 ## What the Linux sender does
@@ -45,7 +45,7 @@ too. Reports are very welcome in
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](/docs/linux/desktops/#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
 | **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](/docs/linux/desktops/#x11) |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
-| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable transport, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
+| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
 Prebuilt tarballs exist for **x86_64** and **aarch64**. On an unsupported
 desktop `od-sender` exits with a message that names what is missing.

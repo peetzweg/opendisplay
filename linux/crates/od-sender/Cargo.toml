@@ -42,6 +42,7 @@ ffmpeg-next = { workspace = true }
 mdns-sd = { workspace = true }
 x11rb = { workspace = true }
 libc = { workspace = true }
+plist = { workspace = true }
 uuid = { workspace = true }
 zbus = { workspace = true, optional = true }
 # Already in the tree through zbus; bound the wait for a D-Bus signal.

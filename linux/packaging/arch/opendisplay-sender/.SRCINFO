@@ -13,6 +13,7 @@ pkgbase = opendisplay-sender
 	depends = libpipewire
 	depends = gcc-libs
 	depends = glibc
+	optdepends = usbmuxd: iPhone/iPad over a USB cable
 	options = !lto
 	source = opendisplay-sender-1.30.3.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/v1.30.3.tar.gz
 	sha256sums = ba824da2f534315b3ab2ca6ec936a231a020573e6cdfd8f6b8352afeb9eb977f

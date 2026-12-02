@@ -168,6 +168,30 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
     }
     println!("  (x264 and OpenH264 encode on the CPU; VA-API is not supported yet)");
 
+    println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
+    // udev starts usbmuxd when a device is plugged in and it exits after the
+    // last one leaves: not running is normal with nothing on a cable.
+    match crate::usbmux::attached_blocking() {
+        Ok(None) if crate::usbmux::usbmuxd_installed() => {
+            println!("  no device on a cable (usbmuxd starts when one is plugged in)")
+        }
+        Ok(None) => {
+            println!("  usbmuxd not found: install usbmuxd (libimobiledevice) to use a cable")
+        }
+        Ok(Some(d)) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
+        Ok(Some(d)) => {
+            for (dev, name) in d {
+                println!(
+                    "  {} {} (--to usb:{})",
+                    name.as_deref().unwrap_or("device"),
+                    dev.udid,
+                    dev.udid
+                );
+            }
+        }
+        Err(e) => println!("  {e:#}"),
+    }
+
     let dir: PathBuf = lock::dir();
     println!("\nlocks: {}", dir.display());
     if let Ok(entries) = std::fs::read_dir(&dir) {

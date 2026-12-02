@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use opendisplay_proto::control::{CursorImg, Hello, StreamConfig};
 use opendisplay_session::Now;
 use opendisplay_session::sender::{SenderAction, SenderConfig, SenderEvent, SenderSession};
@@ -687,7 +687,79 @@ fn conflict_or(e: anyhow::Error, receiver: String) -> Result<SessionEnd> {
     Err(e)
 }
 
-pub async fn run(addr: SocketAddr, backend: &mut dyn Backend, opts: RunOptions) -> Result<()> {
+/// What a session dials: an address, or an iPhone/iPad on a USB cable
+/// through usbmuxd (§2.2).
+#[derive(Debug, Clone)]
+pub enum Endpoint {
+    Network(SocketAddr),
+    Usb(crate::usbmux::Target),
+}
+
+impl std::fmt::Display for Endpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Endpoint::Network(addr) => write!(f, "{addr}"),
+            Endpoint::Usb(t) => write!(f, "{t}"),
+        }
+    }
+}
+
+pub enum Stream {
+    Tcp(TcpStream),
+    Unix(tokio::net::UnixStream),
+}
+
+impl AsyncRead for Stream {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Stream::Tcp(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+            Stream::Unix(s) => std::pin::Pin::new(s).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for Stream {
+    fn poll_write(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        match self.get_mut() {
+            Stream::Tcp(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+            Stream::Unix(s) => std::pin::Pin::new(s).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Stream::Tcp(s) => std::pin::Pin::new(s).poll_flush(cx),
+            Stream::Unix(s) => std::pin::Pin::new(s).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        match self.get_mut() {
+            Stream::Tcp(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+            Stream::Unix(s) => std::pin::Pin::new(s).poll_shutdown(cx),
+        }
+    }
+}
+
+pub async fn run(
+    mut endpoint: Endpoint,
+    backend: &mut dyn Backend,
+    opts: RunOptions,
+) -> Result<()> {
     let start = Instant::now();
     info!(
         "backend {}: {} ({})",
@@ -704,19 +776,59 @@ pub async fn run(addr: SocketAddr, backend: &mut dyn Backend, opts: RunOptions) 
             anyhow::bail!("{held} for {}; stop it first", opts.receiver_name);
         }
     }
+    // The last failed dial's message: the same failure again (no device on
+    // the cable, app closed) is logged at debug level, not every few seconds.
+    let mut last_failure: Option<String> = None;
     loop {
         let mut lasted = None;
         if *shutdown.borrow() || opts.duration.is_some_and(|d| start.elapsed() >= d) {
             break;
         }
+        let dial = async {
+            match &mut endpoint {
+                Endpoint::Network(addr) => {
+                    let s = TcpStream::connect(*addr).await?;
+                    let _ = s.set_nodelay(true);
+                    Ok::<_, anyhow::Error>((Stream::Tcp(s), Some(*addr), None))
+                }
+                Endpoint::Usb(target) => {
+                    let (s, dev) = crate::usbmux::connect(target).await?;
+                    Ok((Stream::Unix(s), None, Some(dev)))
+                }
+            }
+        };
         let dialed = tokio::select! {
-            r = TcpStream::connect(addr) => r,
+            r = dial => r,
             _ = shutdown.changed() => break,
         };
         match dialed {
-            Ok(stream) => {
-                let _ = stream.set_nodelay(true);
-                info!("connected to receiver {addr}");
+            Ok((stream, peer, usb)) => {
+                last_failure = None;
+                if let (Endpoint::Usb(target), Some(dev)) = (&mut endpoint, usb) {
+                    let left = match &*target {
+                        crate::usbmux::Target::Pinned(u, _) => Some(u.clone()),
+                        _ => None,
+                    };
+                    if target.pin(&dev) {
+                        // Best effort and off the session's path: lockdownd
+                        // answers on its own connection.
+                        tokio::spawn(async move {
+                            let name = crate::usbmux::device_name(&dev).await;
+                            let name = name.as_deref().unwrap_or("the device");
+                            match left {
+                                Some(old) => info!(
+                                    "{old} left the USB cable; switched to {name} ({}); redials stay with it",
+                                    dev.udid
+                                ),
+                                None => info!(
+                                    "using {name} ({}) on the USB cable; redials stay with it while it is there",
+                                    dev.udid
+                                ),
+                            }
+                        });
+                    }
+                }
+                info!("connected to receiver {endpoint}");
                 let began = Instant::now();
                 let end = session(
                     stream,
@@ -725,7 +837,7 @@ pub async fn run(addr: SocketAddr, backend: &mut dyn Backend, opts: RunOptions) 
                     start,
                     shutdown.clone(),
                     &mut losses,
-                    Some(addr),
+                    peer,
                 )
                 .await;
                 lasted = Some(began.elapsed());
@@ -748,10 +860,22 @@ pub async fn run(addr: SocketAddr, backend: &mut dyn Backend, opts: RunOptions) 
                         break;
                     }
                     Ok(SessionEnd::Ended) => info!("connection ended"),
+                    Err(e) if !opts.reconnect => return Err(e.context("session")),
                     Err(e) => warn!("session error: {e:#}"),
                 }
             }
-            Err(e) => warn!("dial {addr}: {e}"),
+            Err(e) if !opts.reconnect => return Err(e.context(format!("dial {endpoint}"))),
+            Err(e) => {
+                let msg = format!("{e:#}");
+                if last_failure.as_ref() == Some(&msg) {
+                    debug!("dial {endpoint}: {msg}");
+                } else {
+                    warn!(
+                        "dial {endpoint}: {msg}; retrying (every 10 s at most), repeats of this error at debug level"
+                    );
+                }
+                last_failure = Some(msg);
+            }
         }
         if !opts.reconnect || *shutdown.borrow() {
             break;
@@ -795,7 +919,10 @@ async fn send_stream_config<S: AsyncWrite + Unpin>(
         frames_per_second: plan.fps,
     });
     if let SenderAction::Send(b) = cfg {
-        stream.write_all(&b).await.context("write")?;
+        stream
+            .write_all(&b)
+            .await
+            .map_err(|e| stream_err(e, "write"))?;
     }
     Ok(())
 }
@@ -899,7 +1026,13 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     losses: &mut LossBudget,
     peer: Option<SocketAddr>,
 ) -> Result<SessionEnd> {
-    let mut sess = SenderSession::new(SenderConfig::default());
+    let mut config = SenderConfig::default();
+    if peer.is_none() {
+        // No peer address: the USB binding, which cannot carry UDP (§6.3).
+        // The side channel would have nowhere to send anyway.
+        config.use_cursor_udp = false;
+    }
+    let mut sess = SenderSession::new(config);
     // Cursor events from the display's cursor thread, and the UDP socket for
     // the side channel (bound on the first datagram).
     let (cursor_tx, mut cursor_rx) = mpsc::unbounded_channel::<CursorEvent>();
@@ -934,7 +1067,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             let actions: Vec<SenderAction> = tokio::select! {
                 _ = shutdown.changed() => return Ok(SessionEnd::Ended),
                 r = stream.read(&mut buf) => {
-                    let n = r.context("read")?;
+                    let n = r.map_err(|e| stream_err(e, "read"))?;
                     if n == 0 { return Ok(SessionEnd::Ended); }
                     sess.handle(now(start), SenderEvent::Bytes(&buf[..n]))
                 }
@@ -1081,7 +1214,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             let mut apply_now: Option<(Target, String)> = None;
             for a in actions {
                 match a {
-                    SenderAction::Send(bytes) => stream.write_all(&bytes).await.context("write")?,
+                    SenderAction::Send(bytes) => stream.write_all(&bytes).await.map_err(|e| stream_err(e, "write"))?,
                     SenderAction::SendCursorDatagram(d) => {
                         if let (Some(peer), Some(port)) = (peer, sess.cursor_udp_port()) {
                             if udp.is_none() {
@@ -1177,7 +1310,41 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     if let Some(a) = active.take() {
         a.close(opts.keep_output);
     }
-    result
+    peer_gone_is_ended(result)
+}
+
+/// The receiver hung up mid-session (reset, broken pipe, cut off): the same
+/// end as a clean EOF, not a failure of this sender.
+#[derive(Debug)]
+struct PeerGone(std::io::Error);
+
+impl std::fmt::Display for PeerGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the receiver hung up ({})", self.0)
+    }
+}
+
+impl std::error::Error for PeerGone {}
+
+/// An error reading or writing the receiver's stream.
+fn stream_err(e: std::io::Error, what: &'static str) -> anyhow::Error {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        ConnectionReset | BrokenPipe | ConnectionAborted | UnexpectedEof => PeerGone(e).into(),
+        _ => anyhow::Error::new(e).context(what),
+    }
+}
+
+/// A session the receiver hung up on ended like one it closed cleanly
+/// (`--no-reconnect` exits 0 for both).
+fn peer_gone_is_ended(r: Result<SessionEnd>) -> Result<SessionEnd> {
+    match r {
+        Err(e) if e.downcast_ref::<PeerGone>().is_some() => {
+            debug!("{e}");
+            Ok(SessionEnd::Ended)
+        }
+        r => r,
+    }
 }
 
 #[cfg(test)]
@@ -2233,6 +2400,32 @@ mod tests {
         assert!(
             extending_line("Pixel", &frac, Position::At(10, 20))
                 .contains("909x405 logical at 2.67x (od-1f046d, at 10,20)")
+        );
+    }
+
+    #[test]
+    fn a_receiver_hanging_up_ends_the_session_like_eof() {
+        use std::io::{Error, ErrorKind};
+        for kind in [
+            ErrorKind::ConnectionReset,
+            ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::UnexpectedEof,
+        ] {
+            let e = stream_err(Error::from(kind), "write");
+            assert_eq!(
+                peer_gone_is_ended(Err(e)).unwrap(),
+                SessionEnd::Ended,
+                "{kind:?}"
+            );
+        }
+        // A real failure stays one (--no-reconnect exits 1).
+        let e = stream_err(Error::from(ErrorKind::OutOfMemory), "write");
+        assert!(peer_gone_is_ended(Err(e)).is_err());
+        assert!(peer_gone_is_ended(Err(anyhow::anyhow!("encoder"))).is_err());
+        assert_eq!(
+            peer_gone_is_ended(Ok(SessionEnd::DisplayLost)).unwrap(),
+            SessionEnd::DisplayLost
         );
     }
 
