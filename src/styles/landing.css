@@ -528,6 +528,8 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+  /* A tap opens it at once: no double-tap-zoom wait. */
+  touch-action: manipulation;
 }
 
 .kofi-pill-text {
@@ -683,6 +685,8 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 
 /* The toast is the pill itself: its padding is the pill's, even at both ends. */
 .support-toast .kofi-pill {
+  /* The drag owns the toast, link included; still no double-tap wait. */
+  touch-action: none;
   border-radius: 999px;
   transition: background-color 140ms ease;
 }

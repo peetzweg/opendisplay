@@ -41,7 +41,15 @@ const ORDER = ["hero", "how", "download", "support", "features", "wall-of-love",
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes to #support", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge comes right after the hero and goes straight to Ko-fi", /<\/section><a class="kofi-pill support-nudge" href="https:\/\/ko-fi\.com\/peetzweg"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+{
+  // One Ko-fi URL everywhere (src/lib/links.ts): the nudge, the Support
+  // button and the footer; the toast (client only) is the same KofiPill.
+  const kofiLinks = [...index.matchAll(/href="(https?:\/\/(?:www\.)?ko-fi\.com[^"]*)"/g)].map((m) => m[1])
+  check("every Ko-fi link is the one URL: nudge, Support button, footer", kofiLinks.length === 3 && kofiLinks.every((u) => u === "https://ko-fi.com/peetzweg") && !/kofi-pill[^>]*href="#support"/.test(index), kofiLinks.join(", "))
+  const pillSrc = read("../src/components/KofiPill.tsx")
+  check("the pill (nudge and toast) links to KOFI_URL, in the same tab", /href=\{KOFI_URL\}/.test(pillSrc) && !/target=/.test(pillSrc))
+}
 check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><img src="kofi-mark\.webp"[^>]*\/><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
 check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
@@ -458,9 +466,26 @@ if (process.argv.includes("--no-browser")) {
   for (const width of [390, 1440]) {
     const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 })
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    // Ko-fi answers with a stub page (the later route wins), so a tap that
+    // follows the pill shows up here, with when it left.
+    const kofi = []
+    await ctx.route(/^https:\/\/ko-fi\.com\//, (route) => {
+      kofi.push({ url: route.request().url(), at: Date.now() })
+      route.fulfill({ contentType: "text/html", body: "<!doctype html><title>Ko-fi</title>" })
+    })
     const page = await ctx.newPage()
     await page.goto(url, { waitUntil: "load" })
     await page.waitForTimeout(500)
+    // A plain tap (touch at 390, a click at 1440) on the pill: Ko-fi, at once.
+    const press = async (sel) => {
+      kofi.length = 0
+      const t0 = Date.now()
+      if (width < 600) await page.tap(sel)
+      else await page.click(sel)
+      await page.waitForURL(/ko-fi\.com/, { timeout: 3000 }).catch(() => {})
+      const r = { went: page.url() === "https://ko-fi.com/peetzweg", ms: kofi.length ? kofi[0].at - t0 : null, requests: kofi.length }
+      return r
+    }
     const at = async (where) => {
       await page.evaluate((where) => {
         const y = (sel, off = 0) => document.querySelector(sel).getBoundingClientRect().top + scrollY + off
@@ -513,10 +538,11 @@ if (process.argv.includes("--no-browser")) {
     await drag(90)
     const swiped = await page.evaluate(() => document.querySelector(".support-toast").hasAttribute("data-visible"))
     const afterSwipe = await page.evaluate(() => ({ y: scrollY, hash: location.hash }))
+    const dragRequests = kofi.length
     const stillAway = await at("past")
     check(`Ko-fi toast ${width}px: a short drag springs back`, springs.shown && springs.rest)
     check(`Ko-fi toast ${width}px: a drag down past the threshold swipes it away, for the rest of the page view`, !swiped && !stillAway.shown)
-    check(`Ko-fi toast ${width}px: a drag doesn't follow the link`, afterShort.hash === before.hash && afterSwipe.hash === before.hash && Math.abs(afterShort.y - before.y) < 2 && Math.abs(afterSwipe.y - before.y) < 2)
+    check(`Ko-fi toast ${width}px: a drag doesn't follow the link (stays on the page, nothing sent to Ko-fi)`, dragRequests === 0 && page.url().startsWith(url) && afterShort.hash === before.hash && afterSwipe.hash === before.hash && Math.abs(afterShort.y - before.y) < 2 && Math.abs(afterSwipe.y - before.y) < 2, `${dragRequests} request(s)`)
     // A reload brings it back; a tap follows the link; Esc dismisses it.
     await page.reload({ waitUntil: "load" })
     await page.waitForTimeout(500)
@@ -528,15 +554,21 @@ if (process.argv.includes("--no-browser")) {
     await page.reload({ waitUntil: "load" })
     await page.waitForTimeout(500)
     await at("download")
-    await page.click(".support-toast .toast-link")
-    await page.waitForTimeout(900)
-    const tapped = await page.evaluate(() => {
-      const s = document.querySelector("#support").getBoundingClientRect()
-      return s.top < innerHeight && s.bottom > 0
-    })
     const stored = await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)].filter((k) => /toast|support|kofi|nudge/i.test(k)))
-    check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it; a tap follows the link`, reloaded.shown && !escaped && tapped)
     check(`Ko-fi toast ${width}px: nothing stored for it (sessionStorage, localStorage)`, stored.length === 0, stored.join(", "))
+    // The pill's click is never held back: a tap navigates (so nothing
+    // prevented the default), straight away, from the toast and the nudge.
+    // No double-tap-zoom wait on the toast: touch-action none (the drag's)
+    // or manipulation, on the toast and its link.
+    const touch = await page.evaluate(() => [".support-toast", ".support-toast .toast-link", ".support-nudge"].map((sel) => getComputedStyle(document.querySelector(sel)).touchAction))
+    check(`Ko-fi pill ${width}px: no tap delay (touch-action ${touch.join(", ")})`, touch.join() === "none,none,manipulation")
+    const tapped = await press(".support-toast .toast-link")
+    check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped)
+    check(`Ko-fi toast ${width}px: a ${width < 600 ? "tap" : "click"} opens Ko-fi at once (${tapped.ms}ms)`, tapped.went && tapped.requests === 1 && tapped.ms !== null && tapped.ms < 400, JSON.stringify(tapped))
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(500)
+    const nudged = await press(".support-nudge")
+    check(`Ko-fi nudge ${width}px: a ${width < 600 ? "tap" : "click"} opens Ko-fi at once (${nudged.ms}ms)`, nudged.went && nudged.requests === 1 && nudged.ms !== null && nudged.ms < 400, JSON.stringify(nudged))
     await ctx.close()
   }
 

@@ -10,6 +10,7 @@ import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 import { wordsFor, type Platform } from "./lib/heroWords"
+import { KOFI_URL } from "./lib/links"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 // The released Android receiver is on Google Play; beta enrollment stays optional.
@@ -430,7 +431,7 @@ export default function App() {
             </div>
             {/* "Support on" and Ko-fi's own wordmark (cup and name) as one label:
                 its accessible name reads "Support on Ko-fi". */}
-            <a className="button big support-button" href="https://ko-fi.com/peetzweg">
+            <a className="button big support-button" href={KOFI_URL}>
               <span>Support on</span>
               <img className="support-wordmark" src="kofi-logo.png" alt="Ko-fi" width="80" height="22" />
             </a>

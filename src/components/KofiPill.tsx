@@ -1,14 +1,18 @@
 import { useRef, type PointerEvent } from "react"
+import { KOFI_URL } from "../lib/links"
 
 // The Ko-fi link, one component for both places it appears: the inline nudge
 // after the hero and the toast from the bottom (SupportToast), so they always
-// match. "Free, and built by one person." then "Buy Me a Coffee" then Ko-fi's
+// match. It goes straight to Ko-fi (not down to #support, which made a tap
+// from deep in the page glide through every section first), on the normal
+// click: a tap opens it on release, with nothing held back. "Free, and built by one person." then "Buy Me a Coffee" then Ko-fi's
 // cup. Narrower screens get a shorter sentence rather than a wrap: the full
 // one from 420px, "Built by one person." from 360px, none below that.
 //
 // Hovering it (a mouse) makes the cup tingle, like a cup being clinked; a
 // touch gets one tingle on press; reduced motion gets none. The tingle starts
-// from wherever the cup is, so a re-hover mid-way never jumps.
+// from wherever the cup is, so a re-hover mid-way never jumps. It's only
+// decoration: it never waits on anything or holds the link back.
 
 // Each swing eases in and out on its own; the timeline itself is linear.
 const SWING = "cubic-bezier(0.45, 0, 0.55, 1)"
@@ -42,7 +46,7 @@ export default function KofiPill({ className }: { className: string }) {
   }
 
   return (
-    <a className={`kofi-pill ${className}`} href="#support" draggable={false} onPointerEnter={onPointerEnter} onPointerDown={onPointerDown}>
+    <a className={`kofi-pill ${className}`} href={KOFI_URL} draggable={false} onPointerEnter={onPointerEnter} onPointerDown={onPointerDown}>
       <span className="kofi-pill-text">
         <span className="kofi-pill-long">Free, and built by one person.</span>
         <span className="kofi-pill-short">Built by one person.</span>
