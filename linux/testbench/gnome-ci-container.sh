@@ -22,13 +22,13 @@ else
     mutter pipewire pipewire-bin wireplumber dbus dbus-bin dbus-daemon \
     libglib2.0-bin gsettings-desktop-schemas
 fi
-mutter --version
 # Like sway and kwin_wayland (#298), a binary with file capabilities cannot be
 # executed in Docker's default capability set; a plain copy carries none.
 if [ -n "$(getcap /usr/bin/mutter)" ]; then
   getcap /usr/bin/mutter
   install -m755 /usr/bin/mutter /usr/local/bin/mutter
 fi
+mutter --version
 useradd --create-home tester
 if ! command -v cargo > /dev/null; then
   # Debian: its rustc is older than the workspace needs; rustup for tester,
