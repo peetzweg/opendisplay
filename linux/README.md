@@ -140,7 +140,7 @@ the [config file](#configuration)). `--to` matches part of a receiver's name
 or its full id, or connects straight to a `host:port`. `--wait` keeps looking
 until the receiver appears.
 
-**USB cable (iPhone and iPad).** `od-sender run --usb` (or `--to usb`) dials
+**USB cable (iPhone and iPad, experimental).** `od-sender run --usb` (or `--to usb`) dials
 an iPhone or iPad on a USB cable through usbmuxd instead of the network: no
 Wi-Fi needed, and no Wi-Fi hitches. Install `usbmuxd` (libimobiledevice;
 most distributions package it and start it when a device is plugged in),

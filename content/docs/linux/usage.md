@@ -73,6 +73,8 @@ od-sender run --to iMac --wait      # wait until the iMac shows up
 `od-sender run --usb` (or `--to usb`) dials an iPhone or iPad on a USB cable
 through usbmuxd instead of the network: no Wi-Fi needed, and no Wi-Fi
 hitches.
+This is **experimental**: it was tried on an iPad with Arch / KDE, and reports
+from other setups are very welcome.
 
 1. Install `usbmuxd` (libimobiledevice). Most distributions package it and
    start it when a device is plugged in.
