@@ -318,12 +318,12 @@ export default function App() {
               </div>
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform">Linux</div>
-                <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
+                <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
                 <div className="card-action">
                   <a className="button" href={LINUX_DOCS_URL}>Get started</a>
                 </div>
                 <p className="note">
-                  Tested on Hyprland; Sway, KDE Plasma and GNOME should work but are less tested.{" "}
+                  Installer for any distribution, or the Arch package.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
@@ -400,7 +400,8 @@ export default function App() {
                   <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>
                 </div>
                 <p className="note">
-                  Flatpak for any distribution. <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                  Flatpak for any distribution, or the Arch package.{" "}
+                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
             </div>
@@ -624,15 +625,20 @@ export default function App() {
               <p>Yes. The OpenDisplay Linux sender (<code>od-sender</code>)
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
               with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on
-              Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+
-              and GNOME 50+ should work but are less tested. It encodes on the CPU for now (VA-API is planned).
-              Install it from the latest release: a tarball with an installer for any
-              distribution, or on Arch / Omarchy the package built from the repository with
-              makepkg. The stream is not encrypted, so use a network you trust. See the{" "}
+              Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+,
+              GNOME 48+ and X11 desktops (Linux Mint, Kubuntu and others on Xorg) should work but
+              are less tested. It streams over Wi-Fi, or over a USB cable to an iPhone or iPad
+              (Android over Wi-Fi only). It encodes on the CPU for now (VA-API is planned). The
+              stream is not encrypted, so use a network you trust. See the{" "}
               <a href={LINUX_DOCS_URL}>Linux docs</a> for setup and known issues.</p>
               <p>There's a Linux <em>receiver</em> too, which turns a Linux machine into the
-              display: a Flatpak bundle for any distribution, or the Arch package built with
-              makepkg. See the <a href={LINUX_RECEIVER_URL}>Linux receiver docs</a>.</p>
+              display, on Wayland or in an X11 session. See the{" "}
+              <a href={LINUX_RECEIVER_URL}>Linux receiver docs</a>.</p>
+              <p>Why two formats? The sender talks to your desktop directly, to add a display and
+              pass touch back as a pointer, and runs as a user service, which a Flatpak's sandbox
+              doesn't allow: it comes as an installer for any distribution, or the Arch package.
+              The receiver is just a window playing the stream, so it comes as a Flatpak, or the
+              Arch package.</p>
             </details>
             <details>
               <summary>Can another Mac be the display?</summary>

@@ -261,6 +261,17 @@ const badDocs = docsPages.filter((p) => {
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and the dark theme colour`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
+  // The two Linux cards share one structure (title, one line, Get started to
+  // the docs, one note with the format), and the copy matches main's Linux
+  // apps: X11, GNOME 48+, USB to iPhone and iPad.
+  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
+  const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action|note)"/g)].map((m) => m[1]).join(",")
+  const sender = card("dl-linux"), receiver = card("dl-linux-receiver")
+  check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
+  check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
+  check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
+}
+{
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):
   // not on the page, not in the meta or the JSON-LD, not in the docs pages.
   // The iOS TestFlight and the Google Play beta track are a different beta
