@@ -27,7 +27,18 @@ const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/lat
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
+// Every release, older ones included: one line under each Download group.
+const ALL_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases"
 
+
+/** Under each Download group, outside the cards: older versions live on GitHub. */
+function AllReleases() {
+  return (
+    <p className="download-more" data-reveal>
+      Looking for an older version? <a href={ALL_RELEASES_URL}>Browse all releases ↗</a>
+    </p>
+  )
+}
 
 function GitHubLogo() {
   return (
@@ -300,19 +311,12 @@ export default function App() {
             <div className="cards">
               <div className="card" id="dl-mac" data-reveal>
                 <div className="platform"><PlatformLogo name="apple" />macOS{macVer && <span className="ver">{macVer}</span>}</div>
-                <p className="dl-sub">Captures a virtual display and streams it.</p>
+                <p className="dl-sub">Captures a virtual display and streams it. macOS&nbsp;14 or later.</p>
                 <div className="card-action">
                   <a className="button primary" href={MAC_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay" />
-                <p className="note">
-                  Signed &amp; notarized — opens normally on macOS&nbsp;14+. Prefer to compile it yourself?{" "}
-                  <a href="https://github.com/peetzweg/opendisplay#quick-start">Build from source ↗</a>
-                </p>
-                <p className="note">
-                  Looking for an older version?{" "}
-                  <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
-                </p>
+                <p className="note">Signed &amp; notarized, so it opens normally.</p>
               </div>
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
@@ -326,6 +330,7 @@ export default function App() {
                 </p>
               </div>
             </div>
+            <AllReleases />
           </div>
 
           <div className="download-group">
@@ -350,14 +355,14 @@ export default function App() {
                   </a>
                 </div>
                 <p className="note">
-                  Want early builds? <span className="no-break"><a id="testflight" href="https://testflight.apple.com/join/3NYaY11c">Join the TestFlight beta</a></span>, or <span className="no-break"><a href="https://github.com/peetzweg/opendisplay#quick-start">compile from source ↗</a></span>.
+                  Want early builds? <a id="testflight" href="https://testflight.apple.com/join/3NYaY11c">Join the TestFlight beta</a>
                 </p>
               </div>
               <div className="card" id="dl-android" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="card-head">
                   <div>
                     <div className="platform"><PlatformLogo name="android" />Android</div>
-                    <p className="dl-sub">The receiver app for your Android phone and tablet.</p>
+                    <p className="dl-sub">The receiver app for your Android phone and tablet, over WiFi. Android&nbsp;7.0 or later.</p>
                   </div>
                   <span className="qr">
                     <img src="android-play-qr.svg" alt="QR code for OpenDisplay on Google Play" width="88" height="88" />
@@ -369,27 +374,16 @@ export default function App() {
                   </a>
                 </div>
                 <p className="note">
-                  Join the <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a> with
-                  your Google Play account first, then accept the tester invitation.
-                </p>
-                <p className="note">
-                  Android&nbsp;7.0 or later, over WiFi. Android&nbsp;5 and 6 support via a direct
-                  download is coming.
+                  Want early builds? <a href={ANDROID_BETA_GROUP_URL}>Join the OpenDisplay Google Group</a>
                 </p>
               </div>
               <div className="card" id="dl-mac-receiver" data-reveal>
                 <div className="platform"><PlatformLogo name="apple" />macOS</div>
-                <p className="dl-sub">Turns an older Mac into a second display.</p>
+                <p className="dl-sub">Turns an older Mac into a second display. macOS&nbsp;12 or later.</p>
                 <div className="card-action">
                   <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay-receiver" />
-                <p className="note">
-                  Got a spare <em>Mac</em> to use as the display? Install OpenDisplay Receiver on it instead of the iOS app — runs on macOS&nbsp;12+, so older Macs qualify.
-                </p>
-                <p className="note">
-                  <a href="https://github.com/peetzweg/opendisplay/releases">Browse all releases ↗</a>
-                </p>
               </div>
               <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
@@ -403,6 +397,7 @@ export default function App() {
                 </p>
               </div>
             </div>
+            <AllReleases />
           </div>
         </section>
 

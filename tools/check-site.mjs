@@ -281,12 +281,33 @@ check(`the ${docsPages.length} docs pages share the stylesheet and the dark them
   // The two Linux cards share one structure (title, one line, Get started to
   // the docs, one note with the format), and the copy matches main's Linux
   // apps: X11, GNOME 48+, USB to iPhone and iPad.
-  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
+  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
   const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action|note)"/g)].map((m) => m[1]).join(",")
   const sender = card("dl-linux"), receiver = card("dl-linux-receiver")
   check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
   check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
   check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
+}
+{
+  // The Download cards follow one pattern (owner, round 8): logo and name,
+  // one line (with the requirement folded in), the action, at most one short
+  // note. No "compile it yourself" (open source implies it); older versions
+  // get one line under each group, outside the cards, to every release.
+  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver"]
+  const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
+  const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
+  const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
+  const many = cardIds.filter((id) => noteText(cards[id]).length > 1 || (cards[id].match(/class="dl-sub"/g) ?? []).length !== 1)
+  check("every Download card has one line and at most one note", cardIds.every((id) => cards[id]) && many.length === 0, many.join(", "))
+  check("no \"compile\" or \"Build from source\" on the Download cards", !cardIds.some((id) => /compile|build from source|quick-start/i.test(cards[id])))
+  check("the requirements sit in each card's line, not in a note", /Captures a virtual display and streams it\. macOS[\u00a0 ]14 or later\./.test(cards["dl-mac"]) && /macOS[\u00a0 ]12 or later\./.test(cards["dl-mac-receiver"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && /over WiFi\. Android[\u00a0 ]7\.0 or later\./.test(cards["dl-android"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && !cardIds.some((id) => noteText(cards[id]).some((n) => /\d\+|or later/.test(n))))
+  check("the iOS note is exactly \"Want early builds? Join the TestFlight beta\"", noteText(cards["dl-ios"]).join("|") === "Want early builds? Join the TestFlight beta" && /<a id="testflight" href="https:\/\/testflight\.apple\.com\/join\/3NYaY11c">Join the TestFlight beta<\/a>/.test(cards["dl-ios"]))
+  check("the Android note is exactly \"Want early builds? Join the OpenDisplay Google Group\"", noteText(cards["dl-android"]).join("|") === "Want early builds? Join the OpenDisplay Google Group" && /<a href="https:\/\/groups\.google\.com\/g\/opendisplay">Join the OpenDisplay Google Group<\/a>/.test(cards["dl-android"]))
+  const download = index.match(/<section class="download" id="download">[\s\S]*?<\/section>/)?.[0] ?? ""
+  const groups = [...download.matchAll(/<div class="download-group">[\s\S]*?(?=<div class="download-group">|<\/section>)/g)].map((m) => m[0])
+  const allReleases = [...download.matchAll(/<a href="([^"]*)">Browse all releases ↗<\/a>/g)]
+  check("exactly two \"Browse all releases\" links, both to /releases", allReleases.length === 2 && allReleases.every((m) => m[1] === "https://github.com/peetzweg/opendisplay/releases"), allReleases.map((m) => m[1]).join(", "))
+  check("…one under each group, outside the cards", groups.length === 2 && groups.every((g) => /<\/div><\/div><p class="download-more"[^>]*>Looking for an older version\? <a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases">Browse all releases ↗<\/a><\/p><\/div>/.test(g)) && !cardIds.some((id) => /Browse all releases|older version/.test(cards[id])))
 }
 {
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):

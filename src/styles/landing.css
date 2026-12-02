@@ -793,6 +793,19 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   }
 }
 
+/* One quiet line under each group, outside the cards, on their left edge:
+   older versions are on GitHub. */
+.download-more {
+  margin-top: 14px;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.download-more a {
+  color: inherit;
+}
+
 .card {
   display: flex;
   flex-direction: column;
