@@ -28,7 +28,7 @@ your config file. It changes nothing.
 | 0 | Done |
 | 1 | Error |
 | 2 | Unsupported desktop, or a config file that does not parse |
-| 3 | No receiver found |
+| 3 | No receiver found (or, with `--usb`, no device on a USB cable) |
 | 4 | Several receivers found and no `--to` |
 
 ## "no receiver found" (exit 3)

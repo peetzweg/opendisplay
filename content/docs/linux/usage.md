@@ -29,7 +29,8 @@ which one to use. A name that matches nothing lists the receivers that did
 answer. Scripts and agents get no prompt: `connect` then exits with code 4
 (several receivers) or 3 (none matching) and prints the list, and
 `od-sender list --json` returns the receivers as JSON (`name`, `addr`, `id`,
-`pv`).
+`pv`, and `transport`: `network`, or `usb` for a device on a USB cable, whose
+`addr` is what `--to` takes and whose `pv` is `null`).
 
 `od-sender` detects your desktop (Hyprland, Sway, KDE Plasma or GNOME) and
 creates the virtual display there, by default to the right of your current
@@ -75,10 +76,21 @@ hitches.
    first time.
 3. Open OpenDisplay on the device and run `od-sender run --usb`.
 
+Like discovery, `run` waits up to 10 seconds for a device on the cable and
+exits with code 3 if none appears; `--wait` waits as long as it takes. With
+several devices on cables it uses the first whose OpenDisplay app accepts,
+says which, and stays with that one for the rest of the run.
+
 `od-sender list` shows the devices on a cable with their UDID;
-`--to usb:<UDID>` picks one of several. To start on login,
-`systemctl --user enable --now od-sender@usb.service`. Android receivers are
-not reachable over the cable from Linux yet.
+`--to usb:<UDID>` picks one of several. To start on login:
+
+```sh
+systemctl --user enable --now od-sender@usb.service
+# one device: escape its UDID, since systemd turns `-` into `/`
+systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"
+```
+
+Android receivers are not reachable over the cable from Linux yet.
 
 ## Placing the display
 

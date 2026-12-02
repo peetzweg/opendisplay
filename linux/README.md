@@ -139,13 +139,18 @@ or its full id, or connects straight to a `host:port`. `--wait` keeps looking
 until the receiver appears.
 
 **USB cable (iPhone and iPad).** `od-sender run --usb` (or `--to usb`) dials
-the first iPhone or iPad on a USB cable through usbmuxd instead of the
-network: no Wi-Fi needed, and no Wi-Fi hitches. Install `usbmuxd`
-(libimobiledevice; most distributions package it and start it when a device
-is plugged in), plug the device in with a data cable, unlock it and tap
-**Trust** the first time. `od-sender list` shows devices on a cable with
-their UDID; `--to usb:<UDID>` picks one of several, and
-`systemctl --user enable --now od-sender@usb.service` starts it on login.
+an iPhone or iPad on a USB cable through usbmuxd instead of the network: no
+Wi-Fi needed, and no Wi-Fi hitches. Install `usbmuxd` (libimobiledevice;
+most distributions package it and start it when a device is plugged in),
+plug the device in with a data cable, unlock it and tap **Trust** the first
+time. Like discovery, `run` waits up to 10 seconds for a device on the cable
+(exit code 3 if none), or as long as it takes with `--wait`. With several
+devices on cables it uses the first whose OpenDisplay app accepts, says which,
+and stays with that one for the rest of the run. `od-sender list` shows
+devices on a cable with their UDID; `--to usb:<UDID>` picks one of several.
+`systemctl --user enable --now od-sender@usb.service` starts it on login; for
+one device, escape the UDID (systemd turns `-` into `/`):
+`systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"`.
 Android receivers are not reachable over the cable from Linux yet.
 
 Bonjour does not cross VPNs. When it finds nothing and
@@ -183,7 +188,7 @@ Useful `run` options:
 
 | Option | Default | |
 |---|---|---|
-| `--to` | the only receiver found | Receiver name, id, or `host:port` |
+| `--to` | the only receiver found | Receiver name, id, `host:port`, or `usb` / `usb:<UDID>` |
 | `--wait` | off | Keep looking until the receiver appears (the login unit uses it) |
 | `--position` | `auto-right` | Where the virtual display goes: `auto-right`, `auto-left`, `auto-up`, `auto-down`, or `x,y` |
 | `--scale` | `passthrough` | `passthrough` (the receiver's own, 3 on most iPhones), `mac` (2 for Retina-class screens, else 1, like the Mac sender) or a number. GNOME and Hyprland round to a scale they support (GNOME: an iPhone's 3 becomes 2; Hyprland: a Pixel's 2.625 becomes 2.667). If text is too small, try a larger number |
@@ -199,7 +204,8 @@ Useful `run` options:
 Hyprland instances, like `hyprctl -i`; `od-sender doctor` lists them.
 
 Exit codes: 0 done, 1 error, 2 unsupported desktop or a config file that does
-not parse, 3 no receiver found, 4 several receivers and no `--to`.
+not parse, 3 no receiver (or, with `--usb`, no device on a cable) found, 4
+several receivers and no `--to`.
 
 ### `doctor`
 
