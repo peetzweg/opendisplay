@@ -40,7 +40,9 @@ impl std::error::Error for Stalled {}
 pub struct WriteGuard<S> {
     inner: S,
     limit: Duration,
-    /// Armed when a write first has to wait, dropped on progress.
+    /// Armed when a write first has to wait, dropped on progress. A write
+    /// future dropped while waiting leaves it armed for the next write;
+    /// `session()` never cancels a write, so that cannot happen today.
     stall: Option<Pin<Box<Sleep>>>,
     /// Resolves once shutdown is asked; `None` after that.
     shutdown: Option<Pin<Box<dyn Future<Output = ()> + Send>>>,

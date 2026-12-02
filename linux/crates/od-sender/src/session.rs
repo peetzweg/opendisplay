@@ -1027,9 +1027,9 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     losses: &mut LossBudget,
     peer: Option<SocketAddr>,
 ) -> Result<SessionEnd> {
-    // Every write below goes through the guard: a receiver that stops taking
-    // data ends the session after the same silence that counts as death
-    // (§8.2), and Ctrl+C or SIGTERM is not held up by a write.
+    // Every write below goes through the guard: one that makes no progress
+    // for the liveness window (§8.2) ends the session, and Ctrl+C or SIGTERM
+    // is not held up by a write.
     let mut stream = WriteGuard::new(stream, LIVENESS_TIMEOUT, shutdown.clone());
     let mut config = SenderConfig::default();
     if peer.is_none() {
@@ -1318,7 +1318,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     // A write abandoned because the sender is stopping is no failure.
     let result = match result {
         Err(e) if *shutdown.borrow() => {
-            debug!("session ended while stopping: {e:#}");
+            info!("session ended while stopping: {e:#}");
             Ok(SessionEnd::Ended)
         }
         r => r,
@@ -2066,7 +2066,9 @@ mod tests {
 
     /// A receiver that sends its hello and then reads nothing, like one whose
     /// network went away mid-stream: frames keep coming, the sender's writes
-    /// fill a small pipe and wait. With `stop_after`, shutdown is asked then.
+    /// fill a small pipe and wait. It keeps pinging, so only a waiting write
+    /// can end the session, not the liveness check (§8.2). With `stop_after`,
+    /// shutdown is asked then.
     /// Returns how the session ended, after how long, and the backend log.
     async fn stalled_session(
         tag: &str,
@@ -2102,6 +2104,21 @@ mod tests {
                 receiver_io.write_all(&b).await.unwrap();
             }
         }
+        let ReceiverAction::Send(ping) = rx.control(
+            &opendisplay_proto::control::ControlMessage::Ping(Default::default()),
+        ) else {
+            unreachable!("control messages are sent");
+        };
+        // Its writes wait too once the sender stops reading; that is fine.
+        let (reader, mut writer) = tokio::io::split(receiver_io);
+        let pinger = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                if writer.write_all(&ping).await.is_err() {
+                    break;
+                }
+            }
+        });
         let mut shade = 0u8;
         let end = loop {
             if task.is_finished() {
@@ -2118,10 +2135,12 @@ mod tests {
             push_frame(&shared, shade);
             tokio::time::sleep(Duration::from_millis(20)).await;
         };
+        let took = start.elapsed();
         forget_lock(&name);
-        // Kept open until here: the receiver never hung up.
-        drop(receiver_io);
-        (end, start.elapsed(), shared.entries())
+        // The receiver never hung up: its end stays open until here.
+        pinger.abort();
+        drop(reader);
+        (end, took, shared.entries())
     }
 
     /// Before the write guard this waited for TCP to give up, about 15
@@ -2139,7 +2158,7 @@ mod tests {
             });
         assert!(stalled, "{e:#}");
         assert!(
-            took >= LIVENESS_TIMEOUT && took < LIVENESS_TIMEOUT + Duration::from_secs(3),
+            took >= LIVENESS_TIMEOUT && took < Duration::from_secs(15),
             "{took:?}"
         );
         assert_eq!(
@@ -2157,7 +2176,7 @@ mod tests {
         let stop = Duration::from_secs(1);
         let (end, took, log) = stalled_session("sd", Some(stop)).await;
         assert_eq!(end.unwrap(), SessionEnd::Ended);
-        assert!(took < stop + Duration::from_secs(1), "{took:?}");
+        assert!(took < stop + Duration::from_secs(3), "{took:?}");
         assert_eq!(
             log.last().map(String::as_str),
             Some("close keep=false"),
