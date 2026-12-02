@@ -242,12 +242,12 @@ export default function App() {
               </div>
               <div className="download-option">
                 <div className="platform">Linux <span className="beta-tag">Beta</span></div>
-                <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
+                <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
                 <a className="btn primary" href={LINUX_DOCS_URL}>
                   Get started
                 </a>
                 <p className="note">
-                  Hyprland tested; Sway, KDE Plasma and GNOME experimental.{" "}
+                  Hyprland tested; Sway, KDE Plasma, GNOME and X11 experimental.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
@@ -549,7 +549,9 @@ export default function App() {
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
               with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on
               Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+
-              and GNOME 48+ are experimental. It encodes on the CPU for now (VA-API is planned).
+              and GNOME 48+ are experimental, and so are X11 desktops (Linux Mint, Kubuntu and
+              others on Xorg) and a USB cable to an iPhone or iPad. It encodes on the CPU for now
+              (VA-API is planned).
               Install it from the latest release: a tarball with an installer for any
               distribution, or on Arch / Omarchy the package built from the repository with
               makepkg. The stream is not encrypted, so use a network you trust. See the{" "}

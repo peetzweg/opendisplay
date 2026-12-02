@@ -42,7 +42,7 @@
     "@type": "SoftwareApplication",
     "name": "OpenDisplay",
     "alternateName": "Open Display",
-    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender beta: Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ experimental; receiver beta)",
+    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender beta: Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 experimental; receiver beta)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Mac or Android device as a true second monitor (extended display, not a mirror) for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
@@ -53,7 +53,7 @@
       "Retina / HiDPI (@2x) display matching the device panel",
       "Touch input: tap to click, drag, two-finger scroll",
       "Android receiver for phones and tablets, released on Google Play for Android 7.0 and later, over WiFi",
-      "OpenDisplay Linux sender in beta: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+ and GNOME 48+ experimental; CPU encoding (VA-API planned); prebuilt tarballs and an Arch PKGBUILD in the latest release; Linux receiver in beta (Flatpak)",
+      "OpenDisplay Linux sender in beta: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops experimental, as is a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); prebuilt tarballs and an Arch PKGBUILD in the latest release; Linux receiver in beta (Flatpak)",
       "Portrait or landscape virtual display",
       "Hardware H.264 (VideoToolbox) low-latency pipeline",
       "Self-hosted and private — no servers, accounts or telemetry"
@@ -132,7 +132,7 @@
         "name": "Does it work on Linux?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes, as a sender in beta: the OpenDisplay Linux sender (od-sender) adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver, with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+ and GNOME 48+ are experimental. It encodes on the CPU for now (VA-API is planned). Install it from the latest release: a tarball with an installer for any distribution, or on Arch / Omarchy the package built from the repository with makepkg. The stream is not encrypted, so use a network you trust. Setup and known issues: https://opendisplay.app/docs/linux/ A Linux receiver, which turns a Linux machine into the display, is in beta too: a Flatpak bundle for any distribution, or the Arch package built with makepkg."
+          "text": "Yes, as a sender in beta: the OpenDisplay Linux sender (od-sender) adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver, with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+ and GNOME 48+ are experimental, and so are X11 desktops (Linux Mint, Kubuntu and others on Xorg) and a USB cable to an iPhone or iPad. It encodes on the CPU for now (VA-API is planned). Install it from the latest release: a tarball with an installer for any distribution, or on Arch / Omarchy the package built from the repository with makepkg. The stream is not encrypted, so use a network you trust. Setup and known issues: https://opendisplay.app/docs/linux/ A Linux receiver, which turns a Linux machine into the display, is in beta too: a Flatpak bundle for any distribution, or the Arch package built with makepkg."
         }
       },
       {
