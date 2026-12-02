@@ -11,8 +11,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use opendisplay_proto::control::{CursorImg, Hello, StreamConfig};
-use opendisplay_session::Now;
 use opendisplay_session::sender::{SenderAction, SenderConfig, SenderEvent, SenderSession};
+use opendisplay_session::{LIVENESS_TIMEOUT, Now};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
@@ -28,6 +28,7 @@ use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, PlanError, Str
 use crate::encoder::{ConvertStage, Encoded, Encoder, EncoderSettings};
 use crate::latest;
 use crate::wayland::cursor::base64;
+use crate::write_guard::WriteGuard;
 
 /// How the pointer cursor reaches the receiver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, clap::ValueEnum)]
@@ -1018,7 +1019,7 @@ fn extending_line(receiver: &str, info: &DisplayInfo, position: Position) -> Str
 }
 
 async fn session<S: AsyncRead + AsyncWrite + Unpin>(
-    mut stream: S,
+    stream: S,
     backend: &mut dyn Backend,
     opts: &RunOptions,
     start: Instant,
@@ -1026,6 +1027,10 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     losses: &mut LossBudget,
     peer: Option<SocketAddr>,
 ) -> Result<SessionEnd> {
+    // Every write below goes through the guard: a receiver that stops taking
+    // data ends the session after the same silence that counts as death
+    // (§8.2), and Ctrl+C or SIGTERM is not held up by a write.
+    let mut stream = WriteGuard::new(stream, LIVENESS_TIMEOUT, shutdown.clone());
     let mut config = SenderConfig::default();
     if peer.is_none() {
         // No peer address: the USB binding, which cannot carry UDP (§6.3).
@@ -1310,6 +1315,14 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     if let Some(a) = active.take() {
         a.close(opts.keep_output);
     }
+    // A write abandoned because the sender is stopping is no failure.
+    let result = match result {
+        Err(e) if *shutdown.borrow() => {
+            debug!("session ended while stopping: {e:#}");
+            Ok(SessionEnd::Ended)
+        }
+        r => r,
+    };
     peer_gone_is_ended(result)
 }
 
@@ -2048,6 +2061,107 @@ mod tests {
                 "stop_capture",
                 "close keep=false",
             ]
+        );
+    }
+
+    /// A receiver that sends its hello and then reads nothing, like one whose
+    /// network went away mid-stream: frames keep coming, the sender's writes
+    /// fill a small pipe and wait. With `stop_after`, shutdown is asked then.
+    /// Returns how the session ended, after how long, and the backend log.
+    async fn stalled_session(
+        tag: &str,
+        stop_after: Option<Duration>,
+    ) -> (Result<SessionEnd>, Duration, Vec<String>) {
+        let (hello, name) = small_hello(tag);
+        let shared = Shared::default();
+        let (sender_io, mut receiver_io) = tokio::io::duplex(256);
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let mut backend = FakeBackend(shared.clone());
+        let start = Instant::now();
+        let task = tokio::spawn(async move {
+            let mut budget = LossBudget::default();
+            let o = RunOptions {
+                encoder: crate::encoder::Backend::Openh264,
+                ..opts()
+            };
+            session(
+                sender_io,
+                &mut backend,
+                &o,
+                Instant::now(),
+                shutdown_rx,
+                &mut budget,
+                None,
+            )
+            .await
+        });
+        let mut rx = ReceiverSession::new(ReceiverConfig::new(hello));
+        let rx_now = || Now::new(Duration::from_secs(1), 1e6);
+        for a in rx.handle(rx_now(), ReceiverEvent::Connected) {
+            if let ReceiverAction::Send(b) = a {
+                receiver_io.write_all(&b).await.unwrap();
+            }
+        }
+        let mut shade = 0u8;
+        let end = loop {
+            if task.is_finished() {
+                break task.await.unwrap();
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "the session never ended"
+            );
+            if stop_after.is_some_and(|d| start.elapsed() >= d) {
+                let _ = shutdown_tx.send(true);
+            }
+            shade = shade.wrapping_add(17);
+            push_frame(&shared, shade);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
+        forget_lock(&name);
+        // Kept open until here: the receiver never hung up.
+        drop(receiver_io);
+        (end, start.elapsed(), shared.entries())
+    }
+
+    /// Before the write guard this waited for TCP to give up, about 15
+    /// minutes on a real socket and forever on this pipe.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_receiver_that_stops_reading_ends_the_session() {
+        let (end, took, log) = stalled_session("st", None).await;
+        let e = end.expect_err("a stalled write is a session error, so the sender redials");
+        let stalled = e
+            .chain()
+            .filter_map(|c| c.downcast_ref::<std::io::Error>())
+            .any(|io| {
+                io.get_ref()
+                    .is_some_and(|i| i.is::<crate::write_guard::Stalled>())
+            });
+        assert!(stalled, "{e:#}");
+        assert!(
+            took >= LIVENESS_TIMEOUT && took < LIVENESS_TIMEOUT + Duration::from_secs(3),
+            "{took:?}"
+        );
+        assert_eq!(
+            log.last().map(String::as_str),
+            Some("close keep=false"),
+            "{log:?}"
+        );
+    }
+
+    /// Ctrl+C or SIGTERM while a write waits on a receiver that reads
+    /// nothing: the session ends at once and closes the display, so systemd
+    /// never has to kill the sender before its cleanup.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn shutdown_ends_a_session_stuck_writing() {
+        let stop = Duration::from_secs(1);
+        let (end, took, log) = stalled_session("sd", Some(stop)).await;
+        assert_eq!(end.unwrap(), SessionEnd::Ended);
+        assert!(took < stop + Duration::from_secs(1), "{took:?}");
+        assert_eq!(
+            log.last().map(String::as_str),
+            Some("close keep=false"),
+            "{log:?}"
         );
     }
 
