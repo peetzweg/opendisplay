@@ -45,9 +45,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # On an API error gh prints the error JSON, so keep only a tag.
           tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || tag=""
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
-          echo "latest release before this run: ${tag:-none}"
+          echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
       # only to bump linux/Cargo.toml and linux/Cargo.lock with the app
       # version: one `simple` package at the root, tags stay `vX.Y.Z`.
@@ -81,12 +83,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PREVIOUS: ${{ steps.before.outputs.latest }}
-        run: |
-          now="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
-          if [ "$now" != "$PREVIOUS" ]; then
-            gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
-            echo "::notice::$now is published; $PREVIOUS stays latest until publish-latest finds every file on $now."
-          fi
+        # Unconditional and idempotent: no extra read that could still see
+        # the old latest right after release-please created the new one.
+        run: gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -220,13 +219,17 @@ jobs:
 
       # Both Mac apps ship on every release: the sender (macOS 14+) and the
       # standalone receiver (macOS 12+, issue #241).
+      # --clobber: a re-run after a later step failed must replace the
+      # DMGs it already uploaded, or publish-latest never runs. The names
+      # are unique to this job.
       - name: Upload macOS artifacts to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${{ needs.release-please.outputs.tag_name }}" \
             build/export/OpenDisplay.dmg \
-            build/export/OpenDisplayReceiver.dmg
+            build/export/OpenDisplayReceiver.dmg \
+            --clobber
 
       # --- Sparkle auto-update: generate + publish the appcasts (issue #52) ---
       # Builds appcast.xml (sender) and appcast-receiver.xml (receiver app)
@@ -314,7 +317,8 @@ jobs:
     runs-on: ubuntu-latest
     # Same rule as build-mac: `secrets` can't appear in a step `if:`, so map
     # the keystore to a job env var and guard on that. Until the maintainer
-    # adds the ANDROID_* secrets, this job builds but uploads nothing.
+    # adds the ANDROID_* secrets, this job builds but uploads nothing, and
+    # publish-latest then keeps the previous release latest.
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     defaults:
@@ -382,7 +386,8 @@ jobs:
         run: |
           gh release upload "${{ needs.release-please.outputs.tag_name }}" \
             dist/OpenDisplay-Android.apk \
-            dist/OpenDisplay-Android.apk.sha256
+            dist/OpenDisplay-Android.apk.sha256 \
+            --clobber
 
       - name: Report skipped upload
         if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
@@ -500,10 +505,18 @@ jobs:
       # Never moves latest back: a workflow_dispatch rebuild of an older
       # release leaves a newer latest alone.
       - name: Make the release latest
+        # A failed read fails the job (re-run it) instead of being compared
+        # as a version. Only the very first release has no latest (404).
         run: |
-          now="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if ! now="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>&1)"; then
+            grep -q '(HTTP 404)' <<<"$now" || { echo "::error::$now"; exit 1; }
+            now=""
+          fi
           if [ "$now" = "$TAG" ]; then
-            echo "$TAG is already latest"
+            # Expected only for a workflow_dispatch rebuild. After a merge it
+            # means something promoted the release before its files were
+            # checked: find out what.
+            echo "::warning::$TAG was already latest before publish-latest"
           elif [ -n "$now" ] && [ "$(printf '%s\n%s\n' "${now#v}" "${TAG#v}" | sort -V | tail -1)" != "${TAG#v}" ]; then
             echo "::notice::$now is newer than $TAG and stays latest"
           else
