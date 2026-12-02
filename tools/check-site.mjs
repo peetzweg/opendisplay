@@ -41,7 +41,8 @@ const ORDER = ["hero", "how", "download", "support", "features", "wall-of-love",
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes to #support", /<\/section><a class="support-nudge" href="#support">/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge comes right after the hero and goes to #support", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><img src="kofi-mark\.webp"[^>]*\/><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
 check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
@@ -373,6 +374,45 @@ if (process.argv.includes("--no-browser")) {
       await ctx.close()
     }
   }
+  // The Ko-fi pill, inline and in the toast: the same markup, the cup last,
+  // even padding at both ends, and one line at 320–1440.
+  for (const width of [320, 360, 390, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(500)
+    await page.evaluate(() => scrollTo({ top: document.querySelector("#download").offsetTop, behavior: "instant" }))
+    await page.waitForTimeout(800)
+    const r = await page.evaluate(() => {
+      const measure = (pill, box) => {
+        const kids = [...pill.children].filter((el) => getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0)
+        const b = box.getBoundingClientRect()
+        const first = kids[0].getBoundingClientRect(), last = kids.at(-1).getBoundingClientRect()
+        return {
+          order: kids.map((k) => k.className.split(" ")[0]).join(","),
+          left: Math.round((first.left - b.left) * 10) / 10,
+          right: Math.round((b.right - last.right) * 10) / 10,
+          oneLine: pill.getBoundingClientRect().height <= 52 && pill.scrollWidth <= pill.clientWidth + 1,
+          fits: b.left >= 0 && b.right <= innerWidth,
+        }
+      }
+      const inline = document.querySelector(".support-nudge")
+      const toast = document.querySelector(".support-toast")
+      const tPill = toast.querySelector(".kofi-pill")
+      // The inline band spans a phone's width; its content sits centred.
+      return {
+        same: inline.innerHTML === tPill.innerHTML,
+        inline: measure(inline, inline),
+        toast: measure(tPill, toast),
+      }
+    })
+    const ok = (m) => m.order.endsWith("kofi-pill-cup") && m.order.includes("kofi-pill-cta") && Math.abs(m.left - m.right) <= 2 && m.oneLine && m.fits
+    check(`Ko-fi pill ${width}px: inline and toast share the same markup`, r.same)
+    check(`Ko-fi pill ${width}px: cup last, even padding (inline ${r.inline.left}/${r.inline.right}, toast ${r.toast.left}/${r.toast.right}), one line`, ok(r.inline) && ok(r.toast) && r.toast.left >= 12, `${r.inline.order} | ${r.toast.order}`)
+    await ctx.close()
+  }
+
   // The Ko-fi toast: hidden at the top; up once the inline nudge has scrolled
   // above the screen; away over the Support section, the footer and back at
   // the nudge; never over the Support button; × hides it for the visit.

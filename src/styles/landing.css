@@ -509,26 +509,87 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   }
 }
 
-/* ---------- The nudge: a slim link down to "Support", right after the hero ---------- */
-
-/* A quiet pill on a wide screen; on a phone a band between two hairlines.
-   It stays where it is; the toast below takes over once it has scrolled away. */
-.support-nudge {
+/* ---------- The Ko-fi link (components/KofiPill.tsx) ----------
+   One component for the inline nudge after the hero and the toast, so they
+   match: the sentence, "Buy Me a Coffee", then Ko-fi's cup, as one tight
+   group with the same gaps, centred, with even padding at both ends. */
+.kofi-pill {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 20px;
-  width: fit-content;
-  max-width: calc(100% - 2 * var(--pad));
-  min-height: var(--nudge-h);
-  margin: clamp(40px, 5vw, 64px) auto 0;
-  padding: 8px 20px 8px 10px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--separator);
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
   color: var(--label);
   font-size: 14px;
   line-height: 1.3;
   text-decoration: none;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.kofi-pill-text {
+  color: var(--label-2);
+}
+
+/* Narrower screens: a shorter sentence, then none; never a wrap. */
+.kofi-pill-short {
+  display: none;
+}
+
+@media (max-width: 419px) {
+  .kofi-pill-long {
+    display: none;
+  }
+
+  .kofi-pill-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 359px) {
+  .kofi-pill-text {
+    display: none;
+  }
+}
+
+.kofi-pill-cta {
+  font-weight: 700;
+}
+
+/* The cup tingles around its base (KofiPill.tsx). */
+.kofi-pill .kofi-pill-cup {
+  display: inline-flex;
+  flex: none;
+  transform-origin: 50% 85%;
+}
+
+.kofi-pill-cup img {
+  width: 25px;
+  height: 20px;
+}
+
+/* Dark mode keeps Ko-fi's dark-outlined cup legible on a small white
+   sticker: tighter than elsewhere, so it doesn't read as a block. */
+@media (prefers-color-scheme: dark) {
+  .kofi-pill .kofi-pill-cup {
+    padding: 1px 2px;
+    border-radius: 5px;
+  }
+}
+
+/* ---------- The inline nudge, right after the hero ----------
+   A quiet pill on a wide screen; on a phone a band between two hairlines.
+   It stays where it is; the toast takes over once it has scrolled away. */
+.support-nudge {
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--pad));
+  min-height: var(--nudge-h);
+  margin: clamp(40px, 5vw, 64px) auto 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--separator);
   transition: background-color 140ms ease, transform 140ms var(--ease-out);
 }
 
@@ -536,46 +597,16 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   transform: scale(0.98);
 }
 
-.nudge-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.nudge-text {
-  color: var(--label-2);
-}
-
-.nudge-cta {
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.nudge-arrow {
-  display: inline-block;
-  margin-left: 6px;
-  color: var(--label-2);
-  transition: transform 200ms var(--ease-out);
-}
-
 @media (hover: hover) and (pointer: fine) {
   .support-nudge:hover {
     background: var(--fill);
   }
-
-  .support-nudge:hover .nudge-arrow {
-    transform: translateY(3px);
-  }
 }
 
 @media (max-width: 599px) {
-  /* A band across the page, between two hairlines. */
   .support-nudge {
-    gap: 8px 12px;
     width: auto;
     max-width: none;
-    padding: 6px calc(var(--pad) + var(--safe-right)) 6px calc(var(--pad) + var(--safe-left));
     border-radius: 0;
     box-shadow: inset 0 0.5px 0 var(--separator), inset 0 -0.5px 0 var(--separator);
   }
@@ -583,33 +614,6 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   .support-nudge:active {
     transform: none;
     background: var(--fill);
-  }
-
-  /* One row on a phone: a smaller cup and type. */
-  .support-nudge .nudge-left {
-    gap: 8px;
-  }
-
-  .support-nudge .kofi-mark img {
-    width: 25px;
-    height: 20px;
-  }
-
-  .nudge-text,
-  .nudge-cta {
-    font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .nudge-arrow {
-    margin-left: 4px;
-  }
-}
-
-/* Very narrow phones: the cup and the call alone. */
-@media (max-width: 359px) {
-  .nudge-text {
-    display: none;
   }
 }
 
@@ -620,14 +624,18 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
    out; the drag owns the vertical axis on it (touch-action: none). */
 .support-toast {
   position: fixed;
-  left: 50%;
+  /* Centred by margins, not left: 50% (which would leave it only half the
+     screen to size itself in and squeeze the pill). */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
   bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
   z-index: 18;
   display: flex;
   align-items: center;
-  gap: 2px;
   max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right));
-  padding: 3px 6px;
+  padding: 0;
   border-radius: 999px;
   background: var(--material);
   touch-action: none;
@@ -640,7 +648,7 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
-  transform: translate(-50%, calc(100% + 16px + env(safe-area-inset-bottom, 0px)));
+  transform: translateY(calc(100% + 16px + env(safe-area-inset-bottom, 0px)));
   transition:
     transform 280ms var(--ease-out),
     opacity 200ms ease,
@@ -650,7 +658,7 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 .support-toast[data-visible] {
   opacity: 1;
   visibility: visible;
-  transform: translate(-50%, 0);
+  transform: none;
   transition:
     transform 560ms var(--spring),
     opacity 200ms ease,
@@ -669,55 +677,19 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 @media (prefers-reduced-motion: reduce) {
   .support-toast,
   .support-toast[data-visible] {
-    transform: translate(-50%, 0);
+    transform: none;
   }
 }
 
-.support-toast .toast-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 44px;
-  padding: 0 8px 0 4px;
+/* The toast is the pill itself: its padding is the pill's, even at both ends. */
+.support-toast .kofi-pill {
   border-radius: 999px;
-  color: var(--label);
-  font-size: 14px;
-  text-decoration: none;
-  transition: background-color 140ms ease, transform 140ms var(--ease-out);
+  transition: background-color 140ms ease;
 }
-
-.support-toast:active {
-  cursor: grabbing;
-}
-
-.support-toast .toast-link:active {
-  transform: scale(0.97);
-}
-
-.support-toast .kofi-mark img {
-  width: 25px;
-  height: 20px;
-}
-
 
 @media (hover: hover) and (pointer: fine) {
-  .support-toast .toast-link:hover {
+  .support-toast .kofi-pill:hover {
     background: var(--fill);
-  }
-
-  .support-toast .toast-link:hover .nudge-arrow {
-    transform: translateY(3px);
-  }
-}
-
-/* On a phone the toast is the cup and the call. */
-@media (max-width: 479px) {
-  .support-toast .nudge-text {
-    display: none;
-  }
-
-  .support-toast .toast-link {
-    font-size: 15px;
   }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
+import KofiPill from "./KofiPill"
 
 // The Ko-fi nudge's second life: once the visitor has scrolled past the inline
 // nudge after the hero (above the screen, or tucked under the bar), a small
@@ -88,11 +89,11 @@ export default function SupportToast() {
     const el = ref.current
     if (!el) return setGone(true)
     if (reduced()) {
-      set(`translate(-50%, ${from}px)`, "opacity 200ms ease", "0")
+      set(`translateY(${from}px)`, "opacity 200ms ease", "0")
     } else {
       const distance = el.offsetHeight + 24 + parseFloat(getComputedStyle(el).bottom) - from
       const ms = Math.max(140, Math.min(320, distance / Math.max(velocity, 0.6)))
-      set(`translate(-50%, ${from + distance}px)`, `transform ${ms}ms cubic-bezier(0.2, 0.6, 0.35, 1), opacity ${ms}ms ease`, "0")
+      set(`translateY(${from + distance}px)`, `transform ${ms}ms cubic-bezier(0.2, 0.6, 0.35, 1), opacity ${ms}ms ease`, "0")
     }
     window.setTimeout(() => {
       setGone(true)
@@ -122,7 +123,7 @@ export default function SupportToast() {
     d.v = (dy - d.dy) / Math.max(1, now - d.t)
     d.dy = dy
     d.t = now
-    set(`translate(-50%, ${dy}px)`, "none")
+    set(`translateY(${dy}px)`, "none")
   }
 
   const onPointerUp = (e: PointerEvent<HTMLElement>) => {
@@ -133,7 +134,7 @@ export default function SupportToast() {
       dismiss(d.dy, Math.max(d.v, 0))
     } else {
       // Back to rest on the spring, then CSS takes over again.
-      set("translate(-50%, 0)", "transform 420ms var(--spring)")
+      set("translateY(0)", "transform 420ms var(--spring)")
       window.setTimeout(release, 440)
     }
   }
@@ -169,15 +170,7 @@ export default function SupportToast() {
       onClickCapture={onClickCapture}
       onKeyDown={onKeyDown}
     >
-      <a className="toast-link" href="#support" draggable={false}>
-        <span className="kofi-mark">
-          <img src="kofi-mark.webp" alt="" width="25" height="20" draggable={false} />
-        </span>
-        <span className="nudge-text">Free, and built by one person.</span>
-        <span className="nudge-cta">
-          Buy Me a Coffee<span className="nudge-arrow" aria-hidden="true">↓</span>
-        </span>
-      </a>
+      <KofiPill className="toast-link" />
     </aside>
   )
 }
