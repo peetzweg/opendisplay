@@ -21,7 +21,7 @@ use tracing::{debug, info, warn};
 use crate::backend::lock::{self, LockHeld};
 use crate::backend::{
     Backend, CaptureEvent, CaptureOptions, CursorEvent, DisplayInfo, DisplaySpec, Frame, FrameSink,
-    InputSink, Position, VirtualDisplay,
+    InputSink, Position, Unplaceable, VirtualDisplay,
 };
 use crate::config::{self, Config, Layer};
 use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, PlanError, StreamPlan};
@@ -576,7 +576,8 @@ pub enum SessionEnd {
     ReceiverClosed,
     /// The display kept vanishing or could not be recreated: stop.
     DisplayLost,
-    /// No stream this sender can produce suits the receiver: stop.
+    /// No stream this sender can produce suits the receiver, or its display
+    /// cannot go where it is configured: stop.
     Incompatible,
 }
 
@@ -672,13 +673,18 @@ fn pre_dial_conflict(
 /// A lock conflict surfacing from `open` (a sender that started between our
 /// check and our open) ends the session like the check would have.
 fn conflict_or(e: anyhow::Error, receiver: String) -> Result<SessionEnd> {
-    match e.downcast_ref::<LockHeld>() {
-        Some(held) => Ok(SessionEnd::LockConflict {
+    if let Some(held) = e.downcast_ref::<LockHeld>() {
+        return Ok(SessionEnd::LockConflict {
             held: held.clone(),
             receiver,
-        }),
-        None => Err(e),
+        });
     }
+    // Every redial would fail the same way.
+    if let Some(why) = e.downcast_ref::<Unplaceable>() {
+        warn!("cannot place the display for {receiver}: {why}");
+        return Ok(SessionEnd::Incompatible);
+    }
+    Err(e)
 }
 
 /// What a session dials: an address, or an iPhone/iPad on a USB cable
@@ -844,7 +850,9 @@ pub async fn run(
                         break;
                     }
                     Ok(SessionEnd::Incompatible) => {
-                        warn!("giving up: the receiver accepts no stream this sender can produce");
+                        warn!(
+                            "giving up: this sender cannot serve the receiver as configured (see above)"
+                        );
                         break;
                     }
                     Ok(SessionEnd::DisplayLost) => {
@@ -1229,6 +1237,11 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                             Some(opts.receiver_name.as_str()),
                             h.device.as_deref(),
                         ]);
+                        // A `[receiver."..."]` position `run` could not check.
+                        if let Some(why) = backend.refuse_position(ropts.position) {
+                            warn!("{why}; closing the connection");
+                            return Ok(SessionEnd::Incompatible);
+                        }
                         let t = match target(&h, &ropts) {
                             Ok(t) => t,
                             Err(e) => {
@@ -1466,6 +1479,10 @@ mod tests {
         capture_size: Arc<Mutex<(u32, u32)>>,
         cursor_sink: Arc<Mutex<Option<crate::backend::CursorSink>>>,
         painted: Arc<Mutex<Option<bool>>>,
+        /// `refuse_position` refuses every position.
+        refuse_positions: Arc<AtomicBool>,
+        /// `open` fails with [`Unplaceable`].
+        unplaceable: Arc<AtomicBool>,
     }
 
     impl Shared {
@@ -1525,7 +1542,16 @@ mod tests {
         }
         fn open(&mut self, spec: &DisplaySpec) -> Result<Box<dyn VirtualDisplay>> {
             self.0.log(format!("open {}", spec.name));
+            if self.0.unplaceable.load(Ordering::Relaxed) {
+                return Err(Unplaceable("left of the screen".into()).into());
+            }
             Ok(Box::new(FakeDisplay(self.0.clone(), info_of(spec), false)))
+        }
+        fn refuse_position(&self, _: Position) -> Option<String> {
+            self.0
+                .refuse_positions
+                .load(Ordering::Relaxed)
+                .then(|| "no such place".into())
         }
         fn clean(&mut self) -> Result<Vec<String>> {
             Ok(vec![])
@@ -1697,6 +1723,22 @@ mod tests {
         let (log, _, end) = drive(hello, losses, fail_reconfigure).await;
         forget_lock(&name);
         (log, end, name)
+    }
+
+    /// A position the desktop can never honour ends the session for good
+    /// (no redial), whether `refuse_position` or `open` finds it.
+    #[tokio::test]
+    async fn an_unplaceable_display_ends_the_session() {
+        for (tag, flag) in [("up", 0), ("uo", 1)] {
+            let (hello, name) = test_hello(tag);
+            let shared = Shared::default();
+            [&shared.refuse_positions, &shared.unplaceable][flag].store(true, Ordering::Relaxed);
+            let (log, _, end) = drive_with(shared, hello, 0).await;
+            forget_lock(&name);
+            assert!(matches!(end, SessionEnd::Incompatible), "{tag}: {log:?}");
+            // Refused before anything was opened.
+            assert_eq!(log.is_empty(), flag == 0, "{tag}: {log:?}");
+        }
     }
 
     /// §9's sequence: `welcome` answers the first `hello` before the display

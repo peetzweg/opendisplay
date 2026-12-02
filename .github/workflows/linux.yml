@@ -176,6 +176,18 @@ jobs:
             OD_RECEIVER="$GITHUB_WORKSPACE/linux/target/release/od-receiver" \
             timeout 180 linux/testbench/sway-smoke.sh /usr/bin/od-sender "$RUNNER_TEMP/sway-smoke"
 
+      # The X11 backend on a headless Xorg (dummy driver, whose DUMMY1..15
+      # connectors are free like a laptop's HDMI/DP sockets): create, stream
+      # into od-receiver --sink none, remove, crash + clean, --output.
+      # Xorg needs root here; the container is ours alone.
+      # See linux/testbench/x11-smoke.sh.
+      - name: X11 smoke (Xorg dummy)
+        run: |
+          pacman -S --noconfirm --needed xorg-server xf86-video-dummy xorg-xrandr xdotool xterm
+          install -d "$RUNNER_TEMP/x11-smoke"
+          env LANG=C.UTF-8 timeout 180 linux/testbench/x11-smoke.sh /usr/bin/od-sender \
+            "$GITHUB_WORKSPACE/linux/target/release/od-receiver" "$RUNNER_TEMP/x11-smoke"
+
       # The receiver presenting for real: GTK window, GStreamer decode, the
       # packaged sender streaming into it on the same headless Sway, input
       # back (linux/testbench/receiver-smoke.sh).
@@ -227,6 +239,7 @@ jobs:
             ${{ runner.temp }}/sway-smoke
             ${{ runner.temp }}/receiver-smoke
             ${{ runner.temp }}/cage-smoke
+            ${{ runner.temp }}/x11-smoke
             ${{ runner.temp }}/x11-receiver-smoke
           if-no-files-found: ignore
 

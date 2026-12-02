@@ -35,7 +35,8 @@ when it found anything, which can be only an iPhone or iPad on a cable:
 usbmuxd lists any Apple device on a cable, whether OpenDisplay is open on it
 or not.
 
-`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma or GNOME) and
+`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma, GNOME or an X11
+session) and
 creates the virtual display there, by default to the right of your current
 monitors. Once it is up, `run` prints one line such as:
 
@@ -72,6 +73,8 @@ od-sender run --to iMac --wait      # wait until the iMac shows up
 `od-sender run --usb` (or `--to usb`) dials an iPhone or iPad on a USB cable
 through usbmuxd instead of the network: no Wi-Fi needed, and no Wi-Fi
 hitches.
+This is **experimental**: it was tried on an iPad with Arch / KDE, and reports
+from other setups are very welcome.
 
 1. Install `usbmuxd` (libimobiledevice). Most distributions package it and
    start it when a device is plugged in.
@@ -179,8 +182,8 @@ Stop the sender with Ctrl+C, `SIGTERM` (what `systemctl --user stop` sends) or
 `SIGHUP` (closing its terminal): each removes the virtual display before
 exiting.
 
-After a crash or `kill -9`, the virtual display stays behind on Hyprland and
-Sway. `od-sender clean` removes it, and the next `run` for the same receiver
+After a crash or `kill -9`, the virtual display stays behind on Hyprland,
+Sway and X11. `od-sender clean` removes it, and the next `run` for the same receiver
 reuses it. KDE Plasma and GNOME remove it themselves.
 
 ```sh
