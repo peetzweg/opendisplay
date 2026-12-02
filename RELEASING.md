@@ -30,6 +30,15 @@ to the release notes. A failed Linux build does not hold back the Mac or iOS
 jobs; re-run the failed jobs of that `Release` run (the upload uses
 `--clobber` and the notes section is replaced, not duplicated).
 
+The new release is public from the start, but it only becomes GitHub's
+"latest" release once every file is attached: both DMGs, the APK, the four
+Linux files and their checksums. Until then the previous release stays
+latest, so the `releases/latest/download/...` links on the website and in
+the docs keep working. The `publish-latest` job at the end of `release.yml`
+checks the files and moves "latest". If a build fails, that job is skipped
+and the old release stays latest; re-running the failed jobs runs it too.
+It never moves "latest" back to an older version.
+
 ## One version for every platform
 
 Every app ships in lockstep under one version: the `vX.Y.Z` tag that

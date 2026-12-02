@@ -32,6 +32,22 @@ jobs:
       release_created: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rp.outputs.release_created || steps.rp2.outputs.release_created || steps.rp3.outputs.release_created }}
       tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.rp.outputs.tag_name || steps.rp2.outputs.tag_name || steps.rp3.outputs.tag_name }}
     steps:
+      # release-please publishes the new release, and GitHub makes it
+      # "latest", before any build has attached a file. The website's
+      # download buttons point at releases/latest/download/..., so they
+      # 404 until every build finishes (11 hours for v1.30.3, 1.5 hours
+      # for v1.31.0 while macOS runners were scarce). Note which release
+      # is latest now; the step after release-please moves it back, and
+      # the publish-latest job moves it forward once all files are there.
+      - name: Note the current latest release
+        if: github.event_name == 'push'
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          echo "latest=$tag" >> "$GITHUB_OUTPUT"
+          echo "latest release before this run: ${tag:-none}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
       # only to bump linux/Cargo.toml and linux/Cargo.lock with the app
       # version: one `simple` package at the root, tags stay `vX.Y.Z`.
@@ -56,6 +72,21 @@ jobs:
       - uses: googleapis/release-please-action@v5
         if: github.event_name == 'push' && steps.rp2.outcome == 'failure'
         id: rp3
+      # Runs even if release-please failed: a failed attempt can still have
+      # created the release.
+      - name: Keep the previous release as latest until the files are attached
+        if: always() && github.event_name == 'push' && steps.before.outputs.latest != ''
+        # Best effort: an API hiccup here must not hold back the builds.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.before.outputs.latest }}
+        run: |
+          now="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          if [ "$now" != "$PREVIOUS" ]; then
+            gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
+            echo "::notice::$now is published; $PREVIOUS stays latest until publish-latest finds every file on $now."
+          fi
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -140,6 +171,10 @@ jobs:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: macos-26
+    # A normal run takes about 6 minutes. Without a limit a stuck run holds
+    # the release for GitHub's default of 6 hours; this fails it so it can
+    # be re-run. Time spent waiting for a runner does not count.
+    timeout-minutes: 45
     # The `secrets` context can't be referenced in a step-level `if:` (it's a
     # workflow-validation error). Map the Sparkle key to a job env var so the
     # appcast step can guard on its presence via the allowed `env` context.
@@ -430,3 +465,48 @@ jobs:
           PLAY_AAB_PATH: ${{ github.workspace }}/dist/OpenDisplay-play.aab
           PLAY_TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
         run: bundle exec fastlane android play_beta
+
+  # Makes the new release "latest" once every file the website, docs and
+  # Homebrew link to is attached. Until then the previous release stays
+  # latest (see the release-please job), so releases/latest/download/...
+  # never points at a release without its DMGs. If a build fails, this job
+  # is skipped and latest stays put; re-running the failed jobs runs it.
+  publish-latest:
+    needs: [release-please, build-mac, build-linux, build-android]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - name: Check every file is attached
+        run: |
+          want="OpenDisplay.dmg OpenDisplayReceiver.dmg"
+          want+=" OpenDisplay-Android.apk OpenDisplay-Android.apk.sha256"
+          for arch in x86_64 aarch64; do
+            want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
+            want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
+          done
+          have="$(gh release view "$TAG" --json assets \
+            --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')"
+          missing=0
+          for f in $want; do
+            grep -Fxq "$f" <<<"$have" || { echo "::error::$f is not on release $TAG"; missing=1; }
+          done
+          [ "$missing" = 0 ]
+
+      # Never moves latest back: a workflow_dispatch rebuild of an older
+      # release leaves a newer latest alone.
+      - name: Make the release latest
+        run: |
+          now="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ "$now" = "$TAG" ]; then
+            echo "$TAG is already latest"
+          elif [ -n "$now" ] && [ "$(printf '%s\n%s\n' "${now#v}" "${TAG#v}" | sort -V | tail -1)" != "${TAG#v}" ]; then
+            echo "::notice::$now is newer than $TAG and stays latest"
+          else
+            gh release edit "$TAG" --latest
+            echo "latest: ${now:-none} -> $TAG"
+          fi
