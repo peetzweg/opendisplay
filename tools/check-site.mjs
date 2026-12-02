@@ -460,6 +460,31 @@ if (process.argv.includes("--no-browser")) {
     await ctx.close()
   }
 
+  // The bar on a phone: at the top (Download hidden), the star count sits
+  // flush right; scrolled, Download is there and everything fits.
+  {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(800)
+    const edge = () => page.evaluate(() => {
+      const inner = document.querySelector(".bar-inner")
+      const pad = parseFloat(getComputedStyle(inner).paddingRight)
+      const right = inner.getBoundingClientRect().right - pad
+      const vis = (el) => getComputedStyle(el).visibility === "visible"
+      const gh = document.querySelector(".nav-link.gh").getBoundingClientRect()
+      const dl = document.querySelector(".bar .button.small")
+      return { ghGap: Math.round(right - gh.right), dlShown: vis(dl), dlGap: Math.round(right - dl.getBoundingClientRect().right) }
+    })
+    const atTop = await edge()
+    await page.evaluate(() => scrollTo({ top: document.querySelector("#download").offsetTop, behavior: "instant" }))
+    await page.waitForTimeout(800)
+    const scrolled = await edge()
+    check("390px bar: at the top the star count sits flush right; scrolled, Download takes the edge", !atTop.dlShown && Math.abs(atTop.ghGap) <= 2 && scrolled.dlShown && Math.abs(scrolled.dlGap) <= 2, `${JSON.stringify(atTop)} → ${JSON.stringify(scrolled)}`)
+    await ctx.close()
+  }
+
   // The hero's rotating word, per platform (src/lib/heroWords.ts): with a
   // spoofed user agent, the first word after the app is in belongs to that
   // platform's set, and it's showing.

@@ -22,6 +22,8 @@
    scrolls (html[data-scrolled]). Content keeps to the page, the material
    spans the window, and nothing goes under the notch. */
 .bar {
+  /* Clips the bar's hidden Download where the nav is shifted right. */
+  overflow-x: clip;
   position: sticky;
   top: 0;
   z-index: 20;
@@ -59,6 +61,25 @@ html[data-scrolled] .bar {
   align-items: center;
   gap: 2px;
   min-width: 0;
+  transition: transform 420ms var(--ease-out);
+}
+
+/* While the hero's Download is on screen the bar's is hidden, and the rest of
+   the nav sits flush right instead of leaving its gap; when it appears, the
+   nav glides over to make room. A transform, so nothing reflows. */
+.bar {
+  --dl-w: 96px;
+  --dl-shift: calc(var(--dl-w) + 8px);
+}
+
+html[data-cta-here] .bar nav {
+  transform: translateX(var(--dl-shift));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar nav {
+    transition: none;
+  }
 }
 
 .nav-link {
@@ -128,6 +149,9 @@ html[data-scrolled] .bar {
    (html[data-cta-here]), so a screen never shows two. Without the script it's
    simply there. */
 .bar .button.small {
+  flex: none;
+  width: var(--dl-w);
+  padding: 0;
   margin-left: 6px;
   transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), background-color 140ms ease;
 }
@@ -170,16 +194,46 @@ html[data-cta-here] .bar .button.small {
     height: 26px;
   }
 
+  .bar {
+    --dl-w: 90px;
+    --dl-shift: calc(var(--dl-w) + 4px);
+  }
+
   .bar .button.small {
     margin-left: 2px;
-    padding: 0 12px;
+  }
+}
+
+/* A 320px phone: the wordmark, the stars and Download a size smaller, so all
+   three fit once the page has scrolled. */
+@media (max-width: 359px) {
+  .bar {
+    --dl-w: 80px;
+  }
+
+  .bar .wordmark {
+    gap: 6px;
+    font-size: 16px;
+  }
+
+  .bar .wordmark .nav-logo {
+    width: 24px;
+    height: 24px;
+  }
+
+  .nav-link.gh {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .bar .button.small {
+    font-size: 13px;
   }
 }
 
 /* ---------- Sections ---------- */
 
-/* Sections sit in <main>, the first ones inside .nudge-scope (the sticky
-   nudge's containing block). */
+/* Sections sit in <main>. */
 main section {
   max-width: calc(var(--page) + 2 * var(--pad));
   margin: 0 auto;
