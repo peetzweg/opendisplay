@@ -44,7 +44,7 @@ check("the sections are all there, in order", order.join(" ") === ORDER.join(" "
 check("the nudge comes right after the hero and goes to #support", /<\/section><a class="support-nudge" href="#support">/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
 check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
-check("the nudge's sticky scope runs from the hero through the downloads and ends right before #support", /<main id="main"><div class="nudge-scope"><section class="hero">/.test(index) && /<\/section><\/div><section class="support" id="support">/.test(index))
+check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
 const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? ""
 check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
@@ -238,7 +238,7 @@ check("the drawn cards have fixed heights and one design box (nothing shifts as 
   const colours = [...css.matchAll(/#34c759|#30d158/gi)].length
   check("…and nowhere else as a literal", colours === 2, `${colours}`)
 }
-check("the Ko-fi nudge is sticky under the bar", /\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css))
+check("the inline Ko-fi nudge stays put (not sticky); the toast is fixed above the home indicator", !/\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css) && /\.support-toast\s*\{[^}]*bottom:\s*calc\(env\(safe-area-inset-bottom/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
 check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
 
@@ -356,13 +356,6 @@ if (process.argv.includes("--no-browser")) {
           const bar = document.querySelector(".bar").getBoundingClientRect().height
           return { height: sec.height, room: innerHeight - bar, offCentre: Math.abs(btn.left + btn.width / 2 - (sec.left + sec.width / 2)) }
         })(),
-        nudgeTop: (() => {
-          // Scrolled into the downloads, the nudge sits just under the bar.
-          scrollTo({ top: document.querySelector("#download").offsetTop, behavior: "instant" })
-          const n = document.querySelector(".support-nudge").getBoundingClientRect()
-          const b = document.querySelector(".bar").getBoundingClientRect()
-          return { gap: n.top - b.bottom, visible: n.bottom > 0 && n.top < innerHeight }
-        })(),
       }))
       const tag = `${width}px ${scheme}`
       check(`${tag}: no layout shift while loading (CLS ${loadCls.toFixed(3)})`, loadCls < 0.01)
@@ -372,13 +365,101 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
       check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
-      check(`${tag}: in the downloads, the nudge is pinned just under the bar`, r.nudgeTop.visible && r.nudgeTop.gap >= -1 && r.nudgeTop.gap <= 12, `${r.nudgeTop.gap.toFixed(1)}px below`)
+
       if (width < 600 && scheme === "light") {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
       }
       await ctx.close()
     }
   }
+  // The Ko-fi toast: hidden at the top; up once the inline nudge has scrolled
+  // above the screen; away over the Support section, the footer and back at
+  // the nudge; never over the Support button; × hides it for the visit.
+  for (const width of [390, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(500)
+    const at = async (where) => {
+      await page.evaluate((where) => {
+        const y = (sel, off = 0) => document.querySelector(sel).getBoundingClientRect().top + scrollY + off
+        const top = where === "top" ? 0
+          : where === "past" ? y("#how", 120)
+          : where === "download" ? y("#download")
+          : where === "nudge" ? y(".support-nudge", -innerHeight / 2)
+          : where === "supportButton" ? y(".support-button", -innerHeight + 70)
+          : y("#support", -80)
+        scrollTo({ top, behavior: "instant" })
+      }, where)
+      await page.waitForTimeout(700)
+      return page.evaluate(() => {
+        const t = document.querySelector(".support-toast")
+        const shown = !!t && t.hasAttribute("data-visible") && getComputedStyle(t).visibility === "visible"
+        const b = document.querySelector(".support-button").getBoundingClientRect()
+        const r = t ? t.getBoundingClientRect() : null
+        const covers = shown && r && b.bottom > r.top && b.top < r.bottom && b.right > r.left && b.left < r.right
+        return { shown, covers, fixed: !!t && getComputedStyle(t).position === "fixed" }
+      })
+    }
+    const top = await at("top")
+    const past = await at("past")
+    const support = await at("support")
+    const button = await at("supportButton")
+    const back = await at("nudge")
+    const again = await at("download")
+    check(`Ko-fi toast ${width}px: hidden at the top, up past the inline nudge (fixed)`, !top.shown && past.shown && again.shown && past.fixed)
+    check(`Ko-fi toast ${width}px: away over the Support section and back at the inline nudge`, !support.shown && !back.shown)
+    check(`Ko-fi toast ${width}px: never covers the Support button`, !button.covers && !support.covers)
+    // Swipe it away (a mouse drag; pointer events are the same for touch).
+    const box = async () => page.locator(".support-toast").boundingBox()
+    const drag = async (dy) => {
+      const b = await box()
+      const x = b.x + b.width / 2, y = b.y + b.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x, y + dy, { steps: 8 })
+      await page.mouse.up()
+      await page.waitForTimeout(600)
+    }
+    await at("download")
+    const before = await page.evaluate(() => ({ y: scrollY, hash: location.hash }))
+    await drag(18)
+    const springs = await page.evaluate(() => {
+      const t = document.querySelector(".support-toast")
+      return { shown: t.hasAttribute("data-visible"), rest: t.style.transform === "" }
+    })
+    const afterShort = await page.evaluate(() => ({ y: scrollY, hash: location.hash }))
+    await drag(90)
+    const swiped = await page.evaluate(() => document.querySelector(".support-toast").hasAttribute("data-visible"))
+    const afterSwipe = await page.evaluate(() => ({ y: scrollY, hash: location.hash }))
+    const stillAway = await at("past")
+    check(`Ko-fi toast ${width}px: a short drag springs back`, springs.shown && springs.rest)
+    check(`Ko-fi toast ${width}px: a drag down past the threshold swipes it away, for the rest of the page view`, !swiped && !stillAway.shown)
+    check(`Ko-fi toast ${width}px: a drag doesn't follow the link`, afterShort.hash === before.hash && afterSwipe.hash === before.hash && Math.abs(afterShort.y - before.y) < 2 && Math.abs(afterSwipe.y - before.y) < 2)
+    // A reload brings it back; a tap follows the link; Esc dismisses it.
+    await page.reload({ waitUntil: "load" })
+    await page.waitForTimeout(500)
+    const reloaded = await at("download")
+    await page.focus(".support-toast .toast-link")
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(600)
+    const escaped = await page.evaluate(() => document.querySelector(".support-toast").hasAttribute("data-visible"))
+    await page.reload({ waitUntil: "load" })
+    await page.waitForTimeout(500)
+    await at("download")
+    await page.click(".support-toast .toast-link")
+    await page.waitForTimeout(900)
+    const tapped = await page.evaluate(() => {
+      const s = document.querySelector("#support").getBoundingClientRect()
+      return s.top < innerHeight && s.bottom > 0
+    })
+    const stored = await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)].filter((k) => /toast|support|kofi|nudge/i.test(k)))
+    check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it; a tap follows the link`, reloaded.shown && !escaped && tapped)
+    check(`Ko-fi toast ${width}px: nothing stored for it (sessionStorage, localStorage)`, stored.length === 0, stored.join(", "))
+    await ctx.close()
+  }
+
   // The hero's rotating word, per platform (src/lib/heroWords.ts): with a
   // spoofed user agent, the first word after the app is in belongs to that
   // platform's set, and it's showing.
@@ -415,7 +496,7 @@ if (process.argv.includes("--no-browser")) {
     await page.waitForTimeout(400)
     const r = await page.evaluate((words) => {
       const vw = document.documentElement.clientWidth
-      const out = [...document.querySelectorAll("main > section, main > .nudge-scope > section, main .support-nudge, header.bar, footer")]
+      const out = [...document.querySelectorAll("main > section, main .support-nudge, header.bar, footer")]
         .filter((el) => { const b = el.getBoundingClientRect(); return b.right > vw + 0.5 || b.left < -0.5 || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "visible" })
         .map((el) => el.className || el.tagName)
       const pill = document.querySelector(".rotator-pill")

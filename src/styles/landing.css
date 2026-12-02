@@ -188,8 +188,7 @@ main section {
 }
 
 main section + section,
-.support-nudge + section,
-.nudge-scope + section {
+.support-nudge + section {
   margin-top: clamp(80px, 10vw, 136px);
 }
 
@@ -458,15 +457,9 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 
 /* ---------- The nudge: a slim link down to "Support", right after the hero ---------- */
 
-/* A quiet pill on a wide screen; on a phone a band across the page between
-   two hairlines. Sticky, as on the original site: it pins just under the bar
-   and stays through how it works and the downloads, then lets go where its
-   scope (.nudge-scope) ends, right before the support section itself. A
-   material behind it, so the page scrolls under it cleanly. */
+/* A quiet pill on a wide screen; on a phone a band between two hairlines.
+   It stays where it is; the toast below takes over once it has scrolled away. */
 .support-nudge {
-  position: sticky;
-  top: calc(var(--bar-h) + var(--safe-top) + 8px);
-  z-index: 15;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -477,23 +470,12 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   margin: clamp(40px, 5vw, 64px) auto 0;
   padding: 8px 20px 8px 10px;
   border-radius: 999px;
-  background: var(--material);
-  -webkit-backdrop-filter: saturate(180%) blur(20px);
-  backdrop-filter: saturate(180%) blur(20px);
-  box-shadow: inset 0 0 0 1px var(--separator), var(--float-sm);
+  box-shadow: inset 0 0 0 1px var(--separator);
   color: var(--label);
   font-size: 14px;
   line-height: 1.3;
   text-decoration: none;
   transition: background-color 140ms ease, transform 140ms var(--ease-out);
-}
-
-@media (prefers-reduced-transparency: reduce) {
-  .support-nudge {
-    background: var(--bg);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
 }
 
 .support-nudge:active {
@@ -534,15 +516,14 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 }
 
 @media (max-width: 599px) {
-  /* A band right under the bar, edge to edge. */
+  /* A band across the page, between two hairlines. */
   .support-nudge {
-    top: calc(var(--bar-h) + var(--safe-top));
     gap: 8px 12px;
     width: auto;
     max-width: none;
     padding: 6px calc(var(--pad) + var(--safe-right)) 6px calc(var(--pad) + var(--safe-left));
     border-radius: 0;
-    box-shadow: inset 0 -0.5px 0 var(--separator);
+    box-shadow: inset 0 0.5px 0 var(--separator), inset 0 -0.5px 0 var(--separator);
   }
 
   .support-nudge:active {
@@ -575,6 +556,114 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
 @media (max-width: 359px) {
   .nudge-text {
     display: none;
+  }
+}
+
+/* ---------- The Ko-fi toast (components/SupportToast.tsx) ----------
+   Fixed at the bottom, clear of the home indicator and Safari's bottom bar.
+   It comes up on a spring and leaves quickly downwards; transitions, so a
+   change of mind mid-way retargets instead of restarting. Swipe it down and
+   out; the drag owns the vertical axis on it (touch-action: none). */
+.support-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right));
+  padding: 3px 6px;
+  border-radius: 999px;
+  background: var(--material);
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, calc(100% + 16px + env(safe-area-inset-bottom, 0px)));
+  transition:
+    transform 280ms var(--ease-out),
+    opacity 200ms ease,
+    visibility 0s 280ms;
+}
+
+.support-toast[data-visible] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition:
+    transform 560ms var(--spring),
+    opacity 200ms ease,
+    visibility 0s;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .support-toast {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Less motion: it fades in place. */
+@media (prefers-reduced-motion: reduce) {
+  .support-toast,
+  .support-toast[data-visible] {
+    transform: translate(-50%, 0);
+  }
+}
+
+.support-toast .toast-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 8px 0 4px;
+  border-radius: 999px;
+  color: var(--label);
+  font-size: 14px;
+  text-decoration: none;
+  transition: background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.support-toast:active {
+  cursor: grabbing;
+}
+
+.support-toast .toast-link:active {
+  transform: scale(0.97);
+}
+
+.support-toast .kofi-mark img {
+  width: 25px;
+  height: 20px;
+}
+
+
+@media (hover: hover) and (pointer: fine) {
+  .support-toast .toast-link:hover {
+    background: var(--fill);
+  }
+
+  .support-toast .toast-link:hover .nudge-arrow {
+    transform: translateY(3px);
+  }
+}
+
+/* On a phone the toast is the cup and the call. */
+@media (max-width: 479px) {
+  .support-toast .nudge-text {
+    display: none;
+  }
+
+  .support-toast .toast-link {
+    font-size: 15px;
   }
 }
 

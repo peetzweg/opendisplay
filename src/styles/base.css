@@ -19,7 +19,7 @@ html {
   accent-color: var(--label);
   scroll-behavior: smooth;
   /* Anchors land below the sticky bar. */
-  scroll-padding-top: calc(var(--bar-h) + var(--safe-top) + var(--nudge-h) + 24px);
+  scroll-padding-top: calc(var(--bar-h) + var(--safe-top) + 16px);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react"
 import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
+import SupportToast from "./components/SupportToast"
 import TextRotate from "./components/TextRotate"
 import PlatformPanel from "./components/PlatformPanel"
 import PlatformLogo from "./components/PlatformLogo"
@@ -216,10 +217,6 @@ export default function App() {
       </header>
 
       <main id="main">
-        {/* The sticky Ko-fi nudge's scope: it pins under the bar from the hero
-            through the downloads and lets go where this ends, right before
-            the support section itself. */}
-        <div className="nudge-scope">
         {/* 1 · The idea */}
         <section className="hero">
           <div className="hero-text">
@@ -408,8 +405,6 @@ export default function App() {
             </div>
           </div>
         </section>
-
-        </div>
 
         {/* 4 · Support, right after the downloads */}
         <section className="support" id="support">
@@ -713,6 +708,7 @@ export default function App() {
       </main>
 
       <SiteFooter />
+      <SupportToast />
     </MotionConfig>
   )
 }
