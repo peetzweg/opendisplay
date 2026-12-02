@@ -107,13 +107,13 @@ impl Environment {
             return false;
         };
         let path = std::path::Path::new(d);
-        if path.is_absolute() {
-            return path.exists();
-        }
-        match &self.runtime_dir {
-            Some(rt) => rt.join(path).exists(),
-            None => true,
-        }
+        let path = match &self.runtime_dir {
+            _ if path.is_absolute() => path.to_path_buf(),
+            Some(rt) => rt.join(path),
+            None => return true,
+        };
+        // Only a socket known to be gone is stale; an unreadable dir is not.
+        !matches!(path.try_exists(), Ok(false))
     }
 
     /// A compositor's `wayland-N` socket in XDG_RUNTIME_DIR.
@@ -1069,8 +1069,12 @@ mod tests {
     #[test]
     fn wayland_display_beats_an_x11_session_type() {
         // A Wayland compositor started from an X11 login (or a stale
-        // XDG_SESSION_TYPE): WAYLAND_DISPLAY says where the desktop is.
+        // XDG_SESSION_TYPE): its live socket says where the desktop is.
+        let rt = std::env::temp_dir().join(format!("od-detect-live-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        std::fs::write(rt.join("wayland-0"), b"").unwrap();
         let env = Environment {
+            runtime_dir: Some(rt.clone()),
             session_type: Some("x11".into()),
             wayland_display: Some("wayland-0".into()),
             display: Some(":0".into()),
@@ -1090,6 +1094,7 @@ mod tests {
                 output: "DP-1".into()
             }
         );
+        let _ = std::fs::remove_dir_all(rt);
     }
 
     #[test]

@@ -389,6 +389,7 @@ impl Randr {
                 width,
                 height,
                 hz,
+                matches!(position, Position::At(..)),
                 |w, h, others| place(position, w, h, others),
             ) {
                 Ok(p) => return Ok(p),
@@ -423,6 +424,7 @@ impl Randr {
             width,
             height,
             hz,
+            false,
             |_, _, _| (x, y),
         )
     }
@@ -437,6 +439,8 @@ impl Randr {
         width: u32,
         height: u32,
         hz: f64,
+        // `at` is a fixed `--position x,y`, not one worked out from others.
+        fixed: bool,
         at: impl FnOnce(i32, i32, &[LayoutRect]) -> (i32, i32),
     ) -> Result<Placed> {
         let mode_info = ModeInfo {
@@ -447,8 +451,8 @@ impl Randr {
         let refresh_hz = refresh_of(&mode_info);
         let _grab = self.grab()?;
         let snap = self.snapshot()?;
-        // Inside the grab: the connector and CRTC must still be free (or
-        // ours, when resizing in place).
+        // Inside the grab: the connector and CRTC must still be idle (a
+        // resize turned ours off first).
         self.still_usable(&snap, output, crtc)
             .with_context(|| format!("taking {output_name}"))?;
         let others = self.layout(&snap, Some(crtc))?;
@@ -470,12 +474,18 @@ impl Randr {
         let now = self.screen_size()?;
         let want = grown(now, bbox(&rects));
         let range = self.conn.randr_get_screen_size_range(self.root)?.reply()?;
-        if want.0 > range.max_width as i32 || want.1 > range.max_height as i32 {
-            return Err(Unplaceable(format!(
+        let max = (range.max_width as i32, range.max_height as i32);
+        if want.0 > max.0 || want.1 > max.1 {
+            let why = format!(
                 "{w}x{h} at {x},{y}: the X screen would be {}x{}, more than its maximum {}x{}",
-                want.0, want.1, range.max_width, range.max_height
-            ))
-            .into());
+                want.0, want.1, max.0, max.1
+            );
+            // Room other outputs take, or this orientation needs, may come
+            // back: then the session redials.
+            if never_fits((w as i32, h as i32), fixed.then_some((x, y)), max) {
+                return Err(Unplaceable(why).into());
+            }
+            bail!(why);
         }
         if self.spare.get().is_none() {
             self.spare.set(Some(spare(now, bbox(&others))));
@@ -600,8 +610,9 @@ impl Randr {
         Ok(())
     }
 
-    /// Whether `output` and `crtc` can still be lit for us: the
-    /// connector disconnected, the CRTC idle or already driving it alone.
+    /// Whether `output` and `crtc` can still be lit for us: the connector
+    /// disconnected and off, the CRTC idle. A CRTC already driving it is
+    /// another sender's that took it since we listed it free.
     fn still_usable(
         &self,
         snap: &Snapshot,
@@ -617,11 +628,11 @@ impl Randr {
             bail!("it cannot use CRTC {crtc}");
         }
         let c = self.conn.randr_get_crtc_info(crtc, ts)?.reply()?;
-        if !(c.outputs.is_empty() || c.outputs == [output]) {
-            bail!("CRTC {crtc} drives another output now");
+        if c.mode != 0 || !c.outputs.is_empty() {
+            bail!("CRTC {crtc} is in use now");
         }
-        if info.crtc != 0 && info.crtc != crtc {
-            bail!("it is on another CRTC now");
+        if info.crtc != 0 {
+            bail!("it is on now");
         }
         Ok(())
     }
@@ -755,6 +766,12 @@ fn bbox(rects: &[LayoutRect]) -> (i32, i32) {
     (w.max(0), h.max(0))
 }
 
+/// Whether a `w`x`h` display can never fit a screen of at most `max`: too
+/// big on its own, or put past the edge by a fixed position `at`.
+fn never_fits((w, h): (i32, i32), at: Option<(i32, i32)>, max: (i32, i32)) -> bool {
+    w > max.0 || h > max.1 || at.is_some_and(|(x, y)| x + w > max.0 || y + h > max.1)
+}
+
 /// A screen of size `now` grown to hold `need`; never smaller.
 fn grown(now: (i32, i32), need: (i32, i32)) -> (i32, i32) {
     (now.0.max(need.0), now.1.max(need.1))
@@ -769,7 +786,8 @@ fn spare(now: (i32, i32), others: (i32, i32)) -> (i32, i32) {
 
 /// The size teardown leaves a screen of size `now` at, or `None` to leave
 /// it alone: what the outputs left (`rest`, their bounding box) need plus
-/// `spare`, at least `min`, and never larger than now. With `spare` from
+/// `spare`, at least `min`, and never larger than now. With no output left
+/// on there is nothing to size it by, so it stays. With `spare` from
 /// this connection's first display but no grow, the screen was never ours
 /// to shrink. Without `spare` (a display another process lit: `clean`, a
 /// restart) it shrinks to what is left.
@@ -780,6 +798,9 @@ fn teardown_size(
     grew: bool,
     min: (i32, i32),
 ) -> Option<(i32, i32)> {
+    if rest == (0, 0) {
+        return None;
+    }
     let extra = match spare {
         Some(_) if !grew => return None,
         Some(s) => s,
@@ -837,12 +858,14 @@ mod tests {
             teardown_size((2048, 768), (1024, 768), Some(b), true, min),
             Some((1024, 768))
         );
-        // A monitor unplugged mid-session: the desktop shrank the screen
-        // already; teardown never grows it back.
+        // No output left on (headless, or every monitor unplugged): the
+        // size stays, not the server's minimum.
         assert_eq!(
             teardown_size((1536, 768), (0, 0), Some((0, 0)), true, min),
-            Some((64, 64))
+            None
         );
+        // A monitor unplugged mid-session: the desktop shrank the screen
+        // already; teardown never grows it back.
         assert_eq!(
             teardown_size((800, 600), (1024, 768), Some((0, 0)), true, min),
             None
@@ -864,6 +887,21 @@ mod tests {
             teardown_size((1536, 768), (1024, 768), None, false, min),
             Some((1024, 768))
         );
+    }
+
+    #[test]
+    fn only_a_display_too_big_on_its_own_never_fits() {
+        let max = (8192, 4096);
+        assert!(!never_fits((1170, 2532), None, max));
+        // Too tall or wide for any screen.
+        assert!(never_fits((1024, 4100), None, max));
+        assert!(never_fits((8200, 768), None, max));
+        // A fixed position past the edge stays past it.
+        assert!(never_fits((1024, 768), Some((7500, 0)), max));
+        assert!(!never_fits((1024, 768), Some((7168, 3328)), max));
+        // Placed by the layout (no fixed position): other outputs decide,
+        // and they can move.
+        assert!(!never_fits((1024, 768), None, max));
     }
 
     #[test]

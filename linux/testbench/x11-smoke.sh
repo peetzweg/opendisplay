@@ -14,8 +14,9 @@
 #    receiver must get the stream at a sustained rate; at --duration the
 #    display goes and the screen shrinks back.
 # 3. SIGTERM: the display goes and the screen shrinks back.
-# 4. kill -9 leaves the display; doctor lists it, clean removes it.
-# 5. --output streams an existing output and creates nothing.
+# 4. Two senders at once land on two connectors and both clean up.
+# 5. kill -9 leaves the display; doctor lists it, clean removes it.
+# 6. --output streams an existing output and creates nothing.
 #
 # The dummy driver marks a DUMMY connector connected once it has been lit,
 # and it stays so: od-sender takes only disconnected connectors, so every
@@ -154,7 +155,8 @@ wait "$run_pid" || { cat "$logdir/run.log"; echo "od-sender run failed"; exit 1;
 run_pid=
 stop_receiver
 grep -q "streamConfig h264" "$logdir/receiver-run.log" || { echo "receiver saw no streamConfig"; exit 1; }
-best="$(grep -o '"fps":[0-9.]*' "$logdir/receiver-run.log" | cut -d: -f2 | sort -n | tail -1)"
+best="$(grep -o '"fps":[0-9.]*' "$logdir/receiver-run.log" | cut -d: -f2 | sort -n | tail -1)" ||
+  { echo "FAIL: the receiver reported no fps"; exit 1; }
 echo "receiver: best fps ${best:-0}"
 awk -v f="${best:-0}" 'BEGIN { exit !(f >= 15) }' || { echo "receiver fps ${best:-0} < 15"; exit 1; }
 gone "$made" "after the sender exited"
@@ -176,6 +178,40 @@ run_pid=
 stop_receiver
 grep -q "streamConfig h264" "$logdir/receiver-term.log" || { echo "receiver saw no stream before SIGTERM"; exit 1; }
 gone "$made" "after SIGTERM"
+
+# Started together, each must take its own idle connector; neither may
+# switch the other's CRTC to its mode (the other would log a restore).
+echo "--- two senders at once"
+port2=$((port + 1))
+XDG_STATE_HOME="$runtime/state2" "$receiver" --listen "127.0.0.1:$port2" --sink none --no-mdns \
+  --width 1024 --height 768 --scale 2 --refresh 60 > "$logdir/receiver-pair2.log" 2>&1 &
+rx2=$!
+pids+=($rx2)
+start_receiver pair1
+before="$(active)"
+"$sender" run --to "127.0.0.1:$port" --backend x11 > "$logdir/pair1.log" 2>&1 &
+s1=$!
+"$sender" run --to "127.0.0.1:$port2" --backend x11 > "$logdir/pair2.log" 2>&1 &
+s2=$!
+pids+=($s1 $s2)
+pair=
+for _ in $(seq 100); do
+  pair="$(comm -13 <(echo "$before" | sort) <(active | sort))"
+  [ "$(grep -c . <<< "$pair")" -ge 2 ] && break
+  sleep 0.1
+done
+[ "$(grep -c . <<< "$pair")" = 2 ] ||
+  { cat "$logdir/pair1.log" "$logdir/pair2.log"; echo "two senders did not get two outputs: $pair"; exit 1; }
+sleep 1
+grep -hE "restoring|display .* lost" "$logdir/pair1.log" "$logdir/pair2.log" &&
+  { echo "one sender took the other's display"; exit 1; }
+kill -TERM "$s1" "$s2"
+wait "$s1" || { cat "$logdir/pair1.log"; echo "sender 1 did not exit cleanly"; exit 1; }
+wait "$s2" || { cat "$logdir/pair2.log"; echo "sender 2 did not exit cleanly"; exit 1; }
+stop_receiver
+kill -INT "$rx2" 2> /dev/null
+wait "$rx2" 2> /dev/null || true
+for o in $pair; do gone "$o" "after both senders exited"; done
 
 echo "--- crash and clean"
 start_receiver crash
