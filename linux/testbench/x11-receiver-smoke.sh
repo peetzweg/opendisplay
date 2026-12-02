@@ -42,14 +42,18 @@ display=":$((100 + RANDOM % 400))"
 Xvfb "$display" -screen 0 1920x1080x24 -nolisten tcp > "$logdir/xvfb.log" 2>&1 &
 pids+=($!)
 export DISPLAY="$display"
+# Our Xvfb must be the one answering: a stale socket of another server with
+# the same number would pass a plain socket check.
 for _ in $(seq 50); do
   [ -S "/tmp/.X11-unix/X${display#:}" ] && break
   sleep 0.1
 done
-[ -S "/tmp/.X11-unix/X${display#:}" ] || { cat "$logdir/xvfb.log"; echo "Xvfb did not start"; exit 1; }
+kill -0 "${pids[0]}" 2>/dev/null && [ -S "/tmp/.X11-unix/X${display#:}" ] ||
+  { cat "$logdir/xvfb.log"; echo "Xvfb did not start"; exit 1; }
 
 # run <label> [receiver args...]: one receiver, one 4 s stream; prints the
-# best renderFps and leaves the log in $logdir/<label>.log.
+# best renderFps on stdout (diagnostics go to stderr, so they reach the CI
+# log) and leaves the log in $logdir/<label>.log.
 run() {
   local label="$1"
   shift
@@ -63,7 +67,8 @@ run() {
     kill -0 "$rx" 2>/dev/null || break
     sleep 0.1
   done
-  [ -n "$up" ] || { cat "$log"; echo "$label: receiver did not come up"; exit 1; }
+  [ -n "$up" ] || { cat "$log"; echo "$label: receiver did not come up"; } >&2
+  [ -n "$up" ] || exit 1
   "$fake" --connect "127.0.0.1:$port" --clip "$clip" --fps 60 --duration 4 --no-reconnect \
     > "$logdir/$label-fake-sender.log" 2>&1 || true
   kill -INT "$rx" 2>/dev/null || true

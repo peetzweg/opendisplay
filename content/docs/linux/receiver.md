@@ -12,9 +12,10 @@ Mac or a Linux desktop extends onto it like onto an iPad. It is a **beta**.
 It is a GTK 4 window that fills the screen once a sender connects, draws the
 sender's cursor and sends pointer input back. It is tested windowed on Asahi
 Linux / Hyprland (aarch64), at 24 ms end to end; other desktops and fullscreen
-use are expected to work but untested. It runs in X11 sessions
-(Xfce, Cinnamon, MATE, Plasma on X11) as well as Wayland; CI checks the X11
-path on a virtual X server.
+use are expected to work but untested. It also runs in X11 sessions (Xfce,
+Cinnamon, MATE, Plasma on X11). CI checks the X11 path on a virtual X server;
+no real X11 desktop has been tried yet, including whether the screen stays
+awake during a stream.
 
 Decoding runs in software through GStreamer (`gst-libav`); VA-API hardware
 decoding (Intel/AMD, `gst-plugin-va`) is used when installed.

@@ -72,9 +72,9 @@ pub struct VideoConfig {
     pub output: Option<String>,
     /// Insert `videoconvert` before the sink (see `launch_description`).
     pub videoconvert: bool,
-    /// `Gtk` only: GDK can make a GL context, so frames go through
-    /// `glsinkbin` (GL upload/convert, dmabuf import) instead of
-    /// `videoconvert` into system memory.
+    /// `Gtk` only: `gtk4paintablesink` can share GDK's GL context, so
+    /// frames go through `glsinkbin` (GL upload/convert, dmabuf import)
+    /// instead of `videoconvert` into system memory.
     pub gl: bool,
 }
 
