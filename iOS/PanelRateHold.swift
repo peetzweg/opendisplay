@@ -25,6 +25,8 @@ protocol PanelRateTimer: AnyObject {
 /// The only way to ask for that is a display link, so the video view owns
 /// one. Nothing is drawn in its callback. The link exists while all of this
 /// holds, and is invalidated the moment any of it stops:
+/// - the device is an iPhone (measured on an iPhone 15 Pro; a ProMotion iPad
+///   stays as it was until one has been measured),
 /// - the video view is in a window (it is built when a stream starts showing
 ///   and removed on disconnect),
 /// - that window's screen refreshes faster than 60 Hz,
@@ -51,8 +53,8 @@ final class PanelRateHold {
     /// screen gets no link: there is nothing faster to ask for.
     static let fastestOrdinaryPanelRate = 62
 
-    static func wantsLink(panelRate: Int) -> Bool {
-        panelRate > fastestOrdinaryPanelRate
+    static func wantsLink(panelRate: Int, isPhone: Bool) -> Bool {
+        isPhone && panelRate > fastestOrdinaryPanelRate
     }
 
     /// Two frames no further apart than this are motion (7 fps and up).
@@ -87,6 +89,7 @@ final class PanelRateHold {
     /// The link exists and asks for the fast rate right now.
     var isAsking: Bool { link.map { !$0.isPaused } ?? false }
 
+    private let isPhone: Bool
     private let makeLink: () -> PanelRateLink
     private let makeTimer: (TimeInterval, @escaping () -> Void) -> PanelRateTimer
     private let now: () -> TimeInterval
@@ -100,10 +103,12 @@ final class PanelRateHold {
     private var lastMotionAt = -TimeInterval.infinity
     private var waitingForMotion = false
 
-    init(makeLink: @escaping () -> PanelRateLink,
+    init(isPhone: Bool,
+         makeLink: @escaping () -> PanelRateLink,
          makeTimer: @escaping (TimeInterval, @escaping () -> Void) -> PanelRateTimer
              = { MainQueueTimer(interval: $0, handler: $1) },
          now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.isPhone = isPhone
         self.makeLink = makeLink
         self.makeTimer = makeTimer
         self.now = now
@@ -167,7 +172,8 @@ final class PanelRateHold {
     /// One link at most: every input change lands here, and a link is only
     /// made when there is none and only dropped by invalidating it.
     private func reconcile() {
-        let wanted = isForeground && !isLowPowerMode && Self.wantsLink(panelRate: panelRate)
+        let wanted = isForeground && !isLowPowerMode
+            && Self.wantsLink(panelRate: panelRate, isPhone: isPhone)
         if wanted, link == nil {
             link = makeLink()
             setWaitingForMotion(true)
@@ -234,7 +240,9 @@ extension PanelRateHold {
     /// The hold the video view owns: a real display link, dropped in the
     /// background and in Low Power Mode.
     static func forVideoView() -> PanelRateHold {
-        let hold = PanelRateHold { DisplayLinkRequest() }
+        let hold = PanelRateHold(isPhone: UIDevice.current.userInterfaceIdiom == .phone) {
+            DisplayLinkRequest()
+        }
         hold.follow(Signals(
             center: .default,
             background: UIApplication.didEnterBackgroundNotification,
@@ -273,6 +281,10 @@ private final class DisplayLinkRequest: PanelRateLink {
         get { link.isPaused }
         set { link.isPaused = newValue }
     }
+
+    /// The hold always invalidates first; this is for a request that is
+    /// dropped any other way.
+    deinit { link.invalidate() }
 
     func invalidate() {
         link.invalidate()
