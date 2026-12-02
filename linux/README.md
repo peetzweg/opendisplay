@@ -146,11 +146,12 @@ plug the device in with a data cable, unlock it and tap **Trust** the first
 time. Like discovery, `run` waits up to 10 seconds for a device on the cable
 (exit code 3 if none), or as long as it takes with `--wait`. With several
 devices on cables it uses the first whose OpenDisplay app accepts, says which,
-and stays with that one while it is on the cable (once it is unplugged, the
-next device that connects takes over). `od-sender list` shows
+and stays with that one while it is on the cable (once it has been unplugged
+for 10 seconds, the next device that connects takes over). `od-sender list` shows
 devices on a cable with their UDID; `--to usb:<UDID>` picks one of several.
 `systemctl --user enable --now od-sender@usb.service` starts it on login; for
-one device, escape the UDID (systemd turns `-` into `/`):
+one device, escaping the UDID is recommended (systemd turns `-` into `/`;
+an unescaped one also works, since a UDID never contains `/`):
 `systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"`.
 Android receivers are not reachable over the cable from Linux yet.
 
@@ -207,8 +208,13 @@ Hyprland instances, like `hyprctl -i`; `od-sender doctor` lists them.
 Exit codes: 0 done, 1 error, 2 unsupported desktop or a config file that does
 not parse, 3 no receiver (or, for a USB target, no device on a cable) found, 4
 several receivers and no `--to`. With `--no-reconnect`, `run` stops when the
-connection ends; a failed dial or a session error then exits 1 (3 when a USB
-target has no device on the cable).
+connection ends instead of redialing. It exits 0 when the receiver closed or
+dropped the connection, on Ctrl+C, after `--duration`, and when it gives up
+(the virtual display kept vanishing, or the receiver accepts no stream this
+sender can produce; the same as without `--no-reconnect`). It exits 1 when
+the dial or the session failed on this side (capture, encoder, compositor,
+another sender driving the receiver), and 3 when a USB target has no device
+on the cable.
 
 ### `doctor`
 
@@ -341,7 +347,8 @@ session.
   <device-ip>:9000` skips discovery. Over a VPN, Bonjour does not reach the
   device: Tailscale peers are tried automatically (`RUST_LOG=debug` shows
   each probe); with another VPN, use `--to <vpn-ip>:9000`.
-* **"no iPhone or iPad on a USB cable"** (exit 3, a USB target): use a data
+* **"no iPhone or iPad on a USB cable"** or **"no device with UDID … on a USB
+  cable"** (exit 3, a USB target): use a data
   cable (some charge only), unlock the device and tap **Trust**. usbmuxd
   starts when the device is plugged in; `od-sender doctor` says whether it is
   installed and lists the devices it sees.

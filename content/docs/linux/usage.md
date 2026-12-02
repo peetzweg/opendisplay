@@ -3,7 +3,7 @@ title: Use the Linux sender
 nav: Usage
 description: First run of od-sender, picking a receiver, using several devices, putting a workspace on the receiver, and starting the OpenDisplay Linux sender on login.
 order: 2
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 ## First run
@@ -82,17 +82,20 @@ hitches.
 Like discovery, `run` waits up to 10 seconds for a device on the cable and
 exits with code 3 if none appears; `--wait` waits as long as it takes. With
 several devices on cables it uses the first whose OpenDisplay app accepts,
-says which, and stays with that one while it is on the cable; once it is
-unplugged, the next device that connects takes over.
+says which, and stays with that one while it is on the cable; once it has
+been unplugged for 10 seconds, the next device that connects takes over.
 
 `od-sender list` shows the devices on a cable with their UDID;
 `--to usb:<UDID>` picks one of several. To start on login:
 
 ```sh
 systemctl --user enable --now od-sender@usb.service
-# one device: escape its UDID, since systemd turns `-` into `/`
+# one device: escaping its UDID is recommended, since systemd turns `-` into `/`
 systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"
 ```
+
+An unescaped `od-sender@usb:<UDID>.service` also works: a UDID never
+contains `/`, so od-sender turns it back into `-`.
 
 Android receivers are not reachable over the cable from Linux yet.
 

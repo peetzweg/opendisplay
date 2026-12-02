@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use opendisplay_proto::control::{CursorImg, Hello, StreamConfig};
 use opendisplay_session::Now;
 use opendisplay_session::sender::{SenderAction, SenderConfig, SenderEvent, SenderSession};
@@ -779,9 +779,9 @@ pub async fn run(
             break;
         }
         let dial = async {
-            match &endpoint {
+            match &mut endpoint {
                 Endpoint::Network(addr) => {
-                    let s = TcpStream::connect(addr).await?;
+                    let s = TcpStream::connect(*addr).await?;
                     let _ = s.set_nodelay(true);
                     Ok::<_, anyhow::Error>((Stream::Tcp(s), Some(*addr), None))
                 }
@@ -800,7 +800,7 @@ pub async fn run(
                 last_failure = None;
                 if let (Endpoint::Usb(target), Some(dev)) = (&mut endpoint, usb) {
                     let left = match &*target {
-                        crate::usbmux::Target::Pinned(u) => Some(u.clone()),
+                        crate::usbmux::Target::Pinned(u, _) => Some(u.clone()),
                         _ => None,
                     };
                     if target.pin(&dev) {
@@ -911,7 +911,10 @@ async fn send_stream_config<S: AsyncWrite + Unpin>(
         frames_per_second: plan.fps,
     });
     if let SenderAction::Send(b) = cfg {
-        stream.write_all(&b).await.context("write")?;
+        stream
+            .write_all(&b)
+            .await
+            .map_err(|e| stream_err(e, "write"))?;
     }
     Ok(())
 }
@@ -1056,7 +1059,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             let actions: Vec<SenderAction> = tokio::select! {
                 _ = shutdown.changed() => return Ok(SessionEnd::Ended),
                 r = stream.read(&mut buf) => {
-                    let n = r.context("read")?;
+                    let n = r.map_err(|e| stream_err(e, "read"))?;
                     if n == 0 { return Ok(SessionEnd::Ended); }
                     sess.handle(now(start), SenderEvent::Bytes(&buf[..n]))
                 }
@@ -1203,7 +1206,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             let mut apply_now: Option<(Target, String)> = None;
             for a in actions {
                 match a {
-                    SenderAction::Send(bytes) => stream.write_all(&bytes).await.context("write")?,
+                    SenderAction::Send(bytes) => stream.write_all(&bytes).await.map_err(|e| stream_err(e, "write"))?,
                     SenderAction::SendCursorDatagram(d) => {
                         if let (Some(peer), Some(port)) = (peer, sess.cursor_udp_port()) {
                             if udp.is_none() {
@@ -1294,7 +1297,41 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     if let Some(a) = active.take() {
         a.close(opts.keep_output);
     }
-    result
+    peer_gone_is_ended(result)
+}
+
+/// The receiver hung up mid-session (reset, broken pipe, cut off): the same
+/// end as a clean EOF, not a failure of this sender.
+#[derive(Debug)]
+struct PeerGone(std::io::Error);
+
+impl std::fmt::Display for PeerGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the receiver hung up ({})", self.0)
+    }
+}
+
+impl std::error::Error for PeerGone {}
+
+/// An error reading or writing the receiver's stream.
+fn stream_err(e: std::io::Error, what: &'static str) -> anyhow::Error {
+    use std::io::ErrorKind::*;
+    match e.kind() {
+        ConnectionReset | BrokenPipe | ConnectionAborted | UnexpectedEof => PeerGone(e).into(),
+        _ => anyhow::Error::new(e).context(what),
+    }
+}
+
+/// A session the receiver hung up on ended like one it closed cleanly
+/// (`--no-reconnect` exits 0 for both).
+fn peer_gone_is_ended(r: Result<SessionEnd>) -> Result<SessionEnd> {
+    match r {
+        Err(e) if e.downcast_ref::<PeerGone>().is_some() => {
+            debug!("{e}");
+            Ok(SessionEnd::Ended)
+        }
+        r => r,
+    }
 }
 
 #[cfg(test)]
@@ -2321,6 +2358,32 @@ mod tests {
         assert!(
             extending_line("Pixel", &frac, Position::At(10, 20))
                 .contains("909x405 logical at 2.67x (od-1f046d, at 10,20)")
+        );
+    }
+
+    #[test]
+    fn a_receiver_hanging_up_ends_the_session_like_eof() {
+        use std::io::{Error, ErrorKind};
+        for kind in [
+            ErrorKind::ConnectionReset,
+            ErrorKind::BrokenPipe,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::UnexpectedEof,
+        ] {
+            let e = stream_err(Error::from(kind), "write");
+            assert_eq!(
+                peer_gone_is_ended(Err(e)).unwrap(),
+                SessionEnd::Ended,
+                "{kind:?}"
+            );
+        }
+        // A real failure stays one (--no-reconnect exits 1).
+        let e = stream_err(Error::from(ErrorKind::OutOfMemory), "write");
+        assert!(peer_gone_is_ended(Err(e)).is_err());
+        assert!(peer_gone_is_ended(Err(anyhow::anyhow!("encoder"))).is_err());
+        assert_eq!(
+            peer_gone_is_ended(Ok(SessionEnd::DisplayLost)).unwrap(),
+            SessionEnd::DisplayLost
         );
     }
 

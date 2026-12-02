@@ -141,8 +141,11 @@ enum Cmd {
         /// Leave the virtual display in place when the sender exits (development).
         #[arg(long)]
         keep_output: bool,
-        /// Stop when the connection ends instead of redialing. A failed dial
-        /// or a session error then exits 1 (3: no device on the USB cable).
+        /// Stop when the connection ends instead of redialing. Exits 0 when
+        /// the receiver closed or dropped the connection, on Ctrl+C, after
+        /// --duration, or when the sender gives up (display kept vanishing,
+        /// no stream the receiver accepts); 1 when the dial or the session
+        /// failed on this side; 3 when a USB target has no device on the cable.
         #[arg(long)]
         no_reconnect: bool,
         /// Stop after this many seconds.
@@ -229,7 +232,7 @@ async fn resolve_receiver(
                 usbmux::Target::Any => {
                     info!("waiting for an iPhone or iPad on a USB cable (Ctrl+C to stop)")
                 }
-                usbmux::Target::Udid(u) | usbmux::Target::Pinned(u) => {
+                usbmux::Target::Udid(u) | usbmux::Target::Pinned(u, _) => {
                     info!("waiting for device {u} on a USB cable (Ctrl+C to stop)")
                 }
             }
@@ -547,7 +550,7 @@ mod tests {
         .unwrap_err();
         assert!(started.elapsed() >= Duration::from_millis(300));
         assert_eq!(exit_code(&e), EXIT_NO_RECEIVER);
-        let dial = usbmux::connect_at(missing, &usbmux::Target::Any)
+        let dial = usbmux::connect_at(missing, &mut usbmux::Target::Any)
             .await
             .unwrap_err()
             .context("dial usb");
