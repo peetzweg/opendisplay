@@ -256,10 +256,9 @@ export default function App() {
               </span>
             </h1>
             <p className="lede" style={{ "--i": 6 } as React.CSSProperties}>
-              A free, open-source alternative to Apple Sidecar, Duet Display and Luna Display.
-              Use your iPhone and iPad as a second — and even a third — screen for your Mac.
-              A true extended display, not a mirror: USB or WiFi, Retina-sharp, with touch and
-              scroll.
+              Your next monitor is probably already in a drawer. OpenDisplay turns an iPhone,
+              iPad, Android device or old laptop into a real extended display for your Mac or
+              Linux computer, over USB or WiFi. Forever free and open source.
             </p>
             <p className="hook" style={{ "--i": 7 } as React.CSSProperties}>No subscription. No dongle. No account. No analytics.</p>
             <div className="actions" style={{ "--i": 8 } as React.CSSProperties}>

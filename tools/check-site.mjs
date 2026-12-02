@@ -76,10 +76,10 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   check("the step labels say where: on your Mac, on your iPad, together", how.includes("01 · On your Mac") && how.includes("02 · On your iPad") && how.includes("03 · Together"))
 }
 {
-  // One home per fact (owner, 2026-12-02): free/open source said once in the
-  // hero's lede; platforms, Android and the Linux beta in Download; the
+  // One home per fact (owner, 2026-12-02): free and open source said once,
+  // in the hero's lede ("Forever free and open source."); platforms, Android and the Linux beta in Download; the
   // licence in the footer and the FAQ.
-  check("the hero says \"free, open-source\" once, in its lede, with no kicker or small print repeating it", /A free, open-source alternative/.test(hero) && !/Free &amp; open source|class="kicker"|class="small-print"/.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
+  check("the hero says \"Forever free and open source\" once, in its lede, with no kicker or small print repeating it", /Your next monitor is probably already in a drawer\.[\s\S]*?Forever free and open source\./.test(hero) && (index.match(/Forever free and open source/g) ?? []).length === 1 && !/Free &amp; open source|class="kicker"|class="small-print"/.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
   check("the hero leaves platforms and the beta to Download", !/Google Play|beta|Linux sender/i.test(hero.replace(/<div class="reach"[\s\S]*$/, "")))
   const body = index.slice(index.indexOf("<body"))
   const footer = body.match(/<footer[\s\S]*?<\/footer>/)?.[0] ?? ""
