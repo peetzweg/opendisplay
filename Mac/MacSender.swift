@@ -1478,6 +1478,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// other path (WiFi, routed Ethernet, the dev loopback) keeps the
     /// redial loop: a drop there is never intent.
     private func linkDied(_ detail: String) {
+        if shouldDeferReconnect {
+            scheduleReconnect()
+            return
+        }
         if currentPathDirectLink, case .tcp = transport {
             reportGone("cable link lost (\(detail)) — unplugging means disconnect, ending session")
         } else {
@@ -1526,7 +1530,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func peerServiceWithdrawn() {
         queue.async { [weak self] in
             guard let self, !self.stopped, self.everConnected,
-                  !self.connectionReady else { return }
+                  !self.connectionReady, !self.shouldDeferReconnect else { return }
             self.reportGone("service withdrawn and connection down — receiver app is gone, ending session")
         }
     }
@@ -1682,6 +1686,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func connect() {
         guard !stopped else { return }
+        if shouldDeferReconnect {
+            scheduleReconnect()
+            return
+        }
         switch transport {
         case .tcp(let endpoint): connectTCP(endpoint)
         case .usb(let udid, let port):
@@ -2147,9 +2155,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    // Only established sessions wait for the console. An initial connection
+    // still follows the normal dial policy. DarkWake can run this queue while
+    // the display remains asleep, so a system wake alone is insufficient.
+    private var shouldDeferReconnect: Bool { everConnected && !consoleCanCapture }
+    private var reconnectDeferred = false   // sender queue only
+
     private func scheduleReconnect() {
         guard !stopped else { return }
-        if everConnected {
+        let deferReconnect = shouldDeferReconnect
+        if deferReconnect {
+            if !reconnectDeferred {
+                Log.info("reconnect paused until the console is available")
+            }
+            disconnectedSince = nil
+        } else if everConnected {
             if let since = disconnectedSince {
                 if Date().timeIntervalSince(since) > disconnectGraceSeconds {
                     reportGone("device gone for >\(Int(disconnectGraceSeconds))s — ending session")
@@ -2172,6 +2192,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         closeCursorChannel()   // rebuilt from the next hello
         pendingSends = 0
         encoder?.forgetInFlight()
+        reconnectDeferred = deferReconnect
+        guard !deferReconnect else { return }
         queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             // Generation-guarded so a switchTransport (or another reconnect)
             // that landed in this 1s window supersedes this dial instead of
@@ -2206,6 +2228,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func scheduleWatchdog() {
         queue.asyncAfter(deadline: .now() + 2.0) { [weak self] in
             guard let self, !self.stopped else { return }
+            defer { self.scheduleWatchdog() }
+            if self.shouldDeferReconnect {
+                if !self.reconnectDeferred,
+                   !self.connectionReady || Date().timeIntervalSince(self.lastReceived) > 5 {
+                    self.scheduleReconnect()
+                }
+                return
+            }
+            if self.reconnectDeferred {
+                self.reconnectDeferred = false
+                self.disconnectedSince = Date()
+                Log.info("console is available — resuming reconnect")
+                self.connect()
+                return
+            }
             if self.connectionReady, Date().timeIntervalSince(self.lastReceived) > 5 {
                 // A suspended receiver app (user switched apps) goes silent
                 // like this while its kernel still accepts redials — the
@@ -2243,7 +2280,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.encode(pixelBuffer, pts: CMClockGetTime(CMClockGetHostTimeClock()),
                             generation: self.captureGenerationNow)
             }
-            self.scheduleWatchdog()
         }
     }
 
