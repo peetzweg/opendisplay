@@ -263,17 +263,22 @@ footer.foot {
 }
 
 .foot .wordmark {
+  min-height: 44px;
   color: var(--label);
 }
 
 .foot ul {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 24px;
+  gap: 0 24px;
+  margin: -11px 0;
   list-style: none;
 }
 
 .foot ul a {
+  display: inline-block;
+  min-width: 44px;
+  padding: 11px 0;
   text-decoration: none;
   transition: color 140ms ease;
 }

@@ -88,6 +88,7 @@ html[data-scrolled] .bar {
 }
 
 .gh-logo {
+  flex: none;
   width: 17px;
   height: 17px;
   fill: currentColor;
@@ -99,9 +100,21 @@ html[data-scrolled] .bar {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 599px) {
+/* The star count stays on phones: compact, with a 44px tall hit area. */
+.nav-link.gh {
+  min-height: 44px;
+}
+
+@media (max-width: 479px) {
   .nav-link.gh {
-    display: none;
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .gh-logo {
+    width: 15px;
+    height: 15px;
   }
 }
 
@@ -127,18 +140,39 @@ html[data-cta-here] .bar .button.small {
   transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s 160ms;
 }
 
+/* Every control in the bar has a 44px tall hit area, whatever it shows. */
+.bar .wordmark {
+  min-height: 44px;
+}
+
+.bar .button.small {
+  position: relative;
+}
+
+.bar .button.small::after {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
+}
+
 @media (max-width: 479px) {
   .bar-inner {
-    gap: 6px;
+    gap: 4px;
   }
 
   .bar .wordmark {
-    gap: 8px;
-    font-size: 18px;
+    gap: 7px;
+    font-size: 17px;
+  }
+
+  .bar .wordmark .nav-logo {
+    width: 26px;
+    height: 26px;
   }
 
   .bar .button.small {
-    padding: 0 14px;
+    margin-left: 2px;
+    padding: 0 12px;
   }
 }
 
@@ -196,7 +230,7 @@ main h3 {
 .small-print {
   margin-top: 14px;
   color: var(--label-2);
-  font-size: 14px;
+  font-size: 15px;
   text-wrap: pretty;
 }
 
@@ -243,7 +277,7 @@ main h3 {
   white-space: nowrap;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 900px), (min-width: 640px) and (max-height: 500px) {
   .hero h1 {
     font-size: min(72px, 6.2cqi);
   }
@@ -691,7 +725,7 @@ main h3 {
 .note {
   margin-top: 10px;
   color: var(--label-2);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
   text-wrap: pretty;
 }
@@ -724,7 +758,7 @@ main h3 {
 .copy {
   flex: none;
   min-width: 64px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 10px;
   color: var(--label-2);
@@ -843,7 +877,7 @@ main h3 {
 
 .fcell p {
   margin-top: 6px;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--label-2);
   text-wrap: pretty;
 }
@@ -1108,6 +1142,14 @@ main h3 {
   letter-spacing: -0.02em;
 }
 
+/* The product links: a 44px tall hit area without moving the text. */
+.compare .row .name a,
+thead th a {
+  display: inline-block;
+  padding: 12px 0;
+  margin: -12px 0;
+}
+
 .compare .row.highlight {
   margin-top: 12px;
   border-radius: 22px;
@@ -1132,6 +1174,7 @@ main h3 {
   margin: 0 0 16px;
   color: var(--label-2);
   font-size: 15px;
+  line-height: 1.5;
 }
 
 .tbl-scroll + .tbl-note {
@@ -1149,7 +1192,7 @@ main h3 {
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: 15px;
   min-width: 660px;
 }
 
@@ -1277,7 +1320,7 @@ thead th a {
   max-width: 68ch;
   padding: 0 0 18px;
   color: var(--label-2);
-  font-size: 15px;
+  font-size: 16px;
   text-wrap: pretty;
 }
 
@@ -1357,7 +1400,7 @@ thead th a {
   max-width: 34em;
   margin: 14px auto 0;
   text-align: left;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
 }
 
@@ -1399,9 +1442,61 @@ thead th a {
   }
 }
 
+/* On a phone the section fits one screen at body size: the heading says
+   what the kicker says, so it goes, and the wordmark is smaller. */
 @media (max-width: 599px) {
+  .support .kicker {
+    display: none;
+  }
+
+  .support .kofi-logo {
+    margin-bottom: 12px;
+  }
+
+  .support .kofi-logo img {
+    width: 124px;
+    height: 34px;
+  }
+
+  .support h2 {
+    font-size: 23px;
+  }
+
   .support-note {
-    font-size: 14px;
+    margin-top: 10px;
+    line-height: 1.45;
+  }
+
+  .support-note p + p {
+    margin-top: 6px;
+  }
+
+  .support-button {
+    margin-top: 16px;
+  }
+}
+
+/* Dark mode's white backing for the wordmark, slimmer on a phone. */
+@media (max-width: 599px) and (prefers-color-scheme: dark) {
+  .support .kofi-logo {
+    padding: 6px 10px;
+    border-radius: 12px;
+  }
+}
+
+/* Narrow phones: a little tighter still, so the section fits a 360×740
+   screen at body size. */
+@media (max-width: 374px) {
+  .support-inner {
+    padding: 18px 16px;
+  }
+
+  .support h2 {
+    font-size: 21px;
+  }
+
+  .support-note {
+    line-height: 1.4;
   }
 }
 

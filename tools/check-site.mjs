@@ -346,6 +346,35 @@ if (process.argv.includes("--no-browser")) {
       await ctx.close()
     }
   }
+  // Phones: nothing sticks out of any section at 320, 360 and 390, and every
+  // rotating word fits the hero's column at 320.
+  const words = ["partner's iPad", "5K iMac", "spare MacBook", "iPhone", "girlfriend's iPad", "mother's iPad", "kid's iPad", "dusty iPad", "Android tablet", "iPad"]
+  for (const width of [320, 360, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 740 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(400)
+    const r = await page.evaluate((words) => {
+      const vw = document.documentElement.clientWidth
+      const out = [...document.querySelectorAll("main > section, main > .nudge-scope > section, main .support-nudge, header.bar, footer")]
+        .filter((el) => { const b = el.getBoundingClientRect(); return b.right > vw + 0.5 || b.left < -0.5 || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "visible" })
+        .map((el) => el.className || el.tagName)
+      const pill = document.querySelector(".rotator-pill")
+      const cs = getComputedStyle(pill)
+      const c = document.createElement("canvas").getContext("2d")
+      c.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`
+      c.letterSpacing = cs.letterSpacing
+      const room = document.querySelector(".hero-text").getBoundingClientRect().right - pill.closest(".line").getBoundingClientRect().left
+      const pad = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight)
+      const tooWide = words.filter((t) => c.measureText(t).width + pad > room)
+      return { overflow: document.documentElement.scrollWidth - vw, out, tooWide, room: Math.round(room) }
+    }, words)
+    check(`${width}px phone: no section sticks out sideways`, r.overflow <= 0 && r.out.length === 0, r.out.join(", "))
+    if (width === 320) check(`320px phone: all ${words.length} rotating words fit the hero's column (${r.room}px)`, r.tooWide.length === 0, r.tooWide.join(", "))
+    await ctx.close()
+  }
+
   // "How it works": plays with motion, a finished still frame without, no
   // layout shift, at 390 and 1440.
   const howState = () => {

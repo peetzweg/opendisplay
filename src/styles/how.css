@@ -86,9 +86,16 @@
   }
 }
 
-@container (max-width: 343px) {
+@container (max-width: 316px) {
   .hw-art {
     transform: scale(0.82);
+  }
+}
+
+/* A 320px phone: the card is 280 wide. */
+@container (max-width: 288px) {
+  .hw-art {
+    transform: scale(0.78);
   }
 }
 
