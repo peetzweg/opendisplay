@@ -45,6 +45,7 @@ check("the nudge comes right after the hero and goes to #support", /<\/section><
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
 check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
+check("the footer's fine print doesn't repeat \"free\"", !/Free forever/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
 const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? ""
 check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
