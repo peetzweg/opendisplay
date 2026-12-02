@@ -132,7 +132,7 @@ pub enum Dev {
         #[arg(long, default_value = "640x480")]
         size: String,
         /// Refresh rate to ask for.
-        #[arg(long, default_value_t = 60)]
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u32).range(1..=1000))]
         hz: u32,
         /// After capturing, reconfigure the display to this size (WxH; a
         /// rotation swaps the size) and capture `--frames` again.
@@ -779,7 +779,7 @@ fn smoke(
     let mut result = smoke_capture(
         vd.as_mut(),
         frames,
-        start + timeout,
+        timeout,
         move_pointer,
         &mut enc,
         (&mut captured, &mut encoded),
@@ -795,7 +795,7 @@ fn smoke(
             smoke_capture(
                 vd.as_mut(),
                 frames,
-                Instant::now() + timeout,
+                timeout,
                 move_pointer,
                 &mut enc,
                 (&mut captured, &mut encoded),
@@ -817,12 +817,12 @@ fn smoke(
     Ok(())
 }
 
-/// Capture and encode `frames` frames of `vd` before `deadline`, counting
+/// Capture and encode `frames` frames of `vd` within `timeout`, counting
 /// into `captured` and `encoded`.
 fn smoke_capture(
     vd: &mut dyn crate::backend::VirtualDisplay,
     frames: u32,
-    deadline: Instant,
+    timeout: Duration,
     move_pointer: bool,
     enc: &mut Option<encoder::Encoder>,
     (captured, encoded): (&mut u32, &mut u32),
@@ -835,11 +835,12 @@ fn smoke_capture(
         }),
     )?;
     let mut input = vd.input()?;
+    let start = Instant::now();
     let mut got = 0u32;
     let mut step = 0u32;
     while got < frames {
-        if Instant::now() > deadline {
-            bail!("only {got}/{frames} frames in time");
+        if start.elapsed() > timeout {
+            bail!("only {got}/{frames} frames within {timeout:?}");
         }
         // The cursor is painted into the frames, so motion is damage.
         if move_pointer {

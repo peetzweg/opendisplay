@@ -126,6 +126,8 @@ grep -q "smoke: display od-smoke = 1170x2532 @30 " "$logs/rotate.log" || fail "n
 grep -q "smoke: reconfigured to od-smoke = 2532x1170 @30 " "$logs/rotate.log" || fail "not reconfigured to 2532x1170 at 30 Hz (see rotate.log)"
 grep -q "smoke ok: 20 frames captured" "$logs/rotate.log" || fail "rotate smoke did not capture 10 + 10 frames"
 [ "$(removed)" -ge $((before + 2)) ] || fail "a virtual monitor was not removed after the rotate smoke"
+# Whether the new monitor reused the old one's connector name.
+grep -o "Mutter added .*" "$logs/rotate.log" | sed 's/^/   /'
 
 echo "5. kill -9"
 before=$(removed)

@@ -191,13 +191,16 @@ applies a destroy through an idle reload, so the baseline can still list the
 old Meta-1. Monitors are now told apart by (connector, vendor, product,
 serial): the virtual serial comes from a static counter in
 `create_virtual_monitor` (`0x%.6x`, `++virtual_monitor_src_seq`) that does not
-repeat within a Mutter process. Among new monitors one of the requested size
-is preferred.
+repeat within a Mutter process. Only a new monitor of the requested size
+counts: one of another size belongs to someone else (another sender, a dock).
+The sender logs the monitors before and the new ones once it has its own.
 
 When Mutter refuses a size it logs `Failed to create virtual monitor with
-size` and the stream does not fail, so the sender only times out; the timeout
-error names the size and points at `journalctl --user -b | grep -i 'virtual
-monitor'`.
+size` and closes that stream (`meta_screen_cast_stream_src_close` in 48), so
+its node goes away. The consumer's own stream need not fail with it (it may
+just be left unlinked), so the sender can still wait for the timeout; the
+timeout error names the size and points at `journalctl --user -b | grep -i
+'virtual monitor'`.
 
 `linux/testbench/gnome-smoke.sh` covers this in CI on headless Mutter 48
 (Debian 13) and the current Mutter (Arch): exact sizes, 120 Hz and 30 Hz read

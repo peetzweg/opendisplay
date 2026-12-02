@@ -111,6 +111,9 @@ fn pixel_format(f: VideoFormat) -> Option<PixelFormat> {
 
 fn format_param((width, height): (u32, u32), exact: Option<u32>) -> Result<Vec<u8>> {
     use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
+    // With `exact` the framerate range tops out at `hz` too. Mutter offers
+    // 0/1 (variable rate), which lies in either range.
+    let rate = exact.unwrap_or(60);
     let size = if exact.is_some() {
         spa::pod::property!(
             FormatProperties::VideoSize,
@@ -158,10 +161,13 @@ fn format_param((width, height): (u32, u32), exact: Option<u32>) -> Result<Vec<u
             Choice,
             Range,
             Fraction,
-            spa::utils::Fraction { num: 60, denom: 1 },
+            spa::utils::Fraction {
+                num: rate,
+                denom: 1
+            },
             spa::utils::Fraction { num: 0, denom: 1 },
             spa::utils::Fraction {
-                num: 1000,
+                num: exact.unwrap_or(1000),
                 denom: 1
             }
         ),
