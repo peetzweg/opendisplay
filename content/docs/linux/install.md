@@ -1,7 +1,7 @@
 ---
 title: Install the Linux sender
 nav: Install
-description: Install od-sender, the OpenDisplay Linux sender (beta), from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
+description: Install od-sender, the OpenDisplay Linux sender, from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
 order: 1
 updated: 2026-10-22
 ---
@@ -112,4 +112,4 @@ The display side is any OpenDisplay receiver:
 - **Mac**: OpenDisplay Receiver from the
   [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
   or `brew install --cask opendisplay-receiver`.
-- **Linux**: the [Linux receiver](/docs/linux/receiver/) (beta).
+- **Linux**: the [Linux receiver](/docs/linux/receiver/).

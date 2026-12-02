@@ -32,7 +32,7 @@ any receiver works with any sender.
 | **macOS** | macOS 14+, download or Homebrew | OpenDisplay Receiver, macOS 12+ |
 | **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
 | **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
-| **Linux** | Beta: [Linux sender](/docs/linux/) | Beta: [Linux receiver](/docs/linux/receiver/) |
+| **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
 
 The Mac apps and the iPhone, iPad and Android apps are covered on the
 [home page](/), with download links and the FAQ. The Mac apps are also
@@ -46,7 +46,7 @@ brew install --cask opendisplay-receiver  # a Mac that should be the display
 
 ## Linux
 
-The Linux sender and receiver are in beta. Start with the
+For the Linux sender and receiver, start with the
 [Linux overview](/docs/linux/), which lists the tested and experimental
 desktops, then:
 

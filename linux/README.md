@@ -1,4 +1,4 @@
-# OpenDisplay Linux sender (beta)
+# OpenDisplay Linux sender
 
 > **Docs:** the same guide, split into pages (install, usage, configuration,
 > desktops, receiver, troubleshooting), is at
@@ -23,7 +23,7 @@ Video is encoded on the CPU for now (x264); hardware encoding (VA-API) is
 planned.
 
 The other direction, a Linux machine as the display, is the
-[Linux receiver](#linux-receiver-beta), also in beta.
+[Linux receiver](#linux-receiver).
 
 ## Supported setups
 
@@ -467,7 +467,7 @@ with:
 A report that an "expected to work" or experimental setup works is just as
 useful.
 
-## Linux receiver (beta)
+## Linux receiver
 
 `od-receiver` turns a Linux machine's screen into an OpenDisplay display:
 a Mac or a Linux desktop extends onto it like onto an iPad. It is a GTK 4

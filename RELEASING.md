@@ -16,8 +16,8 @@ release workflow handles these artifacts:
 | macOS sender | `OpenSidecarMac` | Notarized universal DMG on GitHub Releases and its Sparkle feed |
 | macOS receiver | `OpenSidecarMacReceiver` | Notarized universal DMG on GitHub Releases and its separate Sparkle feed |
 | iPhone and iPad receiver | `OpenSidecariOS` | One universal build uploaded to TestFlight |
-| Linux sender (beta) | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
-| Linux receiver (beta) | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
+| Linux sender | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
+| Linux receiver | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
 | Android receiver | `Android/` (Gradle) | Signed `OpenDisplay-Android.apk` plus its `.sha256` on GitHub Releases, and an App Bundle uploaded to a Google Play testing track |
 
 Both macOS apps are rebuilt and published on every release. The iPhone/iPad
@@ -25,7 +25,7 @@ build is uploaded to TestFlight on every release, but publishing it to the App
 Store is a separate manual decision. A TestFlight upload does not update App
 Store users. The Linux artifacts are built by `linux-release.yml`, which
 `release.yml` calls with the new tag (job `build-linux`); it uploads them,
-each with a `.sha256`, next to the DMGs and appends a "Linux (beta)" section
+each with a `.sha256`, next to the DMGs and appends a "Linux" section
 to the release notes. A failed Linux build does not hold back the Mac or iOS
 jobs; re-run the failed jobs of that `Release` run (the upload uses
 `--clobber` and the notes section is replaced, not duplicated).
@@ -231,7 +231,7 @@ A clean average does not excuse severe tail latency or recovery failures.
 - [ ] The GitHub release contains both `OpenDisplay.dmg` and
       `OpenDisplayReceiver.dmg`, and the Linux tarballs and Flatpak bundles
       for x86_64 and aarch64 with their `.sha256` files.
-- [ ] The release notes end with the "Linux (beta)" section, and
+- [ ] The release notes end with the "Linux" section, and
       `od-sender --version` from a tarball prints the release version.
 - [ ] Both DMGs and contained apps pass signature, notarization, and Gatekeeper
       checks.

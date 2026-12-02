@@ -6,7 +6,7 @@
 
 **Turn your spare devices into second monitors for your Mac — free, open source, no subscription.**
 
-iPhone, iPad, spare Macs, and Android; a Linux sender and receiver are in beta too. A self-hosted
+iPhone, iPad, spare Macs, and Android; there's a Linux sender and receiver too. A self-hosted
 alternative to Apple Sidecar, Duet Display, and Luna Display: true extended
 display (not just mirroring), Retina-sharp, over USB or WiFi, with touch and
 scroll input.
@@ -282,17 +282,17 @@ The capture/streaming pipeline itself uses only public APIs.
 
 **Audio?** Out of scope for now.
 
-## Linux sender (beta)
+## Linux sender
 
 The OpenDisplay Linux sender (`od-sender`) extends a Linux desktop onto any
 OpenDisplay receiver (iPhone, iPad, Android, or a spare Mac) by creating a
-virtual display sized for it. The beta is tested on **Omarchy / Hyprland 0.56
+virtual display sized for it. It is tested on **Omarchy / Hyprland 0.56
 on Apple silicon (Asahi)**; x86_64 is expected to work. **Sway 1.10+, KDE
-Plasma 6.8+ and GNOME 48+** are experimental, and so are **X11 desktops**
-(Linux Mint, Kubuntu, Xfce, Plasma 5 and others on Xorg, through a free HDMI
-or DisplayPort socket) and a **USB cable** to an iPhone or iPad (through
-usbmuxd). Video is CPU-encoded for now (VA-API planned), and the stream is
-not encrypted, so use a network you trust.
+Plasma 6.8+ and GNOME 48+** should work but are less tested (experimental),
+and so are **X11 desktops** (Linux Mint, Kubuntu, Xfce, Plasma 5 and others on
+Xorg, through a free HDMI or DisplayPort socket) and a **USB cable** to an
+iPhone or iPad (through usbmuxd). Video is CPU-encoded for now (VA-API
+planned), and the stream is not encrypted, so use a network you trust.
 
 Install it from the
 [latest release](https://github.com/peetzweg/opendisplay/releases/latest) (Linux ships in every OpenDisplay release, same version as the Mac and iOS apps):
@@ -311,7 +311,7 @@ od-sender run --usb           # an iPhone or iPad on a USB cable
 Setup, the supported matrix, desktop notes, troubleshooting and how to report
 a problem are in [linux/README.md](linux/README.md).
 
-### Linux receiver (beta)
+### Linux receiver
 
 `od-receiver` turns a Linux machine's screen into the display, for a Mac or
 a Linux desktop. It is tested windowed on Asahi Linux / Hyprland (aarch64),
@@ -319,7 +319,7 @@ at 24 ms end to end; other desktops are expected to work, Wayland or X11
 (Linux Mint Xfce or Cinnamon, for example). Install it from
 the same release as a Flatpak bundle (any distribution) or, on Arch /
 Omarchy, build its package from this repository with `makepkg -si`; see
-[linux/README.md#linux-receiver-beta](linux/README.md#linux-receiver-beta).
+[linux/README.md#linux-receiver](linux/README.md#linux-receiver).
 Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
 
 ## Third-party projects

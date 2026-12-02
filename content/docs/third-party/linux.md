@@ -8,7 +8,7 @@ updated: 2026-12-02
 
 ## Official sender first
 
-OpenDisplay has its own [Linux sender (beta)](/docs/linux/), `od-sender`:
+OpenDisplay has its own [Linux sender](/docs/linux/), `od-sender`:
 Hyprland, plus experimental Sway, KDE Plasma, GNOME and X11 backends, over
 Wi-Fi or, also experimental, a USB cable to an iPhone or iPad. Start there.
 
@@ -82,4 +82,4 @@ fork of this repository with a Linux sender for **Wayland**.
 | Receivers | iPhone, iPad, Android, Mac | iPad | iPhone, iPad |
 | Extra hardware | None | A free HDMI or DP++ port | None |
 | Install | [Release builds](/docs/linux/install/) | `.deb` | Build from source |
-| Status | Beta | Alpha | Community fork |
+| Status | Official | Alpha | Community fork |
