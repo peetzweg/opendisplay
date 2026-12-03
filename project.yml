@@ -167,6 +167,7 @@ targets:
       - Mac/VirtualDisplay.swift
       - Mac/InputInjector.swift
       - Mac/Usbmux.swift
+      - Mac/Compat.swift
       - Mac/TestPatternWindow.swift
       - Shared/AppStore.swift
       - Shared/Protocol.swift
