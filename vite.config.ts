@@ -10,28 +10,41 @@ import react from "@vitejs/plugin-react"
 // pops in, and a visitor whose GitHub API quota is used up still sees one.
 // GITHUB_TOKEN (set in CI) avoids the anonymous rate limit; without a token
 // or a network the count is simply left for the browser to fetch.
-async function starCount(): Promise<number | null> {
+// The latest release's tag (the Download card's version) comes the same way,
+// for the same reason: it's on the page from the first paint.
+async function gitHub(path: string): Promise<Record<string, unknown> | null> {
   try {
     const headers: Record<string, string> = { Accept: "application/vnd.github+json" }
     // Read without Node's types (the tsconfig is the browser's).
     const token = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.GITHUB_TOKEN
     if (token) headers.Authorization = `Bearer ${token}`
-    const res = await fetch("https://api.github.com/repos/peetzweg/opendisplay", {
+    const res = await fetch(`https://api.github.com/repos/peetzweg/opendisplay${path}`, {
       headers,
       signal: AbortSignal.timeout(4000),
     })
-    if (!res.ok) return null
-    const data = await res.json()
-    return typeof data.stargazers_count === "number" ? data.stargazers_count : null
+    return res.ok ? await res.json() : null
   } catch {
     return null
   }
 }
 
+async function starCount(): Promise<number | null> {
+  const data = await gitHub("")
+  return typeof data?.stargazers_count === "number" ? data.stargazers_count : null
+}
+
+async function macVersion(): Promise<string | null> {
+  const data = await gitHub("/releases/latest")
+  return typeof data?.tag_name === "string" ? data.tag_name : null
+}
+
 export default defineConfig(async () => ({
   base: "./",
   plugins: [react()],
-  define: { __STAR_COUNT__: JSON.stringify(await starCount()) },
+  define: {
+    __STAR_COUNT__: JSON.stringify(await starCount()),
+    __MAC_VERSION__: JSON.stringify(await macVersion()),
+  },
   build: {
     outDir: "docs",
     emptyOutDir: true,

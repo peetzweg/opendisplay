@@ -10,10 +10,17 @@
   <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.setAttribute("data-ready", "")</script>
   <!-- The hero's rotating word puts the visitor's platform first
        (src/lib/heroWords.ts). Read here, on the device only, before the first
-       paint; the word stays hidden until the app has the order in, and shows
-       anyway after 1.5 s should the app not load. ChromeOS counts as
-       "everything else": neither receiver is verified on it. -->
-  <script>(function () { var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || "", r = document.documentElement, k = /Android/i.test(ua + p) ? "android" : /iPhone|iPod/.test(ua) ? "iphone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ipad" : !/CrOS|Chrome OS/i.test(ua + p) && /Linux/i.test(ua + p) ? "linux" : ""; if (k) { r.setAttribute("data-platform", k); setTimeout(function () { r.setAttribute("data-rotor", "") }, 1500) } })()</script>
+       paint; the word stays hidden until the app has the order in (no timer:
+       a word shown early would swap). If the app never runs, the script at
+       the end of the page shows it on load. ChromeOS counts as "everything
+       else": neither receiver is verified on it. -->
+  <script>(function () { var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || "", r = document.documentElement, k = /Android/i.test(ua + p) ? "android" : /iPhone|iPod/.test(ua) ? "iphone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ipad" : !/CrOS|Chrome OS/i.test(ua + p) && /Linux/i.test(ua + p) ? "linux" : ""; if (k) r.setAttribute("data-platform", k) })()</script>
+  <!-- The page starts at its top: the hero's Download is on screen, so the
+       bar's waits (html[data-cta-here]). The script at the end of the page
+       corrects it from the first frame if the page opens scrolled. -->
+  <script>document.documentElement.setAttribute("data-cta-here", "")</script>
+  <!-- Without scripts, what waits for the app is simply there. -->
+  <noscript><style>.rotator-pill { visibility: visible !important; } .tweet-columns { opacity: 1 !important; }</style></noscript>
   <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
   <meta name="description" content="OpenDisplay is a free, open-source alternative to Apple Sidecar and Duet Display. Turn your spare iPhone, iPad, Mac or Android device into a true extended display for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account. A Linux sender and receiver too (the sender is tested on Hyprland; Sway, KDE Plasma, GNOME 48+ and X11 desktops are less tested)." />
   <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac" />
@@ -175,6 +182,16 @@
 </head>
 <body>
   <div id="root"></div>
+  <!-- First paint: the bar follows the scroll from the very first frame, not
+       once the app has loaded. The page may open scrolled (a reload mid-page,
+       a #link), and a restored scroll fires "scroll" before it paints, so
+       the bar's material, its Download (once the hero's has gone) and its
+       icon (once the hero's has slipped under it) are right in every frame.
+       Until the page has loaded they switch without transitions
+       (html:not([data-live]), styles/landing.css), so an opening position
+       never plays as motion. If the app never ran (data-app), the hero word
+       and the wall it would have placed show anyway. -->
+  <script>(function () { var r = document.documentElement; function sync() { var cta = document.querySelector(".hero .actions"), logo = document.querySelector(".hero-logo"); r.toggleAttribute("data-scrolled", scrollY > 4); if (cta) r.toggleAttribute("data-cta-here", cta.getBoundingClientRect().bottom > 0); if (logo) r.toggleAttribute("data-nav-logo", logo.getBoundingClientRect().bottom <= 64) } window.__odSync = sync; sync(); addEventListener("scroll", sync, { passive: true }); addEventListener("resize", sync); addEventListener("load", function () { if (!r.hasAttribute("data-app")) r.setAttribute("data-rotor", ""), r.setAttribute("data-noapp", ""); requestAnimationFrame(function () { requestAnimationFrame(function () { sync(); r.setAttribute("data-live", "") }) }) }) })()</script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

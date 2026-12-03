@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react"
-import { AnimatePresence, MotionConfig, motion } from "motion/react"
+import { useEffect, useLayoutEffect, useState } from "react"
+import { MotionConfig } from "motion/react"
 import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
@@ -86,43 +86,37 @@ function Brew({ command }: { command: string }) {
 }
 
 export default function App() {
-  const [macVer, setMacVer] = useState<string | null>(null)
+  // Baked in at build time (vite.config.ts) so the version is there from the
+  // first paint, then refreshed from the GitHub API.
+  const [macVer, setMacVer] = useState<string | null>(__MAC_VERSION__)
   // Baked in at build time (vite.config.ts), then refreshed from the GitHub
   // API like the live site did. The last good count is remembered, for
   // visitors whose anonymous GitHub quota is used up.
   const [starCount, setStarCount] = useState<string | null>(
     __STAR_COUNT__ === null ? null : __STAR_COUNT__.toLocaleString("en-US")
   )
-  // Show the brand icon in the bar only once the big hero icon has scrolled
-  // up behind it: it "hands off" from the hero to the bar.
-  const heroLogoRef = useRef<HTMLImageElement>(null)
-  const [showNavLogo, setShowNavLogo] = useState(false)
   // The rotating word holds still for anyone who asked for less motion.
   const [rotate, setRotate] = useState(true)
   // The visitor's platform words first (lib/heroWords.ts). index.html set
-  // html[data-platform] before the first paint; the prerender has none, so
-  // its first word stays today's. The word is hidden until this order is in
-  // (html[data-rotor]), so the prerendered word never flashes first.
-  const [heroWords] = useState(() =>
-    wordsFor(typeof document === "undefined" ? undefined : (document.documentElement.dataset.platform as Platform))
-  )
+  // html[data-platform] before the first paint, and on those platforms the
+  // word is hidden (its space held) until this order is in. Hydration starts
+  // from the prerendered order, so the markup matches; the platform's order
+  // follows straight after, then html[data-rotor] lets the word in, before
+  // that frame paints.
+  const [heroWords, setHeroWords] = useState(() => wordsFor(undefined))
   useEffect(() => {
-    document.documentElement.setAttribute("data-rotor", "")
+    const platform = document.documentElement.dataset.platform as Platform
+    if (platform) setHeroWords(wordsFor(platform))
   }, [])
+  useLayoutEffect(() => {
+    const platform = document.documentElement.dataset.platform as Platform
+    if (!platform || heroWords[0] === wordsFor(platform)[0]) document.documentElement.setAttribute("data-rotor", "")
+  }, [heroWords])
 
   usePageMotion()
 
   useEffect(() => {
     setRotate(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-    const el = heroLogoRef.current
-    if (!el || typeof IntersectionObserver === "undefined") return
-    const io = new IntersectionObserver(
-      ([entry]) => setShowNavLogo(!entry.isIntersecting),
-      // 64px = the bar's height, so the handoff fires as the icon slips under it.
-      { rootMargin: "-64px 0px 0px 0px", threshold: 0 }
-    )
-    io.observe(el)
-    return () => io.disconnect()
   }, [])
 
   // Progressive enhancement: current release version + live star count.
@@ -143,7 +137,7 @@ export default function App() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && typeof data.stargazers_count === "number") {
-          setStarCount(data.stargazers_count.toLocaleString())
+          setStarCount(data.stargazers_count.toLocaleString("en-US"))
           try {
             localStorage.setItem("od-stars", String(data.stargazers_count))
           } catch {}
@@ -154,7 +148,7 @@ export default function App() {
       .catch(() => {
         try {
           const cached = Number(localStorage.getItem("od-stars"))
-          if (cached > 0) setStarCount(cached.toLocaleString())
+          if (cached > 0) setStarCount(cached.toLocaleString("en-US"))
         } catch {}
       })
   }, [])
@@ -193,33 +187,19 @@ export default function App() {
   }, [])
 
   return (
-    // motion's springs (the bar's icon handoff, the rotating word) follow the
-    // visitor's reduced-motion setting too.
+    // motion's springs (the rotating word) follow the visitor's
+    // reduced-motion setting too.
     <MotionConfig reducedMotion="user">
       <a className="skip" href="#main">Skip to content</a>
 
       <header className="bar">
         <div className="bar-inner">
+          {/* The icon "hands off" from the hero to the bar once the hero's has
+              scrolled under it: html[data-nav-logo], set by index.html's
+              first-paint script from the first frame (styles/landing.css). */}
           <a className="wordmark" href="./">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {showNavLogo && (
-                <motion.img
-                  key="nav-logo"
-                  className="nav-logo"
-                  src="logo.png"
-                  alt=""
-                  width={34}
-                  height={34}
-                  initial={{ opacity: 0, scale: 0.6, rotate: -8 }}
-                  animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                  exit={{ opacity: 0, scale: 0.6, rotate: -8 }}
-                  transition={{ type: "spring", duration: 0.45, bounce: 0.3 }}
-                />
-              )}
-            </AnimatePresence>
-            <motion.span layout transition={{ type: "spring", duration: 0.4, bounce: 0.15 }}>
-              OpenDisplay
-            </motion.span>
+            <img className="nav-logo" src="logo.png" alt="" width={34} height={34} />
+            <span className="wordmark-name">OpenDisplay</span>
           </a>
           <nav aria-label="Sections">
             <a className="nav-link" href="#support">Support</a>
@@ -244,7 +224,6 @@ export default function App() {
         <section className="hero">
           <div className="hero-text">
             <img
-              ref={heroLogoRef}
               className="hero-logo"
               src="logo.png"
               alt="OpenDisplay"
@@ -255,7 +234,10 @@ export default function App() {
               <span className="pair">
               <span className="line" style={{ "--i": 2 } as React.CSSProperties}>Use your</span>{" "}
               <span className="line" style={{ "--i": 3 } as React.CSSProperties}>
+                {/* Keyed by its first word: the platform's order mounts fresh, so
+                    there's no old box for motion's layout to resize from. */}
                 <TextRotate
+                  key={heroWords[0]}
                   as="span"
                   texts={heroWords}
                   auto={rotate}

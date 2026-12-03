@@ -225,17 +225,24 @@ function StepStage({ label, children, kind }: { label: string; children: ReactNo
   const reduced = usePrefersReducedMotion()
   const seen = useSeen(ref)
   // SSR and no-JS get the finished frame ("done"); the client starts at the
-  // beginning and plays once the card is in view.
+  // beginning and plays once the card is in view. A card that's already on
+  // screen when the app arrives keeps its finished frame (a tap still plays
+  // it): resetting it would blink out what the visitor is looking at.
   const [phase, setPhase] = useState<"done" | "start" | "play">("done")
   const raf = useRef(0)
+  const kept = useRef<boolean | null>(null)
 
   useEffect(() => {
-    if (reduced) return setPhase("done")
+    if (kept.current === null) {
+      const r = ref.current?.getBoundingClientRect()
+      kept.current = !!r && r.bottom > 0 && r.top < window.innerHeight
+    }
+    if (reduced || kept.current) return setPhase("done")
     setPhase((p) => (p === "done" && !seen ? "start" : p))
   }, [reduced, seen])
 
   useEffect(() => {
-    if (!seen || reduced) return
+    if (!seen || reduced || kept.current) return
     raf.current = requestAnimationFrame(() => setPhase("play"))
     return () => cancelAnimationFrame(raf.current)
   }, [seen, reduced])

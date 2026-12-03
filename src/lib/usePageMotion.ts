@@ -2,36 +2,22 @@ import { useEffect } from "react"
 
 // What the page does once it's there, as attributes on <html> that the CSS
 // reads (styles/landing.css). Everything is already on the page without it;
-// this only adds the bar's material, the bar's Download once the hero's has
-// gone, and things rising into view. index.html sets data-ready itself,
-// before the first paint, so the hero's arrival needs no script.
+// this only adds things rising into view as they're scrolled to.
+// index.html does the rest before the first paint, so it's right in the
+// very first frame: data-ready (the hero's arrival, on CSS alone), and the
+// bar's material, Download and icon, which follow the scroll from the start.
 export function usePageMotion() {
   useEffect(() => {
     const root = document.documentElement
     const cleanups: (() => void)[] = []
 
-    // The bar turns into a material once the page scrolls.
-    const onScroll = () => root.toggleAttribute("data-scrolled", window.scrollY > 4)
-    onScroll()
-    window.addEventListener("scroll", onScroll, { passive: true })
-    cleanups.push(() => window.removeEventListener("scroll", onScroll))
+    // The bar's state is index.html's; in development the markup arrives
+    // after that script ran, so bring it up to date once.
+    ;(window as { __odSync?: () => void }).__odSync?.()
 
-    // The bar's Download only once the hero's own has scrolled away: one per screen.
-    const heroActions = document.querySelector(".hero .actions")
-    if (heroActions) {
-      root.setAttribute("data-cta-here", "")
-      const io = new IntersectionObserver(([e]) =>
-        root.toggleAttribute("data-cta-here", e.isIntersecting || e.boundingClientRect.top > 0)
-      )
-      io.observe(heroActions)
-      cleanups.push(() => {
-        io.disconnect()
-        root.removeAttribute("data-cta-here")
-      })
-    }
-
-    // Rise into view, once. What's already on screen is marked before the
-    // hiding rule switches on, so nothing visible blinks out and back.
+    // Rise into view, once. Everything that's on screen now, or above it,
+    // even by a sliver at the bottom, is marked before the hiding rule
+    // switches on, so nothing visible blinks out and back.
     const targets = Array.from(document.querySelectorAll("[data-reveal]"))
     const seen = new IntersectionObserver(
       (entries) => {
@@ -43,7 +29,7 @@ export function usePageMotion() {
       },
       { rootMargin: "0px 0px -10% 0px" }
     )
-    const fold = window.innerHeight * 0.9
+    const fold = window.innerHeight
     for (const el of targets) {
       if (el.getBoundingClientRect().top < fold) el.setAttribute("data-in", "")
       else seen.observe(el)

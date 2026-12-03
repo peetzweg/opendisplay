@@ -50,10 +50,42 @@ html[data-scrolled] .bar {
 }
 
 /* The icon "hands off" from the hero to the bar once the hero's has scrolled
-   under it (App.tsx). The name slides over to make room. */
+   under it (html[data-nav-logo], from index.html's first-paint script). It's
+   always in the markup, holding its place: hidden, the name sits over its
+   spot; shown, it pops in on a spring and the name slides over. Transforms
+   and opacity only, so nothing reflows. */
+.bar .wordmark {
+  --logo: 30px;
+  --gap: 10px;
+  gap: var(--gap);
+}
+
 .bar .wordmark .nav-logo {
-  width: 30px;
-  height: 30px;
+  width: var(--logo);
+  height: var(--logo);
+  opacity: 0;
+  transform: scale(0.6) rotate(-8deg);
+  transition: opacity 200ms var(--ease-out), transform 450ms var(--spring);
+}
+
+.bar .wordmark-name {
+  transform: translateX(calc(-1 * (var(--logo) + var(--gap))));
+  transition: transform 400ms var(--ease-out);
+}
+
+html[data-nav-logo] .bar .wordmark .nav-logo {
+  opacity: 1;
+  transform: none;
+}
+
+html[data-nav-logo] .bar .wordmark-name {
+  transform: none;
+}
+
+/* Until the page has loaded, the bar switches without transitions: a page
+   that opens scrolled starts in its place instead of playing its way there. */
+html:not([data-live]) :is(.bar, .bar nav, .bar .button.small, .bar .nav-logo, .bar .wordmark-name) {
+  transition: none !important;
 }
 
 .bar nav {
@@ -77,7 +109,9 @@ html[data-cta-here] .bar nav {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bar nav {
+  .bar nav,
+  .bar .nav-logo,
+  .bar .wordmark-name {
     transition: none;
   }
 }
@@ -185,13 +219,9 @@ html[data-cta-here] .bar .button.small {
   }
 
   .bar .wordmark {
-    gap: 7px;
+    --logo: 26px;
+    --gap: 7px;
     font-size: 17px;
-  }
-
-  .bar .wordmark .nav-logo {
-    width: 26px;
-    height: 26px;
   }
 
   .bar {
@@ -212,13 +242,9 @@ html[data-cta-here] .bar .button.small {
   }
 
   .bar .wordmark {
-    gap: 6px;
+    --logo: 24px;
+    --gap: 6px;
     font-size: 16px;
-  }
-
-  .bar .wordmark .nav-logo {
-    width: 24px;
-    height: 24px;
   }
 
   .nav-link.gh {
@@ -358,9 +384,22 @@ main h3 {
 
 /* Until the app has put the visitor's platform first, a non-default
    platform's word is kept hidden (its space held), so the prerendered word
-   never shows and then swaps. */
+   never shows and then swaps. Then it comes in, never shown before. */
 html[data-platform]:not([data-rotor]) .rotator-pill {
   visibility: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-platform][data-rotor] .rotator-pill {
+    animation: word-in 320ms var(--ease-out) both;
+  }
+}
+
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.12em);
+  }
 }
 
 /* Each split level clips the sliding characters. */
@@ -1065,15 +1104,25 @@ html[data-platform]:not([data-rotor]) .rotator-pill {
   height: var(--wall-height);
   overflow: hidden;
   interpolate-size: allow-keywords;
-  transition: height 0.6s var(--ease-sheet);
+  transition: height 0.6s var(--ease-sheet), opacity 400ms var(--ease-out);
 }
 
 .tweet-wall.is-open .tweet-columns {
   height: auto;
 }
 
-/* The prerendered page has three columns until the script counts what fits;
-   on a phone the first fills the width and the others are clipped. */
+/* The prerendered page has three columns until the script counts what fits,
+   then places the posts for that count. Until then the columns hold their
+   space unseen (data-placed, TweetWall.tsx), so posts never show and then
+   re-flow; then they fade in. */
+.tweet-wall:not([data-placed]) .tweet-columns {
+  opacity: 0;
+}
+
+html[data-noapp] .tweet-columns {
+  opacity: 1;
+}
+
 .tweet-column {
   flex: 1;
   min-width: min(270px, 100%);

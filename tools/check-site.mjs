@@ -3,8 +3,9 @@
 // always had, images with their sizes (nothing shifts), the link previews and
 // meta, the analytics tag and no other third-party script, light only, and the
 // phone details. Then, where a Chrome is around, it loads the page at 390 and
-// 1440 px and measures layout shift and sideways overflow, and checks that a
-// system in dark mode still gets exactly the light page.
+// 1440 px and measures layout shift and sideways overflow, checks that a
+// system in dark mode still gets exactly the light page, and holds the app
+// back to prove the first paint is already right (nothing shows, then hides).
 // Prints every check; exits 1 if any failed.
 //
 //   pnpm check              static checks, plus the browser pass if Chrome is found
@@ -241,8 +242,8 @@ check("the viewport reaches under the notch (viewport-fit=cover) and the CSS kee
   // Drawbacks in the comparison tables: a red ✕ first, then the text (or a
   // "No" for screen readers on a bare ✕); OpenDisplay's own included.
   const cells = [...index.matchAll(/<td class="mark-no( os)?">([\s\S]*?)<\/td>/g)]
-  const wrong = cells.filter((m) => !/^<span class="x" aria-hidden="true">✕<\/span>(?: \S|<span class="sr-only">No<\/span>$)/.test(m[2])).map((m) => m[2])
-  check(`every drawback cell (${cells.length}) starts with the ✕ mark, text drawbacks included`, cells.length === 30 && wrong.length === 0 && /<span class="x" aria-hidden="true">✕<\/span> Subscription</.test(index) && /✕<\/span> Same Apple(&nbsp;|\u00a0)ID</.test(index), wrong.join(" | ").slice(0, 200))
+  const wrong = cells.filter((m) => !/^<span class="x" aria-hidden="true">✕<\/span>(?: (?:<!-- -->)?\S|<span class="sr-only">No<\/span>$)/.test(m[2])).map((m) => m[2])
+  check(`every drawback cell (${cells.length}) starts with the ✕ mark, text drawbacks included`, cells.length === 30 && wrong.length === 0 && /<span class="x" aria-hidden="true">✕<\/span> (<!-- -->)?Subscription</.test(index) && /✕<\/span> (<!-- -->)?Same Apple(&nbsp;|\u00a0)ID</.test(index), wrong.join(" | ").slice(0, 200))
   check("the drawback mark is Apple's accessible red, on the mark only", /--red:\s*#d70015/.test(css) && /\.mark-no \.x\{[^}]*color:\s*var\(--red\)/.test(css.replace(/\s*\{/g, "{")))
 }
 {
@@ -553,7 +554,13 @@ if (process.argv.includes("--no-browser")) {
       const tPill = toast.querySelector(".kofi-pill")
       // The inline band spans a phone's width; its content sits centred.
       return {
-        same: inline.innerHTML === tPill.innerHTML,
+        // The same tree, tags, attributes and text (attribute order aside:
+        // the prerendered nudge and the client-drawn toast list them
+        // differently).
+        same: (() => {
+          const tree = (el) => [...el.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? `<${n.tagName} ${[...n.attributes].map((x) => `${x.name}=${x.value}`).sort().join(" ")}>${tree(n)}</>` : "").join("")
+          return tree(inline) === tree(tPill)
+        })(),
         inline: measure(inline, inline),
         toast: measure(tPill, toast),
       }
@@ -852,6 +859,144 @@ if (process.argv.includes("--no-browser")) {
       }
     }
   }
+  // ---------- First paint: nothing shows and then hides ----------
+  // The app's module is held back ~2s, so what's on screen is the true
+  // first paint, before React. Then it's let through and the page settles.
+  // Everything painted on screen at first paint must still be painted
+  // after (not hidden, not removed and redrawn) and look the same (colour,
+  // type), the boxes must not move (CLS), and hydration must take the
+  // markup as is (no React errors). Arriving later is fine only as an
+  // entrance that never showed the thing first. Desktop and phones, at the
+  // top, after a reload mid-page and on a #link, with and without reduced
+  // motion, plus two CPU-throttled runs; then the docs and privacy.
+  {
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    const HOLD = 2000
+    // What's painted, per element: on screen, a size, visible, and not faded
+    // out by itself or an ancestor. Text snippets name them in a failure.
+    const snapshot = (first) => {
+      const painted = (el) => {
+        if (!el.isConnected) return { on: false, why: "removed" }
+        const r = el.getBoundingClientRect()
+        if (r.width < 1 || r.height < 1) return { on: false, why: "no size" }
+        const c = getComputedStyle(el)
+        if (c.visibility !== "visible") return { on: false, why: `visibility ${c.visibility}` }
+        let o = 1
+        for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+          const s = getComputedStyle(e)
+          if (s.display === "none") return { on: false, why: "display none" }
+          o *= Number(s.opacity)
+        }
+        return o > 0.05 ? { on: true, r } : { on: false, why: `opacity ${o.toFixed(2)}` }
+      }
+      const look = (el) => { const c = getComputedStyle(el); return [c.color, c.backgroundColor, c.fontFamily, c.fontSize, c.fontWeight, c.letterSpacing].join(" | ") }
+      const name = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : ""} "${(el.textContent || el.getAttribute("alt") || "").trim().slice(0, 30)}"`
+      // Things that change on purpose after the first paint: the rotating
+      // word (it rotates), the How it works cards (they play), the toast.
+      const moving = ".rotator-pill, .hw-stage, .support-toast"
+      const root = document.documentElement
+      const bar = ["data-cta-here", "data-nav-logo", "data-scrolled"].map((a) => root.hasAttribute(a) ? a : "").join(" ").trim()
+      if (first) {
+        const vh = innerHeight, vw = innerWidth
+        const els = [...document.querySelectorAll("body *")].filter((el) => !el.closest(moving) && !["SCRIPT", "STYLE", "NOSCRIPT", "BR"].includes(el.tagName))
+        const shown = []
+        for (const el of els) {
+          const p = painted(el)
+          if (p.on && p.r.bottom > 0 && p.r.top < vh && p.r.right > 0 && p.r.left < vw) shown.push({ el, look: look(el), name: name(el) })
+        }
+        window.__fp = { shown, y: scrollY, bar }
+        return { count: shown.length, y: scrollY, bar }
+      }
+      const fp = window.__fp
+      const hidden = [], restyled = []
+      for (const s of fp.shown) {
+        const p = painted(s.el)
+        if (!p.on) hidden.push(`${s.name}: ${p.why}`)
+        else if (look(s.el) !== s.look && !s.el.closest(".bar") ) restyled.push(`${s.name}: ${s.look} → ${look(s.el)}`)
+      }
+      return { count: fp.shown.length, hidden, restyled, y: scrollY, firstY: fp.y, bar, firstBar: fp.bar }
+    }
+    const firstPaint = async ({ path = "", width, where = "top", reducedMotion = "no-preference", throttle = 0, app = true }) => {
+      const height = width < 600 ? (width < 360 ? 640 : 844) : 900
+      const userAgent = width < 360 ? ANDROID : width < 600 ? IPHONE : undefined
+      const ctx = await browser.newContext({ viewport: { width, height }, isMobile: width < 600, hasTouch: width < 600, reducedMotion, ...(userAgent ? { userAgent } : {}) })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      let hold = false
+      await ctx.route(/\/assets\/index-[\w-]+\.js$/, async (route) => {
+        if (hold) await new Promise((r) => setTimeout(r, HOLD))
+        route.continue()
+      })
+      const page = await ctx.newPage()
+      const errors = []
+      page.on("pageerror", (e) => errors.push(e.message))
+      page.on("console", (m) => { if (m.type() === "error" && /hydrat|#41[89]|#42[35]/i.test(m.text())) errors.push(m.text()) })
+      await page.addInitScript(() => {
+        window.__cls = 0
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value
+        }).observe({ type: "layout-shift", buffered: true })
+      })
+      if (throttle) {
+        const cdp = await ctx.newCDPSession(page)
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: throttle })
+      }
+      if (where === "mid") {
+        // Scrolled to the wall, then reloaded: the browser restores the spot.
+        await page.goto(url + path, { waitUntil: "load" })
+        await page.waitForTimeout(400)
+        await page.evaluate(() => {
+          const wall = document.querySelector("#wall-of-love")
+          scrollTo({ top: wall.getBoundingClientRect().top + scrollY - 120, behavior: "instant" })
+        })
+        await page.waitForTimeout(400)
+        hold = app
+        await page.reload({ waitUntil: "commit" })
+      } else {
+        hold = app
+        await page.goto(url + path + (where === "hash" ? "#download" : ""), { waitUntil: "commit" })
+      }
+      // The first paint: parsed, the module still held (or no app at all).
+      await page.waitForFunction(() => document.readyState !== "loading" && document.querySelector("footer"))
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const first = await page.evaluate(snapshot, true)
+      const appEarly = await page.evaluate(() => document.documentElement.hasAttribute("data-app"))
+      await page.waitForLoadState("load")
+      await page.waitForTimeout(throttle ? 3000 : 1500)
+      const after = await page.evaluate(snapshot, false)
+      const cls = await page.evaluate(() => window.__cls)
+      await ctx.close()
+      return { first, after, cls, errors, appEarly }
+    }
+    const report = (tag, r, app = true) => {
+      check(`${tag}: ${app ? "the app was held, so this is the page before React" : "first paint captured"} (${r.first.count} things on screen)`, (!app || !r.appEarly) && r.first.count > 5, `${r.first.count}`)
+      check(`${tag}: nothing on screen at first paint hides after`, r.after.hidden.length === 0, r.after.hidden.slice(0, 4).join(" | ").slice(0, 400))
+      check(`${tag}: nothing restyles (colour, type)`, r.after.restyled.length === 0, r.after.restyled.slice(0, 3).join(" | ").slice(0, 400))
+      check(`${tag}: no layout shift (CLS ${r.cls.toFixed(4)})`, r.cls < 0.005)
+      if (app) check(`${tag}: hydration takes the markup as is (no React errors)`, r.errors.length === 0, r.errors.join(" | ").slice(0, 300))
+      // Same spot, same bar: its Download, icon and material were right in
+      // the first frame.
+      if (app && r.after.y === r.after.firstY) check(`${tag}: the bar was already right at first paint (${r.after.firstBar || "top"})`, r.after.bar === r.after.firstBar, `${r.after.firstBar} → ${r.after.bar}`)
+    }
+    const runs = []
+    for (const width of [1440, 390, 320]) {
+      for (const where of ["top", "mid", "hash"]) {
+        for (const reducedMotion of width === 320 ? ["no-preference"] : ["no-preference", "reduce"]) runs.push({ width, where, reducedMotion })
+      }
+    }
+    runs.push({ width: 390, where: "top", throttle: 6 }, { width: 1440, where: "mid", throttle: 6 })
+    for (const run of runs) {
+      const r = await firstPaint(run)
+      report(`first paint ${run.width}px ${run.where}${run.reducedMotion === "reduce" ? " reduced motion" : ""}${run.throttle ? ` CPU ÷${run.throttle}` : ""}`, r)
+    }
+    for (const path of ["docs/linux/", "privacy.html"]) {
+      for (const width of [1440, 390]) {
+        const r = await firstPaint({ path, width, app: false })
+        report(`first paint ${path} ${width}px`, r, false)
+      }
+    }
+  }
+
   await browser.close()
   server.close()
 }
