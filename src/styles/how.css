@@ -105,6 +105,7 @@
   box-shadow: var(--float-sm);
 }
 
+/* Each screen clips what's on it, a window being dragged off it included. */
 .hw-stage .hw-screen {
   position: relative;
   height: var(--screen-h);
@@ -225,11 +226,13 @@
   height: 238px;
 }
 
+/* Close beside the MacBook's lid, so the strip a dragged window crosses
+   between the two screens is no wider than two bezels and a hairline. */
 .hw-ipad-small {
   --bezel: 5px;
   --r: 10px;
   --cam: 2.5px;
-  left: 238px;
+  left: 228px;
   top: 101px;
   width: 114px;
   height: 82px;
@@ -254,7 +257,7 @@
 }
 
 .hw-stage .hw-wall-ipad {
-  background-position: -243px -106px;
+  background-position: -233px -106px;
 }
 
 .hw-stage .hw-menubar {
@@ -568,27 +571,73 @@
   inset: 0;
 }
 
-/* A small window that moves from the Mac onto the iPad. */
+/* The window that stays on the Mac. */
 .hw-stage .hw-doc-at {
   position: absolute;
   z-index: 2;
 }
 
-.hw-stage .hw-doc-mac {
-  left: 124px;
-  top: 44px;
-  opacity: 0;
-  transform: translateX(14px);
-}
-
-.hw-stage .hw-doc-ipad {
-  left: 22px;
-  top: 18px;
-}
-
 .hw-stage .hw-doc-stay {
   left: 22px;
   top: 22px;
+}
+
+/* The dragged window, once on each screen (HowArt.tsx: Dragged). The Mac's
+   copy starts at (124, 44) on its screen, the iPad's ends at (22, 18) on
+   its own: 112px right and 2px down in the drawing, the same --move for
+   both. Finished (the default, and SSR): on the iPad, the Mac's copy moved
+   past its screen's edge. */
+.hw-stage .hw-drag {
+  --move-x: 112px;
+  --move-y: 2px;
+  position: absolute;
+  z-index: 2;
+}
+
+.hw-stage .hw-drag-mac {
+  left: 124px;
+  top: 44px;
+  translate: var(--move-x) var(--move-y);
+}
+
+.hw-stage .hw-drag-ipad {
+  left: 22px;
+  top: 18px;
+  translate: 0 0;
+}
+
+.hw-drag .hw-doc {
+  position: relative;
+}
+
+/* The lift while it's held: a deeper shadow, faded in on its own layer. */
+.hw-drag .hw-doc::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: 0 9px 20px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+}
+
+/* The cursor's tip on the title bar, right of the lights. Only while
+   dragging: the finished frame has none. */
+.hw-stage .hw-cursor {
+  position: absolute;
+  left: 32px;
+  top: 4px;
+  width: 8px;
+  height: 11px;
+  overflow: visible;
+  opacity: 0;
+  transform-origin: 1px 1px;
+}
+
+.hw-cursor path {
+  fill: #1d1d1f;
+  stroke: #fff;
+  stroke-width: 1;
+  stroke-linejoin: round;
 }
 
 .hw-doc-stay .hw-doc {
@@ -664,7 +713,8 @@
 /* ---------- The starting frames, set without motion ---------- */
 
 .hw-stage[data-phase="start"] *,
-.hw-stage[data-phase="start"] *::before {
+.hw-stage[data-phase="start"] *::before,
+.hw-stage[data-phase="start"] *::after {
   transition: none !important;
   animation: none !important;
 }
@@ -687,14 +737,14 @@
   background: var(--label-3);
 }
 
-.hw-stage-connect[data-phase="start"] .hw-doc-mac {
-  opacity: 1;
-  transform: none;
+/* The window starts on the Mac (the iPad's copy waits off its screen's
+   left edge, at the same spot in the drawing). */
+.hw-stage-connect[data-phase="start"] .hw-drag-mac {
+  translate: 0 0;
 }
 
-.hw-stage-connect[data-phase="start"] .hw-doc-ipad {
-  opacity: 0;
-  transform: translateX(-14px);
+.hw-stage-connect[data-phase="start"] .hw-drag-ipad {
+  translate: calc(-1 * var(--move-x)) calc(-1 * var(--move-y));
 }
 
 /* ---------- Playing: once, calm ---------- */
@@ -724,7 +774,9 @@
   }
 
   /* Step 3: it connects (the dot goes green), the iPad takes the Mac's
-     desktop, and the window moves across. */
+     desktop; then the cursor comes to the window's title bar, takes hold
+     (the window lifts a little), drags it across in one eased move, lets go
+     and leaves. Both copies share every timing, so they stay one window. */
   .hw-stage-connect[data-phase="play"] .hw-dot {
     transition: background-color 260ms 420ms ease;
   }
@@ -745,12 +797,20 @@
     transition: opacity 460ms 660ms ease;
   }
 
-  .hw-stage-connect[data-phase="play"] .hw-doc-mac {
-    transition: opacity 260ms 1180ms ease, transform 420ms 1180ms var(--ease-in-out);
+  .hw-stage-connect[data-phase="play"] .hw-drag {
+    transition: translate 1000ms 1560ms var(--ease-in-out);
   }
 
-  .hw-stage-connect[data-phase="play"] .hw-doc-ipad {
-    transition: opacity 320ms 1340ms ease, transform 520ms 1340ms var(--ease-out);
+  .hw-stage-connect[data-phase="play"] .hw-drag .hw-doc {
+    animation: hw-lift 1320ms 1400ms both;
+  }
+
+  .hw-stage-connect[data-phase="play"] .hw-drag .hw-doc::after {
+    animation: hw-lift-shadow 1320ms 1400ms both;
+  }
+
+  .hw-stage-connect[data-phase="play"] .hw-cursor {
+    animation: hw-cursor 1900ms 1150ms both;
   }
 }
 
@@ -758,6 +818,32 @@
   .hw-stage:active {
     transform: none;
   }
+}
+
+/* 1400ms: lifted by 1560 as the move starts; set down as it ends (2560). */
+@keyframes hw-lift {
+  0% { scale: 1; animation-timing-function: var(--ease-out); }
+  12% { scale: 1.04; }
+  88% { scale: 1.04; animation-timing-function: var(--ease-out); }
+  100% { scale: 1; }
+}
+
+@keyframes hw-lift-shadow {
+  0% { opacity: 0; animation-timing-function: var(--ease-out); }
+  12% { opacity: 1; }
+  88% { opacity: 1; animation-timing-function: var(--ease-out); }
+  100% { opacity: 0; }
+}
+
+/* From 1150ms: in to the title bar by 1400, a press as it takes hold, held
+   through the move, let go at about 2710, then away and gone by 3050. */
+@keyframes hw-cursor {
+  0% { opacity: 0; translate: 14px 16px; scale: 1; animation-timing-function: var(--ease-out); }
+  13% { opacity: 1; translate: 0 0; scale: 1; animation-timing-function: var(--ease-out); }
+  17% { opacity: 1; translate: 0 0; scale: 0.88; }
+  80% { opacity: 1; translate: 0 0; scale: 0.88; animation-timing-function: var(--ease-out); }
+  85% { opacity: 1; translate: 0 0; scale: 1; animation-timing-function: var(--ease-in-out); }
+  100% { opacity: 0; translate: 7px 9px; scale: 1; }
 }
 
 @keyframes hw-pulse {

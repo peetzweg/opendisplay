@@ -5,8 +5,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 //      bezels, the deck seen edge-on).
 //   2. The receiver's waiting screen on an iPad in landscape (thin even
 //      bezels, the front camera on the long edge).
-//   3. Both, connected: the Mac's desktop continues onto the iPad, a window
-//      moves across, and one label goes green.
+//   3. Both, connected: one label goes green, the iPad takes the Mac's
+//      desktop, and a cursor drags a window across, off the Mac's screen and
+//      onto the iPad's, one desktop over two screens.
 // One graphite, one radius scale; steps 1 and 2 start on the same line and
 // sit on the card's bottom edge (the iPad runs off it).
 //
@@ -172,6 +173,28 @@ function ReceiverIdle() {
 
 /* ---------- Step 3: both, the desktop extended ---------- */
 
+/** The macOS arrow, dark with a white edge. */
+const Cursor = () => (
+  <svg className="hw-cursor" viewBox="0 0 12 17" aria-hidden="true">
+    <path d="M1 1v13.4l3.2-3.1 2.2 5.1 2.1-.9-2.2-5H11z" />
+  </svg>
+)
+
+/**
+ * The window being dragged, with the cursor on its title bar. It's drawn on
+ * both screens, at the same place in the drawing, and both copies make the
+ * same move: each screen clips its own, so mid-way the part still on the
+ * Mac and the part already on the iPad read as one window crossing over.
+ */
+function Dragged({ on }: { on: "mac" | "ipad" }) {
+  return (
+    <span className={`hw-drag hw-drag-${on}`}>
+      <Doc />
+      <Cursor />
+    </span>
+  )
+}
+
 function Doc() {
   return (
     <span className="hw-doc">
@@ -197,7 +220,7 @@ function Extended() {
         <MenuBar />
         {/* A window that stays, and the Dock: macOS keeps it on the Mac. */}
         <span className="hw-doc-at hw-doc-stay"><Doc /></span>
-        <span className="hw-doc-at hw-doc-mac"><Doc /></span>
+        <Dragged on="mac" />
         <span className="hw-dock" aria-hidden="true"><i /><i /><i /><i /><i /></span>
       </MacBook>
       <IPad size="small">
@@ -208,7 +231,7 @@ function Extended() {
         <span className="hw-desktop" aria-hidden="true">
           <span className="hw-wall hw-wall-ipad" />
           <MenuBar />
-          <span className="hw-doc-at hw-doc-ipad"><Doc /></span>
+          <Dragged on="ipad" />
         </span>
       </IPad>
     </span>

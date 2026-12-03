@@ -81,7 +81,7 @@ check("no drawn device illustrations; the hero sets the platforms in type", !ind
   const ipad = (html, size) => new RegExp(`class="hw-ipad hw-ipad-${size}"><span class="hw-camera"[^>]*></span><span class="hw-ipad-screen">`).test(html)
   check("step 1 is the sender's window on a MacBook (lid, notch, deck)", macbook(card("sender"), "large") && /class="hw-screen"[\s\S]*?class="hw-window"/.test(card("sender")))
   check("step 2 is the receiver's waiting screen on an iPad (camera, no island, no home button)", ipad(card("receiver"), "large") && card("receiver").includes("Ready to connect") && !/hw-island|hw-home/.test(how))
-  check("step 3 is a MacBook and an iPad side by side, the desktop continuing (one wallpaper) and a window moved across", macbook(card("connect"), "small") && ipad(card("connect"), "small") && card("connect").includes('class="hw-wall hw-wall-mac"') && card("connect").includes('class="hw-wall hw-wall-ipad"') && card("connect").includes("hw-doc-ipad") && card("connect").includes('class="hw-dock"'))
+  check("step 3 is a MacBook and an iPad side by side, the desktop continuing (one wallpaper) and a window dragged across (drawn on both screens, with the cursor)", macbook(card("connect"), "small") && ipad(card("connect"), "small") && card("connect").includes('class="hw-wall hw-wall-mac"') && card("connect").includes('class="hw-wall hw-wall-ipad"') && /class="hw-drag hw-drag-mac"[\s\S]*?class="hw-cursor"/.test(card("connect")) && /class="hw-drag hw-drag-ipad"[\s\S]*?class="hw-cursor"/.test(card("connect")) && card("connect").includes('class="hw-dock"'))
   check("step 3 says one thing, once: the sender's status, no captions or resolution strings", (card("connect").match(/class="hw-state"/g) ?? []).length === 1 && !/×|USB or WiFi|hw-link|Ready to connect/.test(card("connect")))
   check("no monitors, phones or stands are left", !/hw-monitor|hw-phone|hw-neck|hw-island/.test(how))
   check("How it works carries no small print: no chips, no step-for lines, no Linux or Android asides", !/hw-chip|step-for|od-sender|\(beta\)|Linux|Android/.test(how))
@@ -777,13 +777,106 @@ if (process.argv.includes("--no-browser")) {
     const how = document.querySelector("#how")
     const dot = document.querySelector(".hw-stage-connect .hw-state .hw-dot")
     const op = (sel) => Number(getComputedStyle(document.querySelector(sel)).opacity)
+    const tr = (sel) => getComputedStyle(document.querySelector(sel)).translate
     return {
       phases: [...document.querySelectorAll(".hw-stage")].map((el) => el.dataset.phase).join(","),
       dot: getComputedStyle(dot).backgroundColor,
-      // Green means the iPad shows the Mac's desktop, never "waiting".
-      consistent: op(".hw-stage-connect .hw-connected") === 1 && op(".hw-stage-connect .hw-desktop") === 1 && op(".hw-stage-connect .hw-ready") === 0 && op(".hw-stage-connect .hw-doc-ipad") === 1 && op(".hw-stage-connect .hw-doc-mac") === 0,
+      // Green means the iPad shows the Mac's desktop, never "waiting"; the
+      // window has arrived on the iPad (the Mac's copy past its screen's
+      // edge) and the cursor has gone.
+      consistent: op(".hw-stage-connect .hw-connected") === 1 && op(".hw-stage-connect .hw-desktop") === 1 && op(".hw-stage-connect .hw-ready") === 0 && /^0px( 0px)?$|^none$/.test(tr(".hw-stage-connect .hw-drag-ipad")) && tr(".hw-stage-connect .hw-drag-mac") === "112px 2px" && [...document.querySelectorAll(".hw-stage-connect .hw-cursor")].every((c) => Number(getComputedStyle(c).opacity) === 0),
       moving: document.getAnimations().filter((a) => a.playState === "running" && how.contains(a.effect?.target)).length,
     }
+  }
+  // Opened on #how, or reloaded there: a card never goes from its finished
+  // frame back to the start while it's on screen (a snap back). Cards
+  // already on screen keep the finished frame (a tap plays them); cards the
+  // page only scrolls to afterwards (the browser takes a #link after the app
+  // has started) start off screen and play once seen.
+  for (const width of [390, 1440]) {
+    for (const how of ["hash", "reload"]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.addInitScript(() => {
+        window.__snaps = []
+        window.__changes = 0
+        new MutationObserver((list) => {
+          for (const m of list) {
+            if (m.attributeName !== "data-phase") continue
+            window.__changes++
+            const b = m.target.getBoundingClientRect()
+            if (m.oldValue === "done" && m.target.dataset.phase === "start" && b.bottom > 0 && b.top < innerHeight) window.__snaps.push(m.target.className.match(/hw-stage-(\w+)/)?.[1])
+          }
+        }).observe(document, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ["data-phase"] })
+      })
+      if (how === "hash") await page.goto(url + "#how", { waitUntil: "load" })
+      else {
+        await page.goto(url, { waitUntil: "load" })
+        await page.evaluate(() => scrollTo({ top: document.querySelector("#how").getBoundingClientRect().top + scrollY, behavior: "instant" }))
+        await page.waitForTimeout(400)
+        await page.reload({ waitUntil: "load" })
+      }
+      await page.waitForTimeout(3800)
+      const r = await page.evaluate(() => ({
+        snaps: window.__snaps,
+        end: [...document.querySelectorAll(".hw-stage")].filter((st) => { const b = st.getBoundingClientRect(); return b.bottom > 0 && b.top < innerHeight }).map((st) => `${st.className.match(/hw-stage-(\w+)/)[1]}:${st.dataset.phase}`),
+      }))
+      check(`"How it works" ${width}px ${how === "hash" ? "opened on #how" : "reloaded on How"}: no card snaps back on screen (${r.end.join(", ")})`, r.snaps.length === 0 && r.end.length > 0, r.snaps.join(", "))
+      await ctx.close()
+    }
+  }
+  // Step 3's drag, as painted: every compositor frame of a replay, read back
+  // from a screencast. In the strip between the two screens (the bezels and
+  // the gap, across the window's height) there's never window-white: each
+  // copy is cut by its own screen while it moves, not only once it rests.
+  for (const width of [320, 390, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, deviceScaleFactor: 2, isMobile: width < 600, hasTouch: width < 600 })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.evaluate(() => {
+      const el = document.querySelector(".hw-stage-connect")
+      scrollTo({ top: el.getBoundingClientRect().top + scrollY - 160, behavior: "instant" })
+    })
+    await page.waitForTimeout(4000)
+    const strip = await page.evaluate(() => {
+      const s = document.querySelector(".hw-stage-connect")
+      const m = s.querySelector(".hw-screen").getBoundingClientRect(), i = s.querySelector(".hw-ipad-screen").getBoundingClientRect()
+      const d = s.querySelector(".hw-drag-ipad .hw-doc").getBoundingClientRect()
+      return { x0: m.right + 0.6, x1: i.left - 0.6, y0: d.top + 3, y1: d.bottom - 3, vw: innerWidth }
+    })
+    const shots = []
+    const cdp = await ctx.newCDPSession(page)
+    cdp.on("Page.screencastFrame", (f) => {
+      shots.push(f.data)
+      cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {})
+    })
+    await cdp.send("Page.startScreencast", { format: "png", everyNthFrame: 1 })
+    await page.waitForTimeout(200)
+    await page.evaluate(() => document.querySelector(".hw-stage-connect").click())
+    await page.waitForTimeout(3300)
+    await cdp.send("Page.stopScreencast")
+    const white = await page.evaluate(async ({ shots, g }) => {
+      const out = []
+      for (const b64 of shots) {
+        const img = new Image()
+        img.src = `data:image/png;base64,${b64}`
+        await img.decode()
+        const k = img.width / g.vw
+        const c = new OffscreenCanvas(img.width, img.height).getContext("2d")
+        c.drawImage(img, 0, 0)
+        const x0 = Math.ceil(g.x0 * k), y0 = Math.ceil(g.y0 * k)
+        const d = c.getImageData(x0, y0, Math.max(1, Math.floor(g.x1 * k) - x0), Math.max(1, Math.floor(g.y1 * k) - y0)).data
+        let n = 0
+        for (let p = 0; p < d.length; p += 4) if (d[p] > 250 && d[p + 1] > 250 && d[p + 2] > 250) n++
+        out.push(n / (d.length / 4))
+      }
+      return out
+    }, { shots, g: strip })
+    const bad = white.filter((v) => v > 0.02).length
+    check(`"How it works" ${width}px: step 3's window never paints over the bezels or the gap (${white.length} frames of the drag)`, white.length > 60 && bad === 0, `${bad} frames, up to ${Math.round(Math.max(0, ...white) * 100)}% white`)
+    await ctx.close()
   }
   for (const width of [390, 1440]) {
     for (const reducedMotion of ["no-preference", "reduce"]) {
@@ -817,6 +910,29 @@ if (process.argv.includes("--no-browser")) {
         } else {
           await page.waitForTimeout(250)
           const playing = await page.evaluate(howState)
+          // Mid-drag: the one window crosses. Both copies sit at the same
+          // spot, each cut by its own screen, the cursor on the title bar.
+          await page.waitForFunction(() => {
+            const x = parseFloat(getComputedStyle(document.querySelector(".hw-stage-connect .hw-drag-mac")).translate)
+            return x > 40 && x < 75
+          }, null, { timeout: 4000, polling: "raf" }).catch(() => {})
+          const cross = await page.evaluate(() => {
+            const r = (sel) => document.querySelector(`.hw-stage-connect ${sel}`).getBoundingClientRect()
+            const mac = r(".hw-drag-mac .hw-doc"), ipad = r(".hw-drag-ipad .hw-doc"), macScreen = r(".hw-screen"), ipadScreen = r(".hw-ipad-screen")
+            const cursors = [...document.querySelectorAll(".hw-stage-connect .hw-cursor")].map((c) => Number(getComputedStyle(c).opacity))
+            // What's actually drawn: in the strip between the two screens
+            // (the bezels, the gap) there's no window, only the frames.
+            const y = (mac.top + mac.bottom) / 2
+            const inGap = [macScreen.right + 1, (macScreen.right + ipadScreen.left) / 2, ipadScreen.left - 1].map((x) => document.elementFromPoint(x, y))
+            return {
+              aligned: Math.abs(mac.left - ipad.left) < 0.5 && Math.abs(mac.top - ipad.top) < 0.5,
+              clipped: inGap.every((el) => el && !el.closest(".hw-drag")),
+              split: mac.left < macScreen.right && mac.right > macScreen.right && ipad.right > ipadScreen.left && ipad.left < ipadScreen.left,
+              cursor: cursors.every((o) => o === 1),
+              at: Math.round(mac.left - macScreen.left),
+            }
+          })
+          check(`${tag}: step 3's window crosses as one, split between the two screens (none of it over the bezels), the cursor holding it`, cross.aligned && cross.split && cross.clipped && cross.cursor, JSON.stringify(cross))
           await page.waitForTimeout(3500)
           const after = await page.evaluate(howState)
           check(`${tag}: step 3 plays when it's in view, goes green with the desktop on the iPad, and comes to rest`, playing.phases.split(",")[2] === "play" && after.dot === green && after.consistent && after.moving === 0, `${playing.phases} → ${after.dot}`)
