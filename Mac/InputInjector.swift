@@ -348,7 +348,12 @@ final class InputInjector {
     /// Pencil reports none; it is posted as `tabletEventRotation` in degrees.
     func handlePencil(phase: String, x: Double, y: Double,
                       pressure: Double, azimuth: Double, altitude: Double,
-                      rotation: Double, tool: PencilTool = .pen) {
+                      rotation: Double, tool: PencilTool = .pen,
+                      probeID: Int64? = nil) {
+        // Pencil-to-glass probe (Shared/PencilProbe.swift): every event posted
+        // for this sample carries the id. Cleared on exit so nothing else is tagged.
+        currentProbeID = probeID
+        defer { currentProbeID = nil }
         let p = screenPoint(nx: x, ny: y)
         switchTool(to: tool, at: p)
         if phase == "down", !inRange {
@@ -433,6 +438,36 @@ final class InputInjector {
 
     private enum PointPhase { case down, drag, up, hover }
 
+    /// Probe id of the sample `handlePencil` is posting, nil outside a probe run.
+    /// Only touched on the thread that calls `handlePencil`.
+    private var currentProbeID: Int64?
+    private static let probeLock = NSLock()
+    private static var probeTagged = 0
+    private static var probeWindowTagged = 0
+    /// Start of the current log window; nil until the first tagged event.
+    private static var probeLastLog: Date?
+
+    /// Counts tagged events and logs the count since the previous line, plus
+    /// the running total, at most every 5 s. The canvas counts what it
+    /// receives; the run is invalid if the two disagree.
+    private static func noteTaggedEvent() {
+        probeLock.lock()
+        let now = Date()
+        probeTagged += 1
+        probeWindowTagged += 1
+        let windowStart = probeLastLog ?? now
+        probeLastLog = windowStart
+        let elapsed = now.timeIntervalSince(windowStart)
+        var line: String?
+        if elapsed >= 5 {
+            line = "pencil probe inject: tagged \(probeWindowTagged) in \(String(format: "%.1f", elapsed)) s (total \(probeTagged))"
+            probeWindowTagged = 0
+            probeLastLog = now
+        }
+        probeLock.unlock()
+        if let line { Log.info(line) }
+    }
+
     private func postTabletPoint(phase: PointPhase, x: Double?, y: Double?,
                                  pressure: Double, tiltX: Double, tiltY: Double,
                                  rotation: Double) {
@@ -460,6 +495,11 @@ final class InputInjector {
         ev.setDoubleValueField(.tabletEventTiltX, value: tiltX)
         ev.setDoubleValueField(.tabletEventTiltY, value: tiltY)
         ev.setDoubleValueField(.tabletEventRotation, value: rotation)
+        if let probeID = currentProbeID {
+            ev.setIntegerValueField(.eventSourceUserData, value: probeID)
+            Self.noteTaggedEvent()
+            PencilProbeMacTimeline.shared.notePost(tag: probeID)
+        }
         let now = ProcessInfo.processInfo.systemUptime
         switch phase {
         case .down:

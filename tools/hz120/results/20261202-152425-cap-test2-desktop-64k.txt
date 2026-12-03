@@ -1,0 +1,51 @@
+label: cap-test2-desktop-64k   cap: 64 KB   sampled: 120s   at: Wed Dec  2 15:26:26 IST 2026
+fork: df1759c + working tree
+
+== session
+[15:24:26.097] frame cap: 64 KB per 0.0083 s, set status 0, reads back [65536, 0.008333333333333333]
+[15:24:26.098] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[15:24:26.146] capture started: 2420x1668 display 13 generation 1 mode extend localCursor=true
+
+== every stats window (largest coded frame per 5 s)
+transport       fps    capFps     enc50     dec50     e2e50     e2e95      ph50      ph95     int50     int95     hitch      mbps  encDrops  netDrops     maxKB   max%raw
+     USB         1         1        10         1        13        25        37        44         9       166         9         0         0         0        77       1.3
+     USB         0         0         9         2        13        22        29        36         9      1000        20         0         0         0         9       0.2
+     USB         0         0        13         2        17        17        30        40         9      1000        26         0         0         0         1       0.0
+     USB         0         0        13         2        17        17        29        30         9      1001        33         0         0         0         1       0.0
+     USB         0         0        13         2        17        17        29        30         9      1001        41         0         0         0         1       0.0
+     USB         1         0        13         2        17        17        29        36        10      1001        50         0         0         0         1       0.0
+     USB         0         0        13         2        17        18        30        37        13      1002        58         0         0         0         1       0.0
+     USB         1         0        12         2        17        24        29        46       832      1007         0         0         0         0       218       3.7
+     USB         1         0        13         2        17        18        28        37       994      1009         0         0         0         0        14       0.2
+     USB         0         0        13         2        17        17        29        29       998      1009         0         0         0         0         1       0.0
+     USB        28         0         7         1        11        18        31        37       999      1009         0       0.7         0         0         9       0.2
+     USB        58        94         7         1        11        16        29        32         9        26        20       3.7         0         0       156       2.6
+     USB        30        53         7         1        11        15        28        32         9        41        39       1.9         0         0       106       1.8
+     USB        66        56        11         1        15        19        31        32         9        39        23       2.7         0         0        17       0.3
+     USB        55        63        11         1        14        19        30        32         9        30        18         2         0         0        40       0.7
+     USB        85        61         8         1        12        18        30        40         9        18        21      10.1         0         0        60       1.0
+     USB        12        24        10         1        14        25        31        39         9        93        16       0.2         1         0        59       1.0
+
+transport: USB
+median      fps: 1
+median   capFps: 0
+median    enc50: 11
+median    dec50: 2
+median    e2e50: 15
+median     ph50: 29
+median     ph95: 36
+median    int50: 9
+median     mbps: 0
+median encDrops: 0
+median netDrops: 0
+largest frame: 218 KB (3.7% of raw)
+
+== windows over the cap (+1 KB)
+  77 KB
+  218 KB
+  156 KB
+  106 KB
+over: 4
+
+== skipped or rejected frames
+lines: 0

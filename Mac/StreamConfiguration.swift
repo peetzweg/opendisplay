@@ -76,9 +76,13 @@ struct VideoStreamConfiguration: Equatable {
     /// the encoder paces at one rate. Follows `make`'s rate rules without a
     /// source size: the panel's rate, capped by the fastest codec offered.
     /// Never below the default, as every display was before 120 Hz.
+    ///
+    /// `rateCap` is the everyday low-latency Pencil mode's 110 (`ProResStream`):
+    /// the display and the stream it feeds are capped together, or not at all.
     static func displayRefreshRate(displayMaxFrameRate: Int?,
-                                   receiverCapabilities: [VideoCapability]?) -> Int {
-        var rate = min(maximumFramesPerSecond,
+                                   receiverCapabilities: [VideoCapability]?,
+                                   rateCap: Int? = nil) -> Int {
+        var rate = min(maximumFramesPerSecond, rateCap ?? maximumFramesPerSecond,
                        displayMaxFrameRate.flatMap { $0 > 0 ? $0 : nil } ?? defaultFramesPerSecond)
         if !ignoresReceiverRateCap, let caps = receiverCapabilities, !caps.isEmpty {
             let fastestOffer = caps.map { cap in
@@ -143,7 +147,8 @@ struct VideoStreamConfiguration: Equatable {
                      receiverCapabilities: [VideoCapability]? = nil,
                      displayMaxFrameRate: Int? = nil,
                      presentable: PixelSize? = nil,
-                     requestedFramesPerSecond: Int = maximumFramesPerSecond) throws -> Self {
+                     requestedFramesPerSecond: Int = maximumFramesPerSecond,
+                     rateCap: Int? = nil) throws -> Self {
         guard source.width > 0, source.height > 0 else { throw SelectionError.invalidSource }
 
         let shown = fit(source, inside: presentable)
@@ -151,7 +156,7 @@ struct VideoStreamConfiguration: Equatable {
             width: even(Int(Double(shown.width) * quality.scale)),
             height: even(Int(Double(shown.height) * quality.scale)))
         // A receiver that does not report its panel's rate is a 60 Hz one.
-        let targetFPS = max(1, min(requestedFramesPerSecond,
+        let targetFPS = max(1, min(requestedFramesPerSecond, rateCap ?? requestedFramesPerSecond,
                                    displayMaxFrameRate.flatMap { $0 > 0 ? $0 : nil }
                                        ?? defaultFramesPerSecond))
 
@@ -262,18 +267,19 @@ struct VideoStreamConfiguration: Equatable {
                               legacyCeiling: PixelSize? = nil,
                               receiverCapabilities: [VideoCapability]? = nil,
                               displayMaxFrameRate: Int? = nil,
-                              presentable: PixelSize? = nil) throws -> Self {
+                              presentable: PixelSize? = nil,
+                              rateCap: Int? = nil) throws -> Self {
         let fromCanvas = try make(source: canvas, quality: quality, codec: codec,
                                   legacyCeiling: legacyCeiling,
                                   receiverCapabilities: receiverCapabilities,
                                   displayMaxFrameRate: displayMaxFrameRate,
-                                  presentable: presentable)
+                                  presentable: presentable, rateCap: rateCap)
         guard panel != canvas,
               let fromPanel = try? make(source: panel, quality: quality, codec: codec,
                                         legacyCeiling: legacyCeiling,
                                         receiverCapabilities: receiverCapabilities,
                                         displayMaxFrameRate: displayMaxFrameRate,
-                                        presentable: presentable),
+                                        presentable: presentable, rateCap: rateCap),
               fromPanel.encodedSize.width <= canvas.width,
               fromPanel.encodedSize.height <= canvas.height,
               fromPanel.encodedSize.width * fromPanel.encodedSize.height

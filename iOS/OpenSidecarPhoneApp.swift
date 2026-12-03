@@ -346,9 +346,9 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage("metalRenderer") private var metalRenderer = true
-    @AppStorage(VideoLayerView.VideoView.actionsButtonKey) private var actionsButton = true
     @AppStorage(VideoLayerView.VideoView.oneFingerScrollKey) private var oneFingerScroll = true
     @AppStorage(InputCaptureEngine.pencilStartsScrollingKey) private var pencilStartsScrolling = false
+    @AppStorage(InputCaptureEngine.pencilPredictionKey) private var pencilPrediction = false
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
     @AppStorage("rateAppTapped") private var rateAppTapped = false
@@ -400,19 +400,19 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("One-finger drag scrolls", isOn: $oneFingerScroll)
-                    Toggle("Mac actions button", isOn: $actionsButton)
                 } header: {
                     Text("Touch")
                 } footer: {
-                    Text("One-finger drag scrolls like a touchscreen; hold still first to select or drag. Off, one finger moves and drags the pointer like a mouse. The actions button opens Mission Control, App Exposé, Show Desktop, Apps, Spotlight and Spaces; drag it to any edge.")
+                    Text("One-finger drag scrolls like a touchscreen; hold still first to select or drag. Off, one finger moves and drags the pointer like a mouse.")
                 }
 
                 Section {
                     Toggle("Start in Scroll mode", isOn: $pencilStartsScrolling)
+                    Toggle("Predict Pencil strokes", isOn: $pencilPrediction)
                 } header: {
                     Text("Apple Pencil")
                 } footer: {
-                    Text("Squeeze Apple Pencil Pro to switch between Draw mode (draw, select and drag with pressure and tilt) and Scroll mode (drag scrolls, tap clicks, hold still then drag to select). Double-tap to switch to the eraser and back. Takes effect the next time the display connects.")
+                    Text("Squeeze Apple Pencil Pro to switch between Draw mode (draw, select and drag with pressure and tilt) and Scroll mode (drag scrolls, tap clicks, hold still then drag to select). Double-tap to switch to the eraser and back. Start in Scroll mode takes effect the next time the display connects.\n\nSends where the Pencil is about to be, so lines keep up with the tip. The Mac can't take a wrong guess back, so fast turns may show a small overshoot.")
                 }
 
                 Section {
@@ -840,7 +840,6 @@ struct VideoLayerView: UIViewRepresentable {
         view.clipsToBounds = true   // a held frame can be larger than a folded screen
         view.isMultipleTouchEnabled = true
         view.receiver = receiver
-        view.installActionsButton()
 
         Log.info("video view: metal=\(useMetal)")
         let metal = useMetal ? MetalVideoRenderer() : nil
@@ -849,6 +848,7 @@ struct VideoLayerView: UIViewRepresentable {
             Log.info("metal renderer active")
             view.metalRenderer = renderer
             view.layer.addSublayer(renderer.metalLayer)
+            renderer.attach(to: view)
             // The 120 Hz panel hold, as on the video-layer path below.
             let hold = PanelRateHold.forVideoView()
             view.panelRateHold = hold
@@ -860,6 +860,12 @@ struct VideoLayerView: UIViewRepresentable {
             renderer.onPresented = { [weak receiver] presentedTime, captureMs in
                 receiver?.recordPresented(presentedTime: presentedTime, captureMs: captureMs)
             }
+            // Pencil-to-glass probe (debug): synthetic strokes only in `synthetic` mode.
+            if receiver.pencilProbe.mode == .synthetic {
+                let generator = PencilProbeGenerator(receiver: receiver)
+                view.pencilGenerator = generator
+                generator.start()
+            }
         } else {
             receiver.onDecodedFrame = nil   // route frames back to AVSBDL
             displayLayer.frame = view.bounds
@@ -870,10 +876,17 @@ struct VideoLayerView: UIViewRepresentable {
         }
 
         view.inputEngine.normalize = { [weak view] point in view?.normalized(point) }
-        view.inputEngine.onPencil = { [weak receiver] phase, x, y, pressure, azimuth, altitude, roll, tool in
+        view.inputEngine.onPencil = { [weak receiver, weak view] phase, x, y, pressure, azimuth, altitude, roll, tool,
+                                      touchTime, predicted, strokePredicts in
+            // The probe's prediction error is in points of the video view.
+            if receiver?.pencilProbe.mode == .real, let size = view?.videoPointSize {
+                receiver?.pencilProbe.setPointSize(size)
+            }
             receiver?.sendPencil(phase: phase, x: x, y: y,
                                  pressure: pressure, azimuth: azimuth,
-                                 altitude: altitude, rotation: roll, tool: tool)
+                                 altitude: altitude, rotation: roll, tool: tool,
+                                 touchTime: touchTime, predicted: predicted,
+                                 strokePredicts: strokePredicts)
         }
         view.inputEngine.onProximity = { [weak receiver] entering, x, y, tool in
             receiver?.sendProximity(entering: entering, x: x, y: y, tool: tool)
@@ -955,6 +968,10 @@ struct VideoLayerView: UIViewRepresentable {
            UIScreen.main.traitCollection.displayGamut == .P3 {
             features.append(ReceiverFeature.p3Video)
         }
+        // Experimental ProRes path (debug; the Mac also needs its launch argument).
+        if metal, VTIsHardwareDecodeSupported(kCMVideoCodecType_AppleProRes422LT) {
+            features.append(ProResStream.helloFeature)
+        }
         return features
     }
 
@@ -964,6 +981,8 @@ struct VideoLayerView: UIViewRepresentable {
         /// AVSampleBufferDisplayLayer path only: keeps a ProMotion panel at
         /// 120 Hz while this view shows a moving picture.
         var panelRateHold: PanelRateHold?
+        /// Pencil-to-glass probe (debug, Metal path): its display link retains it, so stop it with the view.
+        var pencilGenerator: PencilProbeGenerator?
         let inputEngine = InputCaptureEngine()
 
         private let cursorLayer: CALayer = {
@@ -1054,6 +1073,8 @@ struct VideoLayerView: UIViewRepresentable {
             }
         }
 
+        deinit { pencilGenerator?.stop() }
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
             updatePanelRate()
@@ -1093,7 +1114,6 @@ struct VideoLayerView: UIViewRepresentable {
             if cursorLayer.superlayer == nil { layer.addSublayer(cursorLayer) }
             updateCursorLayout()
             CATransaction.commit()
-            layoutActionsButton()
             // Rotation diagnostics — one line per layout change.
             let video = receiver?.videoSize ?? .zero
             let line = "layout: bounds=\(Int(bounds.width))x\(Int(bounds.height))"
@@ -1107,6 +1127,8 @@ struct VideoLayerView: UIViewRepresentable {
 
         /// Aspect-fit rect of the video inside the view (inverse of normalized()),
         /// or, while a stale frame is held, the rect that covers the view.
+        fileprivate var videoPointSize: CGSize? { videoRect()?.size }
+
         private func videoRect() -> CGRect? {
             guard let video = receiver?.videoSize, video != .zero,
                   bounds.width > 0, bounds.height > 0 else { return nil }
@@ -1287,120 +1309,9 @@ struct VideoLayerView: UIViewRepresentable {
             if newWindow == nil { stopMomentum() }
         }
 
-        // MARK: Mac actions button
-        //
-        // An AssistiveTouch-style floating button: tap for a menu of the Mac's
-        // system actions (`welcome.actions`), drag it to either edge. Shown
-        // only when the Mac offers actions and the user has not turned it off.
-
-        static let actionsButtonKey = "actionsButton"
         /// Settings: one finger scrolls (touchscreen rules, the default) or
         /// moves and drags the pointer like a mouse.
         static let oneFingerScrollKey = "oneFingerScroll"
-        private static let actionsButtonRightKey = "actionsButtonRight"
-        private static let actionsButtonYKey = "actionsButtonY"
-        private static let actionItems: [(name: String, title: String, symbol: String)] = [
-            ("missionControl", "Mission Control", "rectangle.3.group"),
-            ("appExpose", "App Exposé", "macwindow.on.rectangle"),
-            ("showDesktop", "Show Desktop", "menubar.dock.rectangle"),
-            ("apps", "Apps", "square.grid.3x3"),
-            ("spotlight", "Spotlight", "magnifyingglass"),
-            ("spaceLeft", "Previous Space", "arrow.left.square"),
-            ("spaceRight", "Next Space", "arrow.right.square"),
-        ]
-        private let actionsButtonSize: CGFloat = 52
-        private let actionsButtonIdleAlpha: CGFloat = 0.7
-        private var actionsButton: UIButton?
-        private var draggingActionsButton = false
-        private var actionsSubscriptions = Set<AnyCancellable>()
-
-        func installActionsButton() {
-            guard let receiver, actionsButton == nil else { return }
-            var config = UIButton.Configuration.filled()
-            config.image = UIImage(systemName: "circle.grid.2x2.fill")
-            config.cornerStyle = .capsule
-            config.baseBackgroundColor = UIColor.black.withAlphaComponent(0.55)
-            config.baseForegroundColor = .white
-            let button = RoundButton(configuration: config)
-            button.bounds = CGRect(x: 0, y: 0, width: actionsButtonSize, height: actionsButtonSize)
-            button.alpha = actionsButtonIdleAlpha
-            button.layer.zPosition = 30   // above the cursor and the resize blur
-            button.showsMenuAsPrimaryAction = true
-            if #available(iOS 16.0, *) { button.preferredMenuElementOrder = .fixed }
-            button.accessibilityLabel = "Mac actions"
-            button.isHidden = true
-            button.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragActionsButton(_:))))
-            addSubview(button)
-            actionsButton = button
-
-            receiver.$macActions
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] in self?.updateActionsButton($0) }
-                .store(in: &actionsSubscriptions)
-            // The settings toggle writes this one default; watch only it.
-            UserDefaults.standard.publisher(for: \.actionsButton)
-                .dropFirst()
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] _ in self?.updateActionsButton(self?.receiver?.macActions ?? []) }
-                .store(in: &actionsSubscriptions)
-        }
-
-        private func updateActionsButton(_ actions: [String]) {
-            guard let button = actionsButton else { return }
-            let enabled = UserDefaults.standard.actionsButton
-            let items = Self.actionItems.filter { actions.contains($0.name) }.map { item in
-                UIAction(title: item.title, image: UIImage(systemName: item.symbol)) { [weak self] _ in
-                    self?.receiver?.sendGesture(action: item.name)
-                }
-            }
-            button.menu = UIMenu(children: items)
-            button.isHidden = !enabled || items.isEmpty
-            setNeedsLayout()
-        }
-
-        /// The usable area for the button: inside the safe area, off the edge.
-        private func actionsButtonArea() -> CGRect {
-            bounds.inset(by: safeAreaInsets).insetBy(dx: 8, dy: 8)
-        }
-
-        private func layoutActionsButton() {
-            guard let button = actionsButton, !button.isHidden, !draggingActionsButton else { return }
-            let area = actionsButtonArea()
-            guard area.width > actionsButtonSize, area.height > actionsButtonSize else { return }
-            let defaults = UserDefaults.standard
-            let right = defaults.object(forKey: Self.actionsButtonRightKey) as? Bool ?? true
-            let fraction = defaults.object(forKey: Self.actionsButtonYKey) as? Double ?? 0.75
-            let half = actionsButtonSize / 2
-            button.center = CGPoint(x: right ? area.maxX - half : area.minX + half,
-                                    y: area.minY + half + CGFloat(fraction) * (area.height - actionsButtonSize))
-        }
-
-        /// Drag anywhere; on release it snaps to the nearer side edge and
-        /// remembers the side and height, so it survives rotation.
-        @objc private func dragActionsButton(_ recognizer: UIPanGestureRecognizer) {
-            guard let button = actionsButton else { return }
-            switch recognizer.state {
-            case .began:
-                draggingActionsButton = true
-                button.alpha = 1
-            case .changed:
-                let t = recognizer.translation(in: self)
-                button.center = CGPoint(x: button.center.x + t.x, y: button.center.y + t.y)
-                recognizer.setTranslation(.zero, in: self)
-            default:
-                draggingActionsButton = false
-                let area = actionsButtonArea()
-                let travel = max(area.height - actionsButtonSize, 1)
-                let fraction = (button.center.y - area.minY - actionsButtonSize / 2) / travel
-                UserDefaults.standard.set(button.center.x > bounds.midX, forKey: Self.actionsButtonRightKey)
-                UserDefaults.standard.set(Double(min(max(fraction, 0), 1)), forKey: Self.actionsButtonYKey)
-                UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.8,
-                               initialSpringVelocity: 0) {
-                    self.layoutActionsButton()
-                    button.alpha = self.actionsButtonIdleAlpha
-                }
-            }
-        }
 
         private var lastPinchScale: CGFloat = 1
 
@@ -1995,22 +1906,6 @@ struct VideoLayerView: UIViewRepresentable {
     }
 }
 
-extension UserDefaults {
-    /// KVO-observable `VideoView.actionsButtonKey` (the property name must
-    /// equal the key for UserDefaults to emit changes).
-    @objc dynamic var actionsButton: Bool {
-        object(forKey: VideoLayerView.VideoView.actionsButtonKey) as? Bool ?? true
-    }
-}
-
-/// A button that only takes touches inside its circle, so the square's
-/// corners don't steal taps meant for the desktop around it.
-private final class RoundButton: UIButton {
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        hypot(point.x - bounds.midX, point.y - bounds.midY) <= min(bounds.width, bounds.height) / 2
-    }
-}
-
 /// CADisplayLink retains its target; this keeps the link from retaining the
 /// view, so a view torn down mid-coast is not kept alive by its own momentum.
 private final class MomentumTarget {
@@ -2033,7 +1928,8 @@ private final class MomentumTarget {
 final class InputCaptureEngine: NSObject {
     var onPencil: ((_ phase: String, _ x: Double, _ y: Double,
                     _ pressure: Double, _ azimuth: Double, _ altitude: Double,
-                    _ roll: Double, _ tool: PencilTool) -> Void)?
+                    _ roll: Double, _ tool: PencilTool,
+                    _ touchTime: TimeInterval, _ predicted: Bool, _ strokePredicts: Bool) -> Void)?
     var onProximity: ((_ entering: Bool, _ x: Double, _ y: Double, _ tool: PencilTool) -> Void)?
     /// Called when Apple Pencil double-tap flips the tool.
     var onToolChanged: ((PencilTool) -> Void)?
@@ -2042,6 +1938,13 @@ final class InputCaptureEngine: NSObject {
 
     /// Settings: the mode the Pencil starts in (false = Draw).
     static let pencilStartsScrollingKey = "pencilStartsScrolling"
+    /// Settings: send UIKit's predicted Pencil sample after each move. Read
+    /// live; `-pencilPrediction YES|NO` on the command line overrides it.
+    static let pencilPredictionKey = "pencilPrediction"
+    /// Whether the stroke in progress sends predictions under the probe's
+    /// per-stroke alternation (`-pencilProbePredictAlternate YES`, real mode).
+    private var alternateStrokePredicts = false
+    private var strokeCount = 0
     /// Scroll mode: the Pencil takes the finger rules (drag scrolls, tap
     /// clicks, hold then drag presses). Draw mode: it is a tablet pen.
     /// Squeeze (Apple Pencil Pro) switches.
@@ -2116,7 +2019,8 @@ final class InputCaptureEngine: NSObject {
             let altitude = Double(gr.altitudeAngle)
             var roll = 0.0
             if #available(iOS 17.5, *) { roll = Double(gr.rollAngle) }
-            onPencil?("hover", n.x, n.y, 0, azimuth, altitude, roll, wireTool)
+            onPencil?("hover", n.x, n.y, 0, azimuth, altitude, roll, wireTool,
+                      CACurrentMediaTime(), false, false)
         case .ended, .cancelled, .failed:
             guard activePens.isEmpty else { return }
             closeProximity(x: n.x, y: n.y)
@@ -2157,30 +2061,53 @@ final class InputCaptureEngine: NSObject {
         let altitude = Double(touch.altitudeAngle)
         let roll = Self.roll(touch)
 
+        let alternates = PencilProbe.predictAlternates
         if !ended && !activePens.contains(id) {
             activePens.insert(id)
+            if alternates {
+                strokeCount += 1
+                alternateStrokePredicts = strokeCount % 2 == 1   // on, off, on, ...
+            }
             openProximity(x: nx, y: ny)
-            onPencil?("down", nx, ny, pressure, azimuth, altitude, roll, wireTool)
+            onPencil?("down", nx, ny, pressure, azimuth, altitude, roll, wireTool,
+                      touch.timestamp, false, predicting(alternates))
             return
         }
 
         if !ended {
+            let predicts = predicting(alternates)
             for c in event?.samples(for: touch) ?? [touch] {
                 guard let cn = normalize?(c.location(in: view)) else { continue }
                 onPencil?("move", cn.x, cn.y, Self.pressure(c),
                           Double(c.azimuthAngle(in: view)), Double(c.altitudeAngle),
-                          Self.roll(c), wireTool)
+                          Self.roll(c), wireTool, c.timestamp, false, predicts)
+            }
+            // UIKit's guess for ~1 frame ahead, sent as a move flagged
+            // predicted. The Mac can't take it back; the next real sample
+            // corrects the pointer. Never on down, up or hover.
+            if predicts, let p = event?.predictedTouches(for: touch)?.last,
+               let pn = normalize?(p.location(in: view)) {
+                onPencil?("move", pn.x, pn.y, Self.pressure(p),
+                          Double(p.azimuthAngle(in: view)), Double(p.altitudeAngle),
+                          Self.roll(p), wireTool, p.timestamp, true, true)
             }
             return
         }
 
         defer { activePens.remove(id) }
-        onPencil?("up", nx, ny, 0, azimuth, altitude, roll, wireTool)
+        onPencil?("up", nx, ny, 0, azimuth, altitude, roll, wireTool,
+                  touch.timestamp, false, predicting(alternates))
         closeProximity(x: nx, y: ny)
         if pendingFlip {
             pendingFlip = false
             DispatchQueue.main.async { [weak self] in self?.flipTool() }
         }
+    }
+
+    /// Whether this stroke predicts: the setting, read live, or the probe's
+    /// alternation when that is on.
+    private func predicting(_ alternates: Bool) -> Bool {
+        alternates ? alternateStrokePredicts : UserDefaults.standard.bool(forKey: Self.pencilPredictionKey)
     }
 
     /// Double-tap. Mid-stroke the flip waits for the lift, so a stroke never

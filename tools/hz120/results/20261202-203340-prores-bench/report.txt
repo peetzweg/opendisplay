@@ -1,0 +1,60 @@
+ProRes SUSTAINED bench, 2420x1668, 420v source (vImage BT.709 video range), paced at 120/s for 5.0 s per run, software encoder only
+Max 4 frames in flight; a tick with 4 pending is skipped. Latency = submit -> output handler. Sizes in decimal units (1 KB = 1000 B).
+Cores = CPU seconds / wall seconds. bench = this process; xpc = all VTEncoderXPCService processes.
+Software proof: proxy: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame | lt: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame | 422: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame
+CPU unit check, proc_pid_rusage(self) / getrusage(self): 1.00 (expect ~1.00)
+
+== busy / proxy (apco) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422proxy
+frames: submitted 590, encoded 590, skipped 10
+achieved 118.1 fps over 5.00 s
+latency ms: p50 3.06, p95 6.08, max 122.52
+size KB: mean 378.3, max 378.4; 44.7 MB/s at the achieved rate
+cores: bench 0.05, VTEncoderXPCService 2.34
+verdict: falls behind
+
+== busy / lt (apcs) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422lt
+frames: submitted 600, encoded 600, skipped 0
+achieved 120.1 fps over 5.00 s
+latency ms: p50 3.56, p95 4.05, max 16.80
+size KB: mean 819.9, max 820.0; 98.5 MB/s at the achieved rate
+cores: bench 0.04, VTEncoderXPCService 2.74
+verdict: keeps up at 120/s
+
+== busy / 422 (apcn) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422
+frames: submitted 600, encoded 600, skipped 0
+achieved 120.1 fps over 5.00 s
+latency ms: p50 3.51, p95 4.29, max 8.90
+size KB: mean 1100.6, max 1100.8; 132.2 MB/s at the achieved rate
+cores: bench 0.04, VTEncoderXPCService 2.98
+verdict: keeps up at 120/s
+
+== plain / proxy (apco) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422proxy
+frames: submitted 600, encoded 600, skipped 0
+achieved 120.1 fps over 5.00 s
+latency ms: p50 3.18, p95 5.96, max 9.81
+size KB: mean 79.7, max 79.8; 9.6 MB/s at the achieved rate
+cores: bench 0.06, VTEncoderXPCService 1.94
+verdict: keeps up at 120/s
+
+== plain / lt (apcs) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422lt
+frames: submitted 600, encoded 600, skipped 0
+achieved 120.1 fps over 5.00 s
+latency ms: p50 3.15, p95 6.72, max 15.83
+size KB: mean 132.0, max 132.1; 15.8 MB/s at the achieved rate
+cores: bench 0.06, VTEncoderXPCService 2.00
+verdict: keeps up at 120/s
+
+== plain / 422 (apcn) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422
+frames: submitted 600, encoded 600, skipped 0
+achieved 120.1 fps over 5.00 s
+latency ms: p50 3.04, p95 6.59, max 8.09
+size KB: mean 165.8, max 165.9; 19.9 MB/s at the achieved rate
+cores: bench 0.06, VTEncoderXPCService 2.02
+verdict: keeps up at 120/s
+

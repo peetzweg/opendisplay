@@ -79,6 +79,15 @@ enum PencilTool: String {
     case pen, eraser
 }
 
+/// Extra `pencil` message keys. A Mac that doesn't know them ignores them.
+enum PencilWire {
+    /// true on a sample UIKit *predicted* (`UIEvent.predictedTouches(for:)`)
+    /// rather than measured. Sent only when the iPad's "Predict Pencil
+    /// strokes" setting is on. The Mac injects it like any move (an app can't
+    /// take ink back), but leaves it out of its input-latency stats.
+    static let predictedKey = "pred"
+}
+
 /// What a `power` message asks the receiver to do (PROTOCOL.md 6.6). The
 /// wire says what, each receiver platform decides how.
 enum PowerAction: String, CaseIterable {

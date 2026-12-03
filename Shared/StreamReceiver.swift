@@ -214,6 +214,10 @@ final class StreamReceiver: ObservableObject {
     private var encodeWindow: [Double] = []     // capture→socket on the Mac, ms
     private var e2eRing: [Double] = []          // per-frame, for the overlay graph
     private var statsReportCounter = 0
+    /// A ProRes frame was handled since the 1 s / 5 s stats windows last reset,
+    /// so `codec` names what the frames really were.
+    private var proresInSecond = false
+    private var proresInReport = false
     private var transport = "—"
     private var macDrops = 0
     private var macEncDrops = 0
@@ -224,6 +228,8 @@ final class StreamReceiver: ObservableObject {
     private var macCapFps = 0
 
     private var nowMs: Double { Date().timeIntervalSince1970 * 1000 }
+    /// Decodes the link test's real frames (Shared/LinkTestDecoder.swift); used on `queue` only.
+    private let linkTestDecoder = LinkTestDecoder()
 
     // Local cursor echo (both called on the main thread): position is
     // normalized [0,1] in video space; the sprite arrives as a PNG with its
@@ -251,10 +257,18 @@ final class StreamReceiver: ObservableObject {
     private var photonWindow: [Double] = []
     private var loggedDisplayPath = false
     private var decodeErrorCount = 0
+    private var loggedProResFirst = false
+    private var loggedProResNoMetal = false
+    /// The size `handleProRes` last published to `videoSize` (reset with the stream).
+    private var proresAnnouncedSize = CGSize.zero
+    private var proresDecodeErrors = 0
     // Default OFF: A/B measurement showed the system video layer reaches
     // glass faster than our CAMetalLayer path (iOS gives AVSBDL a dedicated
     // compositor plane). Kept as an experimental toggle + for its metrics.
     private var useMetalPath: Bool { UserDefaults.standard.bool(forKey: "metalRenderer") }
+
+    /// Pencil-to-glass latency probe (debug only, `-pencilProbe`). Off = inert.
+    let pencilProbe = PencilProbeTracker()
 
     /// Called by the renderer's presented handler: maps the CACurrentMediaTime-
     /// based glass timestamp into wall-clock ms and computes true photon e2e.
@@ -262,6 +276,11 @@ final class StreamReceiver: ObservableObject {
         guard let captureMs, presentedTime > 0 else { return }
         let presentedWallMs = nowMs - (CACurrentMediaTime() - presentedTime) * 1000
         queue.async {
+            if self.pencilProbe.isOn {
+                self.pencilProbe.notePresented(presentedTime: presentedTime, captureMs: captureMs,
+                                               presentedWallMs: presentedWallMs,
+                                               clockOffsetMs: self.clockOffsetMs)
+            }
             guard let offset = self.clockOffsetMs else { return }
             let photon = (presentedWallMs + offset) - captureMs
             if photon > -50, photon < 5000 {
@@ -419,6 +438,22 @@ final class StreamReceiver: ObservableObject {
         self.maxEncodeWide = maxEncodeWide
         self.maxEncodeHigh = maxEncodeHigh
         displayLayer.videoGravity = .resizeAspect
+        if pencilProbe.isOn {
+            Log.info("pencil probe: mode \(pencilProbe.mode.rawValue)")
+            Self.logProResDecodeSupport()
+        }
+    }
+
+    /// Read-only capability check for the probe log: no decoding.
+    private static func logProResDecodeSupport() {
+        let codecs: [(String, CMVideoCodecType)] = [
+            ("422", kCMVideoCodecType_AppleProRes422),
+            ("422LT", kCMVideoCodecType_AppleProRes422LT),
+            ("422Proxy", kCMVideoCodecType_AppleProRes422Proxy),
+            ("422HQ", kCMVideoCodecType_AppleProRes422HQ),
+        ]
+        let text = codecs.map { "\($0.0)=\(VTIsHardwareDecodeSupported($0.1))" }.joined(separator: " ")
+        Log.info("pencil probe: ProRes hardware decode \(text)")
     }
 
     func start(port: UInt16 = 9000) {
@@ -992,6 +1027,7 @@ final class StreamReceiver: ObservableObject {
 
     private func resetStreamState() {
         buffer.removeAll(keepingCapacity: true)
+        proresAnnouncedSize = .zero
         formatDesc = nil
         streamCodec = "h264"
         vps = nil
@@ -1187,7 +1223,11 @@ final class StreamReceiver: ObservableObject {
     /// the wire only when the Mac announced `eraser`.
     func sendPencil(phase: String, x: Double, y: Double,
                     pressure: Double, azimuth: Double, altitude: Double,
-                    rotation: Double = 0, tool: PencilTool = .pen) {
+                    rotation: Double = 0, tool: PencilTool = .pen,
+                    synthetic: Bool = false,
+                    touchTime: TimeInterval? = nil, predicted: Bool = false,
+                    strokePredicts: Bool = false) {
+        if dropRealPencilInSyntheticRun(synthetic: synthetic) { return }
         var msg: [String: Any] = [
             "type": "pencil",
             "phase": phase,
@@ -1199,12 +1239,42 @@ final class StreamReceiver: ObservableObject {
         ]
         if macSupportsEraser { msg["tool"] = tool.rawValue }
         if let offset = clockOffsetMs { msg["t"] = nowMs + offset }
+        if predicted { msg[PencilWire.predictedKey] = true }
+        // Real mode tags pen-down samples only: the canvas ignores mouse-moved
+        // events, so a tagged hover sample would be credited a stroke later.
+        if pencilProbe.isOn, synthetic || phase != "hover" {
+            var pen: PencilProbeTracker.PenSample?
+            if pencilProbe.mode == .real, !synthetic, let touchTime {
+                pen = PencilProbeTracker.PenSample(phase: phase, x: x, y: y, touchTime: touchTime,
+                                                   predicted: predicted, strokePredicts: strokePredicts)
+            }
+            msg[PencilProbe.idKey] = Int(pencilProbe.register(sentAt: CACurrentMediaTime(),
+                                                              sentWallMs: nowMs, pen: pen))
+            if synthetic { msg[PencilProbe.syntheticKey] = true }
+        }
         sendControl(msg)
     }
 
-    func sendProximity(entering: Bool, x: Double, y: Double, tool: PencilTool = .pen) {
+    /// In a synthetic probe run the real Pencil stays off the wire: a hovering
+    /// pen would post a mouse-up on the Mac mid-stroke and skew the numbers.
+    /// Counted per window (`penRealDropped`); logged once per run.
+    private var loggedRealDropped = false
+    private func dropRealPencilInSyntheticRun(synthetic: Bool) -> Bool {
+        guard pencilProbe.mode == .synthetic, !synthetic else { return false }
+        pencilProbe.noteRealDropped()
+        if !loggedRealDropped {
+            loggedRealDropped = true
+            Log.info("pencil probe: real Pencil input ignored during a synthetic run")
+        }
+        return true
+    }
+
+    func sendProximity(entering: Bool, x: Double, y: Double, tool: PencilTool = .pen,
+                       synthetic: Bool = false) {
+        if dropRealPencilInSyntheticRun(synthetic: synthetic) { return }
         var msg: [String: Any] = ["type": "proximity", "entering": entering, "x": x, "y": y]
         if macSupportsEraser { msg["tool"] = tool.rawValue }
+        if pencilProbe.isOn, synthetic { msg[PencilProbe.syntheticKey] = true }
         sendControl(msg)
     }
 
@@ -1226,8 +1296,17 @@ final class StreamReceiver: ObservableObject {
 
     // MARK: - Socket read + length-prefixed deframing
 
+    /// Largest read per receive callback: `recvChunkKB` (debug knob for the
+    /// USB link test; default 256 KB, clamped 64...8192).
+    private static let recvChunkBytes: Int = {
+        guard UserDefaults.standard.object(forKey: "recvChunkKB") != nil else { return 1 << 18 }
+        let kb = min(8192, max(64, UserDefaults.standard.integer(forKey: "recvChunkKB")))
+        Log.info("recvChunkKB \(kb)")
+        return kb << 10
+    }()
+
     private func receive(on conn: NWConnection) {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: Self.recvChunkBytes) {
             [weak self] data, _, isComplete, error in
             // A replaced connection's last callback must not touch the
             // session (its EOF used to flip `connected` off for the new one).
@@ -1269,6 +1348,30 @@ final class StreamReceiver: ObservableObject {
     // MARK: - Annex B -> CMSampleBuffer
 
     private func handleAnnexB(_ data: Data) {
+        // USB link test frame (Mac/LinkTestRunner.swift): filler, never video.
+        // Answered once whole (this runs on `queue`, where the offset lives).
+        if LinkTest.isTestFrame(data) {
+            if let header = LinkTest.header(of: data) {
+                var ack: [String: Any] = ["type": LinkTest.ackType, "seq": header.seq]
+                // `rcv` is stamped first: it is the arrival time, not the decode's end.
+                if let offset = clockOffsetMs { ack["rcv"] = nowMs + offset }
+                if let codec = header.codec, let w = header.width, let h = header.height {
+                    let r = linkTestDecoder.decode(codec: codec, width: w, height: h,
+                                                   frame: data.dropFirst(header.bodyOffset))
+                    if let ms = r.dec420 { ack["dec"] = (ms * 100).rounded() / 100 }
+                    if let ms = r.decNative { ack["decNative"] = (ms * 100).rounded() / 100 }
+                    if let e = r.error { ack["decErr"] = Int(e) }
+                }
+                sendControl(ack)
+            }
+            return
+        }
+        // Experimental ProRes frame (Shared/ProResStream.swift): decoded here,
+        // never touches the HEVC parameter-set state or `streamCodec`.
+        if let h = ProResStream.header(of: data) {
+            handleProRes(data, header: h)
+            return
+        }
         // Pure JSON payload = control message (pong, cursor sprite etc.).
         // Video frames also begin with '{' (telemetry prefix) but always
         // contain start codes — the null bytes make them unambiguous even
@@ -1353,6 +1456,54 @@ final class StreamReceiver: ObservableObject {
         guard !vclNALUs.isEmpty else { return }
         // All slices of one wire frame go into ONE sample buffer.
         enqueueFrame(vclNALUs, captureMs: captureMs, sendMs: sendMs)
+    }
+
+    /// ProRes frame (debug path): decode synchronously on the receiver queue
+    /// into the Metal-compatible 420v session, then the same decode-time /
+    /// probe / sink calls as `decodeAndRender`, then the same per-frame stats
+    /// as an HEVC frame. Without the Metal sink the frame is dropped.
+    private func handleProRes(_ data: Data, header h: ProResStream.Header) {
+        // ProRes has no parameter sets, so no HEVC "format description built"
+        // ever tells the UI the stream's size; without `videoSize` the video
+        // view (and with it the Metal renderer and `onDecodedFrame`) never
+        // appears and every frame is dropped (seen 2026-12-02). Announce it
+        // here instead, once per size per connection.
+        if proresAnnouncedSize != CGSize(width: h.width, height: h.height) {
+            let size = CGSize(width: h.width, height: h.height)
+            proresAnnouncedSize = size
+            DispatchQueue.main.async { self.videoSize = size }
+            setStatus("Receiving \(h.width)×\(h.height) (ProRes)")
+        }
+        guard let sink = onDecodedFrame else {
+            if !loggedProResNoMetal {
+                loggedProResNoMetal = true
+                Log.info("prores: frame dropped, Metal renderer not active")
+            }
+            return
+        }
+        // Same door as enqueueFrame: no decoding while backgrounded.
+        if renderingPaused { return }
+        let r = linkTestDecoder.decodeToImage(codec: h.fourCC, width: h.width, height: h.height,
+                                              frame: data.dropFirst(h.bodyOffset))
+        if let imageBuffer = r.imageBuffer {
+            if !loggedProResFirst {
+                loggedProResFirst = true
+                Log.info("prores: first frame \(h.fourCC) \(h.width)x\(h.height), decode \(String(format: "%.1f", r.ms)) ms")
+            }
+            decodeWindow.append(r.ms)
+            if pencilProbe.isOn {
+                pencilProbe.noteDecoded(id: PencilProbe.readID(from: imageBuffer), captureMs: h.captureMs)
+            }
+            sink(imageBuffer, h.captureMs)
+        } else {
+            if proresDecodeErrors % 60 == 0 {
+                Log.info("prores: decode error \(r.error ?? kVTParameterErr) (\(proresDecodeErrors + 1) total)")
+            }
+            proresDecodeErrors += 1
+        }
+        proresInSecond = true
+        proresInReport = true
+        recordFrameStats(captureMs: h.captureMs, sendMs: h.sendMs)
     }
 
     private func buildFormatDescription(sps: Data, pps: Data) {
@@ -1506,6 +1657,12 @@ final class StreamReceiver: ObservableObject {
             displayLayer.enqueue(sample)
         }
 
+        recordFrameStats(captureMs: captureMs, sendMs: sendMs)
+    }
+
+    /// Per-frame bookkeeping shared by HEVC/H.264 (`enqueueFrame`) and ProRes
+    /// (`handleProRes`) frames, so PHONE-STATS stays comparable between them.
+    private func recordFrameStats(captureMs: Double?, sendMs: Double?) {
         // Per-frame timing for the performance overlay.
         let now = Date()
         if let last = lastFrameAt {
@@ -1552,7 +1709,8 @@ final class StreamReceiver: ObservableObject {
             stats.rttMs = lastRttMs
             stats.e2eSamples = e2eRing
             stats.transport = transport
-            stats.codec = streamCodec == "hevc" ? "HEVC" : "H.264"
+            stats.codec = proresInSecond ? "ProRes" : (streamCodec == "hevc" ? "HEVC" : "H.264")
+            proresInSecond = false
             let medianInterval = percentile(frameIntervals, 0.5)
             stats.hitches = frameIntervals.filter { $0 > medianInterval * 1.5 }.count
             stats.macDrops = macDrops
@@ -1577,7 +1735,7 @@ final class StreamReceiver: ObservableObject {
             statsReportCounter += 1
             if statsReportCounter >= 5 {
                 statsReportCounter = 0
-                sendControl([
+                var statsMessage: [String: Any] = [
                     "type": "stats",
                     "transport": transport,
                     "fps": fps,
@@ -1601,8 +1759,11 @@ final class StreamReceiver: ObservableObject {
                     "int50": percentile(frameIntervals, 0.5).rounded(),
                     "int95": percentile(frameIntervals, 0.95).rounded(),
                     "hitch": stats.hitches,
-                    "codec": stats.codec,
-                ])
+                    "codec": proresInReport ? "ProRes" : stats.codec,
+                ]
+                proresInReport = false
+                if pencilProbe.isOn { statsMessage.merge(pencilProbe.statsAndReset()) { _, new in new } }
+                sendControl(statsMessage)
                 e2eWindow.removeAll(keepingCapacity: true)
                 encodeWindow.removeAll(keepingCapacity: true)
                 decodeWindow.removeAll(keepingCapacity: true)
@@ -1655,6 +1816,10 @@ final class StreamReceiver: ObservableObject {
             guard let self else { return }
             if status == noErr, let imageBuffer {
                 self.decodeWindow.append(self.nowMs - t0)
+                if self.pencilProbe.isOn {
+                    self.pencilProbe.noteDecoded(id: PencilProbe.readID(from: imageBuffer),
+                                                 captureMs: captureMs)
+                }
                 self.onDecodedFrame?(imageBuffer, captureMs)
             } else {
                 if self.decodeErrorCount % 60 == 0 {

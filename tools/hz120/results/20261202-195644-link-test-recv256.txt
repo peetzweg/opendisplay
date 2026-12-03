@@ -1,0 +1,20 @@
+link test (-recv256)   iPad: defaults   at: Wed Dec  2 19:57:02 IST 2026
+fork: df1759c + working tree
+
+== session
+[19:56:44.960] phone hello: panel 2420x1668 @2.0
+[19:56:45.429] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[19:56:45.507] capture started: 2420x1668 display 36 generation 1 mode extend localCursor=true
+
+== link test
+[19:56:48.508] link test: starting, sizes [350, 1000, 2500] KB, paced 240 frames at 120/s, burst 60 frames (backlog cap 24)
+[19:56:50.511] link test: 350 KB paced 120/s: sent 240 skipped 0 acked 240, send→ack p50 4.8 p95 7.5 max 19.3 ms, one-way p50 4.4 ms (approx), backlog max 3
+[19:56:50.512] link test: 350 KB paced send→processed p50 3.5 p95 5.9 max 15.9 ms
+[19:56:51.631] link test: 350 KB burst: 60 frames in 118 ms = 178.2 MB/s (1425 Mbps), send→ack p50 44.9 ms
+[19:56:54.633] link test: 1000 KB paced 120/s: sent 240 skipped 0 acked 240, send→ack p50 5.3 p95 7.2 max 13.1 ms, one-way p50 5.3 ms (approx), backlog max 2
+[19:56:54.634] link test: 1000 KB paced send→processed p50 4.6 p95 6.3 max 10.6 ms
+[19:56:55.949] link test: 1000 KB burst: 60 frames in 314 ms = 191.0 MB/s (1528 Mbps), send→ack p50 104.8 ms
+[19:56:59.261] link test: 2500 KB paced 120/s: sent 176 skipped 64 acked 176, send→ack p50 265.0 p95 381.3 max 397.3 ms, one-way p50 264.6 ms (approx), backlog max 24
+[19:56:59.261] link test: 2500 KB paced send→processed p50 264.2 p95 380.3 max 396.5 ms
+[19:57:00.975] link test: 2500 KB burst: 60 frames in 710 ms = 211.2 MB/s (1689 Mbps), send→ack p50 266.3 ms
+[19:57:01.978] link test: done

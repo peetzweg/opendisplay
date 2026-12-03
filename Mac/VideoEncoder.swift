@@ -355,7 +355,7 @@ final class VideoEncoder {
         withState { state in
             guard !state.isInvalidated else { return }
             VTSessionSetProperty(state.session, key: kVTCompressionPropertyKey_AverageBitRate,
-                                 value: bitrate as CFNumber)
+                                 value: Self.safeBitrate(bitrate) as CFNumber)
         }
     }
 
@@ -520,6 +520,22 @@ final class VideoEncoder {
         return [preferred, standard]
     }
 
+    /// The highest average bitrate any session gets: Best quality's 18 Mbps
+    /// times the Debug refine boost (4x), the most the app itself asks for.
+    ///
+    /// Far more than that kernel-panics the Mac: full-screen TV static at a
+    /// 500–1000 Mbps request made 5–10 MB frames, and the hardware encoder
+    /// wrote past its output buffer (a DART fault in `dart-ave1`) three times
+    /// on an M4 Pro, macOS 27.2, 2026-12-02 (tools/hz120/README.md). Both ways
+    /// a bitrate reaches VideoToolbox, `properties(for:bitrate:)` and
+    /// `setBitrate(_:)`, clamp to this.
+    static let maximumBitrate = 72_000_000
+
+    /// `requested`, clamped to `maximumBitrate`.
+    static func safeBitrate(_ requested: Int) -> Int {
+        min(requested, maximumBitrate)
+    }
+
     /// The session properties, in the order they are set. VideoToolbox
     /// ignores the ones an encoder does not support.
     static func properties(for configuration: VideoStreamConfiguration,
@@ -537,7 +553,7 @@ final class VideoEncoder {
             (kVTCompressionPropertyKey_MaxKeyFrameInterval, 3600 as CFNumber),
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 60 as CFNumber),
             (kVTCompressionPropertyKey_MaxFrameDelayCount, 0 as CFNumber),
-            (kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber),
+            (kVTCompressionPropertyKey_AverageBitRate, safeBitrate(bitrate) as CFNumber),
             (kVTCompressionPropertyKey_ExpectedFrameRate, configuration.framesPerSecond as CFNumber),
             (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue),
         ]
