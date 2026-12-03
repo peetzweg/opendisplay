@@ -2,7 +2,8 @@
    Black and white, light only (whatever the system is set to: the page,
    its controls, scrollbars and markers stay light). One accent: the
    logo's blue, in the hero only, beside the icon. One status colour: the
-   apps' own "connected" green, on the drawn status dots only. Otherwise the only colour
+   apps' own "connected" green, on the drawn status dots only. One for
+   drawbacks: the comparison tables' red ✕. Otherwise the only colour
    is what isn't ours to recolour: Ko-fi's marks and the store badges. Even
    the colours the browser would pick on its own (selection, caret, a
    control's accent, a tap) are set to the page's two. */
@@ -30,6 +31,9 @@
      :1173, iOS/OpenSidecarPhoneApp.swift:200; Android's IdleView.kt:132 sets
      the same rgb(52, 199, 89). */
   --status-green: #34c759;
+  /* Drawbacks in the comparison tables: the ✕ only. Apple's accessible
+     system red; AA on the page and on the OpenDisplay column's fill. */
+  --red: #d70015;
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);

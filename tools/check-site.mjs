@@ -238,6 +238,14 @@ check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
 check("the viewport reaches under the notch (viewport-fit=cover) and the CSS keeps clear of it", index.includes("viewport-fit=cover") && css.includes("safe-area-inset-top") && css.includes("safe-area-inset-bottom"))
 {
+  // Drawbacks in the comparison tables: a red ✕ first, then the text (or a
+  // "No" for screen readers on a bare ✕); OpenDisplay's own included.
+  const cells = [...index.matchAll(/<td class="mark-no( os)?">([\s\S]*?)<\/td>/g)]
+  const wrong = cells.filter((m) => !/^<span class="x" aria-hidden="true">✕<\/span>(?: \S|<span class="sr-only">No<\/span>$)/.test(m[2])).map((m) => m[2])
+  check(`every drawback cell (${cells.length}) starts with the ✕ mark, text drawbacks included`, cells.length === 30 && wrong.length === 0 && /<span class="x" aria-hidden="true">✕<\/span> Subscription</.test(index) && /✕<\/span> Same Apple(&nbsp;|\u00a0)ID</.test(index), wrong.join(" | ").slice(0, 200))
+  check("the drawback mark is Apple's accessible red, on the mark only", /--red:\s*#d70015/.test(css) && /\.mark-no \.x\{[^}]*color:\s*var\(--red\)/.test(css.replace(/\s*\{/g, "{")))
+}
+{
   // Light only (owner, round 9): one colour scheme, one theme colour, and no
   // dark rules anywhere, on the page, the docs or privacy.
   const themeColours = [...index.matchAll(/<meta name="theme-color"[^>]*>/g)].map((m) => m[0])
@@ -395,7 +403,9 @@ if (process.argv.includes("--no-browser")) {
       await page.waitForTimeout(400)
       const r = await page.evaluate(() => ({
         cls: window.__cls,
-        overflow: document.documentElement.scrollWidth - innerWidth,
+        // Against the device's width: on a phone, something too wide makes
+        // the browser zoom out, which widens innerWidth along with it.
+        overflow: Math.max(document.documentElement.scrollWidth, innerWidth) - visualViewport.width * visualViewport.scale,
         bg: getComputedStyle(document.body).backgroundColor,
         tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
         buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
@@ -466,6 +476,53 @@ if (process.argv.includes("--no-browser")) {
       check(`${name}, system in dark mode: the light page (${dark.bg} on ${dark.fg}, color-scheme ${dark.scheme})`, dark.bg === light.bg && dark.fg === light.fg && dark.bg === "rgb(255, 255, 255)" && /^light/.test(dark.scheme) && !/dark/.test(dark.scheme) && light.all.length === dark.all.length, `${light.bg}/${light.fg} vs ${dark.bg}/${dark.fg}`)
       check(`${name}, system in dark mode: every element's colours match the light run (${light.all.length} elements)`, diffs.length === 0, diffs.slice(0, 3).join(" | ").slice(0, 300))
     }
+  }
+
+  // The comparison tables: a drawback reads as one. Every .mark-no cell
+  // starts with the red ✕ (AA on its own background, the OpenDisplay
+  // column's fill included) and its text is at least 4.5:1; plain cells are
+  // quieter than both. At 390 (in the scroll box) and 1440.
+  for (const width of [390, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: "reduce" })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
+    await page.goto(url, { waitUntil: "load" })
+    await page.waitForTimeout(500)
+    const t = await page.evaluate(() => {
+      const rgba = (c) => { const [r, g, b, a = 1] = c.match(/[\d.]+/g).map(Number); return [r, g, b, a] }
+      const over = ([r, g, b, a], [R, G, B]) => [r * a + R * (1 - a), g * a + G * (1 - a), b * a + B * (1 - a)]
+      // The colour actually behind an element: its own and its ancestors'
+      // backgrounds, laid over the white page.
+      const behind = (el) => {
+        const layers = []
+        for (let e = el; e; e = e.parentElement) {
+          const c = rgba(getComputedStyle(e).backgroundColor)
+          if (c[3] > 0) layers.push(c)
+        }
+        return layers.reverse().reduce((acc, c) => over(c, acc), [255, 255, 255])
+      }
+      const lum = (rgb) => { const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+      const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05) }
+      const ink = (el) => { const bg = behind(el); return contrast(over(rgba(getComputedStyle(el).color), bg), bg) }
+      const no = [...document.querySelectorAll("td.mark-no")]
+      const bad = no.filter((td) => {
+        const x = td.firstElementChild
+        return !x || !x.classList.contains("x") || x.textContent !== "✕" || getComputedStyle(x).color !== "rgb(215, 0, 21)" || ink(x) < 4.5 || ink(td) < 4.5
+      }).map((td) => td.textContent)
+      const minMark = Math.min(...no.map((td) => ink(td.firstElementChild)))
+      const minText = Math.min(...no.map(ink))
+      const plain = [...document.querySelectorAll("tbody td:not(:first-child):not(.mark-yes):not(.mark-no)")]
+      const yes = document.querySelector("td.mark-yes:not(.os)")
+      const quiet = plain.length > 0 && plain.every((td) => ink(td) < ink(yes) && ink(td) < ink(no[0]))
+      const os = [...document.querySelectorAll("td.mark-no.os")].map((td) => td.textContent)
+      const scroll = document.querySelector(".tbl-scroll")
+      return { count: no.length, bad, minMark: minMark.toFixed(2), minText: minText.toFixed(2), quiet, os, scrolls: scroll.scrollWidth > scroll.clientWidth, bg: [...document.querySelectorAll("td.mark-no:not(.os)")].every((td) => getComputedStyle(td).backgroundColor === "rgba(0, 0, 0, 0)") }
+    })
+    check(`comparison ${width}px: every drawback (${t.count}) has the red ✕ and readable text (mark ≥ ${t.minMark}:1, text ≥ ${t.minText}:1)`, t.count === 30 && t.bad.length === 0, t.bad.join(" | "))
+    check(`comparison ${width}px: OpenDisplay's own drawbacks get the same treatment, and no cell backgrounds`, t.os.join("|") === "✕ Planned|✕No" && t.bg, t.os.join(", "))
+    check(`comparison ${width}px: plain cells are quieter than a ✓ and a drawback`, t.quiet)
+    if (width < 600) check(`comparison ${width}px: the table scrolls in its box`, t.scrolls)
+    await ctx.close()
   }
 
   // The Ko-fi pill, inline and in the toast: the same markup, the cup last,

@@ -1330,6 +1330,9 @@ thead th a {
 }
 
 .tbl-scroll {
+  /* The containing block for the cells' visually hidden labels (.sr-only is
+     absolute), so they scroll with the table instead of widening the page. */
+  position: relative;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
@@ -1367,7 +1370,9 @@ thead th {
   color: var(--label);
 }
 
-tbody td:first-child {
+/* Plain cells ("Free", "?", a version) are the quiet ones: quieter than a
+   ✓ and than a drawback. */
+tbody td {
   color: var(--label-2);
 }
 
@@ -1376,8 +1381,15 @@ tbody td:first-child {
   font-weight: 600;
 }
 
+/* A drawback reads as one, for everyone in the table: a red ✕ and the text
+   at full strength. Colour on the mark only; no cell backgrounds. */
 .mark-no {
-  color: var(--label-3);
+  color: var(--label);
+}
+
+.mark-no .x {
+  color: var(--red);
+  font-weight: 700;
 }
 
 /* The OpenDisplay column: a filled band, rounded at its ends. */
