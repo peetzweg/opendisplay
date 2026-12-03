@@ -207,7 +207,8 @@ Consequences that are **normative for senders**:
   its PNG at 24000 bytes precisely to stay under this limit after base64
   expansion.
 * A sender MUST NOT emit a video frame that satisfies the JSON test (this
-  cannot happen with well-formed Annex B payloads).
+  cannot happen with well-formed Annex B payloads, nor with ProRes frames,
+  whose telemetry is always followed by a 0x00 byte; section 5.4).
 
 **Deprecation.** This heuristic is a design debt, not a feature. It is
 specified here so that `pv <= 3` implementations agree on it, and it is
@@ -225,7 +226,9 @@ control data to route it to the video path).
 The implicit legacy video stream is **H.264 Annex B**. A sender may select
 **HEVC Annex B** only after an affirmative `hello.videoCaps` offer and must
 announce it in `streamConfig` before video. Each wire frame carries one
-*access unit* (one encoded picture).
+*access unit* (one encoded picture). A receiver that announces `"proresLT"` in
+`hello.features` may also receive **ProRes frames** (section 5.4), each one a
+self-contained picture with its own small header.
 
 ### 5.1 Frame layout
 
@@ -276,6 +279,57 @@ an IDR (with SPS/PPS, per 5.1). Senders SHOULD also send an IDR unprompted
 whenever a connection is (re)established, including replaying the last
 captured frame if the screen is static and the capturer produces nothing.
 
+### 5.4 ProRes frames (additive, `hello.features` `"proresLT"`)
+
+An intra-only alternative to the Annex B stream, for lower latency where the
+transport has the bandwidth. On the reference pair (M4 Pro hardware ProRes
+engine, iPad hardware decode, USB 3 cable), a ProRes LT frame encodes in about
+3 ms against 15–18 ms for HEVC. Frames are 130–830 KB at 2420×1668, against a
+few KB for HEVC.
+
+```
+{"cap":<ms>,"snd":<ms>,"prores":"apcs","w":<px>,"h":<px>}  00  <ProRes frame>
+```
+
+* **Header.** A JSON object, then exactly one 0x00 byte.
+  - `cap` and `snd` mean what they mean in 5.1. `cap` is the sender's clock
+    immediately before the frame was handed to the encoder.
+  - `prores` (string) is the frame's FourCC: `"apcs"` is ProRes 422 LT,
+    the only one the reference sender sends to a `proresLT` receiver.
+  - `w` and `h` (integers) are the encoded size in pixels. ProRes frames
+    carry no parameter sets, so receivers MUST take the size from here.
+* **Body.** Everything after the 0x00 is one ProRes frame, exactly as the
+  encoder produced it. Every frame is self-contained: there are no
+  keyframes, parameter sets or inter-frame dependencies.
+* **Recognising one.** The 0x00 makes a ProRes frame video under the
+  section 4 demux. A receiver tells it from an Annex B frame by parsing
+  the JSON before the first 0x00 within the payload's first 256 bytes: a
+  `prores` key means ProRes. An Annex B telemetry prefix never has one.
+* **Codec choice, an exception to 6.5** ("take the codec from
+  `streamConfig`"). `streamConfig.codec` keeps naming
+  the stream's Annex B codec (HEVC or H.264), and ProRes frames are
+  recognised per frame.
+  - A sender MAY switch from ProRes to that codec mid-session, for example
+    after an encoder error or when the transport changes. After switching,
+    it MUST NOT return to ProRes in the same session, and its first Annex B
+    frame MUST be an IDR.
+  - Receivers MUST keep their Annex B decoder state separate from ProRes
+    decoding, so they can take that switch at any frame.
+  - `streamConfig.framesPerSecond` is the stream's ceiling either way.
+* **Gating (normative).**
+  - A sender MUST NOT send ProRes frames unless the receiver's
+    `hello.features` contains `"proresLT"` (6.4).
+  - A sender SHOULD send them only over a transport that can carry them.
+    Busy content in LT is about 100 MB/s at 120 frames/s. The reference
+    sender sends ProRes only over the USB cable, and switches back at once
+    if the session leaves it.
+* **Size.** The reference sender drops frames over 1,200,000 bytes, and
+  switches back after three in a row. LT has not exceeded about 830 KB at
+  2420×1668, even on dense content.
+* **`kf`.** It needs no action while ProRes frames flow, since each one is
+  decodable on its own. A sender still honours it for the Annex B stream
+  it may switch to.
+
 ## 6. Control messages
 
 Control messages are JSON objects encoded as UTF-8, each in its own frame
@@ -306,7 +360,7 @@ Coordinates use the conventions of section 7.
 | `ping` | pv 1 | `t` | Liveness + clock sync probe |
 | `touch` | pv 1 | `phase`, `x`, `y`, `t`?, `button`? | Finger input |
 | `scroll` | pv 1 | `dx`, `dy`, `phase`? | Two-finger scroll |
-| `pencil` | pv 3 | `phase`, `x`, `y`, `pressure`, `azimuth`, `altitude`, `rotation`, `t`? | Stylus input |
+| `pencil` | pv 3 | `phase`, `x`, `y`, `pressure`, `azimuth`, `altitude`, `rotation`, `t`?, `pred`? | Stylus input |
 | `proximity` | pv 3 | `entering`, `x`, `y`, `tool`? | Stylus hover enter/leave |
 | `magnify` | pv 3 (additive) | `phase`, `m` | Two-finger pinch |
 | `rotate` | pv 3 (additive) | `phase`, `rotation` | Two-finger rotation |
@@ -416,6 +470,21 @@ stylus reports none); `pressure` spans the stylus's whole range (force over
 the maximum possible force); `t`: as in `touch`. A `"move"` while the pen
 is up is a hover move. `tool` (string, additive): `"pen"` or `"eraser"`,
 absent meaning pen; see `proximity`.
+
+`pred` (bool, additive): `true` on a *predicted* sample: where the
+receiver's OS expects the stylus to be shortly (UIKit's
+`predictedTouches(for:)`), not where it was measured. Absent means measured.
+- **Receivers** send at most one per real `"move"` event, after that event's
+  measured samples, and only while the pen is down: never on `"down"`,
+  `"up"` or `"hover"`. The official receiver sends them only when the user
+  turns on "Predict Pencil strokes", which is off by default.
+- **Senders** inject a predicted sample like any other move. A drawing app
+  can't take ink back, so a wrong prediction stays as a small overshoot
+  (measured 1.4 pt median and 4.3 pt p95 at one 120 Hz frame ahead). Senders
+  SHOULD leave predicted samples out of input-latency telemetry: their `t` is
+  a send time like any sample's, but the position is ahead of it.
+- **An older sender** ignores the field and draws the sample as an ordinary
+  move, which is the same behaviour.
 
 **`proximity`** (pv 3) carries `entering` (bool) and the normalized `x`,
 `y` where the stylus entered or left hover range, and optionally `tool`
@@ -657,6 +726,10 @@ sender for. Defined:
 - `"p3Video"`: the receiver presents a Display P3 stream exactly, so the
   sender may make its display, capture and stream Display P3 for a receiver
   whose `hello.gamut` is `"p3"`.
+- `"proresLT"`: the receiver can decode ProRes 422 LT frames (section 5.4)
+  at stream rate, so the sender may send them. The official iOS receiver
+  announces it only on its Metal display path, and only when the device
+  decodes ProRes LT in hardware (`VTIsHardwareDecodeSupported`).
 
 Absent means nothing extra. A receiver that changes `p3Video` mid-session
 reconnects, because the sender fixes a display's colours when it creates it.
@@ -971,6 +1044,7 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.videoCaps`, `displayMaxFrameRate`, and `streamConfig` (6.5); legacy peers remain implicit H.264 |
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
+| 3 (additive) | `hello.features` `"proresLT"` and ProRes frames (5.4), sent only to receivers that announce it; `pencil.pred` (6.1) |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -1018,6 +1092,18 @@ recorded as hints for porters:
   sender dials the receiver.
 * The sender logs receiver `stats` lines prefixed `PHONE-STATS`, so one
   log file tells the whole story when debugging a session.
+* **ProRes (5.4), in the hz120 fork's Mac sender:** a "Low-latency Pencil"
+  setting.
+  - It uses the hardware ProRes encoder (`AppleProResHW`), never the HEVC
+    engine.
+  - It runs only on the USB cable, with the stream and the virtual display
+    capped at 110 fps. At a full 120 the iPad's two-refresh display queue
+    held one extra frame.
+  - A marker file is flushed to disk before each ProRes session. Found at
+    launch, it means the last session crashed, and the setting switches off.
+  - The iPad decodes with VideoToolbox in hardware into 8-bit `420v` for the
+    same Metal renderer as HEVC. The decoder's own output is a 4:2:2 format.
+  - Measurements are in `tools/hz120/README.md`.
 
 ## Appendix C: Document history
 
@@ -1030,3 +1116,4 @@ This file is versioned by git; the authoritative change log is
 | 2026-08-26 | Additive: `hello.cursorPort` and the UDP cursor side channel (section 6.3) |
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
+| 2026-12-03 | Additive: ProRes frames for receivers that announce `hello.features` `"proresLT"` (section 5.4; `streamConfig.codec` keeps naming the Annex B codec it may switch to); `pencil.pred` for predicted stylus samples (6.1) |
