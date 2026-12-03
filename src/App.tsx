@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
-import Showcase from "./components/Showcase"
+import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import TextRotate from "./components/TextRotate"
@@ -144,7 +144,7 @@ export default function App() {
             </motion.span>
           </a>
           <div className="links">
-            <a href="#demo">Demo</a>
+            <a href="#wall-of-love">Wall of love</a>
             <a href="#support">Support</a>
             <a href="#features">Features</a>
             <a href="#why">Compare</a>
@@ -173,7 +173,7 @@ export default function App() {
       </nav>
 
       {/* Sticky-scope: the Ko-fi bar sticks under the nav through the hero and
-          demo, then releases where this div ends — right before #support. */}
+          the wall of love, then releases where this div ends — right before #support. */}
       <div className="nudge-scope">
       <section>
         <div className="wrap hero">
@@ -242,12 +242,12 @@ export default function App() {
               </div>
               <div className="download-option">
                 <div className="platform">Linux <span className="beta-tag">Beta</span></div>
-                <p className="dl-sub">Extends a Wayland desktop onto any receiver.</p>
+                <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
                 <a className="btn primary" href={LINUX_DOCS_URL}>
                   Get started
                 </a>
                 <p className="note">
-                  Hyprland tested; Sway, KDE Plasma and GNOME experimental.{" "}
+                  Hyprland tested; Sway, KDE Plasma, GNOME and X11 experimental.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
@@ -336,16 +336,16 @@ export default function App() {
         </div>
       </section>
 
-      <section id="demo">
+      <section id="wall-of-love">
         <div className="wrap sec">
-          <p className="eyebrow">Demo</p>
-          <h2>See it in action.</h2>
+          <p className="eyebrow">Wall of love</p>
+          <h2>What people are saying.</h2>
           <p className="sub">
             Using OpenDisplay in the wild?{" "}
-            <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your setup might
+            <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
             end up here.
           </p>
-          <Showcase />
+          <TweetWall />
         </div>
       </section>
       </div>
@@ -549,7 +549,9 @@ export default function App() {
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
               with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on
               Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+
-              and GNOME 50+ are experimental. It encodes on the CPU for now (VA-API is planned).
+              and GNOME 48+ are experimental, and so are X11 desktops (Linux Mint, Kubuntu and
+              others on Xorg) and a USB cable to an iPhone or iPad. It encodes on the CPU for now
+              (VA-API is planned).
               Install it from the latest release: a tarball with an installer for any
               distribution, or on Arch / Omarchy the package built from the repository with
               makepkg. The stream is not encrypted, so use a network you trust. See the{" "}

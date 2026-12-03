@@ -3,7 +3,7 @@ title: OpenDisplay documentation
 nav: Docs
 description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device or Linux machine into a second monitor.
 order: 0
-updated: 2026-10-23
+updated: 2026-12-02
 ---
 
 ## What OpenDisplay is
@@ -61,11 +61,11 @@ desktops, then:
 ## Third-party apps
 
 Community projects speak the same protocol and cover devices the official
-apps do not, such as iPads and iPhones stuck on iOS 12, Linux X11 desktops
-and de-Googled Android. See [Third-party apps](/docs/third-party/):
+apps do not, such as iPads and iPhones stuck on iOS 12 and de-Googled
+Android, plus alternative Linux senders. See [Third-party apps](/docs/third-party/):
 
 - [Older iPhones and iPads (iOS 12)](/docs/third-party/older-ios/)
-- [Linux senders](/docs/third-party/linux/), including X11
+- [Linux senders](/docs/third-party/linux/), including a packaged X11 app
 - [Android receivers](/docs/third-party/android/), including GrapheneOS
 
 ## Help and feedback

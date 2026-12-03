@@ -312,7 +312,7 @@ jobs:
           <!-- linux-release:start -->
           ## Linux (beta)
 
-          The Linux sender (\`od-sender\`, Wayland) and receiver (\`od-receiver\`), version ${ver} like the Mac and iOS apps. Beta: tested on Omarchy / Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+ and GNOME 50+ are experimental. Setup, configuration and known issues: [linux/README.md](${readme}).
+          The Linux sender (\`od-sender\`) and receiver (\`od-receiver\`), version ${ver} like the Mac and iOS apps. Beta: tested on Omarchy / Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops are experimental, as is a USB cable to an iPhone or iPad (\`od-sender run --usb\`). Setup, configuration and known issues: [linux/README.md](${readme}).
 
           **Sender, any distribution:** \`od-sender-x86_64-unknown-linux-gnu.tar.gz\` runs on x86_64 Linux with glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later); \`od-sender-aarch64-unknown-linux-gnu.tar.gz\` on aarch64 Linux with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). FFmpeg ${ffmpeg_tag} and x264 are linked in statically with only the H.264 encoders the sender uses, so no FFmpeg install is needed; PipeWire (\`libpipewire-0.3\`, present on any current desktop) must be installed.
 

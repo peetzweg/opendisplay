@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.30.3"
+version = "1.31.0"
 edition = "2024"
 license = "GPL-3.0-only"
 repository = "https://github.com/peetzweg/opendisplay"
@@ -32,6 +32,8 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 uuid = { version = "1", features = ["v4"] }
 mdns-sd = "0.21"
+# usbmuxd speaks XML property lists (USB to iPhone/iPad, PROTOCOL.md §2.2).
+plist = { version = "1", default-features = false }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
@@ -45,10 +47,16 @@ pipewire = "0.10"
 gstreamer = "0.25"
 gstreamer-app = "0.25"
 # Receiver window: GTK 4 presents the decoded frames (gtk4paintablesink,
-# linked in from gst-plugins-rs) and delivers pointer input.
+# linked in from gst-plugins-rs) and delivers pointer input. The sink only
+# wraps GDK GL contexts of the windowing systems it was built for, so X11
+# sessions need x11egl (GDK's default there) and x11glx (GDK_DEBUG=gl-glx).
 gtk4 = { version = "0.11", features = ["v4_14"] }
-gst-plugin-gtk4 = { version = "0.15", features = ["wayland", "dmabuf", "gtk_v4_14"] }
+gst-plugin-gtk4 = { version = "0.15", features = ["wayland", "x11egl", "x11glx", "dmabuf", "gtk_v4_14"] }
 openh264 = { version = "0.9", features = ["source"] }
+# X11 backend: RandR outputs, MIT-SHM capture, XTest input, XFixes cursor.
+# Pure Rust, no libxcb.
+x11rb = { version = "0.13", features = ["randr", "shm", "damage", "xfixes", "xtest"] }
+libc = "0.2"
 # Encoder + swscale only; ffmpeg-next needs `format` to compile, never used.
 # 9.1 handles FFmpeg 9.1's new enums and requires the corrected CUDA bindings.
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-scaling"] }
