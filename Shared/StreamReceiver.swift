@@ -19,6 +19,9 @@ import CoreMedia
 import VideoToolbox
 import QuartzCore
 import ImageIO
+#if os(iOS)
+import UIKit
+#endif
 
 /// One-second window of pipeline health, plus per-frame timing samples for
 /// the performance overlay graph.
@@ -175,6 +178,26 @@ final class StreamReceiver: ObservableObject {
     private var cursorUpdatesThisWindow = 0
     private var cursorLostThisWindow = 0
     private var cursorPort: UInt16 { port &+ 1 }
+
+    // Mac sound (MediaControls): TCP listener on port+2, offered in hello
+    // once ready. A stub on macOS.
+    private let audio = AudioPlayback()
+    private var audioPort: UInt16 { MediaControls.audioPort(forMainPort: port) }
+
+    #if os(iOS)
+    // iPad brightness (MediaControls): hello carries it, the Mac can set it,
+    // and device-side changes go back. UIScreen is main-thread only while
+    // hello is built on the network queue, so hello reads a cached copy.
+    private let brightnessLock = NSLock()
+    private var cachedBrightness = 0.5
+    private var brightnessObserver: NSObjectProtocol?
+    private var lastMacBrightness: (value: Double, at: Date)?   // main thread
+    private var lastBrightnessSent = Date.distantPast           // main thread
+    private var pendingBrightnessSend: DispatchWorkItem?        // main thread
+    private static let brightnessEchoWindow: TimeInterval = 0.5
+    private var lastBrightnessLog = Date.distantPast
+    private static let brightnessSendInterval: TimeInterval = 0.1
+    #endif
     private let queue = DispatchQueue(label: "receiver.video")
     private var buffer = Data()
     private var formatDesc: CMVideoFormatDescription?
@@ -458,6 +481,7 @@ final class StreamReceiver: ObservableObject {
 
     func start(port: UInt16 = 9000) {
         self.port = port
+        startBrightnessSync()
         queue.async {
             self.startListener()
             self.armLivenessTimers()
@@ -477,6 +501,7 @@ final class StreamReceiver: ObservableObject {
             self.pendingConnections.forEach { $0.cancel() }
             self.pendingConnections.removeAll()
         }
+        stopBrightnessSync()
         closeSession(announcing: WireMessage.closing, status: "Stopped",
                      completion: completion)
     }
@@ -486,6 +511,7 @@ final class StreamReceiver: ObservableObject {
     /// or enterSleep deliberately took it down on lock).
     func ensureListening() {
         queue.async {
+            self.startAudio()   // no-op while it is already listening
             guard !self.listenerHealthy else { return }
             Log.info("listener not healthy — restarting")
             self.restartListener()
@@ -504,6 +530,7 @@ final class StreamReceiver: ObservableObject {
         queue.async {
             guard paused != self.renderingPaused else { return }
             self.renderingPaused = paused
+            self.audio.setPaused(paused)
             Log.info(paused ? "rendering paused (backgrounded)" : "rendering resumed")
             if !paused {
                 self.displayLayer.flush()
@@ -547,6 +574,7 @@ final class StreamReceiver: ObservableObject {
                 self.listener = nil
                 self.listenerHealthy = false
                 self.stopCursorListener()
+                self.audio.stop()
                 self.setConnected(false)
                 self.setStatus(status)
                 completion?()
@@ -771,6 +799,23 @@ final class StreamReceiver: ObservableObject {
         }
         listener?.start(queue: queue)
         startCursorListener()
+        startAudio()
+    }
+
+    /// The audio listener follows the TCP listener's lifecycle. Losing it
+    /// is never fatal: hello simply carries no audioPort.
+    private func startAudio() {
+        audio.onAvailabilityChange = { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                // hello may already be out without the port (or with a
+                // withdrawn one); re-send so the sender can follow.
+                if let connection = self.connection, connection.state == .ready {
+                    self.sendHello(on: connection)
+                }
+            }
+        }
+        audio.start(port: audioPort)
     }
 
     /// Make `conn` the session: replace any existing connection and reset
@@ -811,6 +856,7 @@ final class StreamReceiver: ObservableObject {
             if self.transport != "USB", let path = conn.currentPath {
                 self.transport = path.usesInterfaceType(.wifi) ? "WiFi" : "Cable"
             }
+            self.audio.setNetworkProfile(wifi: self.transport == "WiFi")
             self.setConnected(true)
             self.sendHello(on: conn)
         }
@@ -920,6 +966,10 @@ final class StreamReceiver: ObservableObject {
             macCapFps = obj["capFps"] as? Int ?? macCapFps
         case "cursor":
             applyCursor(obj)
+        case MediaControls.brightnessType:
+            #if os(iOS)
+            if let value = (obj["value"] as? NSNumber)?.doubleValue { applyMacBrightness(value) }
+            #endif
         case "cursorImg":
             guard let b64 = obj["png"] as? String,
                   let png = Data(base64Encoded: b64),
@@ -1049,6 +1099,88 @@ final class StreamReceiver: ObservableObject {
         photonWindow.removeAll(keepingCapacity: true)
     }
 
+    // MARK: - Brightness (iPad panel <-> Mac)
+
+    #if os(iOS)
+    private var currentBrightness: Double {
+        brightnessLock.lock(); defer { brightnessLock.unlock() }
+        return cachedBrightness
+    }
+
+    private func setCachedBrightness(_ value: Double) {
+        brightnessLock.lock(); cachedBrightness = value; brightnessLock.unlock()
+    }
+
+    private func startBrightnessSync() {
+        let begin = { [self] in
+            guard brightnessObserver == nil else { return }
+            setCachedBrightness(Double(UIScreen.main.brightness))
+            brightnessObserver = NotificationCenter.default.addObserver(
+                forName: UIScreen.brightnessDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.brightnessDidChange() }
+        }
+        if Thread.isMainThread { begin() } else { DispatchQueue.main.sync(execute: begin) }
+    }
+
+    private func stopBrightnessSync() {
+        DispatchQueue.main.async { [self] in
+            if let brightnessObserver { NotificationCenter.default.removeObserver(brightnessObserver) }
+            brightnessObserver = nil
+            pendingBrightnessSend?.cancel(); pendingBrightnessSend = nil
+        }
+    }
+
+    /// The Mac set the brightness (any thread in, main thread out).
+    private func applyMacBrightness(_ raw: Double) {
+        guard raw.isFinite else { return }
+        let value = min(max(raw, 0), 1)
+        DispatchQueue.main.async { [self] in
+            // Recorded first so the notification our own set triggers reads
+            // as an echo, not as a change made on the device.
+            lastMacBrightness = (value, Date())
+            setCachedBrightness(value)
+            UIScreen.main.brightness = CGFloat(value)
+            // Diagnostics: at most one line a second while the Mac adjusts.
+            if Date().timeIntervalSince(lastBrightnessLog) > 1 {
+                lastBrightnessLog = Date()
+                Log.info("brightness: set \(String(format: "%.2f", value)) from the Mac (screen now \(String(format: "%.2f", Double(UIScreen.main.brightness))))")
+            }
+        }
+    }
+
+    /// Brightness changed (Control Center, auto-brightness, or our own set).
+    private func brightnessDidChange() {
+        let value = Double(UIScreen.main.brightness)
+        setCachedBrightness(value)
+        if let mac = lastMacBrightness,
+           Date().timeIntervalSince(mac.at) < Self.brightnessEchoWindow,
+           abs(mac.value - value) < 0.01 { return }
+        // At most ~10 per second while sliding: send now if the last one is
+        // old enough, else one trailing send of the latest value.
+        let wait = Self.brightnessSendInterval - Date().timeIntervalSince(lastBrightnessSent)
+        pendingBrightnessSend?.cancel()
+        if wait <= 0 {
+            sendBrightnessNow()
+        } else {
+            let item = DispatchWorkItem { [weak self] in self?.sendBrightnessNow() }
+            pendingBrightnessSend = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
+        }
+    }
+
+    private func sendBrightnessNow() {
+        pendingBrightnessSend = nil
+        lastBrightnessSent = Date()
+        let value = Double(UIScreen.main.brightness)
+        queue.async { [self] in
+            sendControl(["type": MediaControls.brightnessType, "value": (value * 1000).rounded() / 1000])
+        }
+    }
+    #else
+    private func startBrightnessSync() {}
+    private func stopBrightnessSync() {}
+    #endif
+
     // MARK: - Control messages (phone -> Mac)
 
     private func sendHello(on conn: NWConnection, includeCursorPort: Bool = true) {
@@ -1093,6 +1225,15 @@ final class StreamReceiver: ObservableObject {
         // so a sender never dials a port nobody answers on.
         let announcesCursorPort = includeCursorPort && cursorListenerReady
         if announcesCursorPort { hello["cursorPort"] = Int(cursorPort) }
+        // Additive: Mac sound (audioPort only once its listener is bound) and
+        // the panel brightness (iOS) that also says "brightness messages OK".
+        if let offer = audio.announcement {
+            hello[MediaControls.helloAudioPortKey] = Int(offer.port)
+            hello[MediaControls.helloAudioTokenKey] = offer.token
+        }
+        #if os(iOS)
+        hello[MediaControls.helloBrightnessKey] = currentBrightness
+        #endif
         // Additive: decode ceiling (PROTOCOL.md 6.5) — ask for the full
         // desktop but a stream no larger than this machine can decode.
         if let maxEncodeWide, let maxEncodeHigh {
@@ -1763,6 +1904,7 @@ final class StreamReceiver: ObservableObject {
                 ]
                 proresInReport = false
                 if pencilProbe.isOn { statsMessage.merge(pencilProbe.statsAndReset()) { _, new in new } }
+                if let audioStats = audio.statsFields() { statsMessage.merge(audioStats) { _, new in new } }
                 sendControl(statsMessage)
                 e2eWindow.removeAll(keepingCapacity: true)
                 encodeWindow.removeAll(keepingCapacity: true)

@@ -221,6 +221,57 @@ ID, arrangement, menu bar, Dock, Spaces, 120 Hz and resolution modes. On
 - **After a Mac change**: `xcodebuild -project OpenSidecar.xcodeproj -scheme
   OpenSidecarMac -configuration Debug -derivedDataPath build build`, then `./run.sh`.
 
+## Sound and brightness on the iPad
+
+**Sound.** Install the "iPad (OpenDisplay)" audio device once
+(`tools/audio-driver/install.sh`, admin password; see its README). Then choose
+it as the Mac's output.
+- **What happens:** whatever plays to it goes to the iPad over its own
+  connection (PROTOCOL.md 6.8).
+- **Volume:** the Mac's volume keys and slider set the level, with macOS's
+  own overlay. The iPad's volume buttons set the iPad's level on top.
+- **When it runs:** OpenDisplay reads the device only while another app plays
+  to it (macOS 14.2+ per-process state), so it costs nothing when quiet.
+- **Permission:** the first time, macOS asks for "microphone" permission,
+  because reading the device's loopback counts as audio input.
+
+**Brightness.** With the pointer on the iPad's display, the Mac's brightness
+keys change the iPad's brightness, in steps of 1/16, or 1/64 with
+Option+Shift. Elsewhere the keys work as always. Changes made on the iPad
+(Control Center) are reported back.
+
+**What doesn't work:**
+- **macOS's own brightness slider** (Control Center, System Settings →
+  Displays) can't control the iPad. macOS reports the virtual display as not
+  adjustable (`DisplayServicesCanChangeBrightness` false; reading it fails
+  with 1000), and `CGVirtualDisplay` has no brightness or HDR property to
+  declare.
+- **The overlay's level stays empty.** macOS's brightness overlay appears on
+  the iPad's display, because on macOS 26 and later apps can show it but not
+  fill in the level (MonitorControl has the same limitation).
+
+**Tested 2026-12-03** (Wi-Fi session, iPad Pro 11" M5, macOS 27.2):
+- **The driver loaded** with its ad-hoc signature: `system_profiler` lists
+  "iPad (OpenDisplay)", 2 in / 2 out, 48 kHz, Virtual.
+- **Sound played on the iPad.** The Mac sent about 200 blocks a second (real
+  time) with none dropped.
+- **First glitches, three causes:**
+  1. **Network bursts.** About 20 underruns and trims per 5 s while the
+     Wi-Fi spiked (video `e2e95` reached 0.4–0.6 s). Fixed: the jitter buffer
+     is now 80/160 ms on Wi-Fi and stays 40/80 ms on the cable.
+  2. **Uncounted clicks.** The render callback played silence whenever it
+     couldn't take the buffer's lock at once. Fixed: blocks are converted
+     outside the lock, and the callback waits for a short copy.
+  3. **A 40 ms rebuffer after each underrun.** This lengthened every
+     dropout.
+- **After the fixes:** 0 underruns and 0 trims per window, about 80 ms
+  queued, and 0 short silent gaps in the Mac's loopback read. The new
+  `short silent gaps` counter is in the Mac's 5 s `audio:` line.
+- **Brightness keys:** on the iPad's display they stepped it 0.94 → 0.89 →
+  0.84. Each press was logged on the Mac (`brightness keys: down at (x,y) on
+  iPad display N`) and applied on the iPad
+  (`brightness: set 0.89 from the Mac`).
+
 ## Wi-Fi
 
 USB is the way to get 120 Hz. Wi-Fi has the frame rate but not the latency.

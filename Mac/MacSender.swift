@@ -17,6 +17,7 @@ import ScreenCaptureKit
 import Network
 import CoreMedia
 import AppKit
+import os
 
 enum CaptureMode: String {
     case mirror   // main display (Milestone 1)
@@ -56,6 +57,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // Fired on every hello — carries the receiver's install id so the
     // controller can deduplicate USB/WiFi sessions to the same device.
     @MainActor var onHello: ((PhoneInfo) -> Void)?
+    // Fired when the receiver reports its brightness (`brightness` message).
+    @MainActor var onBrightness: ((Double) -> Void)?
     // Fired when the user stopped the capture from the system UI (menu-bar
     // recording indicator / "Stop Extending"). The controller disconnects
     // the session — teardown plus auto-connect opt-out — so the app honors
@@ -95,7 +98,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return proresEncoderStorage
     }
     private var connection: NWConnection?
-    private var virtualDisplay: VirtualDisplay?
+    private var virtualDisplay: VirtualDisplay? {
+        didSet { publishedDisplayID.withLock { $0 = virtualDisplay?.displayID ?? 0 } }
+    }
+    // `virtualDisplay`'s id for the brightness keys, which ask from the main
+    // thread while the sender assigns the display on its own queues.
+    private let publishedDisplayID = OSAllocatedUnfairLock<CGDirectDisplayID>(initialState: 0)
+    // Mac sound for this session (Mac/AudioForwarder.swift); on `queue`.
+    private var audioForwarder: AudioForwarder?
     private let queue = DispatchQueue(label: "sender.video")
 
     // The dial target. Written on `queue` only (after init): the controller
@@ -1539,6 +1549,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // them.
         queue.async { [weak self] in
             self?.closeCursorChannel()
+            self?.audioForwarder?.stop()
+            self?.audioForwarder = nil
             self?.stopUpgradeProbing()
             self?.captureRecoveryWork?.cancel()
             self?.captureRecoveryWork = nil
@@ -2739,6 +2751,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 dropsNetThisWindow = 0
                 largestFrameThisWindow = 0
             }
+        case MediaControls.brightnessType:
+            if let value = obj["value"] as? Double {
+                Task { @MainActor in self.onBrightness?(value) }
+            }
         case "cursorAck":
             // The receiver saw our first datagram: the side channel delivers,
             // stop mirroring positions onto TCP (PROTOCOL.md 6.3).
@@ -2758,6 +2774,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 // now that it has, decide again (see the comment on the func).
                 if let conn = connection { refreshDirectLinkClassification(for: conn) }
                 Task { @MainActor in self.onHello?(info) }
+                updateAudioForwarding(for: info)
                 if let port = info.cursorPort {
                     openCursorChannel(port: port)
                 } else {
@@ -3528,6 +3545,46 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
            let json = String(data: data, encoding: .utf8) {
             sendJSONFrame(json)
         }
+    }
+
+    /// The virtual display's id, 0 when there is none. Any thread.
+    var virtualDisplayID: CGDirectDisplayID { publishedDisplayID.withLock { $0 } }
+
+    /// Set the receiver's brightness (0...1). Only for a receiver whose hello
+    /// had `brightness`; any other never hears of it.
+    func sendBrightness(_ value: Double) {
+        queue.async { [weak self] in
+            guard let self, self.lastHello?.brightness != nil else { return }
+            let v = BrightnessState.clamp(value)
+            self.sendJSONFrame("{\"type\":\"\(MediaControls.brightnessType)\",\"value\":\(String(format: "%.4f", v))}")
+        }
+    }
+
+    /// Start, retarget or stop the sound connection to match the hello (on `queue`).
+    private func updateAudioForwarding(for info: PhoneInfo) {
+        guard let port = info.audioPort, port > 0, port <= Int(UInt16.max),
+              let token = info.audioToken, !token.isEmpty else {
+            audioForwarder?.stop()
+            audioForwarder = nil
+            return
+        }
+        // The audio port is reached the way the main connection is: through
+        // usbmuxd on the cable, or the same host over the network.
+        let dial: AudioDial
+        switch transport {
+        case .usb(let udid, _):
+            dial = .usb(udid: udid)
+        case .tcp:
+            guard case .hostPort(let host, _)? = connection?.currentPath?.remoteEndpoint else {
+                Log.info("audio: no remote host for \(endpointName), no sound")
+                return
+            }
+            dial = .tcp(host: host)
+        case .accessory:
+            return
+        }
+        if audioForwarder == nil { audioForwarder = AudioForwarder(label: endpointName) }
+        audioForwarder?.update(dial: dial, port: UInt16(port), token: token)
     }
 
     private func sendJSONFrame(_ json: String) {

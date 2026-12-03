@@ -356,7 +356,7 @@ Coordinates use the conventions of section 7.
 
 | `type` | Since | Fields | Purpose |
 |---|---|---|---|
-| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`?, `features`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
+| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`?, `features`?, `brightness`?, `audioPort`?, `audioToken`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
 | `ping` | pv 1 | `t` | Liveness + clock sync probe |
 | `touch` | pv 1 | `phase`, `x`, `y`, `t`?, `button`? | Finger input |
 | `scroll` | pv 1 | `dx`, `dy`, `phase`? | Two-finger scroll |
@@ -370,6 +370,7 @@ Coordinates use the conventions of section 7.
 | `stats` | pv 1 | free-form | Receiver-side telemetry for the sender's log |
 | `sleeping` | pv 2 | none | Device locked; session ends, reconnect on wake expected |
 | `closing` | pv 2 | none | App quit; session ends for good |
+| `brightness` | pv 3 (additive) | `value` | The panel's brightness changed on the device (6.9) |
 
 **`hello`** MUST be the first message a receiver sends on every new
 connection, because the sender sizes its virtual display from it and can do
@@ -568,6 +569,7 @@ section 4.
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
 | `touchRegions` | pv 3 (additive) | `include`, `exclude` | Where a touch is passed through (receivers that ask in `hello.features`) |
+| `brightness` | pv 3 (additive) | `value` | Set the receiver panel's brightness (6.9) |
 
 **`pong`** echoes the `t` from the receiver's `ping` unchanged and adds
 `mt`: milliseconds since the Unix epoch on the sender's clock at the moment
@@ -900,6 +902,76 @@ change for any of this: `streamConfig` announces the stream.
 In mirror sessions `panel` only bounds the stream; the desktop is the
 sender's own display.
 
+### 6.8 Audio side channel (`hello.audioPort`)
+
+Additive at `pv` 3: the sender's system sound, played on the receiver. In
+the official Mac sender this is whatever plays to the "iPad (OpenDisplay)"
+Core Audio output device (`tools/audio-driver`). The device applies the
+Mac's volume and mute before samples leave the Mac, so the Mac's own volume
+controls set the level.
+
+* **Announcing it.** A receiver that can play sound listens on its own TCP
+  port and puts it in `hello`:
+  - `audioPort` (integer): the official receivers use the main port + 2,
+    so 9002;
+  - `audioToken` (string): fresh per receiver start.
+
+  A sender MUST NOT dial the port unless both are present. Audio has its own
+  connection so a sample block never waits behind a large video frame on
+  the main one (ProRes frames reach 830 KB; 5.4).
+* **Reaching it.** The sender dials the port the same way it reaches the
+  main port: over usbmux on the USB cable, at the same address on Wi-Fi.
+* **Framing.** As in section 3: 4-byte big-endian length, then the
+  payload.
+  - The first frame is JSON:
+    `{"type":"audioHello","rate":48000,"channels":2,"format":"s16le","token":"<audioToken>"}`.
+    A receiver MUST close the connection if the token isn't the one in its
+    current `hello`, or if it can't play the format.
+  - Every later frame is one audio block: a 16-byte little-endian header,
+    then `frames × channels` interleaved signed 16-bit little-endian
+    samples.
+
+  | Offset | Field | Meaning |
+  |---|---|---|
+  | 0 | `magic` u32 | `0x3141444F` (the bytes `O D A 1`) |
+  | 4 | `sequence` u32 | +1 per block; a gap means blocks were dropped |
+  | 8 | `frames` u32 | sample frames in the block (240 = 5 ms at 48 kHz) |
+  | 12 | `captureMsLow` u32 | capture time, sender wall-clock ms modulo 2^32, for latency logs |
+* **Playing it (non-normative).** The official receiver uses a pull-based
+  output with a bounded jitter buffer:
+  - it starts once 40 ms is queued (80 ms over Wi-Fi);
+  - above 80 ms (160 ms over Wi-Fi) it drops the *oldest* audio back to the
+    start level, rather than flushing it all;
+  - an empty queue plays silence.
+
+  The receiver's own volume buttons set its output level. Its `stats` add
+  `audioQ` (ms queued), and `audioUnder`, `audioTrim`, `audioGaps` and
+  `audioBlocks`, counted from the start of the audio connection.
+* **Only one connection at a time.** A receiver accepts one audio
+  connection; a newer valid one replaces the old. A sender reconnects if
+  the connection drops while the session lives, and closes it when the
+  session ends.
+
+Like the rest of the protocol, this channel is unauthenticated. The token
+only stops a stray or stale connection from attaching to the wrong session.
+
+### 6.9 Brightness (`hello.brightness`)
+
+Additive at `pv` 3.
+
+* A receiver that can set its panel's brightness puts the current value in
+  `hello` as `brightness` (number, 0...1).
+* The sender sets it with `{"type":"brightness","value":<0...1>}`.
+* The receiver sends the same message back when the brightness changes on
+  the device itself, so both ends show one value. It MUST NOT echo a value
+  the sender just set.
+* A sender MUST NOT send `brightness` to a receiver whose `hello` had none.
+
+The official Mac sender (non-normative) moves it with the Mac's
+brightness keys while the pointer is on that receiver's display, in steps of
+1/16, or 1/64 with Option+Shift, and shows a brightness overlay on that
+display.
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
@@ -1045,6 +1117,7 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
 | 3 (additive) | `hello.features` `"proresLT"` and ProRes frames (5.4), sent only to receivers that announce it; `pencil.pred` (6.1) |
+| 3 (additive) | `hello.audioPort`/`audioToken` and the audio side channel (6.8); `hello.brightness` and `brightness` (6.9) |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -1117,3 +1190,4 @@ This file is versioned by git; the authoritative change log is
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
 | 2026-12-03 | Additive: ProRes frames for receivers that announce `hello.features` `"proresLT"` (section 5.4; `streamConfig.codec` keeps naming the Annex B codec it may switch to); `pencil.pred` for predicted stylus samples (6.1) |
+| 2026-12-03 | Additive: the audio side channel (6.8, `hello.audioPort`/`audioToken`) and receiver brightness (6.9, `hello.brightness`, `brightness`) |

@@ -31,6 +31,11 @@ struct PhoneInfo: Decodable {
                                      // the current orientation; absent → the
                                      // fixed sizes (VirtualCanvasSizing)
 
+    var brightness: Double?  // panel brightness 0...1; present = the receiver
+                             // takes `brightness` messages (MediaControls)
+    var audioPort: Int?      // TCP port for the sound connection (MediaControls)
+    var audioToken: String?  // proves an audio connection belongs to this hello
+
     /// The receiver's panel shows Display P3.
     var isP3: Bool { gamut == "p3" }
 

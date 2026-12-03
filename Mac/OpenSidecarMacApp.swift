@@ -194,6 +194,26 @@ final class DeviceSession: ObservableObject, Identifiable {
     func helloArrived(_ info: PhoneInfo) {
         lastHello = info
         refreshDisplaySize()
+        refreshBrightness(info)
+    }
+
+    // The iPad's brightness: present only while its hello offers `brightness`.
+    @Published private(set) var brightness: BrightnessState?
+
+    private func refreshBrightness(_ info: PhoneInfo) {
+        guard let value = info.brightness else {
+            brightness?.invalidate()
+            brightness = nil
+            return
+        }
+        if let brightness {
+            brightness.receive(value)
+        } else {
+            brightness = BrightnessState(
+                value: value,
+                displayID: { [weak sender] in sender?.virtualDisplayID ?? 0 },
+                transmit: { [weak sender] in sender?.sendBrightness($0) })
+        }
     }
 
     func setDisplaySize(_ size: DisplaySize) {
@@ -222,6 +242,7 @@ final class DeviceSession: ObservableObject, Identifiable {
         } else {
             onUSB = false
         }
+        sender.onBrightness = { [weak self] in self?.brightness?.receive($0) }
     }
 }
 
@@ -944,6 +965,7 @@ final class SenderController: ObservableObject {
     }
 
     private func end(_ session: DeviceSession) {
+        session.brightness?.invalidate()
         session.sender.stop()
         sessions.removeAll { $0.id == session.id }
     }
@@ -952,7 +974,10 @@ final class SenderController: ObservableObject {
     func restartAll() {
         guard running else { return }
         let targets = sessions.map(\.target)
-        sessions.forEach { $0.sender.stop() }
+        sessions.forEach {
+            $0.brightness?.invalidate()
+            $0.sender.stop()
+        }
         sessions.removeAll()
         targets.forEach { connect(to: $0) }
         autoConnect()   // a rebuilt WiFi session may deserve its cable back
@@ -1341,6 +1366,7 @@ struct SessionRow: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline) {
             Circle()
                 .fill(statusColor)
@@ -1388,6 +1414,7 @@ struct SessionRow: View {
             }
             Button("Disconnect") { controller.disconnect(session) }
                 .controlSize(.small)
+        }
         }
     }
 }

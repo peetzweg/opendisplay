@@ -59,6 +59,9 @@ targets:
         LSUIElement: true
         NSLocalNetworkUsageDescription: OpenDisplay connects to your iPad or iPhone over the local network in WiFi mode.
         NSBonjourServices: ["_opensidecar._tcp"]
+        # Sound on the iPad: OpenDisplay reads the "iPad (OpenDisplay)" output
+        # device's loopback, which macOS treats as audio input.
+        NSMicrophoneUsageDescription: OpenDisplay reads the sound you send to the "iPad (OpenDisplay)" output so it can play it on your iPad. It never uses your microphone.
         LSApplicationCategoryType: public.app-category.utilities
         # --- Sparkle auto-update (issue #52) ---
         # The appcast feed is hosted on the landing-page site at the custom
@@ -177,10 +180,13 @@ targets:
       - Mac/PencilProbeWindow.swift
       - Mac/LinkTestRunner.swift
       - Mac/ProResEncoder.swift
+      - Mac/AudioForwarder.swift
+      - Mac/BrightnessControl.swift
       - Shared/AppStore.swift
       - Shared/PencilProbe.swift
       - Shared/LinkTest.swift
       - Shared/ProResStream.swift
+      - Shared/MediaControls.swift
       - Shared/Protocol.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift
