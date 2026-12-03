@@ -7,9 +7,8 @@
   <meta name="description" content="OpenDisplay's privacy policy: no data collection, no analytics, no accounts, no servers. Your screen content travels directly between your Mac or Linux computer and your device, over your cable or your local network." />
   <link rel="icon" type="image/png" href="icon-256.png" />
   <link rel="canonical" href="https://opendisplay.app/privacy.html" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141416" />
+  <meta name="color-scheme" content="only light" />
+  <meta name="theme-color" content="#ffffff" />
   <style>
     :root {
       --bg: #ffffff;
@@ -20,19 +19,8 @@
       --line-strong: #111111;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
       --code-bg: #f2f2f2;
-      color-scheme: light dark;
-    }
-    /* Dark follows the system, like the rest of the site. */
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg: #141416;
-        --fg: #f5f5f7;
-        --muted: rgba(245, 245, 247, 0.64);
-        --faint: rgba(245, 245, 247, 0.38);
-        --line: rgba(245, 245, 247, 0.09);
-        --line-strong: rgba(245, 245, 247, 0.5);
-        --code-bg: rgba(245, 245, 247, 0.09);
-      }
+      /* Light only, like the rest of the site, whatever the system is set to. */
+      color-scheme: only light;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }

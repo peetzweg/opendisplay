@@ -212,32 +212,15 @@ code {
 }
 
 /* ---------- Ko-fi's marks ----------
-   Unaltered and at their own proportions. Both are dark on transparent, so on
-   a dark page they sit on white, like a sticker. */
-.kofi-mark,
-.kofi-logo {
+   Unaltered and at their own proportions, straight on the light page. */
+.kofi-mark {
   display: inline-flex;
   flex: none;
 }
 
-.kofi-mark img,
-.kofi-logo img {
+.kofi-mark img {
   display: block;
   object-fit: contain;
-}
-
-@media (prefers-color-scheme: dark) {
-  .kofi-mark {
-    padding: 2px 3px;
-    border-radius: 7px;
-    background: #fff;
-  }
-
-  .kofi-logo {
-    padding: 10px 14px;
-    border-radius: 16px;
-    background: #fff;
-  }
 }
 
 /* ---------- Footer (landing page and docs) ---------- */

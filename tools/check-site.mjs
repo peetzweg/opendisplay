@@ -1,9 +1,10 @@
 // Checks the built landing page (`pnpm build && pnpm check`): the sections in
 // their order and the calm support path, every link and download the page has
 // always had, images with their sizes (nothing shifts), the link previews and
-// meta, the analytics tag and no other third-party script, dark mode, and the
+// meta, the analytics tag and no other third-party script, light only, and the
 // phone details. Then, where a Chrome is around, it loads the page at 390 and
-// 1440 px, light and dark, and measures layout shift and sideways overflow.
+// 1440 px and measures layout shift and sideways overflow, and checks that a
+// system in dark mode still gets exactly the light page.
 // Prints every check; exits 1 if any failed.
 //
 //   pnpm check              static checks, plus the browser pass if Chrome is found
@@ -233,10 +234,19 @@ const scripts = [...index.matchAll(/<script[^>]*src="([^"]+)"/g)].map((m) => m[1
 check("no third-party script but the analytics", scripts.every((s) => s.startsWith("./assets/") || s === "https://analytics.466920160.xyz/js/script.hash.outbound-links.js"), scripts.join(", "))
 check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]*\.js|storage\.ko-fi\.com/.test(index))
 
-// ---------- Phone and dark-mode details ----------
+// ---------- Phone details, light only ----------
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
 check("the viewport reaches under the notch (viewport-fit=cover) and the CSS keeps clear of it", index.includes("viewport-fit=cover") && css.includes("safe-area-inset-top") && css.includes("safe-area-inset-bottom"))
-check("dark mode follows the system: color-scheme, both theme colours, dark tokens", index.includes('<meta name="color-scheme" content="light dark"') && index.includes('media="(prefers-color-scheme: dark)" content="#141416"') && /prefers-color-scheme:\s*dark/.test(css))
+{
+  // Light only (owner, round 9): one colour scheme, one theme colour, and no
+  // dark rules anywhere, on the page, the docs or privacy.
+  const themeColours = [...index.matchAll(/<meta name="theme-color"[^>]*>/g)].map((m) => m[0])
+  // react-tweet's own stylesheet keeps its system-dark block; the wall sets
+  // data-theme="light", which outranks it (the dark-mode run below proves
+  // it never applies). Everything else carries no dark rule.
+  const ours = css.replace(/@media \(prefers-color-scheme:\s*dark\)\{:where\(\.react-tweet-theme\)\{[^}]*\}\}/, "")
+  check("light only: color-scheme \"only light\", one theme colour (#ffffff), no dark rules", index.includes('<meta name="color-scheme" content="only light"') && themeColours.length === 1 && /^<meta name="theme-color" content="#ffffff" ?\/?>$/.test(themeColours[0]) && /color-scheme:\s*(only light|light only)/.test(css) && !/prefers-color-scheme:\s*dark/.test(ours + index), themeColours.join(" "))
+}
 {
   // The logo blue is the one accent, and only the hero uses it.
   const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--blue\)[^{}]*\}/g)].map((m) => m[1].trim())
@@ -249,12 +259,12 @@ check("inputs don't zoom the page (16px or more)", /input,\s*select,\s*textarea\
 check("the drawn cards have fixed heights and one design box (nothing shifts as they play)", /\.hw-stage\s*\{[^}]*height:\s*\d+px/.test(css) && /\.hw-art\s*\{[^}]*width:\s*352px[^}]*height:\s*224px/.test(css))
 {
   // The apps' "connected" green (SwiftUI .green = systemGreen; Android
-  // rgb(52, 199, 89)): light and dark values, and only on status dots.
+  // rgb(52, 199, 89)), and only on status dots.
   const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--status-green\)[^{}]*\}/g)].map((m) => m[1].trim())
-  check("the connected green is the apps' systemGreen: #34c759 light, #30d158 dark", /--status-green:\s*#34c759/i.test(css) && /--status-green:\s*#30d158/i.test(css))
+  check("the connected green is the apps' systemGreen, #34c759", /--status-green:\s*#34c759/i.test(css) && !/#30d158/i.test(css))
   check("…and it's only on step 3's one status dot", uses.length === 1 && /^\.hw-stage \.hw-dot$/.test(uses[0]), uses.join(" | "))
-  const colours = [...css.matchAll(/#34c759|#30d158/gi)].length
-  check("…and nowhere else as a literal", colours === 2, `${colours}`)
+  const colours = [...css.matchAll(/#34c759/gi)].length
+  check("…and nowhere else as a literal", colours === 1, `${colours}`)
 }
 check("the inline Ko-fi nudge stays put (not sticky); the toast is fixed above the home indicator", !/\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css) && /\.support-toast\s*\{[^}]*bottom:\s*calc\(env\(safe-area-inset-bottom/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
@@ -264,7 +274,7 @@ check("the arrival is keyed before the first paint, and skipped for less motion"
 check("CNAME names the domain", read("CNAME").trim() === new URL(SITE).host)
 check("robots.txt and sitemap.xml are there", read("robots.txt").includes("User-agent") && read("sitemap.xml").includes("<urlset"))
 const privacy = read("privacy.html")
-check("privacy.html is there, follows dark mode, and keeps the analytics out", privacy.length > 0 && /prefers-color-scheme:\s*dark/.test(privacy) && !privacy.includes("analytics.466920160.xyz"))
+check("privacy.html is there, light only (one theme colour), and keeps the analytics out", privacy.length > 0 && privacy.includes('<meta name="color-scheme" content="only light" />') && /color-scheme:\s*only light/.test(privacy) && (privacy.match(/name="theme-color"/g) ?? []).length === 1 && !/prefers-color-scheme/.test(privacy) && !privacy.includes("analytics.466920160.xyz"))
 const docsPages = []
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
@@ -275,9 +285,9 @@ const walk = (dir) => {
 if (existsSync(join(DIST, "docs"))) walk(join(DIST, "docs"))
 const badDocs = docsPages.filter((p) => {
   const html = readFileSync(p, "utf8")
-  return !/<link rel="stylesheet"/.test(html) || !html.includes('media="(prefers-color-scheme: dark)"')
+  return !/<link rel="stylesheet"/.test(html) || !html.includes('<meta name="color-scheme" content="only light" />') || (html.match(/name="theme-color"/g) ?? []).length !== 1 || /prefers-color-scheme/.test(html)
 })
-check(`the ${docsPages.length} docs pages share the stylesheet and the dark theme colour`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
+check(`the ${docsPages.length} docs pages share the stylesheet and are light only (one theme colour)`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
   // Each Download card names its platform with its logo (Simple Icons, CC0),
   // inline and in currentColor: Apple, the Android robot, Tux.
@@ -360,7 +370,7 @@ if (process.argv.includes("--no-browser")) {
   const url = `http://127.0.0.1:${server.address().port}/`
   const browser = await chromium.launch({ executablePath: chrome, headless: true })
   for (const width of [390, 1440]) {
-    for (const scheme of ["light", "dark"]) {
+    for (const scheme of ["light"]) {
       const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: scheme, isMobile: width < 600, hasTouch: width < 600 })
       await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
       const page = await ctx.newPage()
@@ -391,7 +401,7 @@ if (process.argv.includes("--no-browser")) {
         buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
         wordmark: (() => {
           // The link's name from its text and the image's alt; the button's
-          // own background behind the wordmark must be light in either scheme.
+          // own background behind the wordmark must be light.
           const a = document.querySelector(".support-button")
           const name = [...a.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.tagName === "IMG" ? n.alt : n.textContent)).join(" ").replace(/\s+/g, " ").trim()
           const bg = getComputedStyle(a).backgroundColor
@@ -409,7 +419,7 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: no layout shift while loading (CLS ${loadCls.toFixed(3)})`, loadCls < 0.01)
       check(`${tag}: no layout shift scrolling through (CLS ${r.cls.toFixed(3)})`, r.cls < 0.02)
       check(`${tag}: nothing sticks out sideways`, r.overflow <= 0, `${r.overflow}px`)
-      check(`${tag}: the page is ${scheme}`, scheme === "dark" ? r.bg === "rgb(20, 20, 22)" : r.bg === "rgb(255, 255, 255)", r.bg)
+      check(`${tag}: the page is white`, r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
       check(`${tag}: the Support button is named "Support on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Support on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
@@ -421,6 +431,43 @@ if (process.argv.includes("--no-browser")) {
       await ctx.close()
     }
   }
+  // Light only: a system in dark mode gets exactly the light page. Every
+  // element's computed colours (text, background, border, shadow, and the
+  // used colour scheme, which also keeps controls, scrollbars and <details>
+  // markers light) match the light run, on the landing page, a docs page
+  // and privacy.
+  {
+    const paint = () => {
+      const els = [document.documentElement, ...document.body.querySelectorAll("*")]
+      return {
+        scheme: getComputedStyle(document.documentElement).colorScheme,
+        bg: getComputedStyle(document.body).backgroundColor,
+        fg: getComputedStyle(document.body).color,
+        all: els.map((el) => {
+          const c = getComputedStyle(el)
+          return `${el.tagName.toLowerCase()}.${el.className?.baseVal ?? el.className} ${c.color} ${c.backgroundColor} ${c.borderTopColor} ${c.boxShadow} ${c.colorScheme}`
+        }),
+      }
+    }
+    for (const path of ["", "docs/linux/", "privacy.html"]) {
+      const runs = {}
+      for (const scheme of ["light", "dark"]) {
+        const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: scheme, reducedMotion: "reduce" })
+        await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+        const page = await ctx.newPage()
+        await page.goto(url + path, { waitUntil: "load" })
+        await page.waitForTimeout(800)
+        runs[scheme] = await page.evaluate(paint)
+        await ctx.close()
+      }
+      const { light, dark } = runs
+      const diffs = light.all.map((l, i) => (l === dark.all[i] ? null : `${l} ≠ ${dark.all[i]}`)).filter(Boolean)
+      const name = path || "landing page"
+      check(`${name}, system in dark mode: the light page (${dark.bg} on ${dark.fg}, color-scheme ${dark.scheme})`, dark.bg === light.bg && dark.fg === light.fg && dark.bg === "rgb(255, 255, 255)" && /^light/.test(dark.scheme) && !/dark/.test(dark.scheme) && light.all.length === dark.all.length, `${light.bg}/${light.fg} vs ${dark.bg}/${dark.fg}`)
+      check(`${name}, system in dark mode: every element's colours match the light run (${light.all.length} elements)`, diffs.length === 0, diffs.slice(0, 3).join(" | ").slice(0, 300))
+    }
+  }
+
   // The Ko-fi pill, inline and in the toast: the same markup, the cup last,
   // even padding at both ends, and one line at 320–1440.
   for (const width of [320, 360, 390, 1440]) {
@@ -553,7 +600,10 @@ if (process.argv.includes("--no-browser")) {
     const escaped = await page.evaluate(() => document.querySelector(".support-toast").hasAttribute("data-visible"))
     await page.reload({ waitUntil: "load" })
     await page.waitForTimeout(500)
-    await at("download")
+    // From the top, so the scroll restored by the reload can't leave it
+    // without a scroll event to react to.
+    await at("top")
+    const upForTap = await at("download")
     const stored = await page.evaluate(() => [...Object.keys(sessionStorage), ...Object.keys(localStorage)].filter((k) => /toast|support|kofi|nudge/i.test(k)))
     check(`Ko-fi toast ${width}px: nothing stored for it (sessionStorage, localStorage)`, stored.length === 0, stored.join(", "))
     // The pill's click is never held back: a tap navigates (so nothing
@@ -563,7 +613,7 @@ if (process.argv.includes("--no-browser")) {
     const touch = await page.evaluate(() => [".support-toast", ".support-toast .toast-link", ".support-nudge"].map((sel) => getComputedStyle(document.querySelector(sel)).touchAction))
     check(`Ko-fi pill ${width}px: no tap delay (touch-action ${touch.join(", ")})`, touch.join() === "none,none,manipulation")
     const tapped = await press(".support-toast .toast-link")
-    check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped)
+    check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped && upForTap.shown)
     check(`Ko-fi toast ${width}px: a ${width < 600 ? "tap" : "click"} opens Ko-fi at once (${tapped.ms}ms)`, tapped.went && tapped.requests === 1 && tapped.ms !== null && tapped.ms < 400, JSON.stringify(tapped))
     await page.goto(url, { waitUntil: "load" })
     await page.waitForTimeout(500)
@@ -673,7 +723,7 @@ if (process.argv.includes("--no-browser")) {
   }
   for (const width of [390, 1440]) {
     for (const reducedMotion of ["no-preference", "reduce"]) {
-      for (const scheme of reducedMotion === "reduce" ? ["light", "dark"] : ["light"]) {
+      for (const scheme of ["light"]) {
         const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion, colorScheme: scheme, isMobile: width < 600, hasTouch: width < 600 })
         await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
         const page = await ctx.newPage()
@@ -692,7 +742,7 @@ if (process.argv.includes("--no-browser")) {
           scrollTo({ top: el.getBoundingClientRect().top + scrollY - 200, behavior: "instant" })
         })
         const tag = `"How it works" ${width}px ${scheme}${reducedMotion === "reduce" ? " reduced motion" : ""}`
-        const green = scheme === "dark" ? "rgb(48, 209, 88)" : "rgb(52, 199, 89)"
+        const green = "rgb(52, 199, 89)"
         if (reducedMotion === "reduce") {
           await page.waitForTimeout(800)
           const a = await page.evaluate(howState)

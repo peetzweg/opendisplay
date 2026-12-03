@@ -263,9 +263,8 @@ ${page.updated ? `  <meta property="article:modified_time" content="${page.updat
   <meta name="twitter:title" content="${t}" />
   <meta name="twitter:description" content="${d}" />
   <meta name="twitter:image" content="${SITE}/og.png" />
-  <meta name="color-scheme" content="light dark" />
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#141416" />
+  <meta name="color-scheme" content="only light" />
+  <meta name="theme-color" content="#ffffff" />
   <script type="application/ld+json">
 ${jsonLd(article)}
   </script>

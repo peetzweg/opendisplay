@@ -13,7 +13,7 @@
 .how-steps-list {
   --frame: #3a3a3c;
   --deck: linear-gradient(#5a5a5d, #3a3a3c 38%, #2a2a2c);
-  --screen-ipad: var(--surface);
+  --screen-ipad: var(--bg);
   --wall-a: #eceef1;
   --wall-b: #d8dce2;
   --wall-ribbon: rgba(29, 29, 31, 0.13);
@@ -24,16 +24,6 @@
     linear-gradient(162deg, transparent 52%, var(--wall-ribbon) 60%, transparent 70%),
     radial-gradient(ellipse 110px 80px at 70px 96px, var(--wall-glow), transparent 70%),
     linear-gradient(120deg, var(--wall-a), var(--wall-b));
-}
-
-@media (prefers-color-scheme: dark) {
-  .how-steps-list {
-    --screen-ipad: #1c1c1e;
-    --wall-a: #2c2c2f;
-    --wall-b: #1c1c1f;
-    --wall-ribbon: rgba(255, 255, 255, 0.1);
-    --wall-glow: rgba(255, 255, 255, 0.04);
-  }
 }
 
 /* ---------- The card ---------- */
@@ -245,13 +235,6 @@
   height: 82px;
 }
 
-@media (prefers-color-scheme: dark) {
-  .hw-stage .hw-lid,
-  .hw-stage .hw-ipad {
-    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.12), var(--float-sm);
-  }
-}
-
 /* ---------- On the Mac's screens: wallpaper and menu bar ---------- */
 
 .hw-stage .hw-wall {
@@ -326,15 +309,9 @@
   z-index: 2;
   width: 252px;
   border-radius: 9px;
-  background: var(--surface);
+  background: var(--bg);
   box-shadow: 0 0 0 0.5px var(--separator), 0 6px 18px rgba(0, 0, 0, 0.12);
   overflow: hidden;
-}
-
-@media (prefers-color-scheme: dark) {
-  .hw-stage .hw-window {
-    box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.4);
-  }
 }
 
 .hw-stage .hw-titlebar {
@@ -425,7 +402,7 @@
 }
 
 .hw-stage .hw-seg span.on {
-  background: var(--surface);
+  background: var(--bg);
   color: var(--label);
   font-weight: 500;
   box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.14);
@@ -542,7 +519,7 @@
   height: 28px;
   padding: 0 13px 0 11px;
   border-radius: 999px;
-  background: var(--surface);
+  background: var(--bg);
   box-shadow: 0 0 0 0.5px var(--separator), 0 1px 3px rgba(0, 0, 0, 0.05);
   font-size: 12px;
   font-weight: 500;
@@ -618,7 +595,7 @@
   width: 92px;
   height: 62px;
   /* A sidebar, so it isn't the same window as the one that moves. */
-  background: linear-gradient(90deg, var(--fill-2) 0 24px, transparent 24px), var(--surface);
+  background: linear-gradient(90deg, var(--fill-2) 0 24px, transparent 24px), var(--bg);
 }
 
 .hw-doc-stay .hw-lines {
@@ -656,7 +633,7 @@
   height: 44px;
   padding: 5px 6px;
   border-radius: 5px;
-  background: var(--surface);
+  background: var(--bg);
   box-shadow: 0 0 0 0.5px var(--separator), 0 3px 9px rgba(0, 0, 0, 0.1);
 }
 

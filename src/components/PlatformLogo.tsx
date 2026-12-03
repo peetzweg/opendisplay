@@ -1,7 +1,7 @@
 // Platform logos for the Download cards and the hero's platform panel:
 // Apple, the Android robot and Tux, from Simple Icons 16.28.0
 // (https://simpleicons.org, CC0 1.0), vendored as inline paths on a 24×24
-// grid, drawn in currentColor so they follow light and dark.
+// grid, drawn in currentColor, in the title's ink.
 export type LogoName = "apple" | "android" | "linux"
 
 const PATHS: Record<LogoName, string> = {
