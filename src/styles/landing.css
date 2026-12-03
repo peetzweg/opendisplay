@@ -382,24 +382,19 @@ main h3 {
   overflow: hidden;
 }
 
-/* Until the app has put the visitor's platform first, a non-default
-   platform's word is kept hidden (its space held), so the prerendered word
-   never shows and then swaps. Then it comes in, never shown before. */
-html[data-platform]:not([data-rotor]) .rotator-pill {
-  visibility: hidden;
+/* One rotor per platform in the markup (App.tsx); the visitor's shows, from
+   the first frame, and it's laid out as if it were the only one. No platform
+   (Mac, ChromeOS, everything else, no-JS): the default. */
+.rotor {
+  display: none;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  html[data-platform][data-rotor] .rotator-pill {
-    animation: word-in 320ms var(--ease-out) both;
-  }
-}
-
-@keyframes word-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.12em);
-  }
+html:not([data-platform]) .rotor[data-for=""],
+html[data-platform="ipad"] .rotor[data-for="ipad"],
+html[data-platform="iphone"] .rotor[data-for="iphone"],
+html[data-platform="android"] .rotor[data-for="android"],
+html[data-platform="linux"] .rotor[data-for="linux"] {
+  display: contents;
 }
 
 /* Each split level clips the sliding characters. */

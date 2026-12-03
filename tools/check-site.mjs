@@ -711,31 +711,11 @@ if (process.argv.includes("--no-browser")) {
     await ctx.close()
   }
 
-  // The hero's rotating word, per platform (src/lib/heroWords.ts): with a
-  // spoofed user agent, the first word after the app is in belongs to that
-  // platform's set, and it's showing.
-  const { ANDROID_WORDS, LINUX_WORDS, IOS_WORDS, ALL_WORDS } = await import("../src/lib/heroWords.ts")
-  const AGENTS = {
-    android: ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36", ANDROID_WORDS],
-    linux: ["Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", LINUX_WORDS],
-    iphone: ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", IOS_WORDS],
-    mac: ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15", ["partner's iPad"]],
-  }
+  // The hero's rotating word: the prerender starts on today's first word,
+  // which is what no-JS and search engines get (per platform: the first-paint
+  // checks below).
+  const { ALL_WORDS } = await import("../src/lib/heroWords.ts")
   check("the prerendered hero keeps today's first word (no-JS and search engines)", /<span class="sr-only">partner&#x27;s iPad<\/span>|<span class="sr-only">partner's iPad<\/span>/.test(index))
-  for (const [name, [userAgent, set]] of Object.entries(AGENTS)) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, userAgent, reducedMotion: "reduce" })
-    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
-    const page = await ctx.newPage()
-    await page.goto(url, { waitUntil: "load" })
-    await page.waitForTimeout(400)
-    const r = await page.evaluate(() => ({
-      word: document.querySelector(".rotator-pill .sr-only").textContent,
-      shown: getComputedStyle(document.querySelector(".rotator-pill")).visibility === "visible",
-      platform: document.documentElement.dataset.platform ?? "",
-    }))
-    check(`hero word for ${name}: "${r.word}" is from that platform's set, and showing`, set.includes(r.word) && r.shown, `data-platform=${r.platform || "none"}`)
-    await ctx.close()
-  }
 
   // Phones: nothing sticks out of any section at 320, 360 and 390, and every
   // rotating word fits the hero's column at 320.
@@ -1104,6 +1084,69 @@ if (process.argv.includes("--no-browser")) {
     for (const run of runs) {
       const r = await firstPaint(run)
       report(`first paint ${run.width}px ${run.where}${run.reducedMotion === "reduce" ? " reduced motion" : ""}${run.throttle ? ` CPU ÷${run.throttle}` : ""}`, r)
+    }
+    // The hero's word, per platform (src/lib/heroWords.ts): with the app
+    // held, the first frame already shows the visitor's own first word, in a
+    // pill of its own width; hydration keeps that very pill and word (no
+    // remount, no resize); then it rotates on to the platform's second word,
+    // or, for less motion, holds still. iPad is a Mac user agent with touch;
+    // ChromeOS and the Mac get the default.
+    const { wordsFor } = await import("../src/lib/heroWords.ts")
+    const MAC = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15"
+    const PLATFORMS = [
+      ["iPhone", IPHONE, "iphone", { width: 390, isMobile: true, hasTouch: true }],
+      ["iPad", MAC, "ipad", { width: 820, hasTouch: true, touchPoints: 5 }],
+      ["Android", ANDROID, "android", { width: 390, isMobile: true, hasTouch: true }],
+      ["Linux", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", "linux", { width: 1440 }],
+      ["Mac", MAC, undefined, { width: 1440 }],
+      ["ChromeOS", "Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", undefined, { width: 1440 }],
+    ]
+    const rotorNow = () => {
+      const shown = [...document.querySelectorAll(".rotator-pill")].filter((p) => p.getClientRects().length > 0)
+      const pill = shown[0]
+      if (!pill) return { count: 0 }
+      if (!window.__pill) window.__pill = pill
+      const r = pill.getBoundingClientRect(), c = getComputedStyle(pill)
+      // What's drawn: the characters' own text (the sr-only copy says the same).
+      const drawn = [...pill.querySelectorAll('[aria-hidden="true"] .inline-block')].map((e) => e.textContent).join("").replace(/\s+/g, "")
+      return {
+        count: shown.length,
+        word: pill.querySelector(".sr-only").textContent,
+        drawn,
+        visible: c.visibility === "visible" && Number(c.opacity) > 0.95,
+        box: [Math.round(r.left * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10].join(" "),
+        same: window.__pill === pill,
+        platform: document.documentElement.dataset.platform ?? "",
+        app: document.documentElement.hasAttribute("data-app"),
+      }
+    }
+    for (const [name, userAgent, platform, o] of PLATFORMS) {
+      for (const reducedMotion of name === "iPhone" || name === "Mac" ? ["no-preference", "reduce"] : ["no-preference"]) {
+        const ctx = await browser.newContext({ viewport: { width: o.width, height: o.width < 600 ? 844 : 900 }, userAgent, isMobile: !!o.isMobile, hasTouch: !!o.hasTouch, reducedMotion })
+        await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+        await ctx.route(/\/assets\/index-[\w-]+\.js$/, async (route) => { await new Promise((r) => setTimeout(r, HOLD)); route.continue() })
+        const page = await ctx.newPage()
+        const errors = []
+        page.on("pageerror", (e) => errors.push(e.message))
+        page.on("console", (m) => { if (m.type() === "error" && /hydrat|#41[89]|#42[35]/i.test(m.text())) errors.push(m.text()) })
+        if (o.touchPoints) await page.addInitScript((n) => Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => n }), o.touchPoints)
+        await page.goto(url, { waitUntil: "commit" })
+        await page.waitForFunction(() => document.readyState !== "loading" && document.querySelector("footer"))
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const first = await page.evaluate(rotorNow)
+        await page.waitForFunction(() => document.documentElement.hasAttribute("data-app"), null, { timeout: 10000 })
+        await page.waitForTimeout(300)
+        const hydrated = await page.evaluate(rotorNow)
+        await page.waitForTimeout(2600)
+        const later = await page.evaluate(rotorNow)
+        await ctx.close()
+        const want = wordsFor(platform)
+        const tag = `hero word on ${name}${reducedMotion === "reduce" ? " (reduced motion)" : ""}`
+        check(`${tag}: "${want[0]}" is there in the first frame, before the app (data-platform=${first.platform || "none"})`, !first.app && first.count === 1 && first.visible && first.word === want[0] && first.drawn === want[0].replace(/\s+/g, ""), JSON.stringify(first))
+        check(`${tag}: hydration keeps that pill and word as they were (box ${first.box})`, hydrated.count === 1 && hydrated.same && hydrated.word === want[0] && hydrated.box === first.box && errors.length === 0, `${JSON.stringify(hydrated)} ${errors.join(" | ").slice(0, 200)}`)
+        if (reducedMotion === "reduce") check(`${tag}: and it holds still`, later.same && later.word === want[0], later.word)
+        else check(`${tag}: then it rotates on to "${want[1]}"`, later.same && later.word === want[1], later.word)
+      }
     }
     for (const path of ["docs/linux/", "privacy.html"]) {
       for (const width of [1440, 390]) {

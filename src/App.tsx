@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { MotionConfig } from "motion/react"
 import TweetWall from "./components/TweetWall"
 import SiteFooter from "./components/SiteFooter"
@@ -9,7 +9,7 @@ import PlatformPanel from "./components/PlatformPanel"
 import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
-import { wordsFor, type Platform } from "./lib/heroWords"
+import { ROTORS, wordsFor, type Platform } from "./lib/heroWords"
 import { KOFI_URL } from "./lib/links"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
@@ -97,21 +97,17 @@ export default function App() {
   )
   // The rotating word holds still for anyone who asked for less motion.
   const [rotate, setRotate] = useState(true)
-  // The visitor's platform words first (lib/heroWords.ts). index.html set
-  // html[data-platform] before the first paint, and on those platforms the
-  // word is hidden (its space held) until this order is in. Hydration starts
-  // from the prerendered order, so the markup matches; the platform's order
-  // follows straight after, then html[data-rotor] lets the word in, before
-  // that frame paints.
-  const [heroWords, setHeroWords] = useState(() => wordsFor(undefined))
+  // The visitor's platform words first (lib/heroWords.ts). index.html sets
+  // html[data-platform] before the first paint, but the prerender can't know
+  // it: so the page carries one rotor per platform, each starting on its own
+  // first word, and CSS shows the one for html[data-platform] (none: the
+  // default, also what no-JS and search engines get). The first client render
+  // is the same set, so hydration matches; then only the visitor's rotor is
+  // kept, mounted as it was, and it rotates from the word already showing.
+  const [platform, setPlatform] = useState<Platform | null>(null)
   useEffect(() => {
-    const platform = document.documentElement.dataset.platform as Platform
-    if (platform) setHeroWords(wordsFor(platform))
+    setPlatform((document.documentElement.dataset.platform as Platform) ?? undefined)
   }, [])
-  useLayoutEffect(() => {
-    const platform = document.documentElement.dataset.platform as Platform
-    if (!platform || heroWords[0] === wordsFor(platform)[0]) document.documentElement.setAttribute("data-rotor", "")
-  }, [heroWords])
 
   usePageMotion()
 
@@ -234,23 +230,24 @@ export default function App() {
               <span className="pair">
               <span className="line" style={{ "--i": 2 } as React.CSSProperties}>Use your</span>{" "}
               <span className="line" style={{ "--i": 3 } as React.CSSProperties}>
-                {/* Keyed by its first word: the platform's order mounts fresh, so
-                    there's no old box for motion's layout to resize from. */}
-                <TextRotate
-                  key={heroWords[0]}
-                  as="span"
-                  texts={heroWords}
-                  auto={rotate}
-                  mainClassName="rotator-pill"
-                  splitLevelClassName="rotator-line"
-                  staggerFrom="last"
-                  staggerDuration={0.025}
-                  rotationInterval={2200}
-                  transition={{ type: "spring", damping: 30, stiffness: 400 }}
-                  initial={{ y: "100%", opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: "-120%", opacity: 0 }}
-                />
+                {ROTORS.filter((p) => platform === null || p === platform).map((p) => (
+                  <span key={p ?? "default"} className="rotor" data-for={p ?? ""}>
+                    <TextRotate
+                      as="span"
+                      texts={wordsFor(p)}
+                      auto={rotate && platform !== null}
+                      mainClassName="rotator-pill"
+                      splitLevelClassName="rotator-line"
+                      staggerFrom="last"
+                      staggerDuration={0.025}
+                      rotationInterval={2200}
+                      transition={{ type: "spring", damping: 30, stiffness: 400 }}
+                      initial={{ y: "100%", opacity: 0 }}
+                      animate={{ y: 0, opacity: 1 }}
+                      exit={{ y: "-120%", opacity: 0 }}
+                    />
+                  </span>
+                ))}
               </span>
               </span>
               <span className="pair">
