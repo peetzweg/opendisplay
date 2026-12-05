@@ -3,7 +3,7 @@ title: Linux receiver
 nav: Receiver
 description: Turn a Linux machine into an OpenDisplay display with od-receiver (beta), from the Arch package or the Flatpak bundle, windowed or fullscreen, with optional start on login.
 order: 5
-updated: 2026-12-01
+updated: 2026-12-05
 ---
 
 `od-receiver` turns a Linux machine's screen into an OpenDisplay display: a
@@ -54,6 +54,12 @@ flatpak run app.opendisplay.Receiver
 Start "OpenDisplay Receiver" from your app launcher, or `od-receiver` in a
 terminal (`flatpak run app.opendisplay.Receiver` for the Flatpak). It
 advertises itself on the network and waits for a sender.
+
+The window appears when the first video frame is decoded. When the connection
+ends, it clears the video and remote cursor, hides the window to return to your
+desktop, and keeps listening for the next sender. A connection that silently
+stops responding is cleared when the existing liveness timeout expires; a still
+image on a healthy connection remains visible.
 
 - **From a Mac**: the Mac sender lists it like any other receiver.
 - **From Linux**: run `od-sender run --to <its hostname>`; see

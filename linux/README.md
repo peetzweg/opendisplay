@@ -469,6 +469,11 @@ useful.
 
 ## Linux receiver (beta)
 
+The receiver shows its window when the first video frame is decoded. When the
+connection ends, it clears the video and remote cursor and hides the window to
+return to your desktop, while listening for the next sender. Silent connection
+loss uses the existing liveness timeout; healthy static streams stay visible.
+
 `od-receiver` turns a Linux machine's screen into an OpenDisplay display:
 a Mac or a Linux desktop extends onto it like onto an iPad. It is a GTK 4
 window that fills the screen once a sender connects, draws the sender's
