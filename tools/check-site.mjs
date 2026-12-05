@@ -388,6 +388,13 @@ check("CNAME names the domain", read("CNAME").trim() === new URL(SITE).host)
 check("robots.txt and sitemap.xml are there", read("robots.txt").includes("User-agent") && read("sitemap.xml").includes("<urlset"))
 const privacy = read("privacy.html")
 check("privacy.html is there, light only (one theme colour), and keeps the analytics out", privacy.length > 0 && privacy.includes('<meta name="color-scheme" content="only light" />') && /color-scheme:\s*only light/.test(privacy) && (privacy.match(/name="theme-color"/g) ?? []).length === 1 && !/prefers-color-scheme/.test(privacy) && !privacy.includes("analytics.466920160.xyz"))
+// What it says about this website is true: the site counts visits with a
+// self-hosted, cookieless Plausible (the apps have no analytics); the
+// description's no-analytics claim is about the apps.
+{
+  const site = privacy.match(/<h2>This website<\/h2>\s*<p>([\s\S]*?)<\/p>/)?.[1].replace(/\s+/g, " ") ?? ""
+  check("privacy.html no longer says the site runs no analytics: it names the self-hosted, cookieless Plausible, says the apps have none, and keeps GitHub's logging and link", /self-hosted, cookieless Plausible instance/.test(site) && /The apps contain no analytics\./.test(site) && !/runs no analytics|no analytics or tracking/i.test(privacy) && /GitHub may log standard web-server/.test(site) && /github-general-privacy-statement/.test(site) && /content="OpenDisplay's privacy policy: the apps collect no data, with no analytics/.test(privacy) && privacy.includes("<h1>No accounts. No analytics. No servers.</h1>"), site.slice(0, 300))
+}
 const docsPages = []
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
