@@ -5,12 +5,12 @@ import SiteFooter from "./components/SiteFooter"
 import SupportNudge from "./components/SupportNudge"
 import SupportToast from "./components/SupportToast"
 import TextRotate from "./components/TextRotate"
+import SupportButton from "./components/SupportButton"
 import PlatformPanel from "./components/PlatformPanel"
 import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 import { ROTORS, wordsFor, type Platform } from "./lib/heroWords"
-import { KOFI_URL } from "./lib/links"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 // The released Android receiver is on Google Play; beta enrollment stays optional.
@@ -396,7 +396,7 @@ export default function App() {
         <section className="support" id="support">
           <div className="support-inner" data-reveal>
             <p className="kicker">Support the project</p>
-            <h2>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
+            <h2 tabIndex={-1}>If OpenDisplay saved you a monitor, consider buying me a coffee.</h2>
             <div className="support-note">
               <p>
                 OpenDisplay is a one-person labour of love, built and maintained by me,
@@ -419,12 +419,7 @@ export default function App() {
                 Thank you.
               </p>
             </div>
-            {/* "Support on" and Ko-fi's own wordmark (cup and name) as one label:
-                its accessible name reads "Support on Ko-fi". */}
-            <a className="button big support-button" href={KOFI_URL}>
-              <span>Support on</span>
-              <img className="support-wordmark" src="kofi-logo.png" alt="Ko-fi" width="80" height="22" />
-            </a>
+            <SupportButton />
           </div>
         </section>
 

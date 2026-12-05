@@ -43,16 +43,17 @@ const ORDER = ["hero", "how", "download", "support", "features", "wall-of-love",
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes straight to Ko-fi", /<\/section><a class="kofi-pill support-nudge" href="https:\/\/ko-fi\.com\/peetzweg"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge comes right after the hero and goes to the Support section", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
 {
-  // One Ko-fi URL everywhere (src/lib/links.ts): the nudge, the Support
-  // button and the footer; the toast (client only) is the same KofiPill.
+  // One Ko-fi URL everywhere (src/lib/links.ts): the Support button and the
+  // footer. The pill (the nudge; the toast, client only, is the same
+  // KofiPill) goes to the Support section first, with more detail.
   const kofiLinks = [...index.matchAll(/href="(https?:\/\/(?:www\.)?ko-fi\.com[^"]*)"/g)].map((m) => m[1])
-  check("every Ko-fi link is the one URL: nudge, Support button, footer", kofiLinks.length === 3 && kofiLinks.every((u) => u === "https://ko-fi.com/peetzweg") && !/kofi-pill[^>]*href="#support"/.test(index), kofiLinks.join(", "))
+  check("every Ko-fi link is the one URL: Support button, footer", kofiLinks.length === 2 && kofiLinks.every((u) => u === "https://ko-fi.com/peetzweg") && !/kofi-pill[^>]*href="https?:/.test(index), kofiLinks.join(", "))
   const pillSrc = read("../src/components/KofiPill.tsx")
-  check("the pill (nudge and toast) links to KOFI_URL, in the same tab", /href=\{KOFI_URL\}/.test(pillSrc) && !/target=/.test(pillSrc))
+  check("the pill (nudge and toast) links to #support, the trip handled in JS (lib/goTo.ts); no new tab", /href="#support"/.test(pillSrc) && /goTo\("support"\)/.test(pillSrc) && !/target=/.test(pillSrc))
 }
-check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><img src="kofi-mark\.webp"[^>]*\/><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
+check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><svg viewBox="0 0 241 194"[^>]*>[\s\S]*?<\/svg><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
 check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
@@ -191,14 +192,29 @@ for (const a of imgs) {
   const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
 }
-check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", (index.match(/src="kofi-mark\.webp"/g) ?? []).length === 1 && (index.match(/src="kofi-logo\.png"/g) ?? []).length === 1)
+check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", (index.match(/viewBox="0 0 241 194"/g) ?? []).length === 1 && (index.match(/viewBox="0 0 738 202"/g) ?? []).length === 1 && !/kofi-mark\.webp|kofi-logo\.png/.test(index))
+{
+  // Ko-fi's marks are drawn inline (components/KofiMarks.tsx), from Ko-fi's
+  // brand kit, so they're in the first frame with nothing to load: the cup,
+  // its handle and heart and each letter in groups of their own, in Ko-fi's
+  // colours only, with no ids to clash and nothing moved yet.
+  const svgs = [...index.matchAll(/<svg[^>]*viewBox="0 0 (?:241 194|738 202)"[\s\S]*?<\/svg>/g)].map((m) => m[0])
+  const parts = (svg) => ["cup", "handle", "heart"].every((p) => svg.includes(`data-kf="${p}"`))
+  const fills = new Set(svgs.flatMap((svg) => [...svg.matchAll(/fill="([^"]+)"/g)].map((m) => m[1])))
+  const letters = svgs[1]?.match(/data-kf-letter="(\d)"/g)?.map((m) => m.slice(-2, -1)) ?? []
+  check("Ko-fi's cup and wordmark are inline SVG in the prerendered page, cup, handle and heart in groups of their own", svgs.length === 2 && svgs.every(parts) && svgs.every((svg) => (svg.match(/<path /g) ?? []).length >= 6), `${svgs.length} marks`)
+  check("the wordmark's five letters (K, o, -, f, i) are groups of their own, each with its outline", [...new Set(letters)].join("") === "01234" && letters.length === 10)
+  check("only Ko-fi's colours (#202020, white, #FF5A16), nothing moved in the markup", [...fills].sort().join(" ") === "#202020 #FF5A16 #fff" && !svgs.some((svg) => / transform=/.test(svg)), [...fills].join(" "))
+  check("no ids in the marks, so each can appear more than once; nothing but Ko-fi's drawing (no steam, no extras)", !svgs.some((svg) => / id="|<defs|data-kf="steam"|data-kf-wisp/.test(svg)))
+  check("the cup is decoration beside its words; the wordmark is named \"Ko-fi\"", /^<svg viewBox="0 0 241 194"[^>]*aria-hidden="true"/.test(svgs[0] ?? "") && /^<svg class="support-wordmark" viewBox="0 0 738 202"[^>]*role="img" aria-label="Ko-fi"/.test(index.match(/<svg class="support-wordmark"[^>]*>/)?.[0] ?? ""))
+}
 {
   // The Support section leads with its heading; Ko-fi's wordmark sits in the
   // button: "Support on" + the wordmark (alt "Ko-fi").
   const sup = index.match(/<section class="support" id="support">[\s\S]*?<\/section>/)?.[0] ?? ""
   const top = sup.slice(0, sup.indexOf("<h2"))
-  check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo/.test(top) && /<h2>If OpenDisplay saved you a monitor/.test(sup))
-  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><img class="support-wordmark" src="kofi-logo\.png" alt="Ko-fi"[^>]*\/><\/a>/.test(sup))
+  check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo|viewBox="0 0 738 202"/.test(top) && /<h2 tabindex="-1">If OpenDisplay saved you a monitor/.test(sup))
+  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
 }
 {
   // The star count, as the live site shows it: from the GitHub API, here
@@ -411,10 +427,10 @@ if (process.argv.includes("--no-browser")) {
         tap: getComputedStyle(document.documentElement).webkitTapHighlightColor,
         buttonSelect: getComputedStyle(document.querySelector(".button")).userSelect,
         wordmark: (() => {
-          // The link's name from its text and the image's alt; the button's
+          // The link's name from its text and the wordmark's label; the button's
           // own background behind the wordmark must be light.
           const a = document.querySelector(".support-button")
-          const name = [...a.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.tagName === "IMG" ? n.alt : n.textContent)).join(" ").replace(/\s+/g, " ").trim()
+          const name = [...a.childNodes].map((n) => (n.nodeType === 3 ? n.textContent : n.getAttribute("aria-label") ?? n.getAttribute("alt") ?? n.textContent)).join(" ").replace(/\s+/g, " ").trim()
           const bg = getComputedStyle(a).backgroundColor
           const [r, g, b] = bg.match(/\d+(\.\d+)?/g).map(Number)
           return { name, bg, light: 0.2126 * r + 0.7152 * g + 0.0722 * b > 200 }
@@ -556,9 +572,11 @@ if (process.argv.includes("--no-browser")) {
       return {
         // The same tree, tags, attributes and text (attribute order aside:
         // the prerendered nudge and the client-drawn toast list them
-        // differently).
+        // differently; and what the cup's motion writes, which is where
+        // each part is drawn right now, not the markup).
         same: (() => {
-          const tree = (el) => [...el.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? `<${n.tagName} ${[...n.attributes].map((x) => `${x.name}=${x.value}`).sort().join(" ")}>${tree(n)}</>` : "").join("")
+          const live = (n, x) => n.closest?.("svg") && x.name === "transform"
+          const tree = (el) => [...el.childNodes].map((n) => n.nodeType === 3 ? n.textContent : n.nodeType === 1 ? `<${n.tagName} ${[...n.attributes].filter((x) => !live(n, x)).map((x) => `${x.name}=${x.value}`).sort().join(" ")}>${tree(n)}</>` : "").join("")
           return tree(inline) === tree(tPill)
         })(),
         inline: measure(inline, inline),
@@ -571,14 +589,129 @@ if (process.argv.includes("--no-browser")) {
     await ctx.close()
   }
 
+  // Ko-fi's marks wake as a mouse comes near (lib/kofiWake.ts): how awake a
+  // mark wants to be (the link's kofiNear, 0..1) rises as the pointer comes
+  // in and drops to 0 as it leaves, and then every part comes to rest with
+  // nothing left moved. One window pointermove listener at most, and none at
+  // all while no mark is on screen, with less motion, or on a phone. Phones
+  // get one wake-up as the mark scrolls in, and a boop on press; less motion
+  // keeps every mark still.
+  {
+    const counting = () => {
+      window.__pm = 0
+      const add = window.addEventListener, rem = window.removeEventListener
+      window.addEventListener = function (t, ...a) { if (t === "pointermove") window.__pm++; return add.call(this, t, ...a) }
+      window.removeEventListener = function (t, ...a) { if (t === "pointermove") window.__pm--; return rem.call(this, t, ...a) }
+    }
+    const centre = (sel) => (el => { const r = el.getBoundingClientRect(); scrollTo({ top: scrollY + r.top - innerHeight / 2, behavior: "instant" }) })(document.querySelector(sel))
+    const moved = (sel) => [...document.querySelectorAll(`${sel} [data-kf], ${sel} [data-kf-letter]`)].filter((g) => g.hasAttribute("transform")).length
+    const state = (sel) => ({
+      near: document.querySelector(sel).kofiNear ?? null,
+      moved: [...document.querySelectorAll(`${sel} [data-kf], ${sel} [data-kf-letter]`)].filter((g) => g.hasAttribute("transform")).length,
+      heart: document.querySelector(`${sel} [data-kf="heart"]`).getAttribute("transform") ?? "",
+      cup: document.querySelector(`${sel} [data-kf="cup"]`).getAttribute("transform") ?? "",
+      listeners: window.__pm,
+    })
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      await ctx.addInitScript(counting)
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(500)
+      const tag = `Ko-fi marks 1440px${reducedMotion === "reduce" ? " reduced motion" : ""}`
+      // At the end of the page no mark is on screen (the toast stays down
+      // over the footer): no listener.
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }))
+      await page.waitForTimeout(500)
+      await page.mouse.move(700, 300)
+      await page.mouse.move(720, 320)
+      await page.waitForTimeout(200)
+      const away = await page.evaluate(() => ({ listeners: window.__pm, shown: [...document.querySelectorAll(".support-nudge, .support-button, .support-toast[data-visible] .kofi-pill")].filter((el) => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight }).length }))
+      for (const [sel, name] of [[".support-button", "the Support button's wordmark"], [".support-nudge", "the nudge's cup"]]) {
+        await page.evaluate(centre, sel)
+        await page.waitForTimeout(500)
+        const box = await page.locator(sel).boundingBox()
+        const cx = box.x + box.width - 24, cy = box.y + box.height / 2
+        await page.mouse.move(cx - 360, cy + 220)
+        await page.waitForTimeout(100)
+        const near = []
+        for (let i = 1; i <= 12; i++) {
+          await page.mouse.move(cx - 360 + 30 * i, cy + 220 - (220 / 12) * i)
+          await page.waitForTimeout(50)
+          near.push((await page.evaluate(state, sel)).near)
+        }
+        await page.waitForTimeout(40)
+        const hovered = await page.evaluate(state, sel)
+        await page.waitForTimeout(300)
+        const held = await page.evaluate(state, sel)
+        // Off to the side of the cup, still near: it leans that way.
+        const mark = await page.locator(`${sel} svg`).boundingBox()
+        await page.mouse.move(mark.x + mark.width + 70, mark.y + mark.height / 2)
+        await page.waitForTimeout(450)
+        const aside = await page.evaluate(state, sel)
+        await page.mouse.move(cx + 520, cy - 380)
+        await page.waitForTimeout(80)
+        const left = await page.evaluate(state, sel)
+        await page.waitForTimeout(2000)
+        const rest = await page.evaluate(state, sel)
+        const turnOf = (r) => Math.abs(Number(r.cup.match(/rotate\(([-\d.]+)/)?.[1] ?? 0))
+        const turn = turnOf(hovered), lean = turnOf(aside)
+        if (reducedMotion === "reduce") {
+          check(`${tag}: ${name} stays still as the pointer comes, hovers and goes (no listener)`, [hovered, held, aside, left, rest].every((r) => r.moved === 0 && !r.near && r.listeners === 0), JSON.stringify(held))
+        } else {
+          const rising = near.every((v, i) => v !== null && (i === 0 || v >= near[i - 1] - 0.001))
+          check(`${tag}: ${name} wakes as the pointer comes (${near.map((v) => v.toFixed(2)).join(" ")}), one listener; the cup leans its way (${lean.toFixed(1)}°), the heart stays as drawn`, rising && near[0] < 0.1 && near.at(-1) > 0.99 && held.moved > 0 && lean > 0.5 && held.heart === "" && held.listeners === 1, JSON.stringify(held))
+          check(`${tag}: ${name} boops on hover (the cup turns ${turn.toFixed(1)}°)`, turn > 4, hovered.cup)
+          check(`${tag}: ${name} lets go as the pointer leaves, and comes to rest with nothing moved`, left.near === 0 && rest.moved === 0, `${left.near} → ${rest.moved} moved`)
+        }
+      }
+      check(`${tag}: no pointer listener while no Ko-fi mark is on screen`, away.listeners === 0 && away.shown === 0, JSON.stringify(away))
+      await ctx.close()
+    }
+    // A phone: no pointer to notice, so one wake-up as the mark comes into
+    // view, and a boop on press; never a listener.
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      await ctx.addInitScript(counting)
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(500)
+      await page.evaluate(() => scrollTo({ top: document.querySelector("#support").getBoundingClientRect().top + scrollY - 900, behavior: "instant" }))
+      await page.waitForTimeout(300)
+      await page.evaluate(centre, ".support-button")
+      const seen = []
+      for (let t = 0; t < 3400; t += 50) {
+        seen.push(await page.evaluate(moved, ".support-button"))
+        await page.waitForTimeout(50)
+      }
+      await page.waitForTimeout(400)
+      const rest = await page.evaluate(state, ".support-button")
+      await page.evaluate(() => document.querySelector(".support-button").dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true })))
+      await page.waitForTimeout(60)
+      const pressed = await page.evaluate(state, ".support-button")
+      const tag = `Ko-fi marks 390px phone${reducedMotion === "reduce" ? " reduced motion" : ""}`
+      const woke = seen.filter((n) => n > 0).length
+      if (reducedMotion === "reduce") check(`${tag}: still as it scrolls in and when pressed`, woke === 0 && pressed.moved === 0 && rest.listeners === 0, `${woke} frames moved`)
+      else {
+        check(`${tag}: the wordmark wakes once as it scrolls into view, then rests (no listener)`, woke > 3 && seen.at(-1) === 0 && rest.moved === 0 && rest.listeners === 0, `${woke} of ${seen.length} samples awake`)
+        check(`${tag}: a press boops it`, pressed.moved > 0 && /rotate/.test(pressed.cup), pressed.cup)
+      }
+      await ctx.close()
+    }
+  }
+
   // The Ko-fi toast: hidden at the top; up once the inline nudge has scrolled
   // above the screen; away over the Support section, the footer and back at
-  // the nudge; never over the Support button; × hides it for the visit.
+  // the nudge; never over the Support button; swipe or Esc hides it for the
+  // visit. A tap on the pill (toast or nudge) takes you to the Support
+  // section, quickly from anywhere (lib/goTo.ts), never off to Ko-fi.
   for (const width of [390, 1440]) {
     const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 })
     await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
-    // Ko-fi answers with a stub page (the later route wins), so a tap that
-    // follows the pill shows up here, with when it left.
+    // Ko-fi answers with a stub page (the later route wins), so anything that
+    // goes there shows up here.
     const kofi = []
     await ctx.route(/^https:\/\/ko-fi\.com\//, (route) => {
       kofi.push({ url: route.request().url(), at: Date.now() })
@@ -587,16 +720,54 @@ if (process.argv.includes("--no-browser")) {
     const page = await ctx.newPage()
     await page.goto(url, { waitUntil: "load" })
     await page.waitForTimeout(500)
-    // A plain tap (touch at 390, a click at 1440) on the pill: Ko-fi, at once.
-    const press = async (sel) => {
+    // A plain tap (touch at 390, a click at 1440) on the pill: down (or up)
+    // to the Support section. Timed in the page, from the click to the frame
+    // the section sits at its resting place (top at the scroll padding).
+    const trip = async (sel, after) => {
       kofi.length = 0
-      const t0 = Date.now()
-      if (width < 600) await page.tap(sel)
-      else await page.click(sel)
-      await page.waitForURL(/ko-fi\.com/, { timeout: 3000 }).catch(() => {})
-      const r = { went: page.url() === "https://ko-fi.com/peetzweg", ms: kofi.length ? kofi[0].at - t0 : null, requests: kofi.length }
+      await page.evaluate(() => {
+        const w = (window.__trip = { clicked: null, arrived: null, frames: 0 })
+        addEventListener("click", () => { w.clicked = performance.now() }, { capture: true, once: true })
+        const pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0
+        const max = document.documentElement.scrollHeight - innerHeight
+        const look = () => {
+          if (w.clicked !== null) {
+            w.frames++
+            const top = document.querySelector("#support").getBoundingClientRect().top
+            const rest = Math.min(pad, top + scrollY - max) // the section's resting top, if the page can't scroll that far
+            if (Math.abs(top - Math.max(pad, rest)) <= 2 || Math.abs(scrollY - max) <= 1 && top < innerHeight / 2) { w.arrived = performance.now(); return }
+            if (w.frames > 240) return
+          }
+          requestAnimationFrame(look)
+        }
+        requestAnimationFrame(look)
+      })
+      const from = await page.evaluate(() => scrollY)
+      const opts = { timeout: 2000 }
+      const ok = await (width < 600 ? page.tap(sel, opts) : page.click(sel, opts)).then(() => true, () => false)
+      if (!ok) return { ms: null, tapped: false }
+      if (after) await after()
+      await page.waitForTimeout(800)
+      const r = await page.evaluate(() => {
+        const t = document.querySelector(".support-toast")
+        return {
+          ms: window.__trip.arrived === null ? null : Math.round(window.__trip.arrived - window.__trip.clicked),
+          y: scrollY,
+          hash: location.hash,
+          focus: document.activeElement?.matches("#support h2[tabindex='-1']") ?? false,
+          ring: document.activeElement ? getComputedStyle(document.activeElement).outlineStyle : "",
+          toast: !!t && t.hasAttribute("data-visible"),
+          top: Math.round(document.querySelector("#support").getBoundingClientRect().top),
+        }
+      })
+      await page.waitForTimeout(300)
+      r.settled = await page.evaluate((y) => Math.abs(scrollY - y) < 1, r.y)
+      r.from = Math.round(from)
+      r.kofi = kofi.length
+      r.url = page.url().replace(/^https?:\/\/[^/]+/, "")
       return r
     }
+    const landed = (r) => r.ms !== null && r.ms < 600 && r.hash === "#support" && r.url === "/#support" && r.focus && !r.toast && r.settled && r.kofi === 0
     const at = async (where) => {
       await page.evaluate((where) => {
         const y = (sel, off = 0) => document.querySelector(sel).getBoundingClientRect().top + scrollY + off
@@ -605,6 +776,7 @@ if (process.argv.includes("--no-browser")) {
           : where === "download" ? y("#download")
           : where === "nudge" ? y(".support-nudge", -innerHeight / 2)
           : where === "supportButton" ? y(".support-button", -innerHeight + 70)
+          : where === "deep" ? y("#faq")
           : y("#support", -80)
         scrollTo({ top, behavior: "instant" })
       }, where)
@@ -676,13 +848,60 @@ if (process.argv.includes("--no-browser")) {
     // or manipulation, on the toast and its link.
     const touch = await page.evaluate(() => [".support-toast", ".support-toast .toast-link", ".support-nudge"].map((sel) => getComputedStyle(document.querySelector(sel)).touchAction))
     check(`Ko-fi pill ${width}px: no tap delay (touch-action ${touch.join(", ")})`, touch.join() === "none,none,manipulation")
-    const tapped = await press(".support-toast .toast-link")
     check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped && upForTap.shown)
-    check(`Ko-fi toast ${width}px: a ${width < 600 ? "tap" : "click"} opens Ko-fi at once (${tapped.ms}ms)`, tapped.went && tapped.requests === 1 && tapped.ms !== null && tapped.ms < 400, JSON.stringify(tapped))
+    // Deep in the page (the FAQ, near the end; the toast steps aside over the
+    // footer): up to Support. Just past the nudge: down to it. And the
+    // nudge itself, just below the hero. Each lands within 600ms, the
+    // address says #support, focus is on its heading (no ring for a pointer)
+    // and the toast has gone.
+    const name = width < 600 ? "tap" : "click"
+    const deep = await at("deep")
+    const fromDeep = await trip(".support-toast .toast-link")
+    check(`Ko-fi toast ${width}px: a ${name} from deep in the page lands on the Support section in ${fromDeep.ms}ms (#support, heading focused, toast gone, nothing to Ko-fi)`, deep.shown && landed(fromDeep) && fromDeep.ring === "none" && fromDeep.from > fromDeep.y, JSON.stringify(fromDeep))
+    await page.evaluate(() => history.replaceState(null, "", location.pathname))
+    const near = await at("past")
+    const fromNear = await trip(".support-toast .toast-link")
+    check(`Ko-fi toast ${width}px: a ${name} just past the nudge goes down to Support in ${fromNear.ms}ms`, near.shown && landed(fromNear) && fromNear.from < fromNear.y, JSON.stringify(fromNear))
+    await page.evaluate(() => history.replaceState(null, "", location.pathname))
+    await at("nudge")
+    const nudged = await trip(".support-nudge")
+    check(`Ko-fi nudge ${width}px: a ${name} just below the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
+    // Any input stops the trip where it is: a wheel (a touch, at 390) just
+    // after the tap leaves it short of the section, at rest.
+    await page.evaluate(() => history.replaceState(null, "", location.pathname))
+    await at("deep")
+    const stopped = await trip(".support-toast .toast-link", async () => {
+      await page.waitForTimeout(90)
+      if (width < 600) await page.evaluate(() => dispatchEvent(new TouchEvent("touchstart")))
+      else await page.mouse.wheel(0, 40)
+    })
+    check(`Ko-fi toast ${width}px: input during the trip stops it short, at rest (${stopped.top}px from the top, not ${fromDeep.top})`, stopped.ms === null && stopped.settled && Math.abs(stopped.top - fromDeep.top) > 40 && stopped.hash === "#support", JSON.stringify(stopped))
+    await ctx.close()
+  }
+
+  // Reduced motion: the pill jumps straight to the Support section, no settle.
+  for (const width of [390, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: "reduce" })
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+    const page = await ctx.newPage()
     await page.goto(url, { waitUntil: "load" })
-    await page.waitForTimeout(500)
-    const nudged = await press(".support-nudge")
-    check(`Ko-fi nudge ${width}px: a ${width < 600 ? "tap" : "click"} opens Ko-fi at once (${nudged.ms}ms)`, nudged.went && nudged.requests === 1 && nudged.ms !== null && nudged.ms < 400, JSON.stringify(nudged))
+    await page.waitForTimeout(400)
+    await page.evaluate(() => scrollTo({ top: document.querySelector("#faq").getBoundingClientRect().top + scrollY, behavior: "instant" }))
+    await page.waitForTimeout(600)
+    await page.evaluate(() => {
+      window.__ys = []
+      // Bubbling up to the window: after the pill's own click handler.
+      addEventListener("click", () => {
+        const off = () => Math.round(document.querySelector("#support").getBoundingClientRect().top - (parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0))
+        window.__ys.push(off())
+        requestAnimationFrame(() => window.__ys.push(off()))
+      }, { once: true })
+    })
+    if (width < 600) await page.tap(".support-toast .toast-link")
+    else await page.click(".support-toast .toast-link")
+    await page.waitForTimeout(300)
+    const r = await page.evaluate(() => ({ ys: window.__ys, hash: location.hash, focus: document.activeElement?.matches("#support h2") ?? false }))
+    check(`Ko-fi toast ${width}px reduced motion: the pill jumps straight to Support (${r.ys.join(" → ")}px off), #support, heading focused`, r.ys.length === 2 && r.ys.every((v) => Math.abs(v) <= 2) && r.hash === "#support" && r.focus, JSON.stringify(r))
     await ctx.close()
   }
 

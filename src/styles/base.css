@@ -211,16 +211,19 @@ code {
   }
 }
 
-/* ---------- Ko-fi's marks ----------
-   Unaltered and at their own proportions, straight on the light page. */
+/* ---------- Ko-fi's marks (components/KofiMarks.tsx) ----------
+   Ko-fi's own drawings, at their own proportions, straight on the light page.
+   Their parts may move a little past the edge (a swelling heart, a hopping
+   letter), so nothing clips them. */
 .kofi-mark {
   display: inline-flex;
   flex: none;
 }
 
-.kofi-mark img {
+.kofi-mark svg,
+svg.support-wordmark {
   display: block;
-  object-fit: contain;
+  overflow: visible;
 }
 
 /* ---------- Footer (landing page and docs) ---------- */

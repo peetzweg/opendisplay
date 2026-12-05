@@ -595,14 +595,12 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   font-weight: 700;
 }
 
-/* The cup tingles around its base (KofiPill.tsx). */
 .kofi-pill .kofi-pill-cup {
   display: inline-flex;
   flex: none;
-  transform-origin: 50% 85%;
 }
 
-.kofi-pill-cup img {
+.kofi-pill-cup svg {
   width: 25px;
   height: 20px;
 }
@@ -1635,7 +1633,7 @@ thead th a {
 }
 
 /* Sized to the label: the name's letters about cap height, sitting on its
-   baseline (the PNG carries a little air above and below). */
+   baseline (the drawing carries a little air above and below). */
 .support-wordmark {
   flex: none;
   width: 80px;
@@ -1643,10 +1641,11 @@ thead th a {
   transform: translateY(0.5px);
 }
 
+/* Hovering it, the wordmark itself answers (lib/kofiWake.ts), so the button
+   keeps its colours: Ko-fi's marks are never faded or recoloured. */
 @media (hover: hover) and (pointer: fine) {
   .support-button:hover {
     background: var(--bg);
-    opacity: 0.86;
   }
 }
 

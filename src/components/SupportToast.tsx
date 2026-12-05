@@ -6,8 +6,9 @@ import KofiPill from "./KofiPill"
 // toast slides up from the bottom with the same words and link. It goes away
 // while the inline nudge, the Support section or the footer is on screen.
 //
-// A tap follows the link at once, on release (the click): that is what lets a
-// press turn into a drag. Only a pointer that moved past the drag threshold
+// A tap follows the link (down to the Support section, where the toast goes
+// away) at once, on release (the click): that is what lets a press turn into
+// a drag. Only a pointer that moved past the drag threshold
 // (5px) keeps the click from following it; nothing else prevents or delays
 // it. touch-action: none (styles/landing.css) gives the drag the vertical
 // axis and, like manipulation, means no double-tap-zoom wait on the click.
