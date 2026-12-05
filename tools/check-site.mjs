@@ -61,15 +61,30 @@ check("the footer's fine print doesn't repeat \"free\"", !/Free forever/.test(in
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
 const hero = index.match(/<section class="hero">([\s\S]*?)<\/section>/)?.[1] ?? ""
 check("the hero has exactly one primary action", (hero.match(/class="button[^"]*primary/g) ?? []).length === 1)
-check("no drawn device illustrations; the hero sets the platforms in type", !index.includes('class="duo"') && !/class="mini[ "]/.test(index) && hero.includes('class="reach"'))
+check("the old hero art (duo, minis) is gone; the hero's picture is the reach panel", !index.includes('class="duo"') && !/class="mini[ "]/.test(index) && hero.includes('class="reach"'))
 {
-  // The reach: names and a glyph only, each jumping to its download card,
-  // where the requirements live.
-  const reach = hero.match(/<div class="reach"[\s\S]*?<\/div><\/div>/)?.[0] ?? ""
-  const entries = [...reach.matchAll(/<a href="#([\w-]+)"><svg class="reach-glyph"[\s\S]*?<\/svg><span class="reach-name">([^<]+)<\/span><\/a>/g)].map((m) => ({ id: m[1], name: m[2].replace(/&amp;/g, "&") }))
-  check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers, each with a glyph", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", entries.map((e) => e.name).join(", "))
+  // The reach (components/PlatformPanel.tsx): the names are real links to
+  // each download card, in the prerendered page, readable without the
+  // stage; the stage beside them is decoration (aria-hidden), and its first
+  // frame is in the markup: a Mac extended onto an iPad and an Android
+  // phone, their names lit and written under them.
+  const reach = hero.match(/<div class="reach"[\s\S]*$/)?.[0] ?? ""
+  const entries = [...reach.matchAll(/<a href="#([\w-]+)" data-pair="([\w:]+)"( data-on="")?><span class="reach-dot" aria-hidden="true"><\/span><span class="reach-name">([^<]+)<\/span><\/a>/g)].map((m) => ({ id: m[1], pair: m[2], on: !!m[3], name: m[4].replace(/&amp;/g, "&") }))
+  check("the reach names Mac and Linux senders, and iPhone & iPad, Android, Mac and Linux receivers, as links in the prerendered page", entries.map((e) => e.name).join(",") === "Mac,Linux,iPhone & iPad,Android,Mac,Linux", entries.map((e) => e.name).join(", "))
   check("each reach entry goes to its download card", entries.length === 6 && entries.every((e) => index.includes(`<div class="card" id="${e.id}"`)))
-  check("the reach carries no small print (requirements, licence)", !/reach-req|reach-foot|\(beta\)|\d\+|GPL/.test(reach))
+  check("the first frame lights Mac (sender), iPhone & iPad and Android (receivers)", entries.filter((e) => e.on).map((e) => e.pair).join(" ") === "s:mac r:ios r:android")
+  const scene = reach.match(/<div class="reach-scene" aria-hidden="true">[\s\S]*/)?.[0] ?? ""
+  const dev = (id) => scene.match(new RegExp(`<span class="rs-dev rs-${id}[^"]*" data-dev="${id}" data-at="(on|off)"(?: data-slot="([LR])")?(?: data-link="(\\w+)")?>`))
+  const at = Object.fromEntries(["mac", "linux", "ipad", "android", "iphones", "imac", "linuxrx"].map((id) => { const m = dev(id); return [id, m ? `${m[1]}${m[1] === "on" ? m[2] ?? "" : ""}${m[3] ? `+${m[3]}` : ""}` : "missing"] }))
+  check("the stage is in the prerendered page, decoration only: both senders and five receivers drawn, the first frame set (the Mac in the middle; the iPad left and the Android phone right, both on its desktop)", JSON.stringify(at) === JSON.stringify({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", iphones: "off", imac: "off", linuxrx: "off" }), JSON.stringify(at))
+  const caps = [...scene.matchAll(/<span class="rs-cap rs-cap-([LSR])"( data-on="")?>([^<]*)<\/span>/g)].map((m) => `${m[1]}:${m[2] ? m[3] : "-"}`)
+  check("…each device on stage has its name under it", caps.join(" ") === "L:iPad S:Mac R:Android", caps.join(" "))
+  check("…the narration says who drives what", scene.includes('<span class="rs-say-text">Mac → iPad + Android</span>'))
+  check("…the receivers not connected show their own resting screens (lock screens, an Android home screen, the app waiting)", (scene.match(/class="rs-idle rs-idle-ios"/g) ?? []).length === 3 && (scene.match(/class="rs-idle rs-idle-android"/g) ?? []).length === 1 && (scene.match(/class="rs-idle rs-idle-app"/g) ?? []).length === 2 && /<div class="reach"[^>]* data-w="home" data-t="home"/.test(reach))
+  const reachCss = read("../src/styles/reach.css")
+  const transitioned = [...reachCss.matchAll(/transition:\s*([^;]+);/g)].flatMap((m) => m[1].split(/,(?![^(]*\))/).map((t) => t.trim().split(/\s+/)[0]))
+  check("the scene moves by transform and opacity alone (the names fade colour), and only for those who haven't asked for less motion", transitioned.every((t) => ["transform", "opacity", "color", "none"].includes(t)) && /@media \(prefers-reduced-motion: no-preference\) \{\s*(\/\*[^*]*\*\/\s*)?\.rs-dev \{/.test(reachCss) && !/transition:/.test(reachCss.split("@media (prefers-reduced-motion: no-preference)")[0]), [...new Set(transitioned)].join(", "))
+  check("the reach carries no small print (requirements, licence)", !/reach-req|reach-foot|\(beta\)|GPL/.test(reach))
 }
 {
   // "How it works", drawn: a MacBook, an iPad, then both, connected.
@@ -287,7 +302,7 @@ check("the drawn cards have fixed heights and one design box (nothing shifts as 
   // rgb(52, 199, 89)), and only on status dots.
   const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--status-green\)[^{}]*\}/g)].map((m) => m[1].trim())
   check("the connected green is the apps' systemGreen, #34c759", /--status-green:\s*#34c759/i.test(css) && !/#30d158/i.test(css))
-  check("…and it's only on step 3's one status dot", uses.length === 1 && /^\.hw-stage \.hw-dot$/.test(uses[0]), uses.join(" | "))
+  check("…and it's only on status dots: step 3's, and the reach's lit names", uses.length === 2 && uses.includes(".hw-stage .hw-dot") && uses.includes(".reach-names a[data-on] .reach-dot"), uses.join(" | "))
   const colours = [...css.matchAll(/#34c759/gi)].length
   check("…and nowhere else as a literal", colours === 1, `${colours}`)
 }
@@ -968,6 +983,151 @@ if (process.argv.includes("--no-browser")) {
     if (width === 360) check(`360×740 phone: the support section fits one screen below the bar (${r.support} ≤ ${r.room2} px)`, r.support <= r.room2)
     if (width === 320) check(`320px phone: all ${ALL_WORDS.length} rotating words fit the hero's column (${r.room}px)`, r.tooWide.length === 0, r.tooWide.join(", "))
     await ctx.close()
+  }
+
+  // The reach scene (lib/reachLoop.ts): it plays its loop from the
+  // prerendered frame while on screen, waits offscreen and in a hidden tab,
+  // holds still for less motion, and hovering or focusing a name plays that
+  // pairing. Touch: a tap on a name just goes to its card.
+  {
+    const sceneState = () => {
+      const devs = Object.fromEntries([...document.querySelectorAll(".rs-dev")].map((d) => [d.dataset.dev, `${d.dataset.at}${d.dataset.at === "on" && d.dataset.slot ? d.dataset.slot : ""}${d.dataset.link ? `+${d.dataset.link}` : ""}${d.hasAttribute("data-turn") ? "/turned" : ""}`]).sort((x, y) => x[0].localeCompare(y[0])))
+      const root = document.querySelector(".reach")
+      const lit = [...root.querySelectorAll(".reach-names a[data-on]")].map((a) => a.dataset.pair).join(" ")
+      return { devs: JSON.stringify(devs), w: root.dataset.w, say: root.querySelector(".rs-say-text").textContent, lit, playing: root.hasAttribute("data-playing") }
+    }
+    const devsOf = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort((x, y) => x[0].localeCompare(y[0]))))
+    const FIRST_DEVS = devsOf({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", iphones: "off", imac: "off", linuxrx: "off" })
+    const centreReach = () => { const r = document.querySelector(".reach").getBoundingClientRect(); scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2, behavior: "instant" }) }
+    for (const reducedMotion of ["no-preference", "reduce"]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.evaluate(centreReach)
+      await page.waitForTimeout(600)
+      const start = await page.evaluate(sceneState)
+      const tag = `reach 1440px${reducedMotion === "reduce" ? " reduced motion" : ""}`
+      if (reducedMotion === "reduce") {
+        await page.waitForTimeout(7000)
+        const later = await page.evaluate(sceneState)
+        const still = await page.evaluate(() => [...document.querySelectorAll(".rs-dev, .rs-desk, .rs-turn, .rs-w, .rs-t, .rs-cap")].every((el) => getComputedStyle(el).transitionDuration.split(",").every((d) => parseFloat(d) === 0)))
+        await page.hover('a[data-pair="r:android"]')
+        await page.waitForTimeout(1500)
+        const hovered = await page.evaluate(sceneState)
+        check(`${tag}: one still frame, the first (a Mac on a sideways iPad and an upright Android phone), not playing, no transitions; a hover changes nothing`, start.devs === FIRST_DEVS && later.devs === FIRST_DEVS && hovered.devs === FIRST_DEVS && later.w === "home" && !later.playing && still, `${later.devs} ${hovered.devs}`)
+        await ctx.close()
+        continue
+      }
+      check(`${tag}: starts from the prerendered frame, playing while on screen`, start.devs === FIRST_DEVS && start.lit === "s:mac r:ios r:android" && start.playing, JSON.stringify(start))
+      // The loop moves on: a window goes over to the iPad; then Linux takes
+      // over the same iPad and Android phone.
+      let moved = null
+      let linux = null
+      for (let t = 0; t < 14000 && !linux; t += 200) {
+        await page.waitForTimeout(200)
+        const st = await page.evaluate(sceneState)
+        if (!moved && st.w === "out") moved = st
+        if (st.devs === devsOf({ mac: "off", linux: "on", ipad: "onL+linux", android: "onR+linux", iphones: "off", imac: "off", linuxrx: "off" })) linux = st
+      }
+      check(`${tag}: the loop plays on: a window goes over to the iPad, the setup unchanged`, !!moved && moved.devs === FIRST_DEVS, JSON.stringify(moved))
+      check(`${tag}: …then Linux takes the same iPad and Android phone, its name lit`, !!linux && linux.lit === "s:linux r:ios r:android" && linux.w === "home", JSON.stringify(linux))
+      // Offscreen: it waits, nothing changes; back on screen it goes on.
+      await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }))
+      await page.waitForTimeout(500)
+      const away = await page.evaluate(sceneState)
+      await page.waitForTimeout(7000)
+      const awayLater = await page.evaluate(sceneState)
+      check(`${tag}: offscreen the loop waits (nothing changes in 7s)`, !away.playing && !awayLater.playing && away.devs === awayLater.devs, `${away.devs} → ${awayLater.devs}`)
+      await page.evaluate(centreReach)
+      await page.waitForTimeout(400)
+      const onAgain = await page.evaluate(sceneState)
+      let goes = false
+      for (let t = 0; t < 8000 && !goes; t += 250) {
+        await page.waitForTimeout(250)
+        goes = (await page.evaluate(sceneState)).devs !== onAgain.devs
+      }
+      check(`${tag}: back on screen it plays on`, onAgain.playing && goes)
+      // A hidden tab: it waits too.
+      await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")) })
+      const hidden = await page.evaluate(sceneState)
+      await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => false }); document.dispatchEvent(new Event("visibilitychange")) })
+      const shown = await page.evaluate(sceneState)
+      check(`${tag}: a hidden tab pauses it, showing it again resumes`, !hidden.playing && shown.playing)
+      // Hovering "Android" plays the current sender onto an Android phone,
+      // alone, and holds it; leaving lets the loop go on.
+      await page.hover('a[data-pair="r:android"]')
+      await page.waitForTimeout(2600)
+      const held = await page.evaluate(sceneState)
+      const heldDevs = JSON.parse(held.devs)
+      const sender = heldDevs.mac === "on" ? "mac" : "linux"
+      await page.waitForTimeout(3000)
+      const stillHeld = await page.evaluate(sceneState)
+      const others = ["ipad", "iphones", "imac", "linuxrx"].filter((id) => heldDevs[id] !== "off")
+      check(`${tag}: hovering "Android" connects the sender to an Android phone, alone, its name lit, and holds it`, heldDevs.android === `onR+${sender}` && others.length === 0 && held.lit === `s:${sender} r:android` && !held.playing && stillHeld.devs === held.devs, held.devs)
+      await page.mouse.move(700, 880)
+      await page.waitForTimeout(2200)
+      const released = await page.evaluate(sceneState)
+      check(`${tag}: moving off the name lets the loop go on`, released.playing)
+      // The keyboard: Tab from "Mac" onto "Linux" (the senders) plays Linux.
+      await page.evaluate(() => document.querySelector('a[data-pair="s:mac"]').focus())
+      await page.keyboard.press("Tab")
+      await page.waitForTimeout(2400)
+      const keyed = await page.evaluate(() => ({ focus: document.activeElement?.dataset.pair, linux: document.querySelector('[data-dev="linux"]').dataset.at, mac: document.querySelector('[data-dev="mac"]').dataset.at, lit: document.querySelector('a[data-pair="s:linux"]').hasAttribute("data-on") }))
+      check(`${tag}: focusing "Linux" from the keyboard plays the Linux sender`, keyed.focus === "s:linux" && keyed.linux === "on" && keyed.mac === "off" && keyed.lit, JSON.stringify(keyed))
+      await ctx.close()
+    }
+    // Touch: a tap on a name goes to its card (no pairing held).
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.evaluate(centreReach)
+      // After the hero's arrival (the panel rises in for ~1.3s).
+      await page.waitForTimeout(1800)
+      // The page's own scroll-spy rewrites the address on the way down, so
+      // what counts is the navigation and where the page comes to rest.
+      const navs = []
+      page.on("framenavigated", (f) => navs.push(new URL(f.url()).hash))
+      await page.tap('a[data-pair="r:android"]')
+      await page.waitForTimeout(2500)
+      const r = await page.evaluate(() => { const c = document.querySelector("#dl-android").getBoundingClientRect(); return { inView: c.top >= 0 && c.top < innerHeight, top: Math.round(c.top) } })
+      check("reach 390px: a tap on \"Android\" goes to its download card", navs[0] === "#dl-android" && r.inView, JSON.stringify({ navs, ...r }))
+      await ctx.close()
+    }
+    // Layout: designed at 1440, 1024, 768, 390 and 320: no sideways scroll;
+    // the names on one line each, ≥44px targets; the stage inside the
+    // panel, every device on it and every word written on it inside, and
+    // nothing written over anything else.
+    for (const width of [1440, 1024, 768, 390, 320]) {
+      const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: "reduce" })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(400)
+      const r = await page.evaluate(() => {
+        const rect = (el) => { const b = el.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom, w: b.width, h: b.height } }
+        const hit = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5
+        const panel = rect(document.querySelector(".reach"))
+        const box = rect(document.querySelector(".rs-box"))
+        const links = [...document.querySelectorAll(".reach a[data-pair]")].map((a) => ({ name: a.textContent.trim(), ...rect(a), lines: Math.round(a.querySelector(".reach-name").getBoundingClientRect().height / parseFloat(getComputedStyle(a.querySelector(".reach-name")).lineHeight)) }))
+        const words = [...document.querySelectorAll(".rs-cap[data-on], .rs-say")].map((e) => ({ name: e.textContent.trim(), ...rect(e) }))
+        const devs = [...document.querySelectorAll('.rs-dev[data-at="on"]')].map((d) => ({ name: d.dataset.dev, ...rect(d) }))
+        const clash = []
+        const all = [...words, ...devs]
+        all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (hit(a, b)) clash.push(`${a.name}/${b.name}`) }))
+        return {
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          panel, box,
+          small: links.filter((l) => l.h < 44 || l.w < 44 || l.lines > 1).map((l) => `${l.name} ${Math.round(l.w)}×${Math.round(l.h)}`),
+          clash,
+          outside: all.filter((d) => d.l < panel.l + 4 || d.r > panel.r - 4 || d.t < panel.t + 4 || d.b > panel.b - 4).map((d) => d.name),
+        }
+      })
+      check(`reach ${width}px: fits (no sideways scroll); names on one line with ≥44px targets; the stage ${Math.round(r.box.w)}×${Math.round(r.box.h)}, its devices and its words inside the panel (${Math.round(r.panel.h)}px tall), nothing over anything else`, r.overflow <= 0 && r.small.length === 0 && r.clash.length === 0 && r.outside.length === 0 && r.box.l >= r.panel.l - 0.5 && r.box.r <= r.panel.r + 0.5, JSON.stringify({ small: r.small, clash: r.clash, outside: r.outside, overflow: r.overflow }))
+      await ctx.close()
+    }
   }
 
   // "How it works": plays with motion, a finished still frame without, no

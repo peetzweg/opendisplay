@@ -1,0 +1,1232 @@
+/* ---------- The reach: one sender, many receivers (components/PlatformPanel.tsx) ----------
+   The names are the facts: real links to each download card, set in type
+   and readable before anything moves. Beside them (under them on narrower
+   screens) a small stage in "How it works"'s drawn world plays one setup
+   after another, switching in place (lib/reachLoop.ts): the sender stands
+   in the middle, receivers rise into the slots either side of it and sink
+   away below their line, each with its name under it, and the sender's
+   desktop takes over each receiver it connects to.
+
+   The stage is one drawing with its own unit: 1em is ten design pixels,
+   scaled to the space it has (container query units), so it's the same
+   picture at every width, never reflowed. Two arrangements: wide (the
+   sender in the middle, a receiver either side) from 480px of stage, and
+   tall (the sender on a line of its own, the receivers in front, below)
+   under that. Motion only for those who haven't asked for less; the markup
+   is the first frame and the still. */
+
+.reach {
+  /* The wallpapers, drawn; styles/wallpapers.css puts the real ones in. */
+  --wall-mac: linear-gradient(#7d9cc0, #f1b886 58%, #8b6a5c 60%, #b98f78);
+  --wall-linux: linear-gradient(#4b2a7b, #c2457f 55%, #3a2266 62%, #6b3a8f);
+  --wall-ios: linear-gradient(160deg, #efe6da, #cfc6bd 45%, #b5b3b8);
+  --wall-ipad: var(--wall-ios);
+  /* Tension 260, friction 24 (lib/reachLoop.ts: RISE): lands with a hint
+     of overshoot. Before linear(): the plain ease-out. */
+  --rs-land: var(--ease-out);
+  position: relative;
+  display: grid;
+  margin-top: clamp(36px, 5vw, 56px);
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .reach {
+    --rs-land: linear(0, 0.039, 0.13, 0.248, 0.376, 0.502, 0.617, 0.717, 0.802, 0.87, 0.923, 0.962, 0.99, 1.009, 1.021, 1.027, 1.029, 1.028, 1.026, 1.022, 1.019, 1.015, 1.012, 1.009, 1.006, 1.004, 1.003, 1.001, 1, 1, 0.999, 1);
+  }
+}
+
+/* ---------- The names ---------- */
+
+.reach-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 48px;
+  padding: 20px 22px 0;
+}
+
+.reach .kicker {
+  margin-bottom: 0;
+}
+
+.reach-names ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  list-style: none;
+}
+
+.reach-names a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--label-2);
+  text-decoration: none;
+}
+
+.reach-names a[data-on] {
+  color: var(--label);
+}
+
+.reach-name {
+  font: 600 clamp(18px, 1.8vw, 21px) / 1.2 var(--display);
+  letter-spacing: -0.022em;
+  white-space: nowrap;
+}
+
+/* A status dot, the apps' own: a ring while waiting, green while it's part
+   of what's on stage (the sender, or a receiver it drives). */
+.reach-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--label-3);
+}
+
+.reach-names a[data-on] .reach-dot {
+  background: var(--status-green);
+  box-shadow: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .reach-names a:hover {
+    color: var(--label);
+  }
+}
+
+/* Wide screens: the names in a column beside the stage. */
+@media (min-width: 1000px) {
+  .reach {
+    grid-template-columns: 250px minmax(0, 1fr);
+  }
+
+  .reach-names {
+    align-self: center;
+  }
+
+  .reach-names {
+    display: grid;
+    gap: 18px;
+    padding: 24px 0 24px 28px;
+  }
+
+  .reach-names ul {
+    display: grid;
+    gap: 0;
+  }
+}
+
+/* Phones: two names a row, in two even columns, Sender and Receiver
+   lined up. */
+@media (max-width: 639px) {
+  .reach-names {
+    display: grid;
+    gap: 10px;
+    padding: 18px 18px 0;
+  }
+
+  .reach-names ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+  }
+}
+
+@media (max-width: 359px) {
+  .reach-names ul {
+    grid-template-columns: repeat(2, max-content);
+    gap: 0 14px;
+  }
+}
+
+/* ---------- The stage ---------- */
+
+/* The stage's unit as a length, for what sets its own type size (the
+   names under the devices, the narration): registered, so it's resolved
+   on the stage and handed down as it is there. */
+@property --u {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 10px;
+}
+
+/* The stage runs to the panel's edges and clips what's bigger than it
+   (the iMac): nothing sticks out, nothing shifts. */
+.reach-scene {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px clamp(12px, 2vw, 24px) 12px;
+  overflow: hidden;
+  container: stage / inline-size;
+}
+
+.rs-box {
+  /* Tall: the sender on its line (--sf), the receivers on theirs (--rf). */
+  --W: 44;
+  --H: 34.6;
+  --sx: 22;
+  --sf: 14.4;
+  --lx: 11;
+  --rx: 33;
+  --rf: 30.6;
+  position: relative;
+  display: block;
+  width: calc(var(--W) * 1em);
+  height: calc(var(--H) * 1em);
+  margin: 0 auto;
+  font-size: min(12px, calc(100cqw / var(--W)));
+  --u: 1em;
+}
+
+/* Wide: one line; the sender in the middle, a slot either side. */
+@container stage (min-width: 480px) {
+  .rs-box {
+    --W: 76;
+    --H: 23.4;
+    --sx: 38;
+    --sf: 19;
+    --lx: 13;
+    --rx: 62.5;
+    --rf: 19;
+  }
+
+  .rs-box .rs-dev {
+    --k: var(--kw);
+  }
+}
+
+.rs-box span,
+.rs-box i,
+.rs-box b {
+  display: block;
+  box-sizing: border-box;
+}
+
+/* The narration: who drives what right now (decoration, like the rest of
+   the stage; the names say it). */
+.rs-say {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  color: var(--label-2);
+  font: 500 clamp(12px, calc(1.35 * var(--u)), 14px) / 1 var(--sans);
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+
+.rs-say-text[data-swap] {
+  opacity: 0;
+}
+
+/* The lines things stand on: what leaves sinks below its line. */
+.rs-floor::before,
+.rs-floor::after {
+  content: "";
+  position: absolute;
+  height: 0.1em;
+  border-radius: 0.05em;
+  background: rgba(29, 29, 31, 0.08);
+}
+
+.rs-floor::before {
+  left: calc((var(--sx) - 12) * 1em);
+  width: 24em;
+  top: calc(var(--sf) * 1em);
+}
+
+.rs-floor::after {
+  left: 1em;
+  right: 1em;
+  top: calc(var(--rf) * 1em);
+}
+
+.rs-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  clip-path: inset(-60em -60em 0 -60em);
+}
+
+.rs-layer-s {
+  height: calc(var(--sf) * 1em);
+}
+
+.rs-layer-r {
+  height: calc(var(--rf) * 1em);
+}
+
+/* Each device: its own drawing at its own size (--w × --h, below), scaled
+   by --k (--kw wide, --kt tall), centred on its slot, standing on its
+   line; off stage, sunk below it. All true to scale with each other: at
+   k 1 an em is about 1.5cm (the MacBook's 30cm screen is 20em), so the
+   iPad is 16.6em wide, an iPhone 4.8em, an Android phone 4.8em. */
+.rs-dev {
+  --k: var(--kt);
+  --cx: var(--sx);
+  --fl: var(--sf);
+  position: absolute;
+  left: calc((var(--cx) - var(--w) * var(--k) / 2) * 1em);
+  top: calc((var(--fl) - var(--h) * var(--k)) * 1em);
+  width: calc(var(--w) * var(--k) * 1em);
+  height: calc(var(--h) * var(--k) * 1em);
+}
+
+.rs-layer-r .rs-dev {
+  --fl: var(--rf);
+}
+
+.rs-dev[data-slot="L"] {
+  --cx: var(--lx);
+}
+
+.rs-dev[data-slot="R"] {
+  --cx: var(--rx);
+}
+
+.rs-dev[data-at="off"] {
+  transform: translateY(calc(var(--h) * var(--k) * 1em + 1.5em));
+}
+
+.rs-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--w) * 1em);
+  height: calc(var(--h) * 1em);
+  font-size: calc(var(--k) * 1em);
+  transform-origin: 50% 100%;
+}
+
+.rs-mac,
+.rs-linux {
+  --w: 24;
+  --h: 15.2;
+  --kw: 1;
+  --kt: 0.76;
+}
+
+.rs-linuxrx {
+  --w: 24;
+  --h: 15.2;
+  --kw: 1;
+  --kt: 0.76;
+}
+
+.rs-ipad {
+  --w: 14;
+  --h: 10;
+  --kw: 1.19;
+  --kt: 0.9;
+}
+
+.rs-android {
+  --w: 5.2;
+  --h: 10.8;
+  --kw: 0.93;
+  --kt: 0.71;
+}
+
+.rs-iphones {
+  --w: 11.8;
+  --h: 11;
+  --kw: 0.89;
+  --kt: 0.68;
+}
+
+/* The iMac at its true size: much bigger than the laptop, so it stands
+   beside it and runs off the stage's edge, mostly screen. */
+.rs-imac {
+  --w: 36.5;
+  --h: 30.7;
+  --kw: 1;
+  --kt: 0.76;
+}
+
+.rs-imac[data-slot="L"] {
+  --cx: calc(var(--sx) - 12 * var(--k) - 1 - 18.25 * var(--k));
+}
+
+.rs-imac[data-slot="R"] {
+  --cx: calc(var(--sx) + 12 * var(--k) + 1 + 18.25 * var(--k));
+}
+
+/* The name of each device on stage, under it. */
+.rs-box .rs-cap {
+  position: absolute;
+  left: calc(var(--cx) * var(--u));
+  top: calc((var(--fl) + 1) * var(--u));
+  color: var(--label-2);
+  font: 600 clamp(12px, calc(1.45 * var(--u)), 15px) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+
+.rs-box .rs-cap[data-on] {
+  opacity: 1;
+}
+
+.rs-cap-S {
+  --cx: var(--sx);
+  --fl: var(--sf);
+}
+
+.rs-cap-L {
+  --cx: var(--lx);
+  --fl: var(--rf);
+}
+
+.rs-cap-R {
+  --cx: var(--rx);
+  --fl: var(--rf);
+}
+
+.rs-box .rs-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.rs-screen > span {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- The laptops ---------- */
+
+/* A MacBook: thin, the aluminium showing at the lid's edge, slim black
+   bezels and the notch; a silver deck. */
+.rs-lid {
+  position: absolute;
+  left: 1.5em;
+  top: 0;
+  width: 21em;
+  height: 13.9em;
+  padding: 0.5em;
+  border-radius: 0.95em 0.95em 0.25em 0.25em;
+  background: #1d1d1f;
+  box-shadow: 0 0 0 0.11em #c4c6ca, var(--float-sm);
+  transform-origin: 50% 100%;
+}
+
+.rs-lid .rs-screen {
+  border-radius: 0.5em 0.5em 0.12em 0.12em;
+}
+
+.rs-box .rs-notch {
+  position: absolute;
+  left: 50%;
+  top: 0.5em;
+  width: 2.6em;
+  height: 0.62em;
+  margin-left: -1.3em;
+  border-radius: 0 0 0.32em 0.32em;
+  background: #1d1d1f;
+}
+
+.rs-deck {
+  position: absolute;
+  left: 0;
+  top: 13.9em;
+  width: 24em;
+  height: 1.3em;
+  border-radius: 0.15em 0.15em 1.1em 1.1em / 0.15em 0.15em 0.9em 0.9em;
+  background: linear-gradient(#ecedef, #cfd1d4 42%, #a3a5a9);
+}
+
+/* The thumb groove. */
+.rs-deck::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 3.6em;
+  height: 0.34em;
+  margin-left: -1.8em;
+  border-radius: 0 0 0.3em 0.3em;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+/* A Linux laptop: dark and chunky; thick bezels with a camera, hinge
+   blocks, a thick deck. */
+.rs-chunky .rs-lid {
+  height: 13.5em;
+  padding: 0.95em 0.95em 0.85em;
+  border-radius: 0.6em 0.6em 0.15em 0.15em;
+  background: #26272b;
+  box-shadow: 0 0 0 0.09em #3e3f44, var(--float-sm);
+}
+
+.rs-chunky .rs-lid .rs-screen {
+  border-radius: 0.12em;
+}
+
+.rs-chunky .rs-lid::after {
+  content: "";
+  position: absolute;
+  left: 2.6em;
+  right: 2.6em;
+  bottom: -0.32em;
+  height: 0.4em;
+  background: linear-gradient(90deg, #17181a 0 3.2em, transparent 3.2em calc(100% - 3.2em), #17181a calc(100% - 3.2em));
+}
+
+.rs-box .rs-cam {
+  position: absolute;
+  left: 50%;
+  top: 0.34em;
+  width: 0.3em;
+  height: 0.3em;
+  margin-left: -0.15em;
+  border-radius: 50%;
+  background: #101012;
+  box-shadow: inset 0 0 0 0.06em #3a3b40;
+}
+
+.rs-chunky .rs-deck {
+  top: 13.5em;
+  height: 1.7em;
+  border-radius: 0.12em 0.12em 0.7em 0.7em;
+  background: linear-gradient(#44454a, #2a2b2f 40%, #1b1c1f);
+}
+
+.rs-chunky .rs-deck::after {
+  width: 4.4em;
+  margin-left: -2.2em;
+  height: 0.28em;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* ---------- The iMac (24"): a big thin screen in the same graphite
+   bezel, on the aluminium chin and stand ---------- */
+
+.rs-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 36.5em;
+  height: 21.7em;
+  padding: 0.9em;
+  border-radius: 1.4em 1.4em 0 0;
+  background: #1d1d1f;
+  box-shadow: 0 0 0 0.11em #bcc6d0, var(--float-sm);
+}
+
+.rs-panel .rs-screen {
+  border-radius: 0.55em 0.55em 0.15em 0.15em;
+}
+
+.rs-box .rs-chin {
+  position: absolute;
+  left: 0;
+  top: 21.7em;
+  width: 36.5em;
+  height: 2.8em;
+  border-radius: 0 0 1.4em 1.4em;
+  background: linear-gradient(#dfe5ec, #c3ced9 45%, #a2b1c1);
+  box-shadow: 0 0 0 0.11em #bcc6d0;
+}
+
+.rs-neck {
+  position: absolute;
+  left: 50%;
+  top: 24.5em;
+  width: 9.8em;
+  height: 5.95em;
+  margin-left: -4.9em;
+  background: linear-gradient(#bac6d2, #93a4b6);
+  clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+}
+
+.rs-foot {
+  position: absolute;
+  left: 50%;
+  top: 30.4em;
+  width: 10.4em;
+  height: 0.3em;
+  margin-left: -5.2em;
+  border-radius: 0.15em;
+  background: #8b9cae;
+}
+
+/* ---------- The slabs: iPad, iPhone, Android ---------- */
+
+.rs-slab {
+  position: absolute;
+  inset: 0;
+  background: #1d1d1f;
+  box-shadow: 0 0 0 0.08em #8e9095, var(--float-sm);
+}
+
+.rs-ipad .rs-slab {
+  padding: 0.55em;
+  border-radius: 0.95em;
+}
+
+.rs-ipad .rs-screen {
+  border-radius: 0.45em;
+}
+
+.rs-box .rs-ipad .rs-cam {
+  top: 0.15em;
+  width: 0.24em;
+  height: 0.24em;
+  margin-left: -0.12em;
+}
+
+.rs-iphones .rs-slab {
+  padding: 0.26em;
+  border-radius: 1.05em;
+}
+
+.rs-iphones .rs-screen {
+  border-radius: 0.82em;
+}
+
+.rs-screen > .rs-island {
+  z-index: 3;
+  left: 50%;
+  top: 0.3em;
+  right: auto;
+  bottom: auto;
+  width: 1.6em;
+  height: 0.46em;
+  margin-left: -0.8em;
+  border-radius: 0.23em;
+  background: #000;
+}
+
+.rs-android .rs-slab {
+  padding: 0.24em;
+  border-radius: 0.62em;
+  background: #202124;
+  box-shadow: 0 0 0 0.08em #5f6368, var(--float-sm);
+}
+
+.rs-android .rs-screen {
+  border-radius: 0.42em;
+}
+
+.rs-screen > .rs-hole {
+  z-index: 3;
+  left: 50%;
+  top: 0.3em;
+  right: auto;
+  bottom: auto;
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: -0.2em;
+  border-radius: 50%;
+  background: #000;
+}
+
+/* Two iPhones side by side, as two more displays. Sideways, each turns
+   about its middle, moves out to make room and settles onto the line; the
+   slot already has the room. */
+.rs-iphones .rs-turn {
+  position: absolute;
+  top: 0;
+  width: 5.4em;
+  height: 11em;
+}
+
+.rs-ph-a {
+  left: 0;
+}
+
+.rs-ph-b {
+  left: 6.4em;
+}
+
+.rs-iphones[data-turn] .rs-ph-a {
+  transform: translate(-2.8em, 2.8em) rotate(90deg);
+}
+
+.rs-iphones[data-turn] .rs-ph-b {
+  transform: translate(2.8em, 2.8em) rotate(90deg);
+}
+
+/* ---------- Resting screens ---------- */
+
+/* iPhone and iPad: the lock screen, the date over the big clock. */
+.rs-idle-ios {
+  background: var(--wall-ios) center / cover;
+  color: rgba(255, 255, 255, 0.95);
+  text-align: center;
+  text-shadow: 0 0.04em 0.3em rgba(60, 44, 30, 0.3);
+}
+
+.rs-ipad .rs-idle-ios {
+  background-image: var(--wall-ipad);
+}
+
+.rs-date {
+  margin-top: 2.6em;
+  font: 600 0.42em/1 var(--sans);
+}
+
+.rs-clock {
+  margin-top: 0.08em;
+  font: 700 1.55em/1 var(--display);
+  letter-spacing: -0.03em;
+}
+
+.rs-ipad .rs-date {
+  margin-top: 1.5em;
+  font-size: 0.56em;
+}
+
+.rs-ipad .rs-clock {
+  font-size: 2.3em;
+}
+
+/* Android: a Material home screen, ours: a tonal wallpaper, At a Glance
+   and the clock, round icons, the search pill. */
+.rs-idle-android {
+  background:
+    radial-gradient(circle at 12% 70%, #f4c3d8 0 1.5em, transparent 1.52em),
+    radial-gradient(circle at 96% 38%, #c3cffd 0 2.1em, transparent 2.12em),
+    radial-gradient(ellipse 4.6em 3.2em at 50% 104%, #9fb2f4 0 99%, transparent),
+    #e2e6fb;
+}
+
+.rs-glance {
+  position: absolute;
+  left: 0.45em;
+  top: 0.95em;
+}
+
+.rs-glance i {
+  height: 0.2em;
+  border-radius: 0.1em;
+  background: rgba(27, 37, 89, 0.7);
+}
+
+.rs-glance i:nth-child(1) {
+  width: 1.7em;
+}
+
+.rs-glance i:nth-child(2) {
+  width: 1.1em;
+  margin-top: 0.16em;
+  opacity: 0.55;
+}
+
+.rs-idle-android > .rs-glance {
+  inset: 0.95em auto auto 0.45em;
+}
+
+.rs-idle-android > .rs-aclock {
+  position: absolute;
+  inset: 1.55em auto auto 0.42em;
+  color: #27377c;
+  font: 500 1.2em/1 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+.rs-idle-android > .rs-apps {
+  position: absolute;
+  inset: auto 0.45em 1.5em;
+  display: flex;
+  justify-content: space-between;
+}
+
+.rs-apps i {
+  width: 0.82em;
+  height: 0.82em;
+  border-radius: 50%;
+  background: #3552b4;
+}
+
+.rs-apps i:nth-child(2) {
+  background: #f6f7fe;
+}
+
+.rs-apps i:nth-child(3) {
+  background: #e98fb3;
+}
+
+.rs-apps i:nth-child(4) {
+  background: #6f86dd;
+}
+
+.rs-idle-android > .rs-search {
+  position: absolute;
+  inset: auto 0.42em 0.55em;
+  height: 0.72em;
+  border-radius: 0.36em;
+  background: rgba(255, 255, 255, 0.88);
+}
+
+/* The iMac and the Linux laptop: the app, open and waiting. */
+.rs-screen > .rs-idle-app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+
+.rs-idle-app img {
+  width: 3.6em;
+  height: auto;
+}
+
+/* ---------- The desktops ---------- */
+
+.rs-own-mac,
+.rs-desk-mac {
+  background: var(--wall-mac) center / cover;
+}
+
+.rs-own-linux,
+.rs-desk-linux {
+  background: var(--wall-linux) center / cover;
+}
+
+/* On an upright phone, the part of the picture with the most in it. */
+.rs-android .rs-desk-mac {
+  background-position: 74% 50%;
+}
+
+.rs-android .rs-desk-linux {
+  background-position: 62% 50%;
+}
+
+/* Across the two iPhones, one desktop: each shows its half of the same
+   picture, upright or sideways (the screens' gap is 1.52em; their middles
+   are 6.4em apart upright, 12em sideways). */
+.rs-iphones .rs-desk:not(.rs-l) {
+  background-size: auto 100%;
+}
+
+.rs-ph-a .rs-desk:not(.rs-l) {
+  background-position: calc(50% + 3.2em) 50%;
+}
+
+.rs-ph-b .rs-desk:not(.rs-l) {
+  background-position: calc(50% - 3.2em) 50%;
+}
+
+.rs-iphones .rs-desk.rs-l {
+  background-size: 22.48em auto;
+}
+
+.rs-ph-a .rs-desk.rs-l {
+  background-position: calc(50% + 6em) 50%;
+}
+
+.rs-ph-b .rs-desk.rs-l {
+  background-position: calc(50% - 6em) 50%;
+}
+
+.rs-lid {
+  --bs: 0.95em;
+}
+
+.rs-imac {
+  --bs: 0.95em;
+}
+
+.rs-ipad {
+  --bs: 0.7em;
+}
+
+.rs-phone {
+  --bs: 0.5em;
+}
+
+/* macOS's menu bar. Sized per screen (--bs). */
+.rs-box .rs-mbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 0.8em;
+  padding: 0 0.55em;
+  background: rgba(255, 255, 255, 0.52);
+  font-size: var(--bs, 1em);
+}
+
+.rs-mbar i {
+  width: 1em;
+  height: 0.22em;
+  border-radius: 0.11em;
+  background: rgba(29, 29, 31, 0.6);
+}
+
+.rs-mbar i:first-child {
+  width: 0.3em;
+  height: 0.36em;
+  border-radius: 40% 40% 45% 45%;
+  background: rgba(29, 29, 31, 0.85);
+}
+
+.rs-mbar i:nth-child(3) {
+  width: 0.75em;
+}
+
+.rs-mbar b {
+  width: 1.5em;
+  height: 0.22em;
+  margin-left: auto;
+  border-radius: 0.11em;
+  background: rgba(29, 29, 31, 0.6);
+}
+
+/* Omarchy's bar: workspaces, the clock in the middle, the tray. */
+.rs-box .rs-lbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 0.95em;
+  padding: 0 0.5em;
+  background: rgba(22, 22, 30, 0.86);
+  font-size: var(--bs, 1em);
+}
+
+.rs-box .rs-ws,
+.rs-box .rs-tray {
+  display: flex;
+  gap: 0.24em;
+}
+
+.rs-ws i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 0.15em;
+  background: #565f89;
+}
+
+.rs-ws i:first-child {
+  width: 0.7em;
+  background: #7aa2f7;
+}
+
+.rs-lbar b {
+  position: absolute;
+  left: 50%;
+  width: 1.5em;
+  height: 0.22em;
+  margin-left: -0.75em;
+  border-radius: 0.11em;
+  background: rgba(192, 202, 245, 0.85);
+}
+
+.rs-tray i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #a9b1d6;
+}
+
+/* The Mac's Dock: home only. */
+.rs-own > .rs-dock {
+  position: absolute;
+  inset: auto auto 0.32em 50%;
+  display: flex;
+  gap: 0.22em;
+  padding: 0.22em;
+  border-radius: 0.42em;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 0 0 0.04em rgba(255, 255, 255, 0.6);
+  transform: translateX(-50%);
+}
+
+.rs-dock i {
+  width: 0.78em;
+  height: 0.78em;
+  border-radius: 0.2em;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.rs-dock i:nth-child(2n) {
+  background: rgba(240, 240, 244, 0.75);
+}
+
+/* A Mac window: the traffic lights (drawn grey, as in "How it works"), a
+   few lines, the pointer that carries it. */
+.rs-box .rs-w {
+  position: absolute;
+  inset: 2em auto auto 3.2em;
+  z-index: 1;
+  width: 8.4em;
+  height: 5.8em;
+  border-radius: 0.45em;
+  background: #fff;
+  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.12), 0 0.35em 0.9em rgba(0, 0, 0, 0.22);
+}
+
+.rs-box .rs-desk-mac .rs-w {
+  inset: 1.4em auto auto calc(50% - 4.2em);
+  font-size: 0.84em;
+}
+
+.rs-box .rs-w-top {
+  display: flex;
+  gap: 0.2em;
+  padding: 0.34em;
+}
+
+.rs-w-top i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #d5d6da;
+}
+
+.rs-w-lines {
+  padding: 0.25em 0.6em;
+}
+
+.rs-w-lines i {
+  height: 0.28em;
+  margin-bottom: 0.38em;
+  border-radius: 0.14em;
+  background: #e2e3e6;
+}
+
+.rs-w-lines i:nth-child(1) {
+  width: 60%;
+  background: #c9cace;
+}
+
+.rs-w-lines i:nth-child(3) {
+  width: 80%;
+}
+
+.rs-w-lines i:nth-child(4) {
+  width: 45%;
+}
+
+.rs-cursor {
+  position: absolute;
+  left: 4.6em;
+  top: 0.32em;
+  width: 0.72em;
+  height: 1.02em;
+  background: #111;
+  clip-path: polygon(0 0, 100% 66%, 56% 66%, 74% 100%, 58% 100%, 40% 70%, 0 92%);
+  filter: drop-shadow(0 0 0.06em #fff) drop-shadow(0 0 0.04em #fff);
+}
+
+/* A Hyprland tile: gaps all round, rounded, a thin border (blue on the
+   active one), a terminal in it. */
+.rs-box .rs-tile {
+  position: absolute;
+  top: 1.4em;
+  bottom: 0.45em;
+  z-index: 1;
+  padding: 0.5em 0.55em;
+  border: 0.1em solid #414868;
+  border-radius: 0.4em;
+  background: rgba(26, 27, 38, 0.92);
+}
+
+.rs-box .rs-tile-a {
+  left: 0.45em;
+  width: 10.2em;
+}
+
+.rs-box .rs-own-linux .rs-t {
+  left: 11.1em;
+  right: 0.45em;
+  border-color: #7aa2f7;
+}
+
+.rs-box .rs-desk-linux .rs-t {
+  inset: 1.15em 0.4em 0.4em;
+  border-color: #7aa2f7;
+}
+
+.rs-tile i {
+  width: 70%;
+  height: 0.26em;
+  margin-bottom: 0.36em;
+  border-radius: 0.13em;
+  background: #c0caf5;
+  opacity: 0.8;
+}
+
+.rs-tile i:nth-child(1) {
+  width: 40%;
+  background: #7aa2f7;
+}
+
+.rs-tile i:nth-child(2) {
+  width: 85%;
+}
+
+.rs-tile i:nth-child(3) {
+  width: 55%;
+  background: #bb9af7;
+}
+
+.rs-tile i:nth-child(4) {
+  width: 30%;
+  background: #e0af68;
+}
+
+/* Where the window and the tile are: off one screen and onto the other,
+   each clipped by its screen, as across real displays (a receiver on the
+   left is the display to the sender's left). data-wdir/-tdir: the slot
+   of the receiver it goes to; data-tto: which receiver the tile goes to. */
+.reach[data-w="out"][data-wdir="L"] .rs-own-mac .rs-w {
+  transform: translateX(-12.4em);
+}
+
+.reach[data-w="out"][data-wdir="R"] .rs-own-mac .rs-w {
+  transform: translateX(17.6em);
+}
+
+.rs-dev[data-slot="L"] .rs-desk-mac .rs-w {
+  transform: translateX(12.5em);
+}
+
+.rs-dev[data-slot="R"] .rs-desk-mac .rs-w {
+  transform: translateX(-12.5em);
+}
+
+.reach[data-t="out"][data-tdir="L"] .rs-own-linux .rs-t {
+  transform: translateX(-19.4em);
+}
+
+.reach[data-t="out"][data-tdir="R"] .rs-own-linux .rs-t {
+  transform: translateX(8.8em);
+}
+
+.rs-dev[data-slot="L"] .rs-desk-linux .rs-t {
+  transform: translateX(104%);
+}
+
+.rs-dev[data-slot="R"] .rs-desk-linux .rs-t {
+  transform: translateX(-104%);
+}
+
+.reach[data-w="out"] .rs-ipad .rs-desk-mac .rs-w,
+.reach[data-t="out"][data-tto="imac"] .rs-imac .rs-desk-linux .rs-t,
+.reach[data-t="out"][data-tto="ipad"] .rs-ipad .rs-desk-linux .rs-t {
+  transform: none;
+}
+
+/* What a receiver shows: its resting screen, or the sender's desktop. */
+.rs-desk {
+  opacity: 0;
+}
+
+.rs-dev[data-link="mac"] .rs-desk-mac,
+.rs-dev[data-link="linux"] .rs-desk-linux {
+  opacity: 1;
+}
+
+/* The iPhone's desktop laid out sideways, for when it's turned: as wide
+   as the screen is tall, turned back so it stays upright. */
+.rs-screen > .rs-desk.rs-l {
+  inset: 50% auto auto 50%;
+  width: 10.48em;
+  height: 4.88em;
+  translate: -50% -50%;
+  rotate: -90deg;
+}
+
+.rs-iphones:not([data-turn]) .rs-desk.rs-l,
+.rs-iphones[data-turn] .rs-desk:not(.rs-l) {
+  opacity: 0;
+}
+
+/* ---------- Motion: only for those who haven't asked for less ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Rising: the landing spring; sinking: away, quicker. */
+  .rs-dev {
+    transition: transform 720ms var(--rs-land);
+  }
+
+  .rs-dev[data-at="off"] {
+    transition: transform 380ms cubic-bezier(0.5, 0, 0.75, 0);
+  }
+
+  /* The sender's desktop takes over a receiver from the sender's side. */
+  .rs-dev .rs-desk {
+    transition: opacity 240ms ease-in, transform 0s 240ms;
+  }
+
+  .rs-dev[data-slot="L"] .rs-desk {
+    transform: translateX(6%);
+  }
+
+  .rs-dev[data-slot="R"] .rs-desk {
+    transform: translateX(-6%);
+  }
+
+  .rs-dev[data-link="mac"] .rs-desk-mac,
+  .rs-dev[data-link="linux"] .rs-desk-linux {
+    transform: none;
+    transition: opacity 420ms ease-out, transform 620ms var(--ease-out);
+  }
+
+  /* Sideways, the iPhones swap layouts half-way round. */
+  .rs-iphones[data-turn] .rs-desk:not(.rs-l),
+  .rs-iphones:not([data-turn]) .rs-desk.rs-l {
+    transition: opacity 200ms 280ms, transform 0s 480ms;
+  }
+
+  .rs-iphones[data-link="mac"]:not([data-turn]) .rs-desk-mac:not(.rs-l),
+  .rs-iphones[data-link="linux"]:not([data-turn]) .rs-desk-linux:not(.rs-l),
+  .rs-iphones[data-link="mac"][data-turn] .rs-desk-mac.rs-l,
+  .rs-iphones[data-link="linux"][data-turn] .rs-desk-linux.rs-l {
+    transition: opacity 200ms 280ms, transform 620ms var(--ease-out);
+  }
+
+  .rs-iphones .rs-turn {
+    transition: transform 760ms cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  /* A window leaves its screen speeding up, and arrives on the other
+     slowing down, a moment later. */
+  .rs-box .rs-w,
+  .rs-box .rs-t {
+    transition: transform 460ms cubic-bezier(0.55, 0, 0.85, 0.4);
+  }
+
+  .reach[data-w="home"] .rs-own-mac .rs-w,
+  .reach[data-w="out"] .rs-ipad .rs-desk-mac .rs-w,
+  .reach[data-t="home"] .rs-own-linux .rs-t,
+  .reach[data-t="out"][data-tto="imac"] .rs-imac .rs-desk-linux .rs-t,
+  .reach[data-t="out"][data-tto="ipad"] .rs-ipad .rs-desk-linux .rs-t {
+    transition: transform 560ms 300ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+
+  /* Out of sight, back home without moving. */
+  .reach[data-snap] .rs-box .rs-w,
+  .reach[data-snap] .rs-box .rs-t,
+  .reach[data-snap] .rs-iphones .rs-turn,
+  .reach[data-snap] .rs-iphones .rs-desk {
+    transition: none;
+  }
+
+  .rs-cap,
+  .rs-say-text {
+    transition: opacity 180ms;
+  }
+
+  .reach-names a {
+    transition: color 200ms;
+  }
+}
