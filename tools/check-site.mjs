@@ -264,6 +264,21 @@ check("og:image is an absolute https address on the site", meta("property", "og:
 const og = join(DIST, "og.png")
 const ogSize = existsSync(og) ? naturalSize(og) : null
 check("og.png is 1200×630, as og:image:width/height say", ogSize?.[0] === 1200 && ogSize?.[1] === 630 && meta("property", "og:image:width") === "1200" && meta("property", "og:image:height") === "630")
+// What the page is called and says about itself (owner, 2026-12-05): any
+// screen, Mac or Linux; the Sidecar/Duet comparison stays as a search term
+// at the end of the description and in the keywords, not in the titles.
+{
+  const title = index.match(/<title>([^<]*)<\/title>/)?.[1] ?? ""
+  const titles = [title, meta("property", "og:title"), meta("name", "twitter:title")]
+  check('the title, og:title and twitter:title are "OpenDisplay: turn any screen into a second monitor", no Sidecar or Duet in them', titles.every((t) => t === "OpenDisplay: turn any screen into a second monitor") && !titles.some((t) => /Sidecar|Duet/i.test(t ?? "")), JSON.stringify(titles))
+  const metas = [...index.matchAll(/<meta [^>]*content="([^"]*)"/g)].map((m) => m[1]).join(" | ") + " | " + title
+  check('no "macOS & iOS" anywhere in the head\'s meta (the site is Mac and Linux, any screen)', !/macOS (&amp;|&) iOS|MACOS &|partner's iPad/i.test(metas))
+  const desc = meta("name", "description") ?? ""
+  check("the description names any screen, Mac and Linux, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac or Linux computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
+  check("the keywords keep Sidecar and Duet, and name Linux and laptops", /Sidecar alternative/.test(meta("name", "keywords") ?? "") && ["Linux second monitor", "use laptop as second monitor", "Android phone as second monitor", "Linux Wayland virtual display"].every((k) => (meta("name", "keywords") ?? "").includes(k)))
+  const alt = "OpenDisplay: turn any screen into a second display. Free and open source."
+  check("og.png is the og:video's end card, as its alt says (og:image:alt and twitter:image:alt)", meta("property", "og:image:alt") === alt && meta("name", "twitter:image:alt") === alt && ogSize?.[0] === 1200 && statSync(og).size < 300_000, JSON.stringify([meta("property", "og:image:alt"), ogSize, existsSync(og) && statSync(og).size]))
+}
 check('twitter:card is "summary_large_image", with an image', meta("name", "twitter:card") === "summary_large_image" && Boolean(meta("name", "twitter:image")))
 check("the Smart App Banner for the iOS receiver", index.includes('<meta name="apple-itunes-app" content="app-id=6780264891"'))
 {
