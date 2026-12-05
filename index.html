@@ -18,6 +18,15 @@
        bar's waits (html[data-cta-here]). The script at the end of the page
        corrects it from the first frame if the page opens scrolled. -->
   <script>document.documentElement.setAttribute("data-cta-here", "")</script>
+  <!-- Nothing transitions until the page has painted with its stylesheet
+       (html[data-settling], styles/base.css). The browser may style an
+       element before the stylesheet arrives (a style pass while parsing);
+       the stylesheet then started its transitions from the browser's own
+       look, so the hero's Download faded in from a transparent pill in the
+       first frames, even for less motion. Set here, before the stylesheet;
+       lifted by the script at the end of the page, two frames after it ran
+       (it runs only once the stylesheet has, being after it). -->
+  <script>document.documentElement.setAttribute("data-settling", "")</script>
   <!-- Without scripts, what waits for the app is simply there. -->
   <noscript><style>.tweet-columns { opacity: 1 !important; }</style></noscript>
   <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
@@ -193,7 +202,7 @@
        (html:not([data-live]), styles/landing.css), so an opening position
        never plays as motion. If the app never ran (data-app), the hero word
        and the wall it would have placed show anyway. -->
-  <script>(function () { var r = document.documentElement; function sync() { var cta = document.querySelector(".hero .actions"), logo = document.querySelector(".hero-logo"); r.toggleAttribute("data-scrolled", scrollY > 4); if (cta) r.toggleAttribute("data-cta-here", cta.getBoundingClientRect().bottom > 0); if (logo) r.toggleAttribute("data-nav-logo", logo.getBoundingClientRect().bottom <= 64) } window.__odSync = sync; sync(); addEventListener("scroll", sync, { passive: true }); addEventListener("resize", sync); addEventListener("load", function () { if (!r.hasAttribute("data-app")) r.setAttribute("data-noapp", ""); requestAnimationFrame(function () { requestAnimationFrame(function () { sync(); r.setAttribute("data-live", "") }) }) }) })()</script>
+  <script>(function () { var r = document.documentElement; function sync() { var cta = document.querySelector(".hero .actions"), logo = document.querySelector(".hero-logo"); r.toggleAttribute("data-scrolled", scrollY > 4); if (cta) r.toggleAttribute("data-cta-here", cta.getBoundingClientRect().bottom > 0); if (logo) r.toggleAttribute("data-nav-logo", logo.getBoundingClientRect().bottom <= 64) } window.__odSync = sync; sync(); addEventListener("scroll", sync, { passive: true }); addEventListener("resize", sync); requestAnimationFrame(function () { requestAnimationFrame(function () { r.removeAttribute("data-settling") }) }); addEventListener("load", function () { if (!r.hasAttribute("data-app")) r.setAttribute("data-noapp", ""); requestAnimationFrame(function () { requestAnimationFrame(function () { sync(); r.setAttribute("data-live", "") }) }) }) })()</script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

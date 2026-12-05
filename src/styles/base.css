@@ -28,6 +28,16 @@ html {
   }
 }
 
+/* While the page settles into its first paint (index.html sets
+   data-settling before this stylesheet, and lifts it two frames after it
+   has applied), nothing transitions: whatever the browser styled before
+   this stylesheet arrived takes its look at once, not as a fade. */
+html[data-settling] *,
+html[data-settling] *::before,
+html[data-settling] *::after {
+  transition: none !important;
+}
+
 body {
   font: 16px/1.55 var(--sans);
   background: var(--bg);

@@ -332,6 +332,14 @@ check("the drawn cards have fixed heights and one design box (nothing shifts as 
 }
 check("the inline Ko-fi nudge stays put (not sticky); the toast is fixed above the home indicator", !/\.support-nudge\s*\{[^}]*position:\s*sticky/.test(css) && /\.support-toast\s*\{[^}]*bottom:\s*calc\(env\(safe-area-inset-bottom/.test(css))
 check("motion respects reduced motion", /prefers-reduced-motion:\s*no-preference/.test(css) && /prefers-reduced-motion:\s*reduce/.test(css))
+// The browser may style an element before the stylesheet arrives; the
+// stylesheet then started its transitions from the browser's own look (the
+// hero's Download faded in from a transparent pill, 2026-12-05). Nothing
+// transitions until the page has painted with its stylesheet.
+{
+  const settle = index.indexOf('setAttribute("data-settling", "")'), sheet = index.indexOf('rel="stylesheet"')
+  check("nothing transitions until the first paint has its stylesheet: data-settling set in the head before the stylesheet, lifted two frames after the page's last script, and the stylesheet holds every transition while it's set", settle > 0 && settle < sheet && /requestAnimationFrame\(function \(\) \{ requestAnimationFrame\(function \(\) \{ r\.removeAttribute\("data-settling"\) \}\) \}\)/.test(index) && /html\[data-settling\]\*,html\[data-settling\]\*?::?before,html\[data-settling\]\*?::?after\{transition:none!important\}/.test(css.replace(/\s+/g, "")))
+}
 check("the arrival is keyed before the first paint, and skipped for less motion", /<script>if \(!matchMedia\("\(prefers-reduced-motion: reduce\)"\)\.matches\) document\.documentElement\.setAttribute\("data-ready", ""\)<\/script>/.test(index))
 
 // ---------- The rest of the site ----------
@@ -1611,10 +1619,16 @@ if (process.argv.includes("--no-browser")) {
         const vh = innerHeight, vw = innerWidth
         const els = [...document.querySelectorAll("body *")].filter((el) => !el.closest(moving) && !["SCRIPT", "STYLE", "NOSCRIPT", "BR"].includes(el.tagName))
         const shown = []
+        // What's moving on each at that moment (transitions, animations,
+        // with their keyframes), and the page's state: if one restyles, the
+        // failure says why.
+        const motion = (el) => el.getAnimations().map((a) => `${a.constructor.name} ${a.transitionProperty ?? a.animationName ?? a.id} @${Math.round(a.currentTime)}ms ${JSON.stringify(a.effect.getKeyframes().map(({ offset, computedOffset, easing, composite, ...k }) => k))}`).join("; ")
+        const state = (el) => ["hover", "active", "focus"].filter((s) => el.matches(`:${s}`)).join(",")
         for (const el of els) {
           const p = painted(el)
-          if (p.on && p.r.bottom > 0 && p.r.top < vh && p.r.right > 0 && p.r.left < vw) shown.push({ el, look: look(el), name: name(el) })
+          if (p.on && p.r.bottom > 0 && p.r.top < vh && p.r.right > 0 && p.r.left < vw) shown.push({ el, look: look(el), name: name(el), motion: motion(el), state: state(el) })
         }
+        window.__fpHtml = [...root.attributes].filter((a) => a.name.startsWith("data-")).map((a) => a.name).join(" ")
         window.__fp = { shown, y: scrollY, bar }
         return { count: shown.length, y: scrollY, bar }
       }
@@ -1623,7 +1637,7 @@ if (process.argv.includes("--no-browser")) {
       for (const s of fp.shown) {
         const p = painted(s.el)
         if (!p.on) hidden.push(`${s.name}: ${p.why}`)
-        else if (look(s.el) !== s.look && !s.el.closest(".bar") ) restyled.push(`${s.name}: ${s.look} → ${look(s.el)}`)
+        else if (look(s.el) !== s.look && !s.el.closest(".bar") ) restyled.push(`${s.name}: ${s.look} → ${look(s.el)} [first paint: ${s.motion || "nothing moving"}${s.state ? `, :${s.state}` : ""}; html ${window.__fpHtml} → ${[...root.attributes].filter((a) => a.name.startsWith("data-")).map((a) => a.name).join(" ")}]`)
       }
       return { count: fp.shown.length, hidden, restyled, y: scrollY, firstY: fp.y, bar, firstBar: fp.bar }
     }
@@ -1681,7 +1695,7 @@ if (process.argv.includes("--no-browser")) {
     const report = (tag, r, app = true) => {
       check(`${tag}: ${app ? "the app was held, so this is the page before React" : "first paint captured"} (${r.first.count} things on screen)`, (!app || !r.appEarly) && r.first.count > 5, `${r.first.count}`)
       check(`${tag}: nothing on screen at first paint hides after`, r.after.hidden.length === 0, r.after.hidden.slice(0, 4).join(" | ").slice(0, 400))
-      check(`${tag}: nothing restyles (colour, type)`, r.after.restyled.length === 0, r.after.restyled.slice(0, 3).join(" | ").slice(0, 400))
+      check(`${tag}: nothing restyles (colour, type)`, r.after.restyled.length === 0, r.after.restyled.slice(0, 3).join(" | ").slice(0, 1200))
       check(`${tag}: no layout shift (CLS ${r.cls.toFixed(4)})`, r.cls < 0.005)
       if (app) check(`${tag}: hydration takes the markup as is (no React errors)`, r.errors.length === 0, r.errors.join(" | ").slice(0, 300))
       // Same spot, same bar: its Download, icon and material were right in
@@ -1698,6 +1712,28 @@ if (process.argv.includes("--no-browser")) {
     for (const run of runs) {
       const r = await firstPaint(run)
       report(`first paint ${run.width}px ${run.where}${run.reducedMotion === "reduce" ? " reduced motion" : ""}${run.throttle ? ` CPU ÷${run.throttle}` : ""}`, r)
+    }
+    // The stylesheet arriving late, after the browser has styled the hero's
+    // Download once without it (as it may while parsing): no transition
+    // starts, the first paint has its final look, and the page goes on
+    // transitioning normally after (data-settling lifted).
+    for (const width of [390, 1440]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: "reduce" })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      await ctx.route(/\/assets\/index-[\w-]+\.css$/, async (route) => { await new Promise((r) => setTimeout(r, 400)); route.continue() })
+      const page = await ctx.newPage()
+      await page.addInitScript(() => {
+        new MutationObserver((ms, o) => { const b = document.querySelector(".hero a.button.big.primary"); if (b) { window.__early = getComputedStyle(b).backgroundColor; o.disconnect() } }).observe(document, { childList: true, subtree: true })
+      })
+      await page.goto(url, { waitUntil: "commit" })
+      await page.waitForFunction(() => document.readyState !== "loading" && document.querySelector("footer"))
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      const first = await page.evaluate(() => { const b = document.querySelector(".hero a.button.big.primary"); return { early: window.__early, bg: getComputedStyle(b).backgroundColor, moving: b.getAnimations().map((a) => a.transitionProperty ?? a.animationName) } })
+      await page.waitForLoadState("load")
+      await page.waitForTimeout(800)
+      const after = await page.evaluate(() => { const b = document.querySelector(".hero a.button.big.primary"); return { bg: getComputedStyle(b).backgroundColor, settling: document.documentElement.hasAttribute("data-settling"), transition: getComputedStyle(b).transitionProperty } })
+      check(`first paint ${width}px, the stylesheet late and the Download styled before it: no fade, already its final look, and transitions back after`, first.early === "rgba(0, 0, 0, 0)" && first.moving.length === 0 && first.bg === after.bg && after.bg === "rgb(29, 29, 31)" && !after.settling && /background-color/.test(after.transition), JSON.stringify({ first, after }))
+      await ctx.close()
     }
     // The hero's word, per platform (src/lib/heroWords.ts): with the app
     // held, the first frame already shows the visitor's own first word, in a
