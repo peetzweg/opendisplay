@@ -1062,9 +1062,10 @@
   width: 45%;
 }
 
-/* The Music mini player: 300 points square (4em on the Mac), the artwork
-   filling it, the song and its progress along the bottom. Small enough to
-   sit on a phone. */
+/* A small Mac window, a checklist: 300 points square (4em on the Mac),
+   small enough to sit on a phone. The document window's look (white, the
+   grey traffic lights, its edge and shadow) and its greys: a title, three
+   rows of a dot and a line, the first ticked. */
 .rs-box .rs-mini {
   --x: 14.6em;
   --r: 1.4em;
@@ -1072,43 +1073,58 @@
   width: 4em;
   height: 4em;
   overflow: hidden;
-  border-radius: 0.5em;
-  background:
-    radial-gradient(circle at 50% 44%, rgba(255, 255, 255, 0.16) 0 0.7em, transparent 0.72em),
-    radial-gradient(circle at 50% 44%, transparent 0 1.25em, rgba(255, 255, 255, 0.07) 1.27em 1.32em, transparent 1.34em),
-    linear-gradient(160deg, #5d6068, #2a2b30 55%, #121214);
-  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.2), 0 0.35em 0.9em rgba(0, 0, 0, 0.26);
+  border-radius: 0.45em;
+  background: #fff;
+  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.12), 0 0.35em 0.9em rgba(0, 0, 0, 0.22);
 }
 
-.rs-mini .rs-w-top i {
-  background: rgba(255, 255, 255, 0.4);
+.rs-box .rs-mini-list {
+  padding: 0.12em 0.45em;
 }
 
-.rs-box .rs-mini-meta {
-  position: absolute;
-  inset: auto 0 0;
-  padding: 0.5em 0.4em 0.4em;
-  background: linear-gradient(transparent, rgba(0, 0, 0, 0.5));
+.rs-mini-list i {
+  width: 58%;
+  height: 0.28em;
+  margin-bottom: 0.42em;
+  border-radius: 0.14em;
+  background: #c9cace;
 }
 
-.rs-mini-meta i {
-  width: 64%;
+.rs-box .rs-mini-list b {
+  display: flex;
+  align-items: center;
+  gap: 0.24em;
+  height: 0.34em;
+  margin-bottom: 0.32em;
+}
+
+.rs-mini-list b::before {
+  content: "";
+  flex: none;
+  width: 0.34em;
+  height: 0.34em;
+  border-radius: 50%;
+  background: #e2e3e6;
+}
+
+.rs-mini-list b:first-of-type::before {
+  background: #c9cace;
+}
+
+.rs-mini-list b::after {
+  content: "";
+  width: 72%;
   height: 0.24em;
-  margin-bottom: 0.16em;
   border-radius: 0.12em;
-  background: rgba(255, 255, 255, 0.92);
+  background: #e2e3e6;
 }
 
-.rs-mini-meta i:nth-child(2) {
-  width: 40%;
-  background: rgba(255, 255, 255, 0.55);
+.rs-mini-list b:nth-of-type(2)::after {
+  width: 52%;
 }
 
-.rs-mini-meta b {
-  height: 0.1em;
-  margin-top: 0.3em;
-  border-radius: 0.05em;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95) 38%, rgba(255, 255, 255, 0.3) 38%);
+.rs-mini-list b:nth-of-type(3)::after {
+  width: 64%;
 }
 
 /* The pointer: on whatever it's carrying (data-carry), nowhere else. */
@@ -1285,7 +1301,7 @@
   top: 2.6em;
 }
 
-/* The iPhone on its side: the player sits in the middle, under the bar. */
+/* The iPhone on its side: the small window sits in the middle, under the bar. */
 .rs-box .rs-iphone .rs-desk.rs-r .rs-mini {
   --m: 3.65em;
   top: 0.85em;

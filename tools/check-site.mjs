@@ -78,13 +78,13 @@ check("the old hero art (duo, minis) is gone; the hero's picture is the reach pa
   // Mirroring isn't shown (owner, 2026-12-05): not on the stage, in its
   // styles or in the loop.
   check("…no mirroring anywhere: not drawn, styled or played", !/mirror/i.test(reach) && !/mirror/i.test(read("../src/styles/reach.css")) && !/mirror/i.test(read("../src/lib/reachLoop.ts")))
-  // What the pointer carries: the Mac's document window and mini player at
+  // What the pointer carries: the Mac's document window and small window at
   // home on the Mac, Linux's tiles (a, b over c) on the Linux laptop, and
   // on each receiver what it can take, drawn at its own scale.
   const holds = (id) => (scene.match(new RegExp(`data-dev="${id}"[\\s\\S]*?(?=<span class="rs-dev |<span class="rs-layer|$)`))?.[0] ?? "")
   const kinds = (id) => [...new Set([...holds(id).matchAll(/class="rs-item rs-(\w+)"/g)].map((m) => m[1]))].sort().join(" ")
   const carried = Object.fromEntries(["mac", "linux", "ipad", "android", "iphone", "duo", "imac", "linuxrx"].map((id) => [id, kinds(id)]))
-  check("…the pointer has something to carry onto every receiver: a window (the document, or the mini player on the phones) or a tile", JSON.stringify(carried) === JSON.stringify({ mac: "mini w", linux: "tb tc", ipad: "rt w", android: "mini rt", iphone: "mini", duo: "mini", imac: "rt", linuxrx: "w" }), JSON.stringify(carried))
+  check("…the pointer has something to carry onto every receiver: a window (the document, or the small light window on the phones) or a tile", JSON.stringify(carried) === JSON.stringify({ mac: "mini w", linux: "tb tc", ipad: "rt w", android: "mini rt", iphone: "mini", duo: "mini", imac: "rt", linuxrx: "w" }), JSON.stringify(carried))
   check("…no hairline under the devices, and no crease on the iPhone Duo", !/rs-floor/.test(scene) && !/rs-floor|\.rs-half::after/.test(read("../src/styles/reach.css")))
   const dev = (id) => scene.match(new RegExp(`<span class="rs-dev rs-${id}[^"]*" data-dev="${id}" data-at="(on|off)"(?: data-slot="([LR])")?(?: data-link="(\\w+)")?(?: style="[^"]*")?>`))
   const at = Object.fromEntries(["mac", "linux", "ipad", "android", "iphone", "duo", "imac", "linuxrx"].map((id) => { const m = dev(id); return [id, m ? `${m[1]}${m[1] === "on" ? m[2] ?? "" : ""}${m[3] ? `+${m[3]}` : ""}` : "missing"] }))
@@ -281,6 +281,14 @@ check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]
 
 // ---------- Phone details, light only ----------
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
+// The small window the pointer carries onto the phones is a light Mac
+// window like the document one (owner, 2026-12-05: the dark player read as
+// a black contact window): white, no gradient, none of the player's parts.
+{
+  const rule = (sel) => [...css.matchAll(new RegExp(`(?:^|[}\\s])${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\{([^}]*)\\}`, "g"))].map((m) => m[1]).join(";")
+  const mini = rule(".rs-box .rs-mini")
+  check("the small window on the phones is a light Mac window (white, the document window's edge and shadow, no dark fill or gradient)", /background:#fff\b/.test(mini) && !/gradient/.test(mini) && rule(".rs-box .rs-w").includes(mini.match(/box-shadow:[^;]+/)?.[0] ?? "∅") && !/rs-mini-meta|Music/.test(css + index), mini.slice(0, 200))
+}
 // The hero's scene is one line at every width (owner, 2026-12-05: the
 // stacked phone layout read oddly): no tall arrangement left in its styles
 // or its script.
@@ -1280,7 +1288,7 @@ if (process.argv.includes("--no-browser")) {
         await page.goto(url, { waitUntil: "load" })
         const tag = `reach ${width}px`
         // The beat before the turn: the Mac on an iPad (left, landscape)
-        // and an iPhone (right, upright), the mini player on the iPhone.
+        // and an iPhone (right, upright), the small window on the iPhone.
         let pre = null
         for (let t = 0; t < 70000 && !pre; t += 100) {
           await page.waitForTimeout(100)
@@ -1306,7 +1314,7 @@ if (process.argv.includes("--no-browser")) {
             const op = (sel) => [...document.querySelectorAll(`[data-dev="${id}"] ${sel}`)].map((el) => +getComputedStyle(el).opacity)
             return op(".rs-desk-mac.rs-r").every((o) => o === 1) && op(".rs-desk-mac:not(.rs-r)").every((o) => o === 0)
           })
-          // The mini player, on the iPhone on its side, still wholly on its screen.
+          // The small window, on the iPhone on its side, still wholly on its screen.
           const mini = document.querySelector('[data-dev="iphone"] .rs-desk.rs-r .rs-mini').getBoundingClientRect()
           const whole = document.querySelector('[data-dev="iphone"] .rs-screen').getBoundingClientRect(), pan = document.querySelector(".reach").getBoundingClientRect()
           const scr = { left: Math.max(whole.left, pan.left), right: Math.min(whole.right, pan.right), top: whole.top, bottom: whole.bottom }
@@ -1326,7 +1334,7 @@ if (process.argv.includes("--no-browser")) {
         check(`${tag}: the pointer carries something onto every kind of receiver (${kinds}), ${R.lands.length} moves, one at a time, and ${R.backs} come home again`, kinds === want && Math.min(...gaps) >= 600 && R.backs >= 2, JSON.stringify({ lands: R.lands.map((l) => `${l.k}→${l.dev}`), gaps, backs: R.backs }))
         const askew = R.cross.filter((c) => !(c.off <= 2) || !c.straddles)
         check(`${tag}: every move is one window crossing between the screens: mid-crossing its two parts line up (same height, side by side; ${R.cross.length} crossings, most off ${Math.max(...R.cross.map((c) => c.off))}px)`, R.cross.length === R.lands.length + R.backs && askew.length === 0 && R.cross.every((c) => c.axis === "y"), JSON.stringify({ askew, n: R.cross.length, lands: R.lands.length, backs: R.backs }))
-        check(`${tag}: each lands wholly on the part of its receiver's screen that shows (at least 35% of it), the pointer on it, the receiver's name inside the panel under it (also the mini player on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
+        check(`${tag}: each lands wholly on the part of its receiver's screen that shows (at least 35% of it), the pointer on it, the receiver's name inside the panel under it (also the small window on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
         check(`${tag}: the iPad and the iPhone turn together (landscape → portrait, portrait → landscape), each on its line, its desktop laid out again for the new shape`, !!pre && turned && together && boxBefore.ipad.w > boxBefore.ipad.h && box.ipad.h > box.ipad.w && boxBefore.iphone.h > boxBefore.iphone.w && box.iphone.w > box.iphone.h && Math.abs(box.ipad.b - boxBefore.ipad.b) < 1 && Math.abs(box.iphone.b - boxBefore.iphone.b) < 1 && res.desks, JSON.stringify({ pre, turned, rot: R.rot, boxBefore, box, desks: res.desks }))
         check(`${tag}: through the turn every name stays where it is, and nothing in the panel shifts the whole loop (no layout shift)`, Object.keys(before).length === 3 && moved.length === 0 && JSON.stringify(Object.keys(before).sort()) === JSON.stringify(Object.keys(after).sort()) && R.shifts.length === 0, JSON.stringify({ moved, before, after, shifts: R.shifts }))
         await ctx.close()

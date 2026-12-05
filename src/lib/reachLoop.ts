@@ -7,8 +7,8 @@
 // sender itself swaps by sinking out while the other rises in; the
 // receivers that stay let go first and take the new desktop once it's
 // there. Within almost every setup the pointer carries something across:
-// a Mac window (a document window, or the Music mini player, small enough
-// for a phone) or a Hyprland tile, off the sender's screen and onto a
+// a Mac window (a document window, or a small checklist window, small
+// enough for a phone) or a Hyprland tile, off the sender's screen and onto a
 // receiver's, drawn on each at that screen's own scale (a window keeps its
 // size in points, and a phone's points are smaller), so it lands smaller
 // on a phone; on Linux the tiles left behind re-flow. Before a receiver
@@ -29,7 +29,7 @@ export type Os = "mac" | "linux"
 export type Rx = "ipad" | "android" | "iphone" | "duo" | "imac" | "linuxrx"
 export type Slot = "L" | "R"
 /** What the pointer carries between screens: the Mac's document window and
- * its mini player; Linux's two tiles on the right (c under b). */
+ * its small checklist window ("mini"); Linux's two tiles on the right (c under b). */
 export type Item = "doc" | "mini" | "tc" | "tb"
 export type State = {
   sender: Os
@@ -47,8 +47,8 @@ export type State = {
 export const ITEMS: Item[] = ["doc", "mini", "tc", "tb"]
 const OWNER: Record<Item, Os> = { doc: "mac", mini: "mac", tc: "linux", tb: "linux" }
 /** What each receiver can be given (components/PlatformPanel.tsx draws
- * these on its desktops): the document window where it fits, the mini
- * player on the phones, a tile wherever Linux sends one. */
+ * these on its desktops): the document window where it fits, the small
+ * window on the phones, a tile wherever Linux sends one. */
 export const TAKES: Record<Rx, Item[]> = {
   ipad: ["doc", "tb"],
   android: ["mini", "tc"],

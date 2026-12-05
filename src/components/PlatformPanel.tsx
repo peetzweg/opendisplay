@@ -59,11 +59,11 @@ const MacWin = () => (
     <Cursor />
   </span>
 )
-/** The Music mini player: 300 points square, so it fits a phone. */
-const MiniPlayer = () => (
+/** A small Mac window, a checklist: 300 points square, so it fits a phone. */
+const MiniWin = () => (
   <span className="rs-item rs-mini" data-k="mini">
     <span className="rs-w-top"><i /><i /><i /></span>
-    <span className="rs-mini-meta"><i /><i /><b /></span>
+    <span className="rs-mini-list"><i /><b /><b /><b /></span>
     <Cursor />
   </span>
 )
@@ -86,7 +86,7 @@ function SenderDesk({ os }: { os: Os }) {
     <span className="rs-own rs-own-mac">
       <MacBar />
       <MacWin />
-      <MiniPlayer />
+      <MiniWin />
       <span className="rs-dock"><i /><i /><i /><i /><i /><i /></span>
     </span>
   ) : (
@@ -114,7 +114,7 @@ function Desks({ id, turned }: { id: Rx; turned?: boolean }) {
     <>
       <MacBar />
       {takes.includes("doc") && !turned && <MacWin />}
-      {takes.includes("mini") && <MiniPlayer />}
+      {takes.includes("mini") && <MiniWin />}
     </>
   )
   return (
