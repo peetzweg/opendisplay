@@ -1,6 +1,6 @@
 pkgbase = opendisplay-receiver
 	pkgdesc = OpenDisplay receiver for Linux: use this screen as an extra display for a Mac or Linux desktop
-	pkgver = 1.31.0
+	pkgver = 1.31.1
 	pkgrel = 1
 	url = https://opendisplay.app
 	arch = x86_64
@@ -20,7 +20,7 @@ pkgbase = opendisplay-receiver
 	optdepends = gst-plugins-good: V4L2 stateful hardware decoders (v4l2h264dec)
 	provides = od-receiver
 	options = !lto
-	source = opendisplay-receiver-1.31.0.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/v1.31.0.tar.gz
-	sha256sums = d07ac82cd17bdb268b8beda22d3b635daf44dedb8dd9834d0f77ada06ef1463f
+	source = opendisplay-receiver-1.31.1.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/v1.31.1.tar.gz
+	sha256sums = 9e88553add7286a551ae9e8156abbd4390b75f6e87f4d698d4c2a86e3457d6cc
 
 pkgname = opendisplay-receiver
