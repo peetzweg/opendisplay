@@ -1,0 +1,31 @@
+label: slots2   settings: ignoreReceiverRateCap=true maxPendingEncodes=2   sampled: 30s   at: Wed Dec  2 10:38:15 IST 2026
+fork: df65202 + working tree
+
+== session
+[10:37:39.813] phone hello: panel 2420x1668 @2.0
+[10:37:40.183] virtual display created: id=14 1210x834pt @2x 120Hz
+[10:37:40.260] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[10:37:40.375] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=true
+[10:37:40.394] capture started: 2420x1668 display 14 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+     fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+      51       118        33        35        40        20        21         0       1.2       337
+      52       118        33        35        40        19        21         0       1.3       317
+      53       117        33        35        39        19        20         0       1.3       338
+      58       118        33        35        39        19        20         0       1.4       336
+      53       118        31        33        38        18        20         0       1.3       334
+      59       119        33        35        39        19        21         0       1.4       330
+
+median      fps: 53.0
+median   capFps: 118.0
+median    enc50: 33.0
+median    e2e50: 35.0
+median    int50: 19.0
+median encDrops: 335.0

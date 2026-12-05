@@ -26,5 +26,6 @@ if codesign -dv "$APP" 2>&1 | grep -q 'Signature=adhoc' \
   codesign --verify --deep --strict "$APP"
 fi
 
-open "$APP"
+# Arguments, if any, go to the app's argument domain (tools/hz120/measure.sh).
+if (( $# )); then open "$APP" --args "$@"; else open "$APP"; fi
 echo "OpenDisplay Dev running — logs at ~/Library/Logs/OpenDisplay Dev/opendisplay.log."

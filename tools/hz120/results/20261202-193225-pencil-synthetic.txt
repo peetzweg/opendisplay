@@ -1,0 +1,87 @@
+label: pencil-synthetic   settings: pencilProbe=YES testPattern=NO   sampled: 30s   at: Wed Dec  2 19:33:02 IST 2026
+fork: df1759c + working tree
+
+== session
+[19:32:26.649] phone hello: panel 2420x1668 @2.0
+[19:32:27.022] virtual display created: id=21 1210x834pt @2x 120Hz
+[19:32:27.131] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[19:32:27.137] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[19:32:27.187] capture started: 2420x1668 display 21 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     dec50     e2e50     e2e95      ph50      ph95     int50     int95     hitch      mbps  encDrops  netDrops     maxKB   max%raw
+     USB       117        83        19         1        23        29        37        44         8        10         1         1        14         0         2       0.0
+     USB       117        88        19         1        22        27        38        40         9        10         0         1        10         0         1       0.0
+     USB        37        38        16         1        20        28        37        42        10        75        32       0.4         2         0         3       0.1
+     USB        59        99        15         1        19        27        33        42         9        10         1       0.5         5         0         1       0.0
+     USB        97        80        18         1        22        28        35        44         9        16        14       0.9         6         0         1       0.0
+
+transport: USB
+median      fps: 97
+median   capFps: 83
+median    enc50: 18
+median    dec50: 1
+median    e2e50: 22
+median     ph50: 37
+median     ph95: 42
+median    int50: 9
+median     mbps: 0.9
+median encDrops: 6
+median netDrops: 0
+largest frame: 3 KB (0.1% of raw)
+
+== Pencil probe (iPad clock: sample sent -> first on glass)
+   penMode     penSent  penMatched     penLost   penUnread     penViol       pen50     penMean    penNew50       pen95      penMin      penMax    penCap50        ph50  penRealDropped
+ synthetic         976         978           0           0           0        50.9        64.4        50.9       159.2        42.5       359.2        11.3          37           0
+ synthetic        1069        1078           0           0           0          51        52.9        50.9        59.2        42.4        67.6        11.4          38           0
+ synthetic         973         970           0           0           0        59.2        76.3        50.9       167.6        34.3       325.9        13.1          37           0
+ synthetic        1080        1074           0           0           0        50.9          52        50.9        59.3        34.2        67.6        15.3          33           0
+ synthetic        1080        1080           0           0           0        59.2        55.6        50.9        67.5        34.1        67.6        15.6          35           0
+
+pencil probe totals: penSent 5178, penMatched 5180, penLost 0, penUnread 0, penViol 0, penRealDropped 0
+pencil probe median of window pen50: 51 ms
+pencil probe median of window penMean: 55.6 ms
+pencil probe median of window penNew50: 50.9 ms
+pencil probe median of window penCap50: 13.1 ms
+pencil probe median of window ph50: 37 ms
+pencil probe worst window pen95: 167.6 ms
+pencil probe refreshes (8.33 ms each, sample count, share): 4:12 (0%)  5:712 (14%)  6:2108 (41%)  7:1694 (33%)  8:294 (6%)  9:48 (1%)  10:41 (1%)  11:33 (1%)  12:30 (1%)  13:24 (0%)  14:20 (0%)  15:17 (0%)  16:13 (0%)  17:11 (0%)  18:10 (0%)  19:12 (0%)  20:10 (0%)  21:6 (0%)  22:6 (0%)  23:6 (0%)  24:5 (0%)  25:4 (0%)  26:4 (0%)  27:4 (0%)  28:4 (0%)  29:4 (0%)  30:4 (0%)  31:4 (0%)  32:4 (0%)  33:5 (0%)  34:5 (0%)  35:4 (0%)  36:4 (0%)  37:4 (0%)  38:4 (0%)  39:3 (0%)  40:2 (0%)  41:2 (0%)  42:2 (0%)  43:1 (0%)  mean 7.07 refreshes
+pencil probe validity: OK
+
+== iPad panel (receiver log, sample window only)
+[19:32:32.762] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[19:32:32.810] present timing (bgr10_xr drawables 3): frames 466, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 8.3 ms, commit→glass p50 14.1 p95 16.5 ms, replaced 0, not shown 1
+[19:32:37.809] present timing (bgr10_xr drawables 3): frames 431, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 5.6 ms, commit→glass p50 14.0 p95 16.6 ms, replaced 0, not shown 0
+[19:32:38.004] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[19:32:42.835] present timing (bgr10_xr drawables 3): frames 471, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 1.6 ms, commit→glass p50 13.5 p95 16.5 ms, replaced 0, not shown 0
+[19:32:43.004] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[19:32:47.848] present timing (bgr10_xr drawables 3): frames 310, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 5.5 ms, commit→glass p50 14.5 p95 16.6 ms, replaced 0, not shown 0
+[19:32:48.003] panel rate: 119.8 Hz over 5.0 s of motion, granted 8.33 ms
+[19:32:52.860] present timing (bgr10_xr drawables 3): frames 480, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 0.2 ms, commit→glass p50 14.2 p95 16.4 ms, replaced 0, not shown 0
+[19:32:53.003] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[19:32:57.868] present timing (bgr10_xr drawables 3): frames 476, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 6.2 ms, commit→glass p50 13.4 p95 16.4 ms, replaced 0, not shown 0
+[19:32:58.003] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[19:33:02.875] present timing (bgr10_xr drawables 3): frames 387, queue hop p50 0.1 ms, drawable wait p50 0.1 p95 0.5 ms, commit→glass p50 11.4 p95 16.5 ms, replaced 0, not shown 0
+[19:33:03.003] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+
+== Pencil probe, Mac side (sample window): tagged events injected vs. seen by the canvas
+[19:32:32.763] pencil probe inject: tagged 962 in 5.0 s (total 962)
+[19:32:32.782] pencil probe canvas: events 490 tagged 490 in 5.0 s (total 490)
+[19:32:37.764] pencil probe inject: tagged 960 in 5.0 s (total 1922)
+[19:32:37.782] pencil probe canvas: events 445 tagged 445 in 5.0 s (total 935)
+[19:32:42.781] pencil probe inject: tagged 961 in 5.0 s (total 2883)
+[19:32:42.787] pencil probe canvas: events 477 tagged 477 in 5.0 s (total 1412)
+[19:32:47.806] pencil probe inject: tagged 964 in 5.0 s (total 3847)
+[19:32:47.816] pencil probe canvas: events 316 tagged 316 in 5.0 s (total 1728)
+[19:32:52.813] pencil probe inject: tagged 961 in 5.0 s (total 4808)
+[19:32:52.819] pencil probe canvas: events 484 tagged 484 in 5.0 s (total 2212)
+[19:32:57.821] pencil probe inject: tagged 962 in 5.0 s (total 5770)
+[19:32:57.823] pencil probe canvas: events 482 tagged 482 in 5.0 s (total 2694)
+[19:33:02.821] pencil probe inject: tagged 960 in 5.0 s (total 6730)
+[19:33:02.831] pencil probe canvas: events 482 tagged 482 in 5.0 s (total 3176)

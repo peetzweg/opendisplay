@@ -1,0 +1,2 @@
+[13:26:45.176] HEVC format description built: 2420x1668 primaries=- transfer=- matrix=-
+[13:26:52.313] HEVC format description built: 2420x1668 primaries=P3_D65 transfer=IEC_sRGB matrix=ITU_R_709_2

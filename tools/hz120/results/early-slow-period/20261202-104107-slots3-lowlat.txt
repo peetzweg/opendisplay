@@ -1,0 +1,31 @@
+label: slots3-lowlat   settings: ignoreReceiverRateCap=true maxPendingEncodes=3   sampled: 30s   at: Wed Dec  2 10:41:43 IST 2026
+fork: df65202 + working tree
+
+== session
+[10:41:08.292] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=true
+[10:41:08.307] capture started: 2420x1668 display 19 generation 1 mode extend localCursor=true
+[10:41:43.404] stream selected: HEVC 1668x2420 @120fps from 1668x2420 quality=best
+[10:41:43.406] encoder ready: 1668x2420 HEVC 18Mbps @120fps quality=best lowLatencyRC=true
+[10:41:43.422] capture started: 1668x2420 display 19 generation 3 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 1668 x 2420
+UI Looks like: 834 x 1210 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+     fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+      92       118        29        31        36        11        15         3        17       159
+      93       117        29        31        36        11        13         0      16.4       146
+      97       119        27        30        34        10        13         1      11.3       126
+      96       118        27        29        33        10        11         0       5.9       116
+      87       117        27        29        35        11        13         0       6.1       135
+      85       120        31        32        45        12        17         3       9.6       205
+
+median      fps: 92.5
+median   capFps: 118.0
+median    enc50: 28.0
+median    e2e50: 30.5
+median    int50: 11.0
+median encDrops: 140.5

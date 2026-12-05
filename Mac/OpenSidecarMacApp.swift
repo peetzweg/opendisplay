@@ -2,6 +2,7 @@ import SwiftUI
 import Network
 import Combine
 import Sparkle
+import ServiceManagement
 
 /// How the app presents itself. One bundle, switched at runtime via the
 /// activation policy — like Raycast/Hammerspoon style background agents.
@@ -54,6 +55,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if presentation != .menuBar {
             MainWindow.show()
         }
+        applyOpenAtLogin()
+    }
+
+    /// Open at login, so the iPad is a display as soon as you log in, like a
+    /// monitor. `defaults write <bundle id> openAtLogin -bool true|false`
+    /// (tools/hz120/login-item.sh); applied at every launch, absent = untouched.
+    private func applyOpenAtLogin() {
+        guard let wanted = UserDefaults.standard.object(forKey: "openAtLogin") as? Bool else { return }
+        let service = SMAppService.mainApp
+        do {
+            if wanted, service.status != .enabled { try service.register() }
+            if !wanted, service.status == .enabled { try service.unregister() }
+        } catch {
+            Log.info("open at login: could not \(wanted ? "register" : "unregister"): \(error.localizedDescription)")
+        }
+        let status: String
+        switch service.status {
+        case .enabled: status = "on"
+        case .requiresApproval: status = "waiting for approval in System Settings → General → Login Items"
+        case .notRegistered: status = "off"
+        case .notFound: status = "not found"
+        @unknown default: status = "unknown"
+        }
+        Log.info("open at login: \(status)")
+    }
+
+    /// Every session ends with the process, so the ProRes crash-guard marker
+    /// goes too; only a crash or panic leaves it behind.
+    func applicationWillTerminate(_ notification: Notification) {
+        ProResSessionMarker.clear()
     }
 
     // Background/Dock modes: opening the app again (Spotlight, Finder, Dock
@@ -163,6 +194,26 @@ final class DeviceSession: ObservableObject, Identifiable {
     func helloArrived(_ info: PhoneInfo) {
         lastHello = info
         refreshDisplaySize()
+        refreshBrightness(info)
+    }
+
+    // The iPad's brightness: present only while its hello offers `brightness`.
+    @Published private(set) var brightness: BrightnessState?
+
+    private func refreshBrightness(_ info: PhoneInfo) {
+        guard let value = info.brightness else {
+            brightness?.invalidate()
+            brightness = nil
+            return
+        }
+        if let brightness {
+            brightness.receive(value)
+        } else {
+            brightness = BrightnessState(
+                value: value,
+                displayID: { [weak sender] in sender?.virtualDisplayID ?? 0 },
+                transmit: { [weak sender] in sender?.sendBrightness($0) })
+        }
     }
 
     func setDisplaySize(_ size: DisplaySize) {
@@ -191,6 +242,7 @@ final class DeviceSession: ObservableObject, Identifiable {
         } else {
             onUSB = false
         }
+        sender.onBrightness = { [weak self] in self?.brightness?.receive($0) }
     }
 }
 
@@ -226,6 +278,47 @@ final class SenderController: ObservableObject {
     @Published var quality = StreamQuality(rawValue: UserDefaults.standard.string(forKey: "quality") ?? "") ?? .best {
         didSet { UserDefaults.standard.set(quality.rawValue, forKey: "quality") }
     }
+    @Published var returnPointerAfterTouch = PointerHandoff.shared.enabled {
+        didSet {
+            UserDefaults.standard.set(returnPointerAfterTouch, forKey: PointerHandoff.defaultsKey)
+            PointerHandoff.shared.enabled = returnPointerAfterTouch
+        }
+    }
+
+    /// Checked once, before the first read of the setting below and before any
+    /// session: a marker file left by a ProRes session that never ended
+    /// cleanly (crash, kernel panic) switches the setting off.
+    private static let proresGuardTripped: Bool = {
+        // On unless switched off: about one 120 Hz refresh faster for the
+        // Pencil (tools/hz120/README.md, "Everyday setting"). Registered, not
+        // saved, so a saved choice, the guard's `false` below and
+        // `-lowLatencyPencil NO` all win over it. It only ever applies on the
+        // USB cable, to an iPad that announced ProRes support.
+        UserDefaults.standard.register(defaults: [ProResStream.everydayKey: true])
+        guard ProResSessionMarker.recoverAtLaunch() else { return false }
+        // The argument domain (`-lowLatencyPencil YES`) still wins on read;
+        // this clears the value that was saved.
+        UserDefaults.standard.set(false, forKey: ProResStream.everydayKey)
+        Log.info("prores: last ProRes session didn't end cleanly; low-latency Pencil switched off")
+        return true
+    }()
+
+    /// "Low-latency Pencil": ProRes LT over the USB cable (ProResStream).
+    /// Nothing writes the key at launch except the crash guard above, so
+    /// `-lowLatencyPencil YES|NO` decides for test runs.
+    @Published var lowLatencyPencil: Bool = {
+        _ = SenderController.proresGuardTripped
+        return UserDefaults.standard.bool(forKey: ProResStream.everydayKey)
+    }() {
+        didSet {
+            UserDefaults.standard.set(lowLatencyPencil, forKey: ProResStream.everydayKey)
+            if lowLatencyPencil { lowLatencyPencilSwitchedOff = false }
+        }
+    }
+    /// Shown by the toggle after the guard switched it off, until the user
+    /// turns it on again.
+    @Published var lowLatencyPencilSwitchedOff = SenderController.proresGuardTripped
+        && !UserDefaults.standard.bool(forKey: ProResStream.everydayKey)
 
     var running: Bool { !sessions.isEmpty }
 
@@ -872,6 +965,7 @@ final class SenderController: ObservableObject {
     }
 
     private func end(_ session: DeviceSession) {
+        session.brightness?.invalidate()
         session.sender.stop()
         sessions.removeAll { $0.id == session.id }
     }
@@ -880,7 +974,10 @@ final class SenderController: ObservableObject {
     func restartAll() {
         guard running else { return }
         let targets = sessions.map(\.target)
-        sessions.forEach { $0.sender.stop() }
+        sessions.forEach {
+            $0.brightness?.invalidate()
+            $0.sender.stop()
+        }
         sessions.removeAll()
         targets.forEach { connect(to: $0) }
         autoConnect()   // a rebuilt WiFi session may deserve its cable back
@@ -1109,6 +1206,26 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Low-latency Pencil (ProRes over USB)", isOn: $controller.lowLatencyPencil)
+                        .onChange(of: controller.lowLatencyPencil) { controller.restartAll() }
+                    Text("About one 120 Hz refresh faster for Pencil drawing. Uses the Mac's ProRes hardware and the USB cable; runs the iPad display at 110 Hz.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if controller.lowLatencyPencilSwitchedOff {
+                        Text("Switched off after the last session ended unexpectedly")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Touch leaves the pointer where it was", isOn: $controller.returnPointerAfterTouch)
+                    Text("Touching a device hides the pointer there; your mouse or trackpad picks up where you left it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
                     Picker("Show app in", selection: $controller.presentation) {
                         ForEach(AppPresentation.allCases, id: \.self) { p in
                             Text(p.label).tag(p)
@@ -1249,6 +1366,7 @@ struct SessionRow: View {
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .firstTextBaseline) {
             Circle()
                 .fill(statusColor)
@@ -1296,6 +1414,7 @@ struct SessionRow: View {
             }
             Button("Disconnect") { controller.disconnect(session) }
                 .controlSize(.small)
+        }
         }
     }
 }

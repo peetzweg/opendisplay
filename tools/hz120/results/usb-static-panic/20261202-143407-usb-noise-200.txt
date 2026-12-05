@@ -1,0 +1,53 @@
+label: usb-noise-200   settings: testPatternNoise=100 bitrate=200   sampled: 30s   at: Wed Dec  2 14:34:44 IST 2026
+fork: df1759c + working tree
+
+== session
+[14:34:08.328] phone hello: panel 2420x1668 @2.0
+[14:34:08.689] virtual display created: id=131 1210x834pt @2x 120Hz
+[14:34:08.835] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[14:34:08.841] encoder ready: 2420x1668 HEVC 200Mbps @120fps quality=best lowLatencyRC=false
+[14:34:08.891] capture started: 2420x1668 display 131 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     dec50     e2e50     e2e95      ph50      ph95     int50     int95     hitch      mbps  encDrops  netDrops
+     USB       104       113        16         1        20        28        36        44         9        16        10       7.4         7         0
+     USB       116       113        12         1        16        27        36        42         9        12         5       8.1         8         0
+     USB        64        95        21         1        25        32        37        45        10        55        38       4.5        26         0
+     USB        94        97        19         2        24        31        36        45        10        16        13       6.6        17         0
+     USB       105       116        19         1        23        30        35        43         9        14         7       7.5        24         0
+     USB       108       118        21         2        24        30        36        42         9        10         0       7.6        37         0
+
+transport: USB
+median      fps: 104.5
+median   capFps: 113.0
+median    enc50: 19.0
+median    dec50: 1.0
+median    e2e50: 23.5
+median     ph50: 36.0
+median     ph95: 43.5
+median    int50: 9.0
+median     mbps: 7.45
+median encDrops: 20.5
+median netDrops: 0.0
+
+== iPad panel (receiver log, sample window only)
+[14:34:14.360] present timing (bgr10_xr drawables 3): frames 566, queue hop p50 0.1 ms, drawable wait p50 0.7 p95 8.3 ms, commit→glass p50 16.6 p95 16.7 ms, replaced 1, not shown 1
+[14:34:14.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:19.359] present timing (bgr10_xr drawables 3): frames 554, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 8.2 ms, commit→glass p50 15.5 p95 16.7 ms, replaced 0, not shown 0
+[14:34:19.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:24.367] present timing (bgr10_xr drawables 3): frames 556, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 5.8 ms, commit→glass p50 14.2 p95 16.7 ms, replaced 0, not shown 0
+[14:34:24.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:29.374] present timing (bgr10_xr drawables 3): frames 405, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 5.7 ms, commit→glass p50 13.4 p95 16.7 ms, replaced 0, not shown 0
+[14:34:29.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:34.377] present timing (bgr10_xr drawables 3): frames 468, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 0.6 ms, commit→glass p50 12.8 p95 16.6 ms, replaced 0, not shown 0
+[14:34:34.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:39.382] present timing (bgr10_xr drawables 3): frames 538, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 5.6 ms, commit→glass p50 13.4 p95 16.7 ms, replaced 0, not shown 0
+[14:34:39.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:34:44.391] present timing (bgr10_xr drawables 3): frames 546, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 0.3 ms, commit→glass p50 12.7 p95 16.5 ms, replaced 0, not shown 0
+[14:34:44.402] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

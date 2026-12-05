@@ -1,0 +1,152 @@
+label: pencil-synthetic-pencilProbeBackgroundtext-proresEncoderhw-maxFps110   settings: pencilProbe=YES testPattern=NO pencilProbeBackground=text proresEncoder=hw maxFps=110   sampled: 60s   at: Wed Dec  2 21:08:39 IST 2026
+fork: df1759c + working tree
+
+== session
+[21:07:33.577] phone hello: panel 2420x1668 @2.0
+[21:07:33.941] virtual display created: id=60 1210x834pt @2x 110Hz
+[21:07:34.045] stream selected: HEVC 2420x1668 @110fps from 2420x1668 quality=best
+[21:07:34.050] encoder ready: 2420x1668 HEVC 18Mbps @110fps quality=best lowLatencyRC=false
+[21:07:34.122] capture started: 2420x1668 display 60 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 110.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     dec50     e2e50     e2e95      ph50      ph95     int50     int95     hitch      mbps  encDrops  netDrops     maxKB   max%raw
+     USB        71       102         3         2        11        14        24        30         9        15         8     485.3         0         1       829      14.0
+     USB       108        81         3         2        11        15        25        31         9        14         7     733.1         0         0       829      14.0
+     USB        83        36         3         2        11        36        27        49        10        72        40     565.8         0         8       829      14.0
+     USB        72        89         3         2        10        15        24        31         9        13         4     490.3         0         2       829      14.0
+     USB       109        82         3         2        11        15        24        32         9        13         4     741.4         0         2       829      14.0
+     USB        68        95         3         2        10        14        24        29         9        20        12     465.1         0         0       829      14.0
+     USB        98        77         3         2        11        15        25        30         9        21        16       665         0         0       829      14.0
+     USB        66        74         3         2        12        15        24        31         9        20        18     444.7         0         0       829      14.0
+     USB        98        77         3         2        12        15        24        32         9        21        19     665.3         0         0       829      14.0
+     USB        67        74         3         2        11        17        24        34         9        20        11       455         0         0       829      14.0
+
+transport: USB
+median      fps: 77.5
+median   capFps: 79.0
+median    enc50: 3.0
+median    dec50: 2.0
+median    e2e50: 11.0
+median     ph50: 24.0
+median     ph95: 31.0
+median    int50: 9.0
+median     mbps: 528.05
+median encDrops: 0.0
+median netDrops: 0.0
+largest frame: 829 KB (14.0% of raw)
+
+== Pencil probe (iPad clock: sample sent -> first on glass)
+   penMode     penSent  penMatched     penLost   penUnread     penViol       pen50     penMean    penNew50       pen95      penMin      penMax    penCap50        ph50  penRealDropped
+ synthetic         970         972           0           0           0        42.7        45.5        42.6          51        34.1        84.3        15.9          24           0
+ synthetic        1206        1204           0           0           0        42.7        46.1        42.6          51          26        59.3          16          25           0
+ synthetic        1102        1100           0           0           0        59.2        80.1        42.6       192.6        34.2       325.9        17.2          27           0
+ synthetic        1052        1056           0           0           0        42.6        45.5        42.6        59.2        25.9          76        16.2          24           0
+ synthetic        1199        1198           0           0           0        42.6          46        42.6        59.2        34.1        75.9          16          24           0
+ synthetic        1203        1202           0           0           0        42.7          46        42.6          51        34.2        67.6        16.7          24           0
+ synthetic        1200        1198           0           0           0        50.9        47.6        42.6        59.3        25.8        67.6        17.5          25           0
+ synthetic        1198        1202           0           0           0        42.6        45.5        42.6        59.2        34.2        67.6        15.2          24           0
+ synthetic        1200        1198           0           0           0        42.6        43.4        34.3          51        34.2        67.6        12.9          24           0
+ synthetic        1202        1202           0           0           0        42.6        43.7        34.3        59.2        34.1        84.2        12.9          24           0
+
+pencil probe totals: penSent 11532, penMatched 11532, penLost 0, penUnread 0, penViol 0, penRealDropped 0
+pencil probe median of window pen50: 42.7 ms
+pencil probe median of window penMean: 45.8 ms
+pencil probe median of window penNew50: 42.6 ms
+pencil probe median of window penCap50: 16.0 ms
+pencil probe median of window ph50: 24.0 ms
+pencil probe worst window pen95: 192.6 ms
+pencil probe refreshes (8.33 ms each, sample count, share): 3:8 (0%)  4:1462 (13%)  5:4924 (43%)  6:3980 (35%)  7:583 (5%)  8:121 (1%)  9:81 (1%)  10:54 (0%)  11:49 (0%)  12:46 (0%)  13:36 (0%)  14:28 (0%)  15:22 (0%)  16:16 (0%)  17:15 (0%)  18:14 (0%)  19:13 (0%)  20:10 (0%)  21:7 (0%)  22:6 (0%)  23:6 (0%)  24:6 (0%)  25:5 (0%)  26:4 (0%)  27:3 (0%)  28:2 (0%)  29:2 (0%)  30:2 (0%)  31:2 (0%)  32:2 (0%)  33:2 (0%)  34:2 (0%)  35:2 (0%)  36:2 (0%)  37:7 (0%)  38:7 (0%)  39:1 (0%)  mean 5.74 refreshes
+pencil probe validity: OK
+
+== CPU during the sample window (cores = CPU seconds / wall seconds)
+       OpenDisplay Dev: 0.42 cores
+   VTDecoderXPCService: 0.00 cores
+   VTEncoderXPCService: 0.03 cores
+
+== ProRes (Mac log, sample window)
+[21:07:44.071] prores: hw lt frames 434, encode p50 3.0 p95 3.4 ms, size mean 824 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:07:49.071] prores: hw lt frames 435, encode p50 3.0 p95 3.4 ms, size mean 823 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:07:54.070] prores: hw lt frames 261, encode p50 2.7 p95 3.5 ms, size mean 824 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:07:59.071] prores: hw lt frames 431, encode p50 2.6 p95 3.3 ms, size mean 824 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:04.071] prores: hw lt frames 436, encode p50 2.8 p95 3.5 ms, size mean 823 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:09.070] prores: hw lt frames 437, encode p50 2.6 p95 3.3 ms, size mean 825 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:14.071] prores: hw lt frames 403, encode p50 2.9 p95 3.4 ms, size mean 825 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:19.071] prores: hw lt frames 404, encode p50 3.2 p95 3.6 ms, size mean 824 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:24.071] prores: hw lt frames 395, encode p50 3.2 p95 3.5 ms, size mean 822 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:29.071] prores: hw lt frames 399, encode p50 3.2 p95 3.6 ms, size mean 823 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:34.071] prores: hw lt frames 399, encode p50 3.2 p95 3.6 ms, size mean 821 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+[21:08:39.071] prores: hw lt frames 400, encode p50 3.2 p95 3.5 ms, size mean 823 max 829 KB, oversize dropped 0, busy dropped 0, errors 0
+
+== iPad panel (receiver log, sample window only)
+[21:07:39.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:07:39.710] present timing (bgr10_xr drawables 3 latest-after-wait): frames 444, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 2.2 ms, commit→glass p50 13.1 p95 16.7 ms, arrival→glass p50 13.2 p95 19.1 ms, replaced 2, not shown 2
+[21:07:44.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:07:44.720] present timing (bgr10_xr drawables 3 latest-after-wait): frames 435, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 2.7 ms, commit→glass p50 14.4 p95 16.9 ms, arrival→glass p50 14.4 p95 19.6 ms, replaced 1, not shown 0
+[21:07:49.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:07:49.745] present timing (bgr10_xr drawables 3 latest-after-wait): frames 437, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 0.8 ms, commit→glass p50 13.1 p95 16.7 ms, arrival→glass p50 13.2 p95 17.8 ms, replaced 0, not shown 0
+[21:07:54.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:07:54.750] present timing (bgr10_xr drawables 3 latest-after-wait): frames 260, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 2.6 ms, commit→glass p50 13.8 p95 16.9 ms, arrival→glass p50 13.9 p95 19.5 ms, replaced 1, not shown 0
+[21:07:59.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:07:59.768] present timing (bgr10_xr drawables 3 latest-after-wait): frames 433, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 1.0 ms, commit→glass p50 13.4 p95 16.8 ms, arrival→glass p50 13.4 p95 18.0 ms, replaced 1, not shown 0
+[21:08:04.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:04.776] present timing (bgr10_xr drawables 3 latest-after-wait): frames 438, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 0.3 ms, commit→glass p50 13.1 p95 16.8 ms, arrival→glass p50 13.2 p95 17.5 ms, replaced 0, not shown 0
+[21:08:09.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:09.787] present timing (bgr10_xr drawables 3 latest-after-wait): frames 436, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 1.4 ms, commit→glass p50 13.8 p95 16.8 ms, arrival→glass p50 13.8 p95 18.5 ms, replaced 1, not shown 0
+[21:08:14.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:14.801] present timing (bgr10_xr drawables 3 latest-after-wait): frames 405, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 0.0 ms, commit→glass p50 13.1 p95 16.7 ms, arrival→glass p50 13.2 p95 17.3 ms, replaced 0, not shown 0
+[21:08:19.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:19.801] present timing (bgr10_xr drawables 3 latest-after-wait): frames 400, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 0.0 ms, commit→glass p50 13.0 p95 16.8 ms, arrival→glass p50 13.1 p95 17.5 ms, replaced 0, not shown 0
+[21:08:24.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:24.808] present timing (bgr10_xr drawables 3 latest-after-wait): frames 398, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 1.7 ms, commit→glass p50 12.6 p95 16.8 ms, arrival→glass p50 12.7 p95 18.5 ms, replaced 0, not shown 0
+[21:08:29.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:29.810] present timing (bgr10_xr drawables 3 latest-after-wait): frames 399, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 1.9 ms, commit→glass p50 12.2 p95 16.7 ms, arrival→glass p50 12.2 p95 18.8 ms, replaced 0, not shown 0
+[21:08:34.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:34.811] present timing (bgr10_xr drawables 3 latest-after-wait): frames 395, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 2.1 ms, commit→glass p50 12.9 p95 16.7 ms, arrival→glass p50 13.0 p95 18.9 ms, replaced 1, not shown 0
+[21:08:39.638] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[21:08:39.817] present timing (bgr10_xr drawables 3 latest-after-wait): frames 402, queue hop p50 0.0 ms, drawable wait p50 0.0 p95 2.4 ms, commit→glass p50 12.8 p95 16.8 ms, arrival→glass p50 12.8 p95 19.1 ms, replaced 0, not shown 0
+
+== Pencil probe, Mac side (sample window): tagged events injected vs. seen by the canvas
+[21:07:39.664] pencil probe inject: tagged 961 in 5.0 s (total 961)
+[21:07:39.688] pencil probe canvas: events 483 tagged 483 in 5.0 s (total 483)
+[21:07:44.148] pencil probe mac: inject→app p50 7.6 p95 7.9 ms (n 479), inject→displayed p50 22.0 p95 26.4 ms, inject→captured p50 15.6 p95 20.5 ms (frames read 435, unreadable 0)
+[21:07:44.681] pencil probe inject: tagged 960 in 5.0 s (total 1921)
+[21:07:44.692] pencil probe canvas: events 480 tagged 480 in 5.0 s (total 963)
+[21:07:49.156] pencil probe mac: inject→app p50 7.6 p95 7.9 ms (n 479), inject→displayed p50 22.7 p95 26.6 ms, inject→captured p50 16.2 p95 20.9 ms (frames read 436, unreadable 0)
+[21:07:49.698] pencil probe inject: tagged 960 in 5.0 s (total 2881)
+[21:07:49.705] pencil probe canvas: events 480 tagged 480 in 5.0 s (total 1443)
+[21:07:54.155] pencil probe mac: inject→app p50 7.6 p95 50.1 ms (n 296), inject→displayed p50 22.8 p95 60.4 ms, inject→captured p50 16.6 p95 60.0 ms (frames read 265, unreadable 0)
+[21:07:54.714] pencil probe inject: tagged 960 in 5.0 s (total 3841)
+[21:07:54.718] pencil probe canvas: events 297 tagged 297 in 5.0 s (total 1740)
+[21:07:59.157] pencil probe mac: inject→app p50 7.7 p95 8.0 ms (n 480), inject→displayed p50 22.8 p95 26.7 ms, inject→captured p50 16.3 p95 20.5 ms (frames read 434, unreadable 0)
+[21:07:59.731] pencil probe inject: tagged 960 in 5.0 s (total 4801)
+[21:07:59.739] pencil probe canvas: events 481 tagged 481 in 5.0 s (total 2221)
+[21:08:04.163] pencil probe mac: inject→app p50 7.7 p95 8.0 ms (n 479), inject→displayed p50 22.7 p95 26.5 ms, inject→captured p50 15.8 p95 20.4 ms (frames read 439, unreadable 0)
+[21:08:04.738] pencil probe inject: tagged 961 in 5.0 s (total 5762)
+[21:08:04.739] pencil probe canvas: events 481 tagged 481 in 5.0 s (total 2702)
+[21:08:09.163] pencil probe mac: inject→app p50 7.7 p95 8.0 ms (n 480), inject→displayed p50 22.9 p95 26.7 ms, inject→captured p50 16.1 p95 20.8 ms (frames read 437, unreadable 0)
+[21:08:09.746] pencil probe canvas: events 481 tagged 481 in 5.0 s (total 3183)
+[21:08:09.746] pencil probe inject: tagged 962 in 5.0 s (total 6724)
+[21:08:14.165] pencil probe mac: inject→app p50 7.8 p95 8.3 ms (n 480), inject→displayed p50 23.2 p95 26.7 ms, inject→captured p50 17.8 p95 21.2 ms (frames read 403, unreadable 0)
+[21:08:14.747] pencil probe inject: tagged 960 in 5.0 s (total 7684)
+[21:08:14.748] pencil probe canvas: events 480 tagged 480 in 5.0 s (total 3663)
+[21:08:19.165] pencil probe mac: inject→app p50 7.8 p95 8.4 ms (n 479), inject→displayed p50 22.5 p95 26.8 ms, inject→captured p50 17.0 p95 21.3 ms (frames read 401, unreadable 0)
+[21:08:19.748] pencil probe canvas: events 479 tagged 479 in 5.0 s (total 4142)
+[21:08:19.755] pencil probe inject: tagged 962 in 5.0 s (total 8646)
+[21:08:24.167] pencil probe mac: inject→app p50 3.9 p95 8.1 ms (n 478), inject→displayed p50 19.9 p95 26.7 ms, inject→captured p50 14.2 p95 20.9 ms (frames read 397, unreadable 0)
+[21:08:24.750] pencil probe canvas: events 478 tagged 478 in 5.0 s (total 4620)
+[21:08:24.755] pencil probe inject: tagged 960 in 5.0 s (total 9606)
+[21:08:29.171] pencil probe mac: inject→app p50 3.7 p95 5.1 ms (n 481), inject→displayed p50 17.9 p95 23.2 ms, inject→captured p50 12.4 p95 20.1 ms (frames read 399, unreadable 0)
+[21:08:29.758] pencil probe canvas: events 482 tagged 482 in 5.0 s (total 5102)
+[21:08:29.763] pencil probe inject: tagged 962 in 5.0 s (total 10568)
+[21:08:34.170] pencil probe mac: inject→app p50 3.8 p95 5.6 ms (n 478), inject→displayed p50 18.2 p95 23.2 ms, inject→captured p50 12.7 p95 19.9 ms (frames read 399, unreadable 0)
+[21:08:34.764] pencil probe inject: tagged 960 in 5.0 s (total 11528)
+[21:08:34.767] pencil probe canvas: events 478 tagged 478 in 5.0 s (total 5580)
+[21:08:39.169] pencil probe mac: inject→app p50 3.9 p95 5.0 ms (n 479), inject→displayed p50 18.3 p95 23.3 ms, inject→captured p50 12.4 p95 20.0 ms (frames read 400, unreadable 0)
+[21:08:39.773] pencil probe inject: tagged 958 in 5.0 s (total 12486)
+[21:08:39.775] pencil probe canvas: events 479 tagged 479 in 5.0 s (total 6059)

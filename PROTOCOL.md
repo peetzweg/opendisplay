@@ -207,7 +207,8 @@ Consequences that are **normative for senders**:
   its PNG at 24000 bytes precisely to stay under this limit after base64
   expansion.
 * A sender MUST NOT emit a video frame that satisfies the JSON test (this
-  cannot happen with well-formed Annex B payloads).
+  cannot happen with well-formed Annex B payloads, nor with ProRes frames,
+  whose telemetry is always followed by a 0x00 byte; section 5.4).
 
 **Deprecation.** This heuristic is a design debt, not a feature. It is
 specified here so that `pv <= 3` implementations agree on it, and it is
@@ -225,7 +226,9 @@ control data to route it to the video path).
 The implicit legacy video stream is **H.264 Annex B**. A sender may select
 **HEVC Annex B** only after an affirmative `hello.videoCaps` offer and must
 announce it in `streamConfig` before video. Each wire frame carries one
-*access unit* (one encoded picture).
+*access unit* (one encoded picture). A receiver that announces `"proresLT"` in
+`hello.features` may also receive **ProRes frames** (section 5.4), each one a
+self-contained picture with its own small header.
 
 ### 5.1 Frame layout
 
@@ -276,6 +279,57 @@ an IDR (with SPS/PPS, per 5.1). Senders SHOULD also send an IDR unprompted
 whenever a connection is (re)established, including replaying the last
 captured frame if the screen is static and the capturer produces nothing.
 
+### 5.4 ProRes frames (additive, `hello.features` `"proresLT"`)
+
+An intra-only alternative to the Annex B stream, for lower latency where the
+transport has the bandwidth. On the reference pair (M4 Pro hardware ProRes
+engine, iPad hardware decode, USB 3 cable), a ProRes LT frame encodes in about
+3 ms against 15–18 ms for HEVC. Frames are 130–830 KB at 2420×1668, against a
+few KB for HEVC.
+
+```
+{"cap":<ms>,"snd":<ms>,"prores":"apcs","w":<px>,"h":<px>}  00  <ProRes frame>
+```
+
+* **Header.** A JSON object, then exactly one 0x00 byte.
+  - `cap` and `snd` mean what they mean in 5.1. `cap` is the sender's clock
+    immediately before the frame was handed to the encoder.
+  - `prores` (string) is the frame's FourCC: `"apcs"` is ProRes 422 LT,
+    the only one the reference sender sends to a `proresLT` receiver.
+  - `w` and `h` (integers) are the encoded size in pixels. ProRes frames
+    carry no parameter sets, so receivers MUST take the size from here.
+* **Body.** Everything after the 0x00 is one ProRes frame, exactly as the
+  encoder produced it. Every frame is self-contained: there are no
+  keyframes, parameter sets or inter-frame dependencies.
+* **Recognising one.** The 0x00 makes a ProRes frame video under the
+  section 4 demux. A receiver tells it from an Annex B frame by parsing
+  the JSON before the first 0x00 within the payload's first 256 bytes: a
+  `prores` key means ProRes. An Annex B telemetry prefix never has one.
+* **Codec choice, an exception to 6.5** ("take the codec from
+  `streamConfig`"). `streamConfig.codec` keeps naming
+  the stream's Annex B codec (HEVC or H.264), and ProRes frames are
+  recognised per frame.
+  - A sender MAY switch from ProRes to that codec mid-session, for example
+    after an encoder error or when the transport changes. After switching,
+    it MUST NOT return to ProRes in the same session, and its first Annex B
+    frame MUST be an IDR.
+  - Receivers MUST keep their Annex B decoder state separate from ProRes
+    decoding, so they can take that switch at any frame.
+  - `streamConfig.framesPerSecond` is the stream's ceiling either way.
+* **Gating (normative).**
+  - A sender MUST NOT send ProRes frames unless the receiver's
+    `hello.features` contains `"proresLT"` (6.4).
+  - A sender SHOULD send them only over a transport that can carry them.
+    Busy content in LT is about 100 MB/s at 120 frames/s. The reference
+    sender sends ProRes only over the USB cable, and switches back at once
+    if the session leaves it.
+* **Size.** The reference sender drops frames over 1,200,000 bytes, and
+  switches back after three in a row. LT has not exceeded about 830 KB at
+  2420×1668, even on dense content.
+* **`kf`.** It needs no action while ProRes frames flow, since each one is
+  decodable on its own. A sender still honours it for the Annex B stream
+  it may switch to.
+
 ## 6. Control messages
 
 Control messages are JSON objects encoded as UTF-8, each in its own frame
@@ -302,16 +356,21 @@ Coordinates use the conventions of section 7.
 
 | `type` | Since | Fields | Purpose |
 |---|---|---|---|
-| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
+| `hello` | pv 1 | `pixelsWide`, `pixelsHigh`, `scale`, `device`?, `id`?, `pv`?, `displayMaxFrameRate`?, `videoCaps`?, `panel`?, `features`?, `brightness`?, `audioPort`?, `audioToken`? | Identify the panel and receiver video capabilities; (re)sent on connect and whenever the panel changes |
 | `ping` | pv 1 | `t` | Liveness + clock sync probe |
-| `touch` | pv 1 | `phase`, `x`, `y`, `t`? | Finger input |
-| `scroll` | pv 1 | `dx`, `dy` | Two-finger scroll |
-| `pencil` | pv 3 | `phase`, `x`, `y`, `pressure`, `azimuth`, `altitude`, `rotation`, `t`? | Stylus input |
-| `proximity` | pv 3 | `entering`, `x`, `y` | Stylus hover enter/leave |
+| `touch` | pv 1 | `phase`, `x`, `y`, `t`?, `button`? | Finger input |
+| `scroll` | pv 1 | `dx`, `dy`, `phase`? | Two-finger scroll |
+| `pencil` | pv 3 | `phase`, `x`, `y`, `pressure`, `azimuth`, `altitude`, `rotation`, `t`?, `pred`? | Stylus input |
+| `proximity` | pv 3 | `entering`, `x`, `y`, `tool`? | Stylus hover enter/leave |
+| `magnify` | pv 3 (additive) | `phase`, `m` | Two-finger pinch |
+| `rotate` | pv 3 (additive) | `phase`, `rotation` | Two-finger rotation |
+| `touches` | pv 3 (additive) | `phase`, `points` | Raw multi-touch for touch passthrough |
+| `gesture` | pv 3 (additive) | `action` | Ask for a system action |
 | `kf` | pv 1 | none | Request an IDR (section 5.3) |
 | `stats` | pv 1 | free-form | Receiver-side telemetry for the sender's log |
 | `sleeping` | pv 2 | none | Device locked; session ends, reconnect on wake expected |
 | `closing` | pv 2 | none | App quit; session ends for good |
+| `brightness` | pv 3 (additive) | `value` | The panel's brightness changed on the device (6.9) |
 
 **`hello`** MUST be the first message a receiver sends on every new
 connection, because the sender sizes its virtual display from it and can do
@@ -376,22 +435,105 @@ cadence is load-bearing.
 sender's clock** (the receiver adds its measured clock offset before
 stamping, so the sender can compute input latency without its own sync).
 Senders MUST tolerate an absent `t` (it is omitted until the offset is
-known).
+known). `button` (string, optional, additive at `pv` 3): `"left"` (the
+default when absent) or `"right"`. It is read on `"began"`; the rest of that
+press follows the button it began with. A receiver MUST NOT send `button`
+unless `welcome.input` contains `"button"` (an older sender ignores the field
+and would turn a secondary click into a primary one). The official receiver
+sends `"right"` for a press held still for 0.5 s and released without moving,
+and for a two-finger tap. With a sender that lists both `"button"` and
+`"scrollPhase"` it also treats one finger like a touchscreen: dragging right
+away sends phased `scroll` (the pointer is first moved to where the finger
+landed), and only a drag that starts after a 0.5 s hold sends a
+`"began"`/`"moved"`/`"ended"` press, for selecting and dragging.
 
 **`scroll`** carries `dx`, `dy` (numbers): scroll deltas in **video
 pixels** (section 7) with **natural-scrolling sign** (content follows the
 fingers: fingers moving down produce positive `dy` and the scrolled content
-moves down).
+moves down). `phase` (string, optional, additive at `pv` 3) makes the
+scroll behave like a trackpad's: `"began"`, `"changed"`, `"ended"` while
+fingers are down, then `"momentumBegan"`, `"momentumChanged"`,
+`"momentumEnded"` while the content coasts after a flick. Each carries
+`dx`/`dy` (0 on the ending phases). The receiver generates momentum, since
+it has the real finger velocity; the official one decays it by 0.96 per
+1/60 s and stops below 0.3 points per frame, and a new touch ends it with
+`"momentumEnded"`. Senders map phases to the platform's trackpad scroll
+phases and SHOULD close an open phase themselves if the receiver goes away
+mid-gesture. A receiver MUST NOT send `phase` unless `welcome.input`
+contains `"scrollPhase"`; without it, `scroll` is a plain delta.
 
 **`pencil`** (pv 3) carries `phase` (string): `"down"`, `"move"`, `"up"`,
 or `"hover"`; `x`, `y`: normalized position; `pressure` (number): 0 to 1;
 `azimuth`, `altitude` (numbers): stylus orientation in radians (altitude
 pi/2 = perpendicular to the screen); `rotation` (number): barrel roll in
-radians, currently always 0; `t`: as in `touch`. A `"move"` while the pen
-is up is a hover move.
+radians (`UITouch.rollAngle`, Apple Pencil Pro on iPadOS 17.5+; 0 when the
+stylus reports none); `pressure` spans the stylus's whole range (force over
+the maximum possible force); `t`: as in `touch`. A `"move"` while the pen
+is up is a hover move. `tool` (string, additive): `"pen"` or `"eraser"`,
+absent meaning pen; see `proximity`.
+
+`pred` (bool, additive): `true` on a *predicted* sample: where the
+receiver's OS expects the stylus to be shortly (UIKit's
+`predictedTouches(for:)`), not where it was measured. Absent means measured.
+- **Receivers** send at most one per real `"move"` event, after that event's
+  measured samples, and only while the pen is down: never on `"down"`,
+  `"up"` or `"hover"`. The official receiver sends them only when the user
+  turns on "Predict Pencil strokes", which is off by default.
+- **Senders** inject a predicted sample like any other move. A drawing app
+  can't take ink back, so a wrong prediction stays as a small overshoot
+  (measured 1.4 pt median and 4.3 pt p95 at one 120 Hz frame ahead). Senders
+  SHOULD leave predicted samples out of input-latency telemetry: their `t` is
+  a send time like any sample's, but the position is ahead of it.
+- **An older sender** ignores the field and draws the sample as an ordinary
+  move, which is the same behaviour.
 
 **`proximity`** (pv 3) carries `entering` (bool) and the normalized `x`,
-`y` where the stylus entered or left hover range.
+`y` where the stylus entered or left hover range, and optionally `tool`
+(`"pen"` or `"eraser"`). The sender reports the tool to the platform the way
+a tablet does when its pen is turned over: an exit for the old end and an
+entry for the new one, so drawing apps switch to their eraser. A `proximity`
+`entering` with a different `tool` while already in range is such a flip; a
+flip never happens mid-stroke. A receiver MUST NOT send `tool` unless
+`welcome.input` contains `"eraser"`.
+
+**`magnify`** (additive at `pv` 3) carries `phase` (string): `"began"`,
+`"changed"`, `"ended"` or `"cancelled"`, and `m` (number): the relative
+scale change since the previous message (a pinch from scale 1.0 to 1.1 is
+`m` = 0.1; the product of all `1 + m` equals the pinch scale), the
+semantics of `NSEvent.magnification`. The sender applies it to whatever
+sits under the pointer, so receivers move the pointer to the pinch first
+(a `touch` `"moved"`). A receiver MUST NOT send `magnify` unless
+`welcome.input` contains `"magnify"`; an older sender would drop it.
+
+**`touches`** (additive at `pv` 3): raw multi-touch for *touch passthrough*,
+where the sender delivers the fingers to an app as real touches instead of
+interpreting them (the macOS sender injects them into a Chrome tab running
+with the DevTools port, as trusted touch events). `phase` (string):
+`"began"` (a finger was added), `"moved"`, `"ended"` (a finger lifted) or
+`"cancelled"` (abort the gesture); `points` (array): every finger still
+down after this change, each `{id, x, y, r, f}` with a small integer `id`
+stable for the gesture, normalized `x`/`y`, contact radius `r` in points and
+force `f` 0..1; empty after the last lift. A receiver sends a whole gesture
+as `touches` or none of it, decided when its first finger lands, by
+`touchRegions` (below), and runs no local gesture rules on it. A receiver
+MUST NOT send `touches` unless `welcome.input` contains `"touches"`.
+
+**`rotate`** (additive at `pv` 3) carries `phase` (string): `"began"`,
+`"changed"`, `"ended"` or `"cancelled"`, and `rotation` (number): degrees
+since the previous message, counterclockwise positive, the semantics of
+`NSEvent.rotation`. It may run alongside `magnify` (one two-finger
+gesture). Receivers SHOULD hold it back until the fingers have turned about
+10°, so a pinch does not also rotate. A receiver MUST NOT send `rotate`
+unless `welcome.input` contains `"rotate"`.
+
+**`gesture`** (additive at `pv` 3) carries `action` (string): one of the
+names the sender listed in `welcome.actions`. The name says what, never
+which keys: each sender decides how. Defined names: `"missionControl"`,
+`"appExpose"` (the front app's windows), `"showDesktop"`, `"apps"` (the app
+launcher), `"spotlight"`, `"spaceLeft"`, `"spaceRight"` (previous / next
+Space on the receiver's display). Senders MUST ignore names they don't know.
+A receiver MUST NOT send `gesture` unless `welcome.input` contains
+`"gesture"`, and SHOULD offer only the listed actions.
 
 **Pencil fallback (normative):** a receiver MUST NOT send `pencil` or
 `proximity` to a sender whose `pv` is below 3; it MUST degrade the stylus
@@ -422,10 +564,12 @@ section 4.
 | `ping` | pv 1 | `drops`?, `encDrops`?, `netDrops`?, `pending`?, `inp50`?, `inp95`?, `capFps`? | Liveness + sender health |
 | `cursor` | pv 1 | `x`?, `y`?, `v` | Cursor position/visibility |
 | `cursorImg` | pv 1 | `nw`, `nh`, `ax`, `ay`, `png` | Cursor sprite |
-| `welcome` | pv 2 | `pv`, `min` | Sender's side of the version handshake |
+| `welcome` | pv 2 | `pv`, `min`, `input`?, `actions`? | Sender's side of the version handshake |
 | `updateRequired` | pv 2 | `target`, `store`, `message` | Peer must update to continue |
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
+| `touchRegions` | pv 3 (additive) | `include`, `exclude` | Where a touch is passed through (receivers that ask in `hello.features`) |
+| `brightness` | pv 3 (additive) | `value` | Set the receiver panel's brightness (6.9) |
 
 **`pong`** echoes the `t` from the receiver's `ping` unchanged and adds
 `mt`: milliseconds since the Unix epoch on the sender's clock at the moment
@@ -546,6 +690,16 @@ only party that can detect an outdated sender and SHOULD tell its user to
 update the sender. A receiver that never gets a `welcome` at all is talking
 to a pre-pv-2 sender and MUST assume sender `pv` 1.
 
+`input` (array of strings, optional, additive at `pv` 3): input features the
+sender handles beyond the `pv` baseline. Absent means none. Receivers MUST
+ignore names they don't know and MUST NOT use a feature the sender didn't
+list. Defined names: `"button"` (`touch.button`, section 6.1),
+`"scrollPhase"` (`scroll.phase`, section 6.1), `"magnify"` (`magnify`,
+section 6.1), `"gesture"` (`gesture`, section 6.1).
+
+`actions` (array of strings, optional, additive at `pv` 3): the `gesture`
+actions this sender can perform, in the order it suggests showing them.
+
 **`updateRequired`**: the sender declares the pairing unsupported until the
 receiver updates. `target` names the end that must act (`"ios"` today),
 `store` is a platform-appropriate update URL, `message` is user-facing
@@ -556,6 +710,39 @@ block its own UI. At `pv` 3 this is only sent when
 `hello.pv < welcome.min`, which never happens while `min` is 1; the
 machinery exists so a future floor raise degrades into a clear message
 instead of a silent failure.
+
+**`touchRegions`** (additive at `pv` 3) tells a receiver where a touch is
+passed through as a real touch (see `touches`): `include` and `exclude`
+(arrays of `[x, y, w, h]`, normalized to the receiver's display, top-left
+origin). A point is passed through when it lies in an `include` rect and in
+no `exclude` rect (a window in front). Sent when the regions change; an
+empty `include` means nothing is. A sender MUST NOT send it unless the
+receiver's `hello.features` contains `"touchRegions"`. The sender re-checks
+at the start of each passed-through gesture and drops it if the regions
+were stale, then sends fresh ones.
+
+`hello.features` (array of strings, additive): what the receiver asks the
+sender for. Defined:
+
+- `"touchRegions"`: send `touchRegions`.
+- `"p3Video"`: the receiver presents a Display P3 stream exactly, so the
+  sender may make its display, capture and stream Display P3 for a receiver
+  whose `hello.gamut` is `"p3"`.
+- `"proresLT"`: the receiver can decode ProRes 422 LT frames (section 5.4)
+  at stream rate, so the sender may send them. The official iOS receiver
+  announces it only on its Metal display path, and only when the device
+  decodes ProRes LT in hardware (`VTIsHardwareDecodeSupported`).
+
+Absent means nothing extra. A receiver that changes `p3Video` mid-session
+reconnects, because the sender fixes a display's colours when it creates it.
+
+`hello.gamut` (string, additive): `"p3"` or `"srgb"`, the panel's colour gamut.
+`hello.panelMillimeters` (array of 2 numbers, additive): the panel's physical
+size in the current orientation; the sender uses it when the OS accepts it.
+
+`streamConfig.colorSpace` (string, additive): `"displayP3"` or `"sRGB"`, what
+the stream's (untagged) values are. A receiver presenting P3 switches to it
+only when the stream says so.
 
 **`streamConfig`** announces the sender's selected video configuration before
 the first video frame and again after a reconnect or stream reconfiguration.
@@ -715,6 +902,76 @@ change for any of this: `streamConfig` announces the stream.
 In mirror sessions `panel` only bounds the stream; the desktop is the
 sender's own display.
 
+### 6.8 Audio side channel (`hello.audioPort`)
+
+Additive at `pv` 3: the sender's system sound, played on the receiver. In
+the official Mac sender this is whatever plays to the "iPad (OpenDisplay)"
+Core Audio output device (`tools/audio-driver`). The device applies the
+Mac's volume and mute before samples leave the Mac, so the Mac's own volume
+controls set the level.
+
+* **Announcing it.** A receiver that can play sound listens on its own TCP
+  port and puts it in `hello`:
+  - `audioPort` (integer): the official receivers use the main port + 2,
+    so 9002;
+  - `audioToken` (string): fresh per receiver start.
+
+  A sender MUST NOT dial the port unless both are present. Audio has its own
+  connection so a sample block never waits behind a large video frame on
+  the main one (ProRes frames reach 830 KB; 5.4).
+* **Reaching it.** The sender dials the port the same way it reaches the
+  main port: over usbmux on the USB cable, at the same address on Wi-Fi.
+* **Framing.** As in section 3: 4-byte big-endian length, then the
+  payload.
+  - The first frame is JSON:
+    `{"type":"audioHello","rate":48000,"channels":2,"format":"s16le","token":"<audioToken>"}`.
+    A receiver MUST close the connection if the token isn't the one in its
+    current `hello`, or if it can't play the format.
+  - Every later frame is one audio block: a 16-byte little-endian header,
+    then `frames × channels` interleaved signed 16-bit little-endian
+    samples.
+
+  | Offset | Field | Meaning |
+  |---|---|---|
+  | 0 | `magic` u32 | `0x3141444F` (the bytes `O D A 1`) |
+  | 4 | `sequence` u32 | +1 per block; a gap means blocks were dropped |
+  | 8 | `frames` u32 | sample frames in the block (240 = 5 ms at 48 kHz) |
+  | 12 | `captureMsLow` u32 | capture time, sender wall-clock ms modulo 2^32, for latency logs |
+* **Playing it (non-normative).** The official receiver uses a pull-based
+  output with a bounded jitter buffer:
+  - it starts once 40 ms is queued (80 ms over Wi-Fi);
+  - above 80 ms (160 ms over Wi-Fi) it drops the *oldest* audio back to the
+    start level, rather than flushing it all;
+  - an empty queue plays silence.
+
+  The receiver's own volume buttons set its output level. Its `stats` add
+  `audioQ` (ms queued), and `audioUnder`, `audioTrim`, `audioGaps` and
+  `audioBlocks`, counted from the start of the audio connection.
+* **Only one connection at a time.** A receiver accepts one audio
+  connection; a newer valid one replaces the old. A sender reconnects if
+  the connection drops while the session lives, and closes it when the
+  session ends.
+
+Like the rest of the protocol, this channel is unauthenticated. The token
+only stops a stray or stale connection from attaching to the wrong session.
+
+### 6.9 Brightness (`hello.brightness`)
+
+Additive at `pv` 3.
+
+* A receiver that can set its panel's brightness puts the current value in
+  `hello` as `brightness` (number, 0...1).
+* The sender sets it with `{"type":"brightness","value":<0...1>}`.
+* The receiver sends the same message back when the brightness changes on
+  the device itself, so both ends show one value. It MUST NOT echo a value
+  the sender just set.
+* A sender MUST NOT send `brightness` to a receiver whose `hello` had none.
+
+The official Mac sender (non-normative) moves it with the Mac's
+brightness keys while the pointer is on that receiver's display, in steps of
+1/16, or 1/64 with Option+Shift, and shows a brightness overlay on that
+display.
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
@@ -859,6 +1116,8 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.videoCaps`, `displayMaxFrameRate`, and `streamConfig` (6.5); legacy peers remain implicit H.264 |
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
+| 3 (additive) | `hello.features` `"proresLT"` and ProRes frames (5.4), sent only to receivers that announce it; `pencil.pred` (6.1) |
+| 3 (additive) | `hello.audioPort`/`audioToken` and the audio side channel (6.8); `hello.brightness` and `brightness` (6.9) |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -906,6 +1165,18 @@ recorded as hints for porters:
   sender dials the receiver.
 * The sender logs receiver `stats` lines prefixed `PHONE-STATS`, so one
   log file tells the whole story when debugging a session.
+* **ProRes (5.4), in the hz120 fork's Mac sender:** a "Low-latency Pencil"
+  setting.
+  - It uses the hardware ProRes encoder (`AppleProResHW`), never the HEVC
+    engine.
+  - It runs only on the USB cable, with the stream and the virtual display
+    capped at 110 fps. At a full 120 the iPad's two-refresh display queue
+    held one extra frame.
+  - A marker file is flushed to disk before each ProRes session. Found at
+    launch, it means the last session crashed, and the setting switches off.
+  - The iPad decodes with VideoToolbox in hardware into 8-bit `420v` for the
+    same Metal renderer as HEVC. The decoder's own output is a 4:2:2 format.
+  - Measurements are in `tools/hz120/README.md`.
 
 ## Appendix C: Document history
 
@@ -918,3 +1189,5 @@ This file is versioned by git; the authoritative change log is
 | 2026-08-26 | Additive: `hello.cursorPort` and the UDP cursor side channel (section 6.3) |
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
+| 2026-12-03 | Additive: ProRes frames for receivers that announce `hello.features` `"proresLT"` (section 5.4; `streamConfig.codec` keeps naming the Annex B codec it may switch to); `pencil.pred` for predicted stylus samples (6.1) |
+| 2026-12-03 | Additive: the audio side channel (6.8, `hello.audioPort`/`audioToken`) and receiver brightness (6.9, `hello.brightness`, `brightness`) |

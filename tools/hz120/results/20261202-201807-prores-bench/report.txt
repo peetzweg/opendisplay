@@ -1,0 +1,33 @@
+ProRes frame-size bench, 2420x1668, 8 frames, software encoder only
+Sizes use decimal units (1 KB = 1000 B, 1 MB = 1e6 B). Rates assume 120 frames/s.
+Ceiling: 190 MB/s measured USB limit (0.35 MB and 1 MB frames arrived in ~5 ms at 120/s).
+
+== proxy (apco) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422proxy name=Apple ProRes 422 Proxy software: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame
+frame KB: 380.7, 380.7, 380.6, 380.7, 380.5, 380.7, 380.6, 380.7
+mean 380.7 KB, max 380.7 KB
+at 120/s: mean 45.7 MB/s = 365 Mbps; max 45.7 MB/s = 365 Mbps
+software encode time per frame: mean 7.5 ms, max 40.1 ms (CPU encoder; the hardware engine's time will differ)
+120 fps of mean-size frames FITS under 190 MB/s; worst-case frames fit
+
+== lt (apcs) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422lt name=Apple ProRes 422 LT software: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame
+frame KB: 818.7, 818.7, 818.6, 818.7, 818.4, 818.7, 818.6, 818.7
+mean 818.6 KB, max 818.7 KB
+at 120/s: mean 98.2 MB/s = 786 Mbps; max 98.2 MB/s = 786 Mbps
+software encode time per frame: mean 2.7 ms, max 5.3 ms (CPU encoder; the hardware engine's time will differ)
+120 fps of mean-size frames FITS under 190 MB/s; worst-case frames fit
+
+== 422 (apcn) ==
+encoder: id=com.apple.videotoolbox.videoencoder.prores-422 name=Apple ProRes 422 software: read-back unsupported (Apple: assumed false); explicit software EncoderID; no new media-engine connection after prepare, after frame 0 or after the last frame
+frame KB: 1080.7, 1080.7, 1080.5, 1080.7, 1080.3, 1080.7, 1080.5, 1080.7
+mean 1080.6 KB, max 1080.7 KB
+at 120/s: mean 129.7 MB/s = 1037 Mbps; max 129.7 MB/s = 1037 Mbps
+software encode time per frame: mean 3.1 ms, max 5.7 ms (CPU encoder; the hardware engine's time will differ)
+120 fps of mean-size frames FITS under 190 MB/s; worst-case frames fit
+
+Quality crops (700x450 px, 1:1) in tools/hz120/results/20261202-201807-prores-bench: crop-{text,code,photo}-{source,proxy,lt,422}.png
+  proxy: decoded with the software decoder (read-back unsupported; no new media-engine connection)
+  lt: decoded with the software decoder (read-back unsupported; no new media-engine connection)
+  422: decoded with the software decoder (read-back unsupported; no new media-engine connection)
+Frames for the link test: build-prores/frames (frames.json + *.prores)
