@@ -14,6 +14,7 @@ mod session;
 mod tailscale;
 mod usbmux;
 mod wayland;
+mod write_guard;
 
 use std::net::SocketAddr;
 use std::time::Duration;
