@@ -111,6 +111,13 @@
   box-sizing: border-box;
 }
 
+/* No float shadow on the hero's devices: each layer is clipped flat at the
+   devices' base (so receivers can rise from and sink into it), and a soft
+   shadow cut off there drew a faint floor line across the cluster. */
+.rs-box {
+  --float-sm: 0 0 transparent;
+}
+
 .rs-layer {
   position: absolute;
   left: 0;
