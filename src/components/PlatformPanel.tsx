@@ -1,14 +1,15 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
-import { FIRST, NAME, TALL_WIDTH, startReach, type Os, type Rx } from "../lib/reachLoop"
+import { FIRST, NAME, TAKES, TALL_WIDTH, startReach, type Os, type Rx } from "../lib/reachLoop"
 
 // The hero's picture: one sender, many receivers, in both directions. A
 // stage in "How it works"'s drawn world plays one setup after another,
 // switching in place around the sender in the middle (styles/reach.css,
 // lib/reachLoop.ts): receivers rise in right beside it, as they'd stand on
-// a desk, and sink away; the sender itself swaps, a window moves across,
-// the iPad mirrors the Mac for a moment, an iPhone Duo unfolds, an iPad and
-// an iPhone turn together. Before a receiver connects it shows its own
-// resting screen; connected, the sender's desktop takes it over.
+// a desk, and sink away; the sender itself swaps; in almost every setup
+// the pointer carries a window or a tile across onto a receiver, phones
+// too; an iPhone Duo unfolds, an iPad and an iPhone turn together. Before
+// a receiver connects it shows its own resting screen; connected, the
+// sender's desktop takes it over.
 //
 // The names live in the scene, nowhere else: under each device on stage,
 // "Sender" or "Receiver" over its name, a link to its download card (a tap
@@ -30,7 +31,7 @@ const CARD: Record<Os | Rx, string> = {
   linuxrx: "#dl-linux-receiver",
 }
 
-const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux. Extend or mirror (mirror on Mac)."
+const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux."
 
 const isSender = (id: Os | Rx): id is Os => id === "mac" || id === "linux"
 const slotOf = (id: Os | Rx) => (FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined)
@@ -53,17 +54,36 @@ const LinuxBar = () => (
   <span className="rs-lbar"><span className="rs-ws"><i /><i /><i /></span><b /><span className="rs-tray"><i /><i /></span></span>
 )
 
-/** A Mac window, carried by the pointer when it moves between screens. */
+/** The pointer, on whatever it's carrying (styles/reach.css shows it on
+ * the item named by the stage's data-carry). */
+const Cursor = () => <span className="rs-cursor" />
+/** A Mac document window: the traffic lights (grey), a few lines. */
 const MacWin = () => (
-  <span className="rs-w">
+  <span className="rs-item rs-w" data-k="doc">
     <span className="rs-w-top"><i /><i /><i /></span>
     <span className="rs-w-lines"><i /><i /><i /><i /></span>
-    <span className="rs-cursor" />
+    <Cursor />
+  </span>
+)
+/** The Music mini player: 300 points square, so it fits a phone. */
+const MiniPlayer = () => (
+  <span className="rs-item rs-mini" data-k="mini">
+    <span className="rs-w-top"><i /><i /><i /></span>
+    <span className="rs-mini-meta"><i /><i /><b /></span>
+    <Cursor />
   </span>
 )
 /** A Hyprland tile: gaps, rounded, a thin border; a terminal in it. */
 const Tile = ({ className = "" }: { className?: string }) => (
   <span className={`rs-tile ${className}`}><i /><i /><i /><i /></span>
+)
+/** A tile the pointer can carry to another monitor (on a receiver, the one
+ * it lands as). */
+const Carried = ({ className, k }: { className: string; k?: "tc" | "tb" }) => (
+  <span className={`rs-item ${className}`} data-k={k}>
+    <Tile />
+    <Cursor />
+  </span>
 )
 
 /** The sender's own screen. */
@@ -72,37 +92,43 @@ function SenderDesk({ os }: { os: Os }) {
     <span className="rs-own rs-own-mac">
       <MacBar />
       <MacWin />
+      <MiniPlayer />
       <span className="rs-dock"><i /><i /><i /><i /><i /><i /></span>
     </span>
   ) : (
+    // Hyprland's layout: a tile on the left, two stacked on the right. As
+    // c and then b go to other monitors, the rest re-flow into the room
+    // (b down the whole right side, then a across the screen).
     <span className="rs-own rs-own-linux">
       <LinuxBar />
       <Tile className="rs-tile-a" />
-      <Tile className="rs-t" />
+      <Tile className="rs-tile-a2" />
+      <Tile className="rs-tile-b" />
+      <Carried className="rs-tb" k="tb" />
+      <Carried className="rs-tc" k="tc" />
     </span>
   )
 }
 
-/** The sender's desktop as a receiver shows it (no Dock: that stays home).
- * Turned (`turned`): laid out for the screen on its side, the bar along
- * what is then its top. */
+/** The sender's desktop as a receiver shows it (no Dock: that stays home),
+ * with what can be carried onto it (lib/reachLoop.ts TAKES), drawn at its
+ * scale. Turned (`turned`): laid out for the screen on its side, the bar
+ * along what is then its top. */
 function Desks({ id, turned }: { id: Rx; turned?: boolean }) {
-  if (turned)
-    return (
-      <>
-        <span className="rs-desk rs-desk-mac rs-r"><MacBar /></span>
-        <span className="rs-desk rs-desk-linux rs-r"><LinuxBar /></span>
-      </>
-    )
+  const takes = TAKES[id]
+  const mac = (
+    <>
+      <MacBar />
+      {takes.includes("doc") && !turned && <MacWin />}
+      {takes.includes("mini") && <MiniPlayer />}
+    </>
+  )
   return (
     <>
-      <span className="rs-desk rs-desk-mac">
-        <MacBar />
-        {id === "ipad" && <MacWin />}
-      </span>
-      <span className="rs-desk rs-desk-linux">
+      <span className={`rs-desk rs-desk-mac${turned ? " rs-r" : ""}`}>{mac}</span>
+      <span className={`rs-desk rs-desk-linux${turned ? " rs-r" : ""}`}>
         <LinuxBar />
-        {(id === "imac" || id === "ipad") && <Tile className="rs-t" />}
+        {!turned && (takes.includes("tc") || takes.includes("tb")) && <Carried className="rs-rt" />}
       </span>
     </>
   )
@@ -133,18 +159,12 @@ function Idle({ id }: { id: Rx }) {
   )
 }
 
-function Screen({ id, turns, mirrors, children }: { id: Rx; turns?: boolean; mirrors?: boolean; children?: ReactNode }) {
+function Screen({ id, turns, children }: { id: Rx; turns?: boolean; children?: ReactNode }) {
   return (
     <span className="rs-screen">
       <Idle id={id} />
       <Desks id={id} />
       {turns && <Desks id={id} turned />}
-      {/* Mirroring: the Mac's whole screen, scaled, letterboxed. */}
-      {mirrors && (
-        <span className="rs-mirror">
-          <SenderDesk os="mac" />
-        </span>
-      )}
       {children}
     </span>
   )
@@ -238,7 +258,7 @@ function Scene() {
       <span className="rs-layer rs-layer-r">
         <Device id="ipad">
           <span className="rs-slab">
-            <Screen id="ipad" turns mirrors />
+            <Screen id="ipad" turns />
             <span className="rs-cam" />
           </span>
         </Device>
@@ -288,7 +308,7 @@ export default function PlatformPanel() {
   }, [])
 
   return (
-    <div className="reach" ref={ref} style={{ "--i": 10 } as CSSProperties} aria-live="off" data-w="home" data-t="home" data-wdir="L" data-tdir="L" data-tto="imac">
+    <div className="reach" ref={ref} style={{ "--i": 10 } as CSSProperties} aria-live="off" data-doc="home" data-mini="home" data-tc="home" data-tb="home" data-carry="doc">
       <p className="sr-only">{DESCRIPTION}</p>
       <div className="reach-scene" aria-hidden="true">
         <Scene />

@@ -6,11 +6,16 @@
 // sender's desktop takes over its screen from the sender's side. The
 // sender itself swaps by sinking out while the other rises in; the
 // receivers that stay let go first and take the new desktop once it's
-// there. Within a setup, a window (Mac) or a tile (Linux) moves across to a
-// receiver; the iPad switches to mirroring the Mac and back; an iPhone Duo
-// arrives folded, at rest, and opens like a book before the desktop
-// continues onto its big inner screen; and an iPad and an iPhone turn
-// together, one to portrait, the other to landscape, their desktops laying
+// there. Within almost every setup the pointer carries something across:
+// a Mac window (a document window, or the Music mini player, small enough
+// for a phone) or a Hyprland tile, off the sender's screen and onto a
+// receiver's, drawn on each at that screen's own scale (a window keeps its
+// size in points, and a phone's points are smaller), so it lands smaller
+// on a phone; on Linux the tiles left behind re-flow. Before a receiver
+// leaves, what's on it comes home. An iPhone Duo arrives folded, at rest,
+// and opens like a book before the desktop continues onto its big inner
+// screen; and an iPad and an iPhone turn together, one to portrait, the
+// other to landscape, their desktops (and the window on one) laying
 // themselves out again the right way up.
 //
 // The first state is the prerendered frame and the reduced-motion still,
@@ -23,20 +28,34 @@
 export type Os = "mac" | "linux"
 export type Rx = "ipad" | "android" | "iphone" | "duo" | "imac" | "linuxrx"
 export type Slot = "L" | "R"
+/** What the pointer carries between screens: the Mac's document window and
+ * its mini player; Linux's two tiles on the right (c under b). */
+export type Item = "doc" | "mini" | "tc" | "tb"
 export type State = {
   sender: Os
   L: Rx | null
   R: Rx | null
-  /** The Mac's window over on the iPad. */
-  w?: boolean
-  /** Linux's tile over on the iMac (or, where there's no iMac, the iPad). */
-  t?: boolean
-  /** The iPad mirroring the Mac (mirroring is the Mac's alone: never with
-   * Linux, where it isn't supported yet). */
-  m?: boolean
+  /** Which receiver each item is over on (home, on the sender, if none). */
+  doc?: Rx
+  mini?: Rx
+  tc?: Rx
+  tb?: Rx
   /** The iPad and the iPhone turned: the iPad to portrait, the iPhone to
    * landscape. */
   rot?: boolean
+}
+export const ITEMS: Item[] = ["doc", "mini", "tc", "tb"]
+const OWNER: Record<Item, Os> = { doc: "mac", mini: "mac", tc: "linux", tb: "linux" }
+/** What each receiver can be given (components/PlatformPanel.tsx draws
+ * these on its desktops): the document window where it fits, the mini
+ * player on the phones, a tile wherever Linux sends one. */
+export const TAKES: Record<Rx, Item[]> = {
+  ipad: ["doc", "tb"],
+  android: ["mini", "tc"],
+  iphone: ["mini"],
+  duo: ["mini"],
+  imac: ["tb"],
+  linuxrx: ["doc"],
 }
 
 export const RECEIVERS: Rx[] = ["ipad", "android", "iphone", "duo", "imac", "linuxrx"]
@@ -54,24 +73,32 @@ export const NAME: Record<Os | Rx, string> = {
 }
 
 type Beat = { state: State; hold?: number }
+const LINUX: State = { sender: "linux", L: "ipad", R: "android" }
+const DUO: State = { sender: "mac", L: "duo", R: null }
+const LAPTOP: State = { sender: "mac", L: "linuxrx", R: null }
+const TURNERS: State = { sender: "mac", L: "ipad", R: "iphone" }
 const LOOP: Beat[] = [
   { state: FIRST },
-  { state: { ...FIRST, w: true } },
-  { state: { ...FIRST, m: true } },
-  { state: { sender: "linux", L: "ipad", R: "android" } },
-  { state: { sender: "linux", L: "imac", R: "android" } },
-  { state: { sender: "linux", L: "imac", R: "android", t: true } },
-  { state: { sender: "mac", L: "duo", R: null } },
-  { state: { sender: "mac", L: "linuxrx", R: null } },
-  { state: { sender: "mac", L: "ipad", R: "iphone" } },
-  { state: { sender: "mac", L: "ipad", R: "iphone", rot: true } },
+  { state: { ...FIRST, doc: "ipad" } },
+  { state: { ...FIRST, doc: "ipad", mini: "android" } },
+  { state: LINUX },
+  { state: { ...LINUX, tc: "android" } },
+  { state: { sender: "linux", L: "imac", R: "android", tc: "android" } },
+  { state: { sender: "linux", L: "imac", R: "android", tc: "android", tb: "imac" } },
+  { state: DUO },
+  { state: { ...DUO, mini: "duo" } },
+  { state: LAPTOP },
+  { state: { ...LAPTOP, doc: "linuxrx" } },
+  { state: TURNERS },
+  { state: { ...TURNERS, mini: "iphone" } },
+  { state: { ...TURNERS, mini: "iphone", rot: true } },
 ]
 /** On a narrow stage there's no room for the iMac at its true size: the
- * tile goes to the iPad instead. */
+ * second tile goes to the iPad instead. */
 const LOOP_TALL: Beat[] = [
-  ...LOOP.slice(0, 4),
-  { state: { sender: "linux", L: "ipad", R: "android", t: true } },
-  ...LOOP.slice(6),
+  ...LOOP.slice(0, 5),
+  { state: { ...LINUX, tc: "android", tb: "ipad" } },
+  ...LOOP.slice(7),
 ]
 /** Each receiver's width on the tall stage (styles/reach.css: --w × --kt),
  * so a pair there can stand centred: each is placed by the other's. */
@@ -82,18 +109,19 @@ export const TALL_WIDTH: Record<Rx, number> = { ipad: 12.6, android: 3.69, iphon
  * (scrolled to, or back from another tab), it goes on after RESUME. */
 const FIRST_HOLD = 1800
 const RESUME = 700
-const HOLD = 2500
+const HOLD = 1900
 
 const SLOTS: Slot[] = ["L", "R"]
-const RISE = 720 // ms, styles/reach.css: the landing spring
-const SINK = 380
-const SQUASH_AT = 240 // into the rise: where it first reaches its line
-const MOVE = 900 // a window's whole trip, leaving and arriving
-const UNFOLD = 980 // styles/reach.css: the Duo opening
+const RISE = 580 // ms, styles/reach.css: the landing spring
+const SINK = 300
+const SQUASH_AT = 195 // into the rise: where it first reaches its line
+const LET_GO = 160 // a receiver lets go of the desktop, then sinks
+const MOVE = 720 // an item's whole trip, leaving one screen and landing on the other
+const CARRY = 260 // the pointer comes to an item before it moves it
+const UNFOLD = 800 // styles/reach.css: the Duo opening
 /** Folded and at rest a moment before it opens. */
-const UNFOLD_AT = RISE + 200
-const TURN = 900 // the iPad and the iPhone turning
-const MIRROR = 600
+const UNFOLD_AT = RISE + 160
+const TURN = 720 // the iPad and the iPhone turning
 
 /** Turning a device a quarter-turn on its line: each step of the way, the
  * offset that keeps its lowest corner on the line (never dipping under
@@ -154,7 +182,7 @@ export function startReach(root: HTMLElement): () => void {
         { transform: "scale(0.99, 1.015)", offset: 0.7 },
         { transform: "scale(1, 1)" },
       ],
-      { duration: 340, easing: "ease-out" }
+      { duration: 280, easing: "ease-out" }
     )
   }
   const rise = (id: string, slot?: Slot, other?: Rx | null) => {
@@ -177,12 +205,25 @@ export function startReach(root: HTMLElement): () => void {
   const disconnect = (id: Rx) => {
     delete dev(id).dataset.link
   }
-  /** The iPad mirrors the Mac, or goes back to extending it; its kicker
-   * says which. */
-  const mirror = (on: boolean) => {
-    dev("ipad").toggleAttribute("data-mirror", on)
-    root.toggleAttribute("data-mirror", on)
-    caption("ipad").querySelector(".rs-kicker")!.textContent = on ? "Mirror" : "Receiver"
+  /** Who holds an item now (a receiver), and handing it over. The sender's
+   * copy leaves towards the receiver's side (data-<item>: L or R) and the
+   * receiver's lands from the sender's; home, the other way round. */
+  const holder = (k: Item) => RECEIVERS.find((id) => has(id).includes(k))
+  const has = (id: Rx) => (dev(id).dataset.has ?? "").split(" ").filter(Boolean)
+  const hold = (id: Rx, k: Item, on: boolean) => {
+    const keep = has(id).filter((x) => x !== k)
+    const now = on ? [...keep, k] : keep
+    if (now.length) dev(id).dataset.has = now.join(" ")
+    else delete dev(id).dataset.has
+  }
+  const send = (k: Item, id: Rx) => {
+    root.setAttribute(`data-${k}`, slotOf(id))
+    hold(id, k, true)
+  }
+  const bring = (k: Item) => {
+    const id = holder(k)
+    if (id) hold(id, k, false)
+    root.setAttribute(`data-${k}`, "home")
   }
   /** A quarter-turn, on its line (or back). */
   const turn = (id: Rx, on: boolean) => {
@@ -207,6 +248,11 @@ export function startReach(root: HTMLElement): () => void {
    * mid-way through another (a hover) picks up from there, and nothing is
    * left half-done. Returns how long the change takes.
    */
+  /**
+   * From what's drawn now to `to`. It reads the stage itself (who's
+   * standing where, which screens are connected, who holds what), so
+   * nothing is left half-done. Returns how long the change takes.
+   */
   const go = (to: State) => {
     steps.forEach(clearTimeout)
     steps = []
@@ -215,115 +261,119 @@ export function startReach(root: HTMLElement): () => void {
     for (const s of SLOTS) if (to[s]) wanted.set(to[s]!, s)
     const senders: Os[] = ["mac", "linux"]
     const swap = senders.some((os) => standing(os) !== (os === to.sender))
+    let carrying = root.dataset.carry
+    /** The pointer goes to an item (a moment), then carries it. */
+    const carry = (k: Item, t: number) => {
+      if (carrying === k) return t
+      carrying = k
+      at(t, () => (root.dataset.carry = k))
+      return t + CARRY
+    }
+
+    // With the same sender, what's out on a screen that's leaving (or
+    // isn't wanted there any more) comes home first, one at a time.
+    let b = 0
+    const held = new Map(ITEMS.map((k) => [k, holder(k)]))
+    if (!swap)
+      for (const k of ITEMS) {
+        const h = held.get(k)
+        if (!h || to[k] === h) continue
+        b = carry(k, b)
+        at(b, () => bring(k))
+        b += MOVE
+        held.set(k, undefined)
+      }
+    /** Everything else, after that. */
+    const later = (ms: number, fn: () => void) => at(b + ms, fn)
 
     // What's on stage and shouldn't be (or is in the wrong slot) leaves.
     const leaving = RECEIVERS.filter((id) => standing(id) && wanted.get(id) !== slotOf(id))
     for (const id of leaving) {
-      at(0, () => disconnect(id))
-      at(200, () => sink(id))
+      later(0, () => disconnect(id))
+      later(LET_GO, () => sink(id))
     }
     const staying = [...wanted.keys()].filter((id) => standing(id) && slotOf(id) === wanted.get(id))
     const arriving = [...wanted.keys()].filter((id) => !staying.includes(id))
 
-    // The window and the tile go home, the Duo shuts and the turned
+    // A new sender: what was out goes home, the Duo shuts and the turned
     // devices turn back, where nobody sees.
-    const w = root.dataset.w === "out"
-    const t = root.dataset.t === "out"
-    const wGone = w && (swap || leaving.includes("ipad"))
-    const tTo: Rx = wanted.has("imac") || dev("imac").dataset.at === "on" ? "imac" : "ipad"
-    const tGone = t && (swap || leaving.includes("imac") || leaving.includes("ipad"))
+    const out = swap && ITEMS.some((k) => root.getAttribute(`data-${k}`) !== "home")
     const shut = leaving.includes("duo") && dev("duo").hasAttribute("data-open")
     const unturn = leaving.filter((id) => id in TURNS && dev(id).hasAttribute("data-rot"))
-    if (wGone || tGone || shut || unturn.length)
-      at(200 + SINK + 40, () =>
+    if (out) for (const k of ITEMS) held.set(k, undefined)
+    if (out || shut || unturn.length)
+      later(LET_GO + SINK + 40, () =>
         snap(() => {
-          if (wGone) root.dataset.w = "home"
-          if (tGone) root.dataset.t = "home"
+          if (out) {
+            for (const id of RECEIVERS) delete dev(id).dataset.has
+            for (const k of ITEMS) root.setAttribute(`data-${k}`, "home")
+          }
           if (shut) dev("duo").removeAttribute("data-open")
           for (const id of unturn) dev(id).removeAttribute("data-rot")
         })
       )
-    // Mirroring ends before anything else changes (and never outlives the
-    // Mac as the sender).
-    const mirrored = dev("ipad").hasAttribute("data-mirror")
-    const mirrors = !!to.m && to.sender === "mac" && wanted.has("ipad")
-    if (mirrored && !mirrors) at(0, () => mirror(false))
     // Turned devices that stay turn back at once.
-    for (const id of staying) if (id in TURNS && dev(id).hasAttribute("data-rot") && !to.rot) at(0, () => turn(id, false))
+    for (const id of staying) if (id in TURNS && dev(id).hasAttribute("data-rot") && !to.rot) later(0, () => turn(id, false))
 
     let ready = 0
     if (swap) {
       // The receivers let go of the old desktop first.
-      for (const id of staying) at(0, () => disconnect(id))
-      for (const os of senders) if (os !== to.sender && standing(os)) at(200, () => sink(os))
+      for (const id of staying) later(0, () => disconnect(id))
+      for (const os of senders) if (os !== to.sender && standing(os)) later(LET_GO, () => sink(os))
       if (!standing(to.sender)) {
-        at(560, () => rise(to.sender))
-        ready = 560 + RISE - 200
-      } else ready = 300
+        later(460, () => rise(to.sender))
+        ready = 460 + RISE - 160
+      } else ready = 240
     }
 
     // Arrivals: after whatever left their place has gone.
-    const first = leaving.length ? 200 + SINK + 120 : swap ? 640 : 120
+    const first = leaving.length ? LET_GO + SINK + 100 : swap ? 520 : 100
     const due: [Rx, number][] = []
     arriving.forEach((id, k) => {
-      const at0 = first + k * 180
+      const at0 = first + k * 150
       // On its own (the other place empty), a receiver stands under the
       // sender, centred, where the receivers have a line of their own.
       const slot = wanted.get(id)!
-      at(at0, () => rise(id, slot, to[slot === "L" ? "R" : "L"]))
+      later(at0, () => rise(id, slot, to[slot === "L" ? "R" : "L"]))
       // The Duo arrives folded, opens, and only then takes the desktop,
       // onto its inner screen as it settles flat.
       if (id === "duo") {
-        at(at0 + UNFOLD_AT, () => dev("duo").setAttribute("data-open", ""))
-        due.push([id, at0 + UNFOLD_AT + UNFOLD - 180])
-      } else due.push([id, at0 + RISE - 260])
+        later(at0 + UNFOLD_AT, () => dev("duo").setAttribute("data-open", ""))
+        due.push([id, at0 + UNFOLD_AT + UNFOLD - 150])
+      } else due.push([id, at0 + RISE - 210])
     })
     // A Duo caught folded (a change cut in before it opened) opens first.
     const folded = staying.includes("duo") && !dev("duo").hasAttribute("data-open")
     if (folded) {
-      at(0, () => dev("duo").setAttribute("data-open", ""))
-      due.push(["duo", Math.max(ready, UNFOLD - 180)])
+      later(0, () => dev("duo").setAttribute("data-open", ""))
+      due.push(["duo", Math.max(ready, UNFOLD - 150)])
     }
     for (const id of staying) if (!(folded && id === "duo") && (swap || !shows(id, to.sender))) due.push([id, ready])
-    due.sort((a, b) => a[1] - b[1] || (wanted.get(a[0]) === "L" ? -1 : 1))
+    due.sort((x, y) => x[1] - y[1] || (wanted.get(x[0]) === "L" ? -1 : 1))
 
     // Connect, one after the other: the desktop continues onto each.
-    let end = Math.max(ready, leaving.length ? 200 + SINK : 0)
+    let end = Math.max(ready, leaving.length ? LET_GO + SINK : 0)
     due.forEach(([id, when], k) => {
-      end = Math.max(when, ready, k ? end + 220 : 0)
-      at(end, () => connect(id, to.sender))
+      end = Math.max(when, ready, k ? end + 180 : 0)
+      later(end, () => connect(id, to.sender))
     })
-    if (due.length) end += 520
+    if (due.length) end += 420
 
-    // Then, one at a time, what moves within the screens.
-    if (to.sender === "mac" && wanted.has("ipad") && !!to.w !== (w && !wGone)) {
-      at(end, () => {
-        root.dataset.wdir = wanted.get("ipad")!
-        root.dataset.w = to.w ? "out" : "home"
-      })
+    // Then, one at a time, the pointer carries an item across.
+    for (const k of ITEMS) {
+      const id = to[k]
+      if (!id || OWNER[k] !== to.sender || !wanted.has(id) || !TAKES[id].includes(k) || held.get(k) === id) continue
+      end = carry(k, b + end) - b
+      later(end, () => send(k, id))
       end += MOVE
-    }
-    if (to.sender === "linux" && wanted.has(tTo) && !!to.t !== (t && !tGone)) {
-      at(end, () => {
-        root.dataset.tto = tTo
-        root.dataset.tdir = wanted.get(tTo)!
-        root.dataset.t = to.t ? "out" : "home"
-      })
-      end += MOVE
-    }
-    // Mirroring: once the window's home, the iPad shows the Mac's whole
-    // screen, its pointer moving with the Mac's.
-    if (mirrors && !mirrored) {
-      at(end, () => mirror(true))
-      end += MIRROR
     }
     // Both turn together.
     const turning = (Object.keys(TURNS) as Rx[]).filter((id) => to.rot && wanted.has(id) && !dev(id).hasAttribute("data-rot"))
     if (turning.length) {
-      at(end, () => turning.forEach((id) => turn(id, true)))
+      later(end, () => turning.forEach((id) => turn(id, true)))
       end += TURN
     }
-    return end + 300
+    return b + end + 300
   }
 
   const schedule = (ms: number) => {
@@ -390,9 +440,9 @@ export function startReach(root: HTMLElement): () => void {
       }
       dev("duo").removeAttribute("data-open")
       for (const id of Object.keys(TURNS)) dev(id).removeAttribute("data-rot")
-      mirror(false)
-      root.dataset.w = "home"
-      root.dataset.t = "home"
+      for (const id of RECEIVERS) delete dev(id).dataset.has
+      for (const k of ITEMS) root.setAttribute(`data-${k}`, "home")
+      root.dataset.carry = "doc"
       index = 0
       started = false
       root.setAttribute("data-still", "")

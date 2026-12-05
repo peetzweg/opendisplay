@@ -553,37 +553,6 @@
   opacity: 0;
 }
 
-/* ---------- Mirroring (the Mac only) ----------
-   The iPad shows the Mac's whole screen, its window, its Dock and its
-   pointer, scaled to fit and letterboxed (a mirror keeps the Mac's shape:
-   20 × 12.9 on the iPad's 12.9 × 8.9). */
-.rs-box .rs-screen > .rs-mirror {
-  inset: 50% 0 auto;
-  aspect-ratio: 20 / 12.9;
-  translate: 0 -50%;
-  /* The letterbox bars: black, filling the rest of the screen (the screen
-     clips the spread). */
-  box-shadow: 0 0 0 4em #000;
-  opacity: 0;
-}
-
-.rs-mirror > .rs-own {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 20em;
-  height: 12.9em;
-  font-size: 0.645em;
-}
-
-.rs-dev[data-mirror] .rs-mirror {
-  opacity: 1;
-}
-
-.rs-dev[data-mirror][data-link] .rs-desk {
-  opacity: 0;
-}
-
 .rs-android .rs-slab {
   padding: 0.24em;
   border-radius: 0.62em;
@@ -1028,22 +997,32 @@
   background: rgba(240, 240, 244, 0.75);
 }
 
-/* A Mac window: the traffic lights (drawn grey, as in "How it works"), a
-   few lines, the pointer that carries it. */
-.rs-box .rs-w {
+/* ---------- What the pointer carries ----------
+   Each item is drawn at home on the sender and on every receiver that can
+   take it (lib/reachLoop.ts TAKES), each copy clipped by its own screen, so
+   a move reads as one desktop across the displays: the sender's copy
+   leaves towards the receiver (data-doc and co.: L or R), the receiver's
+   lands from the sender's side (data-has on the receiver). A window keeps
+   its size in points, and points are smaller on denser, smaller screens,
+   so each receiver draws it at its own scale (--ps: the Mac's 20em for
+   1512 points against each screen's own): 0.83 on the iPad, 0.85 on an
+   iPhone, 0.86 on an Android phone, 0.81 on the Duo, 1.17 on the iMac. */
+.rs-box .rs-item {
   position: absolute;
-  inset: 2em auto auto 3.2em;
   z-index: 1;
+}
+
+/* A Mac document window: the traffic lights (drawn grey, as in "How it
+   works"), a few lines. */
+.rs-box .rs-w {
+  --x: 3.2em;
+  --r: 8.4em;
+  inset: 2em auto auto 3.2em;
   width: 8.4em;
   height: 5.8em;
   border-radius: 0.45em;
   background: #fff;
   box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.12), 0 0.35em 0.9em rgba(0, 0, 0, 0.22);
-}
-
-.rs-box .rs-desk-mac .rs-w {
-  inset: 1.4em auto auto calc(50% - 4.2em);
-  font-size: 0.84em;
 }
 
 .rs-box .rs-w-top {
@@ -1083,6 +1062,56 @@
   width: 45%;
 }
 
+/* The Music mini player: 300 points square (4em on the Mac), the artwork
+   filling it, the song and its progress along the bottom. Small enough to
+   sit on a phone. */
+.rs-box .rs-mini {
+  --x: 14.6em;
+  --r: 1.4em;
+  inset: 1.7em auto auto 14.6em;
+  width: 4em;
+  height: 4em;
+  overflow: hidden;
+  border-radius: 0.5em;
+  background:
+    radial-gradient(circle at 50% 44%, rgba(255, 255, 255, 0.16) 0 0.7em, transparent 0.72em),
+    radial-gradient(circle at 50% 44%, transparent 0 1.25em, rgba(255, 255, 255, 0.07) 1.27em 1.32em, transparent 1.34em),
+    linear-gradient(160deg, #5d6068, #2a2b30 55%, #121214);
+  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.2), 0 0.35em 0.9em rgba(0, 0, 0, 0.26);
+}
+
+.rs-mini .rs-w-top i {
+  background: rgba(255, 255, 255, 0.4);
+}
+
+.rs-box .rs-mini-meta {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0.5em 0.4em 0.4em;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.5));
+}
+
+.rs-mini-meta i {
+  width: 64%;
+  height: 0.24em;
+  margin-bottom: 0.16em;
+  border-radius: 0.12em;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+.rs-mini-meta i:nth-child(2) {
+  width: 40%;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.rs-mini-meta b {
+  height: 0.1em;
+  margin-top: 0.3em;
+  border-radius: 0.05em;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.95) 38%, rgba(255, 255, 255, 0.3) 38%);
+}
+
+/* The pointer: on whatever it's carrying (data-carry), nowhere else. */
 .rs-cursor {
   position: absolute;
   left: 4.6em;
@@ -1092,10 +1121,39 @@
   background: #111;
   clip-path: polygon(0 0, 100% 66%, 56% 66%, 74% 100%, 58% 100%, 40% 70%, 0 92%);
   filter: drop-shadow(0 0 0.06em #fff) drop-shadow(0 0 0.04em #fff);
+  opacity: 0;
+}
+
+.rs-box .rs-mini .rs-cursor {
+  left: 2.3em;
+  top: 0.28em;
+}
+
+.rs-box .rs-item > .rs-cursor {
+  z-index: 1;
+}
+
+.rs-box .rs-tc > .rs-cursor,
+.rs-box .rs-tb > .rs-cursor,
+.rs-box .rs-rt > .rs-cursor {
+  left: 46%;
+  top: 0.5em;
+}
+
+.reach[data-carry="doc"] .rs-w .rs-cursor,
+.reach[data-carry="mini"] .rs-mini .rs-cursor,
+.reach[data-carry="tc"] .rs-tc .rs-cursor,
+.reach[data-carry="tb"] .rs-tb .rs-cursor,
+.reach[data-carry="tc"] [data-has~="tc"] .rs-rt .rs-cursor,
+.reach[data-carry="tb"] [data-has~="tb"] .rs-rt .rs-cursor {
+  opacity: 1;
 }
 
 /* A Hyprland tile: gaps all round, rounded, a thin border (blue on the
-   active one), a terminal in it. */
+   focused one), a terminal in it. The Linux laptop's layout: a on the
+   left, b over c on the right. When c goes to another monitor, b takes
+   the whole right side (b2, the carried one: rs-tb); when that goes too,
+   a takes the screen (a2). */
 .rs-box .rs-tile {
   position: absolute;
   top: 1.4em;
@@ -1107,30 +1165,72 @@
   background: rgba(26, 27, 38, 0.92);
 }
 
+.rs-box .rs-item > .rs-tile {
+  inset: 0;
+}
+
 .rs-box .rs-tile-a {
   left: 0.45em;
   width: 10.2em;
 }
 
-.rs-box .rs-own-linux .rs-t {
+.rs-box .rs-tile-a2 {
+  left: 0.45em;
+  right: 0.45em;
+  transform-origin: 0 50%;
+}
+
+.rs-box .rs-tile-b {
   left: 11.1em;
   right: 0.45em;
+  bottom: auto;
+  height: 5.32em;
+}
+
+.rs-box .rs-tb,
+.rs-box .rs-tc {
+  --x: 11.1em;
+  --r: 0.45em;
+  inset: 1.4em 0.45em 0.45em 11.1em;
+}
+
+.rs-box .rs-tc {
+  top: 7.17em;
+}
+
+.rs-tb > .rs-tile {
+  transform-origin: 50% 0;
+}
+
+/* Focus: a, until the pointer takes another. */
+.rs-box .rs-tile-a,
+.rs-box .rs-tile-a2,
+.reach[data-carry="tc"] .rs-tc > .rs-tile,
+.reach[data-carry="tb"] .rs-tb > .rs-tile,
+.reach[data-carry="tc"] [data-has~="tc"] .rs-rt > .rs-tile,
+.reach[data-carry="tb"] [data-has~="tb"] .rs-rt > .rs-tile {
   border-color: #7aa2f7;
 }
 
-.rs-box .rs-desk-linux .rs-t {
-  inset: 1.15em 0.4em 0.4em;
-  border-color: #7aa2f7;
+.reach[data-carry="tc"] .rs-tile-a,
+.reach[data-carry="tb"] .rs-tile-a {
+  border-color: #414868;
 }
 
-/* On the iMac's big screen the tile takes the half nearest the sender,
-   as Hyprland would, the wallpaper beside it. */
-.rs-box .rs-imac[data-slot="L"] .rs-desk-linux .rs-t {
-  left: 50%;
+/* The re-flow: what's left grows into the room. */
+.reach:not([data-tc="home"]) .rs-own-linux .rs-tile-b,
+.reach:not([data-tb="home"]) .rs-own-linux .rs-tile-a {
+  opacity: 0;
 }
 
-.rs-box .rs-imac[data-slot="R"] .rs-desk-linux .rs-t {
-  right: 50%;
+.reach[data-tc="home"] .rs-own-linux .rs-tb > .rs-tile {
+  opacity: 0;
+  transform: scaleY(0.48);
+}
+
+.reach[data-tb="home"] .rs-own-linux .rs-tile-a2 {
+  opacity: 0;
+  transform: scaleX(0.534);
 }
 
 .rs-tile i {
@@ -1161,46 +1261,115 @@
   background: #e0af68;
 }
 
-/* Where the window and the tile are: off one screen and onto the other,
-   each clipped by its screen, as across real displays (a receiver on the
-   left is the display to the sender's left). data-wdir/-tdir: the slot
-   of the receiver it goes to; data-tto: which receiver the tile goes to. */
-.reach[data-w="out"][data-wdir="L"] .rs-own-mac .rs-w {
-  transform: translateX(-12.4em);
+/* On each receiver: where it lands (--m from the edge nearest the sender,
+   in its own units), at the screen's scale (--ps). A tile takes the whole
+   monitor, as Hyprland tiles a lone window. */
+.rs-box .rs-desk .rs-item {
+  font-size: var(--ps, 1em);
 }
 
-.reach[data-w="out"][data-wdir="R"] .rs-own-mac .rs-w {
-  transform: translateX(17.6em);
+.rs-box .rs-ipad .rs-desk .rs-w {
+  --ps: 0.83em;
+  --m: 3.55em;
+  top: 2.1em;
 }
 
-.rs-dev[data-slot="L"] .rs-desk-mac .rs-w {
-  transform: translateX(12.5em);
+.rs-box .rs-linuxrx .rs-desk .rs-w {
+  --m: 4.2em;
+  top: 2.2em;
 }
 
-.rs-dev[data-slot="R"] .rs-desk-mac .rs-w {
-  transform: translateX(-12.5em);
+.rs-box .rs-iphone .rs-desk .rs-mini {
+  --ps: 0.85em;
+  --m: 0.6em;
+  top: 2.6em;
 }
 
-.reach[data-t="out"][data-tdir="L"] .rs-own-linux .rs-t {
-  transform: translateX(-19.4em);
+/* The iPhone on its side: the player sits in the middle, under the bar. */
+.rs-box .rs-iphone .rs-desk.rs-r .rs-mini {
+  --m: 3.65em;
+  top: 0.85em;
 }
 
-.reach[data-t="out"][data-tdir="R"] .rs-own-linux .rs-t {
-  transform: translateX(8.8em);
+.rs-box .rs-android .rs-desk .rs-mini {
+  --ps: 0.86em;
+  --m: 0.73em;
+  top: 2.8em;
 }
 
-.rs-dev[data-slot="L"] .rs-desk-linux .rs-t {
-  transform: translateX(104%);
+.rs-box .rs-duo .rs-desk .rs-mini {
+  --ps: 0.81em;
+  --m: 1.7em;
+  top: 1.7em;
 }
 
-.rs-dev[data-slot="R"] .rs-desk-linux .rs-t {
-  transform: translateX(-104%);
+.rs-box .rs-desk .rs-rt {
+  --m: 0.4em;
+  inset: 1.05em auto 0.4em;
+  width: calc(100% - 0.8em);
 }
 
-.reach[data-w="out"] .rs-ipad .rs-desk-mac .rs-w,
-.reach[data-t="out"][data-tto="imac"] .rs-imac .rs-desk-linux .rs-t,
-.reach[data-t="out"][data-tto="ipad"] .rs-ipad .rs-desk-linux .rs-t {
+.rs-box .rs-android .rs-desk .rs-rt {
+  --ps: 0.86em;
+  top: 0.85em;
+}
+
+.rs-box .rs-ipad .rs-desk .rs-rt {
+  --ps: 0.83em;
+}
+
+.rs-box .rs-imac .rs-desk .rs-rt {
+  --ps: 1.17em;
+  top: 1.1em;
+}
+
+/* The iMac stands taller than the stage and runs off its top: there the
+   terminal reads from the bottom (output above, the prompt last), and the
+   pointer lands low, both in view. */
+.rs-box .rs-imac .rs-rt > .rs-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.rs-box .rs-imac .rs-rt > .rs-cursor {
+  top: auto;
+  bottom: 2.4em;
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-item {
+  left: var(--m);
+  right: auto;
+  transform: translateX(calc(-100% - var(--m)));
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-item {
+  left: auto;
+  right: var(--m);
+  transform: translateX(calc(100% + var(--m)));
+}
+
+.rs-box .rs-dev[data-has~="doc"] .rs-desk .rs-w,
+.rs-box .rs-dev[data-has~="mini"] .rs-desk .rs-mini,
+.rs-box .rs-dev[data-has~="tc"] .rs-desk .rs-rt,
+.rs-box .rs-dev[data-has~="tb"] .rs-desk .rs-rt {
   transform: none;
+}
+
+/* On the sender: off its screen towards the receiver, just clear of the
+   edge (--x, --r: its distance from the left and right edges). */
+.reach[data-doc="L"] .rs-own .rs-w,
+.reach[data-mini="L"] .rs-own .rs-mini,
+.reach[data-tc="L"] .rs-own .rs-tc,
+.reach[data-tb="L"] .rs-own .rs-tb {
+  transform: translateX(calc(-100% - var(--x)));
+}
+
+.reach[data-doc="R"] .rs-own .rs-w,
+.reach[data-mini="R"] .rs-own .rs-mini,
+.reach[data-tc="R"] .rs-own .rs-tc,
+.reach[data-tb="R"] .rs-own .rs-tb {
+  transform: translateX(calc(100% + var(--r)));
 }
 
 /* What a receiver shows: its resting screen, or the sender's desktop. */
@@ -1218,16 +1387,16 @@
 @media (prefers-reduced-motion: no-preference) {
   /* Rising: the landing spring; sinking: away, quicker. */
   .rs-dev {
-    transition: transform 720ms var(--rs-land);
+    transition: transform 580ms var(--rs-land);
   }
 
   .rs-dev[data-at="off"] {
-    transition: transform 380ms cubic-bezier(0.5, 0, 0.75, 0);
+    transition: transform 300ms cubic-bezier(0.5, 0, 0.75, 0);
   }
 
   /* The sender's desktop takes over a receiver from the sender's side. */
   .rs-dev .rs-desk {
-    transition: opacity 240ms ease-in, transform 0s 240ms;
+    transition: opacity 200ms ease-in, transform 0s 200ms;
   }
 
   .rs-dev[data-slot="L"] .rs-desk {
@@ -1241,79 +1410,72 @@
   .rs-dev[data-link="mac"] .rs-desk-mac,
   .rs-dev[data-link="linux"] .rs-desk-linux {
     transform: none;
-    transition: opacity 420ms ease-out, transform 620ms var(--ease-out);
+    transition: opacity 340ms ease-out, transform 500ms var(--ease-out);
   }
 
   /* Turning, each screen swaps to its new layout half-way round. */
   .rs-dev[data-rot] .rs-desk:not(.rs-r),
   .rs-dev:not([data-rot]) .rs-desk.rs-r {
-    transition: opacity 160ms 300ms, transform 0s 460ms;
+    transition: opacity 130ms 240ms, transform 0s 370ms;
   }
 
   .rs-dev[data-rot][data-link="mac"] .rs-desk-mac.rs-r,
   .rs-dev[data-rot][data-link="linux"] .rs-desk-linux.rs-r,
   .rs-dev:not([data-rot])[data-link="mac"] .rs-desk-mac:not(.rs-r),
   .rs-dev:not([data-rot])[data-link="linux"] .rs-desk-linux:not(.rs-r) {
-    transition: opacity 160ms 300ms, transform 620ms var(--ease-out);
-  }
-
-  /* Mirroring fades in over the iPad's own part of the desktop, and the
-     pointer moves on both screens at once. */
-  .rs-mirror,
-  .rs-dev[data-mirror][data-link] .rs-desk {
-    transition: opacity 320ms ease;
-  }
-
-  .reach[data-mirror] .rs-own-mac .rs-cursor {
-    animation: rs-point 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-  }
-
-  @keyframes rs-point {
-    0%,
-    100% {
-      transform: none;
-    }
-
-    35% {
-      transform: translate(-2.2em, 1.6em);
-    }
-
-    65% {
-      transform: translate(0.8em, 2.6em);
-    }
+    transition: opacity 130ms 240ms, transform 500ms var(--ease-out);
   }
 
   /* The Duo opens like a book, settling flat. */
   .rs-fold,
   .rs-leaf {
-    transition: transform 980ms var(--rs-unfold);
+    transition: transform 800ms var(--rs-unfold);
   }
 
-  /* A window leaves its screen speeding up, and arrives on the other
-     slowing down, a moment later. */
-  .rs-box .rs-w,
-  .rs-box .rs-t {
-    transition: transform 460ms cubic-bezier(0.55, 0, 0.85, 0.4);
+  /* An item leaves its screen speeding up, and lands on the other slowing
+     down, a moment later (the window straddles the two on the way). */
+  .rs-box .rs-item {
+    transition: transform 360ms cubic-bezier(0.55, 0, 0.85, 0.4);
   }
 
-  .reach[data-w="home"] .rs-own-mac .rs-w,
-  .reach[data-w="out"] .rs-ipad .rs-desk-mac .rs-w,
-  .reach[data-t="home"] .rs-own-linux .rs-t,
-  .reach[data-t="out"][data-tto="imac"] .rs-imac .rs-desk-linux .rs-t,
-  .reach[data-t="out"][data-tto="ipad"] .rs-ipad .rs-desk-linux .rs-t {
-    transition: transform 560ms 300ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  .reach[data-doc="home"] .rs-own .rs-w,
+  .reach[data-mini="home"] .rs-own .rs-mini,
+  .reach[data-tc="home"] .rs-own .rs-tc,
+  .reach[data-tb="home"] .rs-own .rs-tb,
+  .rs-box .rs-dev[data-has~="doc"] .rs-desk .rs-w,
+  .rs-box .rs-dev[data-has~="mini"] .rs-desk .rs-mini,
+  .rs-box .rs-dev[data-has~="tc"] .rs-desk .rs-rt,
+  .rs-box .rs-dev[data-has~="tb"] .rs-desk .rs-rt {
+    transition: transform 460ms 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+
+  /* The pointer comes and goes; the tiles left behind re-flow as one
+     leaves (Hyprland stretches them into place). */
+  .rs-cursor {
+    transition: opacity 160ms;
+  }
+
+  .rs-box .rs-tile-a,
+  .rs-box .rs-tile-b {
+    transition: opacity 120ms 120ms;
+  }
+
+  .rs-box .rs-tile-a2,
+  .rs-tb > .rs-tile {
+    transition: transform 420ms 140ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms 120ms;
   }
 
   /* Out of sight, back home without moving. */
-  .reach[data-snap] .rs-box .rs-w,
-  .reach[data-snap] .rs-box .rs-t,
+  .reach[data-snap] .rs-box .rs-item,
+  .reach[data-snap] .rs-box .rs-tile,
+  .reach[data-snap] .rs-box .rs-cursor,
   .reach[data-snap] .rs-fold,
   .reach[data-snap] .rs-leaf {
     transition: none;
   }
 
   .rs-box .rs-cap {
-    transition: opacity 180ms;
+    transition: opacity 160ms;
   }
 }
 
