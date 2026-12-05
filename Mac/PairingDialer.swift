@@ -53,7 +53,9 @@ enum PairingDialer {
         let queue = DispatchQueue(label: "opendisplay.pairing")
         let target = WireCrypto.endpoint(endpoint, serviceType: WireCrypto.pairServiceType,
                                          portOffset: WireCrypto.pairPortOffset)
-        let conn = NWConnection(to: target, using: NWParameters(tls: nil, tcp: NWProtocolTCP.Options()))
+        let params = NWParameters(tls: nil, tcp: NWProtocolTCP.Options())
+        params.preferNoProxies = true   // as in MacSender.connectTCP: a system proxy can't reach the receiver
+        let conn = NWConnection(to: target, using: params)
         defer { conn.cancel() }
         try await ready(conn, queue: queue)
 
