@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.1](https://github.com/peetzweg/opendisplay/compare/v1.31.0...v1.31.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **linux:** stop a frozen receiver from hanging the sender ([#543](https://github.com/peetzweg/opendisplay/issues/543)) ([b85e5f6](https://github.com/peetzweg/opendisplay/commit/b85e5f65e2886ae7877aee1627a27878b642b4fa))
+
 ## [1.31.0](https://github.com/peetzweg/opendisplay/compare/v1.30.3...v1.31.0) (2026-12-02)
 
 
