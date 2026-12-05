@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
-import { FIRST, NAME, TAKES, TALL_WIDTH, startReach, type Os, type Rx } from "../lib/reachLoop"
+import { FIRST, NAME, TAKES, startReach, type Os, type Rx } from "../lib/reachLoop"
 
 // The hero's picture: one sender, many receivers, in both directions. A
 // stage in "How it works"'s drawn world plays one setup after another,
@@ -36,12 +36,6 @@ const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac,
 const isSender = (id: Os | Rx): id is Os => id === "mac" || id === "linux"
 const slotOf = (id: Os | Rx) => (FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined)
 const onStage = (id: Os | Rx) => (isSender(id) ? FIRST.sender === id : !!slotOf(id))
-/** On the tall stage a pair stands centred, each placed by the other's width. */
-const placing = (id: Os | Rx) => {
-  const slot = slotOf(id)
-  const other = slot && FIRST[slot === "L" ? "R" : "L"]
-  return other ? ({ "--ow": TALL_WIDTH[other] } as CSSProperties) : undefined
-}
 
 /* ---------- What's on the screens ---------- */
 
@@ -182,7 +176,6 @@ function Device({ id, className = "", children }: { id: Os | Rx; className?: str
       data-at={on ? "on" : "off"}
       data-slot={sender ? undefined : slotOf(id) ?? "R"}
       data-link={!sender && on ? FIRST.sender : undefined}
-      style={placing(id)}
     >
       <span className="rs-body">{id === "ipad" || id === "iphone" ? <span className="rs-rot">{children}</span> : children}</span>
     </span>
@@ -242,7 +235,6 @@ function Caption({ id }: { id: Os | Rx }) {
       data-cap={id}
       data-slot={sender ? undefined : slotOf(id) ?? "R"}
       data-on={onStage(id) ? "" : undefined}
-      style={placing(id)}
     >
       <span className="rs-kicker">{sender ? "Sender" : "Receiver"}</span>
       <span className="rs-cap-name">{NAME[id]}</span>

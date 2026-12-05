@@ -10,11 +10,11 @@
 
    The stage is one drawing with its own unit: 1em is ten design pixels,
    scaled to the space it has (container query units), so it's the same
-   picture at every width, never reflowed. Two arrangements: wide (the
-   sender in the middle, a receiver either side) from 480px of stage, and
-   tall (the sender on a line of its own, the receivers side by side under
-   it) below that. Motion only for those who haven't asked for less; the
-   markup is the first frame and the still. */
+   picture at every width, never reflowed: one line, the sender in the
+   middle and a receiver either side. Under 480px of stage it's seen
+   closer, the receivers running off the panel's sides. Motion only for
+   those who haven't asked for less; the markup is the first frame and the
+   still. */
 
 .reach {
   /* The wallpapers, drawn; styles/wallpapers.css puts the real ones in. */
@@ -54,27 +54,32 @@
 }
 
 /* The stage runs to the panel's edges and clips what's bigger than it
-   (the iMac): nothing sticks out, nothing shifts. */
+   (the iMac; on a phone, the receivers that run off the sides): nothing
+   sticks out, nothing shifts, and nothing scrolls it (clip, not hidden). */
 .reach-scene {
+  --pad: clamp(12px, 2vw, 24px);
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 16px clamp(12px, 2vw, 24px) 12px;
+  padding: 16px var(--pad) 12px;
   overflow: hidden;
+  overflow: clip;
   container: stage / inline-size;
 }
 
+/* One line: the sender a little right of the middle, so the first setup
+   (the wide iPad left, the narrow phone right) sits centred, and a
+   receiver either side: the sender's line (--sf), the receivers' (--rf),
+   the sender's scale (--ks) and the gap between neighbours (--g, about
+   1.5cm at its true size). */
 .rs-box {
-  /* Tall: the sender on its line (--sf), the receivers on theirs (--rf);
-     the sender's scale (--ks) and the gap between neighbours (--g, about
-     1.5cm at its true size). */
-  --W: 30;
-  --H: 34.4;
-  --sx: 15;
-  --sf: 11.9;
-  --rf: 30.4;
-  --ks: 0.76;
-  --g: 0.76;
+  --W: 70;
+  --H: 22.6;
+  --sx: 41;
+  --sf: 19;
+  --rf: 19;
+  --ks: 1;
+  --g: 1;
   position: relative;
   display: block;
   width: calc(var(--W) * 1em);
@@ -84,23 +89,19 @@
   --u: 1em;
 }
 
-/* Wide: one line; the sender a little right of the middle, so the first
-   setup (the wide iPad left, the narrow phone right) sits centred, and a
-   receiver either side. */
-@container stage (min-width: 480px) {
+/* A phone: the same line, closer. About --V em of it shows, around --cv
+   (an em left of the sender, so the Duo opens wholly in view), the sender
+   about half the panel; a receiver that doesn't fit runs off the panel's
+   side, cut there on purpose like the iMac off the top, the desk going
+   on. The names keep their size, so the stage keeps their room under the
+   line. */
+@container stage (max-width: 479.98px) {
   .rs-box {
-    --W: 70;
-    --H: 22.6;
-    --sx: 41;
-    --sf: 19;
-    --rf: 19;
-    --ks: 1;
-    --g: 1;
-  }
-
-  .rs-box .rs-dev,
-  .rs-box .rs-cap {
-    --k: var(--kw);
+    --V: 43;
+    --cv: 40;
+    height: calc(var(--rf) * 1em + 52px);
+    margin-left: calc(50cqw - var(--cv) * 1em);
+    font-size: calc(100cqw / var(--V));
   }
 }
 
@@ -135,18 +136,16 @@
 }
 
 /* Each device: its own drawing at its own size (--w × --h, below), scaled
-   by --k (--kw wide, --kt tall), standing on its line; off stage, sunk
-   below it. All true to scale with each other: at k 1 an em is about
-   1.5cm (the MacBook's 30cm screen is 20em), so the iPad is 16.6em wide,
-   an Android phone 4.8em, the iPhone Duo 5.5em folded and 11em open. Its
-   name (.rs-cap) shares its size and place. Wide: a receiver stands a gap
-   beside the sender's deck. Tall: the two receivers stand a gap apart,
-   the pair centred (--ow: the other one's width, from lib/reachLoop.ts),
-   or one alone in the middle. A device that turns keeps the room of its
-   longer side (--sw), so its name and its neighbours never move. */
+   by --k, standing on its line; off stage, sunk below it. All true to
+   scale with each other: at k 1 an em is about 1.5cm (the MacBook's 30cm
+   screen is 20em), so the iPad is 16.6em wide, an Android phone 4.8em,
+   the iPhone Duo 5.5em folded and 11em open. Its name (.rs-cap) shares
+   its size and place. A receiver stands a gap beside the sender's deck. A
+   device that turns keeps the room of its longer side (--sw), so its name
+   and its neighbours never move. */
 .rs-dev,
 .rs-cap {
-  --k: var(--kt);
+  --k: var(--kw);
   --cx: var(--sx);
   --fl: var(--sf);
 }
@@ -165,27 +164,11 @@
 }
 
 .rs-box [data-slot="L"] {
-  --cx: calc(var(--sx) - (var(--g) + var(--ow, 0)) / 2);
+  --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--sw, var(--w)) * var(--k) / 2);
 }
 
 .rs-box [data-slot="R"] {
-  --cx: calc(var(--sx) + (var(--g) + var(--ow, 0)) / 2);
-}
-
-@container stage (max-width: 479.98px) {
-  .rs-box [data-alone] {
-    --cx: var(--sx);
-  }
-}
-
-@container stage (min-width: 480px) {
-  .rs-box [data-slot="L"] {
-    --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--sw, var(--w)) * var(--k) / 2);
-  }
-
-  .rs-box [data-slot="R"] {
-    --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--sw, var(--w)) * var(--k) / 2);
-  }
+  --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--sw, var(--w)) * var(--k) / 2);
 }
 
 .rs-dev[data-at="off"] {
@@ -209,7 +192,6 @@
   --w: 24;
   --h: 15.2;
   --kw: 1;
-  --kt: 0.76;
 }
 
 .rs-linuxrx,
@@ -217,7 +199,6 @@
   --w: 24;
   --h: 15.2;
   --kw: 1;
-  --kt: 0.76;
 }
 
 .rs-ipad,
@@ -225,7 +206,6 @@
   --w: 14;
   --h: 10;
   --kw: 1.19;
-  --kt: 0.9;
 }
 
 .rs-android,
@@ -233,7 +213,6 @@
   --w: 5.2;
   --h: 10.8;
   --kw: 0.93;
-  --kt: 0.71;
 }
 
 /* An iPhone: 71.5 × 149.6mm; it turns, so its room is its length. */
@@ -243,7 +222,6 @@
   --h: 10;
   --sw: 10;
   --kw: 1;
-  --kt: 0.76;
 }
 
 /* The iPhone Duo open: 164.6 × 117.8mm; folded, half as wide. */
@@ -252,7 +230,6 @@
   --w: 10.97;
   --h: 7.85;
   --kw: 1;
-  --kt: 0.76;
 }
 
 /* The iMac at its true size: much bigger than the laptop, so it stands
@@ -263,7 +240,6 @@
   --w: 36.5;
   --h: 30.7;
   --kw: 1;
-  --kt: 0.76;
 }
 
 /* The name under each device on stage: "Sender" or "Receiver" over it, a
@@ -284,6 +260,28 @@
   pointer-events: none;
   transform: translateX(-50%);
   -webkit-tap-highlight-color: transparent;
+}
+
+/* A phone: each name under the part of its device that shows (the device
+   clipped to the panel), and wholly inside the panel (--hw: half its link,
+   which is its words and 12px either side). */
+@container stage (max-width: 479.98px) {
+  .rs-box .rs-cap {
+    --hw: 39px;
+    --vl: calc(var(--cv) * var(--u) - 50cqw - var(--pad));
+    --vr: calc(var(--cv) * var(--u) + 50cqw + var(--pad));
+    --dl: max(var(--vl), (var(--cx) - var(--w) * var(--k) / 2) * var(--u));
+    --dr: min(var(--vr), (var(--cx) + var(--w) * var(--k) / 2) * var(--u));
+    left: clamp(calc(var(--vl) + var(--hw)), calc((var(--dl) + var(--dr)) / 2), calc(var(--vr) - var(--hw)));
+  }
+
+  .rs-box .rs-cap-linuxrx {
+    --hw: 51px;
+  }
+
+  .rs-box .rs-cap-duo {
+    --hw: 49px;
+  }
 }
 
 .rs-box .rs-cap[data-on] {
@@ -1323,6 +1321,20 @@
 .rs-box .rs-imac .rs-desk .rs-rt {
   --ps: 1.17em;
   top: 1.1em;
+}
+
+/* A phone: the iPad and the Linux laptop run off the panel's side, so
+   the window lands close to the edge nearest the sender, wholly in the
+   part that shows (on the laptop drawn a little smaller, so it has room). */
+@container stage (max-width: 479.98px) {
+  .rs-box .rs-ipad .rs-desk .rs-w {
+    --m: 0.8em;
+  }
+
+  .rs-box .rs-linuxrx .rs-desk .rs-w {
+    --ps: 0.82em;
+    --m: 0.8em;
+  }
 }
 
 /* The iMac stands taller than the stage and runs off its top: there the

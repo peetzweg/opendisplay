@@ -281,6 +281,13 @@ check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]
 
 // ---------- Phone details, light only ----------
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
+// The hero's scene is one line at every width (owner, 2026-12-05: the
+// stacked phone layout read oddly): no tall arrangement left in its styles
+// or its script.
+{
+  const reachSrc = readFileSync(join(ROOT, "src/lib/reachLoop.ts"), "utf8") + readFileSync(join(ROOT, "src/components/PlatformPanel.tsx"), "utf8")
+  check("the hero's scene has no stacked (tall) layout left: one line everywhere, a phone sees it closer (--V), cut by the panel", !/--ow\b|data-alone|--kt\b/.test(css) && !/TALL_WIDTH|LOOP_TALL|tall\(\)/.test(reachSrc) && /--V:43/.test(css.replace(/\s+/g, "")))
+}
 // The store QR codes are inline SVG (an SVG <img> is drawn at a rounded size
 // and rescaled, greying every module edge), named, sized by the stylesheet
 // from their module count, never cut at their box edge.
@@ -1141,8 +1148,9 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: a hidden tab pauses it, showing it again resumes`, !hidden.playing && shown.playing)
       await ctx.close()
     }
-    // A phone: the tall stage has no room for the iMac at its true size;
-    // the tile goes over to the iPad instead, and the iMac never stands.
+    // A phone: the iMac at its true size would show too little past the
+    // panel's side, and a tile wouldn't fit the part of the iPad that shows:
+    // the iMac never stands, Linux sends its one tile to Android.
     {
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
       await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
@@ -1151,13 +1159,17 @@ if (process.argv.includes("--no-browser")) {
       await page.evaluate(centreReach)
       let tile = null
       let imac = false
-      for (let t = 0; t < 26000 && !tile; t += 250) {
+      let tb = false
+      let duo = false
+      for (let t = 0; t < 30000 && !duo; t += 250) {
         await page.waitForTimeout(250)
-        const st = await page.evaluate(() => { const ipad = document.querySelector('[data-dev="ipad"]'); return { tb: !!document.querySelector('[data-has~="tb"]'), on: ipad.dataset.has, imac: document.querySelector('[data-dev="imac"]').dataset.at, ipad: ipad.dataset.link } })
+        const st = await page.evaluate(() => ({ tb: !!document.querySelector('[data-has~="tb"]'), tc: document.querySelector('[data-has~="tc"]')?.dataset.dev ?? null, imac: document.querySelector('[data-dev="imac"]').dataset.at, duo: document.querySelector('[data-dev="duo"]').dataset.at === "on" }))
         if (st.imac === "on") imac = true
-        if (st.tb) tile = st
+        if (st.tb) tb = true
+        if (st.tc) tile = st.tc
+        if (st.duo) duo = true
       }
-      check("reach 390px: the loop leaves the iMac out; Linux's second tile goes over to the iPad", !imac && !!tile && /\btb\b/.test(tile.on ?? "") && tile.ipad === "linux", JSON.stringify({ imac, tile }))
+      check("reach 390px: the phone loop leaves the iMac out; Linux sends its one tile to Android (none to the iPad)", duo && !imac && !tb && tile === "android", JSON.stringify({ imac, tb, tile, duo }))
       await ctx.close()
     }
     // The whole loop, watched from the first paint at 1440 and 390, with
@@ -1188,10 +1200,21 @@ if (process.argv.includes("--no-browser")) {
           if (!copy) return { dev: dev.dataset.dev, k, shown: false }
           const r = copy.getBoundingClientRect()
           const screens = dev.dataset.dev === "duo" ? [...dev.querySelectorAll(".rs-half")] : [copy.closest(".rs-screen")]
-          const s = screens.map((el) => el.getBoundingClientRect()).reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }))
+          // The part of the screen that shows: on a phone a receiver may run
+          // off the panel's side.
+          const panel = document.querySelector(".reach").getBoundingClientRect()
+          const whole = screens.map((el) => el.getBoundingClientRect()).reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }))
+          // (The iMac's top runs off the panel on purpose; its tile reads from the bottom.)
+          const s = { left: Math.max(whole.left, panel.left), right: Math.min(whole.right, panel.right), top: whole.top, bottom: whole.bottom }
           const inside = r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5
-          const pointer = +getComputedStyle(copy.querySelector(".rs-cursor")).opacity === 1
-          return { dev: dev.dataset.dev, k, shown: true, inside, pointer, size: [Math.round(r.width), Math.round(r.height)], screen: [Math.round(s.right - s.left), Math.round(s.bottom - s.top)] }
+          const cur = copy.querySelector(".rs-cursor"), cr = cur.getBoundingClientRect()
+          const pointer = +getComputedStyle(cur).opacity === 1 && cr.left >= s.left - 0.5 && cr.left <= s.right && cr.top >= s.top - 0.5 && cr.top <= s.bottom
+          // Its name: the link inside the panel, its words 4px in, under the
+          // part of the device that shows.
+          const b = dev.getBoundingClientRect(), capEl = document.querySelector(`.rs-cap[data-cap="${dev.dataset.dev}"]`), cap = capEl.getBoundingClientRect(), cc = (cap.left + cap.right) / 2
+          const ws = [capEl.querySelector(".rs-kicker"), capEl.querySelector(".rs-cap-name")].map((el) => el.getBoundingClientRect())
+          const named = cap.left >= panel.left - 0.5 && cap.right <= panel.right + 0.5 && Math.min(...ws.map((w) => w.left)) >= panel.left + 4 && Math.max(...ws.map((w) => w.right)) <= panel.right - 4 && cc >= Math.max(b.left, panel.left) && cc <= Math.min(b.right, panel.right)
+          return { dev: dev.dataset.dev, k, shown: true, inside, pointer, named, size: [Math.round(r.width), Math.round(r.height)], screen: [Math.round(s.right - s.left), Math.round(s.bottom - s.top)], shownOf: +((s.right - s.left) / (whole.right - whole.left)).toFixed(2) }
         }
         // The middle of a crossing (lib/reachLoop.ts carryAcross names it in
         // the trip's animation id, with the axis the parts line up on): the
@@ -1285,7 +1308,8 @@ if (process.argv.includes("--no-browser")) {
           })
           // The mini player, on the iPhone on its side, still wholly on its screen.
           const mini = document.querySelector('[data-dev="iphone"] .rs-desk.rs-r .rs-mini').getBoundingClientRect()
-          const scr = document.querySelector('[data-dev="iphone"] .rs-screen').getBoundingClientRect()
+          const whole = document.querySelector('[data-dev="iphone"] .rs-screen').getBoundingClientRect(), pan = document.querySelector(".reach").getBoundingClientRect()
+          const scr = { left: Math.max(whole.left, pan.left), right: Math.min(whole.right, pan.right), top: whole.top, bottom: whole.bottom }
           const sideways = mini.left >= scr.left - 0.5 && mini.right <= scr.right + 0.5 && mini.top >= scr.top - 0.5 && mini.bottom <= scr.bottom + 0.5
           return { box, desks, sideways, R: window.__reach }
         })
@@ -1296,18 +1320,18 @@ if (process.argv.includes("--no-browser")) {
         const { box } = res
         const kinds = [...new Set(R.lands.map((l) => l.dev))].sort().join(" ")
         const want = phone ? "android duo ipad iphone linuxrx" : "android duo imac ipad iphone linuxrx"
-        const bad = R.lands.filter((l) => !l.shown || !l.inside || !l.pointer)
+        const bad = R.lands.filter((l) => !l.shown || !l.inside || !l.pointer || !l.named || l.shownOf < 0.35)
         const gaps = R.lands.slice(1).map((l, i) => l.t - R.lands[i].t)
         check(`${tag}: the loop starts on its own and soon: first change ${R.first}ms from the navigation (${R.firstWhat}), no pointer needed`, R.first > 0 && R.first <= 2200, JSON.stringify({ first: R.first, what: R.firstWhat }))
         check(`${tag}: the pointer carries something onto every kind of receiver (${kinds}), ${R.lands.length} moves, one at a time, and ${R.backs} come home again`, kinds === want && Math.min(...gaps) >= 600 && R.backs >= 2, JSON.stringify({ lands: R.lands.map((l) => `${l.k}→${l.dev}`), gaps, backs: R.backs }))
         const askew = R.cross.filter((c) => !(c.off <= 2) || !c.straddles)
-        check(`${tag}: every move is one window crossing between the screens: mid-crossing its two parts line up (${phone ? "same x, stacked" : "same height, side by side"}; ${R.cross.length} crossings, most off ${Math.max(...R.cross.map((c) => c.off))}px)`, R.cross.length === R.lands.length + R.backs && askew.length === 0 && R.cross.every((c) => c.axis === (phone ? "x" : "y")), JSON.stringify({ askew, n: R.cross.length, lands: R.lands.length, backs: R.backs }))
-        check(`${tag}: each lands wholly on its receiver's screen, the pointer on it (also the mini player on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
+        check(`${tag}: every move is one window crossing between the screens: mid-crossing its two parts line up (same height, side by side; ${R.cross.length} crossings, most off ${Math.max(...R.cross.map((c) => c.off))}px)`, R.cross.length === R.lands.length + R.backs && askew.length === 0 && R.cross.every((c) => c.axis === "y"), JSON.stringify({ askew, n: R.cross.length, lands: R.lands.length, backs: R.backs }))
+        check(`${tag}: each lands wholly on the part of its receiver's screen that shows (at least 35% of it), the pointer on it, the receiver's name inside the panel under it (also the mini player on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
         check(`${tag}: the iPad and the iPhone turn together (landscape → portrait, portrait → landscape), each on its line, its desktop laid out again for the new shape`, !!pre && turned && together && boxBefore.ipad.w > boxBefore.ipad.h && box.ipad.h > box.ipad.w && boxBefore.iphone.h > boxBefore.iphone.w && box.iphone.w > box.iphone.h && Math.abs(box.ipad.b - boxBefore.ipad.b) < 1 && Math.abs(box.iphone.b - boxBefore.iphone.b) < 1 && res.desks, JSON.stringify({ pre, turned, rot: R.rot, boxBefore, box, desks: res.desks }))
         check(`${tag}: through the turn every name stays where it is, and nothing in the panel shifts the whole loop (no layout shift)`, Object.keys(before).length === 3 && moved.length === 0 && JSON.stringify(Object.keys(before).sort()) === JSON.stringify(Object.keys(after).sort()) && R.shifts.length === 0, JSON.stringify({ moved, before, after, shifts: R.shifts }))
         await ctx.close()
       }
-      await Promise.all([loopAt(1440), loopAt(390)])
+      await Promise.all([loopAt(1440), loopAt(390), loopAt(320)])
     }
     // Touch: a tap on a name goes to its card.
     {
@@ -1370,16 +1394,34 @@ if (process.argv.includes("--no-browser")) {
         all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (hit(a, b)) clash.push(`${a.name}/${b.name}`) }))
         links.forEach((a, i) => links.slice(i + 1).forEach((b) => { if (hit(a, b)) clash.push(`link ${a.name}/${b.name}`) }))
         const group = { l: Math.min(...devs.map((d) => d.l)), r: Math.max(...devs.map((d) => d.r)) }
+        // A phone: one line seen closer, the receivers that don't fit cut
+        // by the panel's sides (never the page); what each shows of its
+        // screen, its name under that part, the sender's share and place.
+        const stage = getComputedStyle(document.querySelector(".rs-box"))
+        const phone = parseFloat(stage.getPropertyValue("--V")) > 0
+        const seen = devs.map((d) => {
+          const el = document.querySelector(`.rs-dev[data-dev="${d.name}"]`), s = el.querySelector(".rs-screen").getBoundingClientRect()
+          const cap = document.querySelector(`.rs-cap[data-cap="${d.name}"]`).getBoundingClientRect(), cc = (cap.left + cap.right) / 2
+          return { name: d.name, sender: !!el.closest(".rs-layer-s"), bottom: d.b, shown: +((Math.min(s.right, panel.r) - Math.max(s.left, panel.l)) / s.width).toFixed(2), under: cc >= Math.max(d.l, panel.l) && cc <= Math.min(d.r, panel.r), share: +(d.w / panel.w).toFixed(3), off: +((d.l + d.r) / 2 - (panel.l + panel.r) / 2).toFixed(1) }
+        })
+        const edge = (d) => d.l < panel.l + 4 || d.r > panel.r - 4 || d.t < panel.t + 4 || d.b > panel.b - 4
         return {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          panel, box,
+          panel, box, phone, W: stage.getPropertyValue("--W").trim(), seen,
           small: links.filter((l) => l.h < 44 || l.w < 44 || l.lines > 1).map((l) => `${l.name} ${Math.round(l.w)}×${Math.round(l.h)}`),
           clash,
-          outside: all.filter((d) => d.l < panel.l + 4 || d.r > panel.r - 4 || d.t < panel.t + 4 || d.b > panel.b - 4).map((d) => `${d.name} ${[d.l, d.r, d.t, d.b].map(Math.round)} in ${[panel.l, panel.r, panel.t, panel.b].map(Math.round)}`),
+          outside: (phone ? [...words, ...devs.map((d) => ({ ...d, l: panel.l + 5, r: panel.r - 5 }))] : all).filter(edge).map((d) => `${d.name} ${[d.l, d.r, d.t, d.b].map(Math.round)} in ${[panel.l, panel.r, panel.t, panel.b].map(Math.round)}`),
           offCentre: Math.abs((group.l + group.r) / 2 - (panel.l + panel.r) / 2),
         }
       })
-      check(`reach ${width}px: fits (no sideways scroll); names on one line with ≥44px targets; the stage ${Math.round(r.box.w)}×${Math.round(r.box.h)}, its devices and its words inside the panel (${Math.round(r.panel.h)}px tall), nothing over anything else; the first setup centred (off by ${r.offCentre.toFixed(1)}px)`, r.overflow <= 0 && r.small.length === 0 && r.clash.length === 0 && r.outside.length === 0 && r.box.l >= r.panel.l - 0.5 && r.box.r <= r.panel.r + 0.5 && r.offCentre <= 4, JSON.stringify({ small: r.small, clash: r.clash, outside: r.outside, overflow: r.overflow }))
+      if (r.phone) {
+        const sender = r.seen.find((d) => d.sender)
+        const rx = r.seen.filter((d) => !d.sender)
+        check(`reach ${width}px: one line as on a desktop, seen closer (no stacked layout): the sender ${Math.round(sender.share * 100)}% of the panel and centred (off ${sender.off}px), the receivers either side on the same line, cut by the panel's sides where they don't fit (each shows ${rx.map((d) => `${d.name} ${Math.round(d.shown * 100)}%`).join(", ")} of its screen); the panel ${Math.round(r.panel.h)}px tall; no sideways scroll`, r.W === "70" && r.overflow <= 0 && sender.share >= 0.5 && sender.share <= 0.6 && Math.abs(sender.off) <= 12 && r.seen.length === 3 && r.seen.every((d) => Math.abs(d.bottom - sender.bottom) <= 1) && rx.some((d) => d.off < 0) && rx.some((d) => d.off > 0) && rx.every((d) => d.shown >= 0.35), JSON.stringify(r.seen))
+        check(`reach ${width}px: names on one line with ≥44px targets, each wholly inside the panel and under the part of its device that shows; nothing over anything else`, r.small.length === 0 && r.clash.length === 0 && r.outside.length === 0 && r.seen.every((d) => d.under), JSON.stringify({ small: r.small, clash: r.clash, outside: r.outside, under: r.seen.map((d) => [d.name, d.under]) }))
+      } else {
+        check(`reach ${width}px: fits (no sideways scroll); names on one line with ≥44px targets; the stage ${Math.round(r.box.w)}×${Math.round(r.box.h)}, its devices and its words inside the panel (${Math.round(r.panel.h)}px tall), nothing over anything else; the first setup centred (off by ${r.offCentre.toFixed(1)}px)`, r.overflow <= 0 && r.small.length === 0 && r.clash.length === 0 && r.outside.length === 0 && r.box.l >= r.panel.l - 0.5 && r.box.r <= r.panel.r + 0.5 && r.offCentre <= 4, JSON.stringify({ small: r.small, clash: r.clash, outside: r.outside, overflow: r.overflow }))
+      }
       await ctx.close()
     }
   }

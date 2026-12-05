@@ -93,16 +93,10 @@ const LOOP: Beat[] = [
   { state: { ...TURNERS, mini: "iphone" } },
   { state: { ...TURNERS, mini: "iphone", rot: true } },
 ]
-/** On a narrow stage there's no room for the iMac at its true size: the
- * second tile goes to the iPad instead. */
-const LOOP_TALL: Beat[] = [
-  ...LOOP.slice(0, 5),
-  { state: { ...LINUX, tc: "android", tb: "ipad" } },
-  ...LOOP.slice(7),
-]
-/** Each receiver's width on the tall stage (styles/reach.css: --w × --kt),
- * so a pair there can stand centred: each is placed by the other's. */
-export const TALL_WIDTH: Record<Rx, number> = { ipad: 12.6, android: 3.69, iphone: 7.6, duo: 8.34, imac: 27.74, linuxrx: 18.24 }
+/** On a phone the iMac at its true size would show too little of its
+ * screen past the panel's side, and a tile (the whole screen) wouldn't fit
+ * the part of the iPad that shows: Linux sends its one tile, to Android. */
+const LOOP_PHONE: Beat[] = [...LOOP.slice(0, 5), ...LOOP.slice(7)]
 
 /** The first move comes this long after the scene starts: just after the
  * hero's entrance (the panel rises in over its first ~1.3s). Seen later
@@ -253,21 +247,17 @@ export function startReach(root: HTMLElement): () => void {
   let visible = !document.hidden
   let reduced = reducedQuery().matches
 
-  // The tall stage (styles/reach.css) is the one under 50em wide.
+  // A phone's stage (styles/reach.css) is the one seen closer (--V).
   const born = performance.now()
   let started = false
-  const tall = () => parseFloat(getComputedStyle(scene).getPropertyValue("--W")) < 50
+  const phone = () => parseFloat(getComputedStyle(scene).getPropertyValue("--V")) > 0
   const standing = (id: string) => dev(id).dataset.at === "on"
   const slotOf = (id: string) => dev(id).dataset.slot as Slot
   const at = (ms: number, fn: () => void) => steps.push(window.setTimeout(fn, ms))
 
-  /** A device and its name: where they stand, whether they're on. */
-  const place = (id: string, attrs: { slot?: Slot; alone?: boolean; other?: Rx | null }) => {
-    for (const el of [dev(id), caption(id)]) {
-      if (attrs.slot) el.dataset.slot = attrs.slot
-      el.toggleAttribute("data-alone", !!attrs.alone)
-      el.style.setProperty("--ow", String(attrs.other ? TALL_WIDTH[attrs.other] : 0))
-    }
+  /** A device and its name: which side of the sender they stand. */
+  const place = (id: string, slot: Slot) => {
+    for (const el of [dev(id), caption(id)]) el.dataset.slot = slot
   }
 
   const squash = (el: HTMLElement) => {
@@ -281,9 +271,9 @@ export function startReach(root: HTMLElement): () => void {
       { duration: 280, easing: "ease-out" }
     )
   }
-  const rise = (id: string, slot?: Slot, other?: Rx | null) => {
+  const rise = (id: string, slot?: Slot) => {
     const el = dev(id)
-    if (slot) place(id, { slot, alone: !other, other })
+    if (slot) place(id, slot)
     // Let a new place (a jump in `left`, hidden below the line) take effect
     // before the rise, so it rises straight up where it stands.
     void el.offsetWidth
@@ -449,10 +439,7 @@ export function startReach(root: HTMLElement): () => void {
     const due: [Rx, number][] = []
     arriving.forEach((id, k) => {
       const at0 = first + k * 150
-      // On its own (the other place empty), a receiver stands under the
-      // sender, centred, where the receivers have a line of their own.
-      const slot = wanted.get(id)!
-      later(at0, () => rise(id, slot, to[slot === "L" ? "R" : "L"]))
+      later(at0, () => rise(id, wanted.get(id)!))
       // The Duo arrives folded, opens, and only then takes the desktop,
       // onto its inner screen as it settles flat.
       if (id === "duo") {
@@ -501,7 +488,7 @@ export function startReach(root: HTMLElement): () => void {
     started = true
     due = performance.now() + ms
     next = window.setTimeout(() => {
-      const loop = tall() ? LOOP_TALL : LOOP
+      const loop = phone() ? LOOP_PHONE : LOOP
       index = (index + 1) % loop.length
       const beat = loop[index]
       const took = go(beat.state)
@@ -550,7 +537,7 @@ export function startReach(root: HTMLElement): () => void {
         const el = dev(id)
         const slot = FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined
         el.dataset.at = slot || id === FIRST.sender ? "on" : "off"
-        if (slot) place(id, { slot, other: FIRST[slot === "L" ? "R" : "L"] })
+        if (slot) place(id, slot)
         caption(id).toggleAttribute("data-on", el.dataset.at === "on")
         if (id !== "mac" && id !== "linux") {
           if (slot) el.dataset.link = FIRST.sender
