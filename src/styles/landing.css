@@ -1157,6 +1157,47 @@ html[data-noapp] .tweet-columns {
   border-radius: 20px;
 }
 
+/* The date row: react-tweet's TweetInfo styles, for our own TweetInfo
+   (Tweet.tsx: the date in UTC, so it reads the same in every time zone). */
+.tweet-info {
+  display: flex;
+  align-items: center;
+  margin-top: 0.125rem;
+  color: var(--tweet-font-color-secondary);
+  white-space: nowrap;
+}
+.tweet-date {
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--tweet-info-font-size);
+  line-height: var(--tweet-info-line-height);
+}
+.tweet-date:hover {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+}
+.tweet-info-link {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--tweet-actions-icon-wrapper-size);
+  height: var(--tweet-actions-icon-wrapper-size);
+  margin-left: auto;
+  margin-right: -4px;
+  border-radius: 9999px;
+  color: inherit;
+  transition: background-color 0.2s;
+}
+.tweet-info-link:hover {
+  background-color: var(--tweet-color-blue-secondary-hover);
+  color: var(--tweet-color-blue-secondary);
+}
+.tweet-info-link svg {
+  height: var(--tweet-actions-icon-size);
+  fill: currentColor;
+  user-select: none;
+}
+
 .tweet-edge {
   position: absolute;
   left: 0;

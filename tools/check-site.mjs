@@ -1673,6 +1673,7 @@ if (process.argv.includes("--no-browser")) {
   {
     const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
     const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+    const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     const HOLD = 2000
     // What's painted, per element: on screen, a size, visible, and not faded
     // out by itself or an ancestor. Text snippets name them in a failure.
@@ -1795,6 +1796,22 @@ if (process.argv.includes("--no-browser")) {
     for (const run of runs) {
       const r = await firstPaint(run)
       report(`first paint ${run.width}px ${run.where}${run.reducedMotion === "reduce" ? " reduced motion" : ""}${run.throttle ? ` CPU ÷${run.throttle}` : ""}`, r)
+    }
+    // Visitors far from where the page was built: the prerender holds no
+    // time-zone, locale or platform text of its own, so hydration takes the
+    // markup as is wherever the visitor is (a tweet's local time once made
+    // React throw the whole page away outside the build's time zone).
+    for (const [timezoneId, locale, userAgent] of [["Pacific/Auckland", "en-NZ"], ["America/Los_Angeles", "en-US"], ["Asia/Kolkata", "hi-IN", LINUX]]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId, locale, reducedMotion: "reduce", ...(userAgent ? { userAgent } : {}) })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      const errors = []
+      page.on("pageerror", (e) => errors.push(e.message))
+      page.on("console", (m) => { if (m.type() === "error" && /hydrat|#41[89]|#42[35]/i.test(m.text())) errors.push(m.text()) })
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(800)
+      check(`hydration in ${timezoneId} (${locale}${userAgent ? ", Linux" : ""}) takes the markup as is`, errors.length === 0, errors.join(" | ").slice(0, 300))
+      await ctx.close()
     }
     // The stylesheet arriving late, after the browser has styled the hero's
     // Download once without it (as it may while parsing): no transition
