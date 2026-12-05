@@ -1155,7 +1155,7 @@ if (process.argv.includes("--no-browser")) {
     //   each desktop is laid out again for its new shape.
     {
       const WATCH = () => {
-        window.__reach = { first: 0, firstWhat: "", lands: [], backs: 0, rot: [], shifts: [] }
+        window.__reach = { first: 0, firstWhat: "", lands: [], backs: 0, rot: [], shifts: [], cross: [] }
         const R = window.__reach
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) if (!e.hadRecentInput && e.sources?.some((s) => s.node && s.node.closest?.(".reach"))) R.shifts.push({ t: Math.round(e.startTime), v: e.value })
@@ -1173,6 +1173,32 @@ if (process.argv.includes("--no-browser")) {
           const inside = r.left >= s.left - 0.5 && r.right <= s.right + 0.5 && r.top >= s.top - 0.5 && r.bottom <= s.bottom + 0.5
           const pointer = +getComputedStyle(copy.querySelector(".rs-cursor")).opacity === 1
           return { dev: dev.dataset.dev, k, shown: true, inside, pointer, size: [Math.round(r.width), Math.round(r.height)], screen: [Math.round(s.right - s.left), Math.round(s.bottom - s.top)] }
+        }
+        // The middle of a crossing (lib/reachLoop.ts carryAcross names it in
+        // the trip's animation id, with the axis the parts line up on): the
+        // window half on each screen, its two parts at the same height side
+        // by side (or the same place along the edge, stacked).
+        const crossing = (dev) => {
+          const anims = document.getAnimations().filter((a) => String(a.id).startsWith("rs-move ") && a.playState === "running")
+          if (!anims.length) return null
+          const [, mid, axis] = anims[0].id.split(" ")
+          const saved = anims.map((a) => a.currentTime)
+          const d = anims[0].effect.getTiming().duration
+          let lo = 0, hi = d
+          for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; anims[0].currentTime = m; if (anims[0].effect.getComputedTiming().progress < Number(mid)) lo = m; else hi = m }
+          for (const a of anims) a.currentTime = (lo + hi) / 2
+          const part = (el) => {
+            const r = el.getBoundingClientRect()
+            const s = (el.closest(".rs-half") ?? el.closest(".rs-screen")).getBoundingClientRect()
+            const out = axis === "y" ? r.left < s.left || r.right > s.right : r.top < s.top || r.bottom > s.bottom
+            const shown = r.right > s.left && r.left < s.right && r.bottom > s.top && r.top < s.bottom
+            return { c: axis === "y" ? (r.top + r.bottom) / 2 : (r.left + r.right) / 2, straddles: out && shown }
+          }
+          const own = anims.find((a) => a.effect.target.closest(".rs-own"))
+          const there = anims.find((a) => !a.effect.target.closest(".rs-own"))
+          const res = own && there ? (() => { const a = part(own.effect.target), b = part(there.effect.target); return { dev, axis, off: +Math.abs(a.c - b.c).toFixed(2), straddles: a.straddles && b.straddles } })() : { dev, axis, off: Infinity, straddles: false }
+          anims.forEach((a, i) => (a.currentTime = saved[i]))
+          return res
         }
         const watch = () => {
           const root = document.querySelector(".reach")
@@ -1194,6 +1220,7 @@ if (process.argv.includes("--no-browser")) {
                   setTimeout(() => R.lands.push({ ...landed(dev, k), t }), 1000)
                 }
                 if (!snapped && was.some((x) => !is.includes(x))) R.backs++
+                if (!snapped && is.join() !== was.join()) { const c = crossing(r.target.dataset.dev); if (c) R.cross.push(c) }
               }
             }
           }).observe(root, { subtree: true, attributes: true, attributeOldValue: true })
@@ -1254,6 +1281,8 @@ if (process.argv.includes("--no-browser")) {
         const gaps = R.lands.slice(1).map((l, i) => l.t - R.lands[i].t)
         check(`${tag}: the loop starts on its own and soon: first change ${R.first}ms from the navigation (${R.firstWhat}), no pointer needed`, R.first > 0 && R.first <= 2200, JSON.stringify({ first: R.first, what: R.firstWhat }))
         check(`${tag}: the pointer carries something onto every kind of receiver (${kinds}), ${R.lands.length} moves, one at a time, and ${R.backs} come home again`, kinds === want && Math.min(...gaps) >= 600 && R.backs >= 2, JSON.stringify({ lands: R.lands.map((l) => `${l.k}→${l.dev}`), gaps, backs: R.backs }))
+        const askew = R.cross.filter((c) => !(c.off <= 2) || !c.straddles)
+        check(`${tag}: every move is one window crossing between the screens: mid-crossing its two parts line up (${phone ? "same x, stacked" : "same height, side by side"}; ${R.cross.length} crossings, most off ${Math.max(...R.cross.map((c) => c.off))}px)`, R.cross.length === R.lands.length + R.backs && askew.length === 0 && R.cross.every((c) => c.axis === (phone ? "x" : "y")), JSON.stringify({ askew, n: R.cross.length, lands: R.lands.length, backs: R.backs }))
         check(`${tag}: each lands wholly on its receiver's screen, the pointer on it (also the mini player on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
         check(`${tag}: the iPad and the iPhone turn together (landscape → portrait, portrait → landscape), each on its line, its desktop laid out again for the new shape`, !!pre && turned && together && boxBefore.ipad.w > boxBefore.ipad.h && box.ipad.h > box.ipad.w && boxBefore.iphone.h > boxBefore.iphone.w && box.iphone.w > box.iphone.h && Math.abs(box.ipad.b - boxBefore.ipad.b) < 1 && Math.abs(box.iphone.b - boxBefore.iphone.b) < 1 && res.desks, JSON.stringify({ pre, turned, rot: R.rot, boxBefore, box, desks: res.desks }))
         check(`${tag}: through the turn every name stays where it is, and nothing in the panel shifts the whole loop (no layout shift)`, Object.keys(before).length === 3 && moved.length === 0 && JSON.stringify(Object.keys(before).sort()) === JSON.stringify(Object.keys(after).sort()) && R.shifts.length === 0, JSON.stringify({ moved, before, after, shifts: R.shifts }))

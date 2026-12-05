@@ -116,7 +116,7 @@ const RISE = 580 // ms, styles/reach.css: the landing spring
 const SINK = 300
 const SQUASH_AT = 195 // into the rise: where it first reaches its line
 const LET_GO = 160 // a receiver lets go of the desktop, then sinks
-const MOVE = 720 // an item's whole trip, leaving one screen and landing on the other
+const MOVE = 900 // an item's whole trip (MOVE_RUN), and a breath
 const CARRY = 260 // the pointer comes to an item before it moves it
 const UNFOLD = 800 // styles/reach.css: the Duo opening
 /** Folded and at rest a moment before it opens. */
@@ -141,6 +141,102 @@ function turnFrames(w: number, h: number, dir: 1 | -1): Keyframe[] {
 /** The turning devices: their drawings (styles/reach.css) and directions. */
 const TURNS: Partial<Record<Rx, [number, number, 1 | -1]>> = { ipad: [14, 10, -1], iphone: [4.8, 10, 1] }
 const reducedQuery = () => window.matchMedia("(prefers-reduced-motion: reduce)")
+
+/* ---------- Carrying an item across: one window, two screens ----------
+   The receivers extend the sender's desktop as they stand: a receiver to
+   the sender's side continues it sideways, one under it (the stacked
+   stage) continues it downwards. So an item crosses where the two screens
+   meet: the pointer drags it along a gentle curve to the sender's edge at a
+   height (or, stacked, a place along the edge) both screens share, it
+   crosses there, its two parts on the two screens at the same height, and
+   curves on into place. Each screen draws its part at its own scale (a
+   phone's points are smaller), so the part on a phone is smaller; that
+   step at the edge is real. Coming home is the same, the other way. */
+
+type Box = { l: number; t: number; r: number; b: number }
+type Pt = [number, number] // [along the crossing, across it]
+const boxOf = (el: Element): Box => {
+  const r = el.getBoundingClientRect()
+  return { l: r.left, t: r.top, r: r.right, b: r.bottom }
+}
+const union = (bs: Box[]): Box => bs.reduce((a, b) => ({ l: Math.min(a.l, b.l), t: Math.min(a.t, b.t), r: Math.max(a.r, b.r), b: Math.max(a.b, b.b) }))
+const clip = (a: Box, c: Box): Box => ({ l: Math.max(a.l, c.l), t: Math.max(a.t, c.t), r: Math.min(a.r, c.r), b: Math.min(a.b, c.b) })
+/** A quadratic curve from a to b, leaving or arriving level (control c),
+ * as points. */
+const curve = (a: Pt, c: Pt, b: Pt, n = 8): Pt[] =>
+  Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n
+    const u = 1 - t
+    return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]] as Pt
+  })
+const length = (ps: Pt[]) => ps.slice(1).reduce((s, p, i) => s + Math.hypot(p[0] - ps[i][0], p[1] - ps[i][1]), 0)
+
+/** One end of a trip: its copies, where the first rests, its screen (the
+ * part in view) and that screen's menu bar. */
+export type Side = { items: HTMLElement[]; rest: Box; screen: Box; bar: number }
+export const MOVE_RUN = 860
+const MOVE_EASE = "cubic-bezier(0.45, 0, 0.25, 1)"
+
+/** Plays one item's trip from `from` to `to` (each: its copies there, the
+ * screen they're on and its menu bar's height). The animations' id says
+ * where in the trip the crossing's middle is and on which axis the two
+ * parts line up ("y" side by side, "x" stacked), for pnpm check. */
+export function carryAcross(from: Side, to: Side) {
+  const f = from.rest
+  const t = to.rest
+  const fs = from.screen
+  const ts = to.screen
+  const stacked = ts.t >= fs.b - 1 || fs.t >= ts.b - 1
+  // [along, across]: x then y side by side; y then x stacked.
+  const P = (b: Box) => (stacked ? { lo: b.t, hi: b.b, xlo: b.l, xhi: b.r } : { lo: b.l, hi: b.r, xlo: b.t, xhi: b.b })
+  const F = P(f), T = P(t), FS = P(fs), TS = P(ts)
+  const dir = TS.lo + TS.hi > FS.lo + FS.hi ? 1 : -1
+  const fw = F.hi - F.lo, fh = F.xhi - F.xlo, tw = T.hi - T.lo, th = T.xhi - T.xlo
+  const fc: Pt = [(F.lo + F.hi) / 2, (F.xlo + F.xhi) / 2]
+  const tc: Pt = [(T.lo + T.hi) / 2, (T.xlo + T.xhi) / 2]
+  // Where they cross: a height both screens have room for (under the menu
+  // bars), as near the straight way as it can be.
+  const fb = stacked ? 0 : from.bar
+  const tb = stacked ? 0 : to.bar
+  let lo = Math.max(FS.xlo + fb + fh / 2, TS.xlo + tb + th / 2)
+  let hi = Math.min(FS.xhi - fh / 2, TS.xhi - th / 2)
+  if (lo > hi) {
+    lo = Math.max(FS.xlo + fb, TS.xlo + tb)
+    hi = Math.min(FS.xhi, TS.xhi)
+  }
+  const y = lo > hi ? (lo + hi) / 2 : Math.min(hi, Math.max(lo, (fc[1] + tc[1]) / 2))
+  const se = dir > 0 ? FS.hi : FS.lo
+  const re = dir > 0 ? TS.lo : TS.hi
+  const p1: Pt = [se - (dir * fw) / 2, y]
+  const p2: Pt = [se + (dir * fw) / 2, y]
+  const q1: Pt = [re - (dir * tw) / 2, y]
+  const q2: Pt = [re + (dir * tw) / 2, y]
+  const lead = curve(fc, [fc[0] + (p1[0] - fc[0]) / 2, y], p1)
+  const land = curve(q2, [q2[0] + (tc[0] - q2[0]) / 2, y], tc)
+  const a = length(lead), c = length(land), x = (fw + tw) / 2
+  const total = a + x + c || 1
+  const oa = a / total, ob = (a + x) / total
+  const at = (ps: Pt[], from0: number, span: number, len: number) => {
+    let run = 0
+    return ps.map((p, i) => {
+      if (i) run += Math.hypot(p[0] - ps[i - 1][0], p[1] - ps[i - 1][1])
+      return { p, o: from0 + (len ? (run / len) * span : (i / (ps.length - 1)) * span) }
+    })
+  }
+  const frames = (stops: { p: Pt; o: number }[], rest: Pt): Keyframe[] =>
+    stops.map(({ p, o }) => {
+      const dx = p[0] - rest[0], dy = p[1] - rest[1]
+      const [tx, ty] = stacked ? [dy, dx] : [dx, dy]
+      return { offset: Math.min(1, Math.max(0, o)), transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px)` }
+    })
+  const timing: KeyframeAnimationOptions = { duration: MOVE_RUN, easing: MOVE_EASE, id: `rs-move ${((oa + ob) / 2).toFixed(4)} ${stacked ? "x" : "y"}` }
+  const leave = frames([...at(lead, 0, oa, a), { p: p2, o: ob }, { p: p2, o: 1 }], fc)
+  const arrive = frames([{ p: q1, o: 0 }, { p: q1, o: oa }, ...at(land, ob, 1 - ob, c)], tc)
+  // Every copy moves the same way from where it rests (the Duo's two
+  // halves draw one screen between them).
+  for (const el of from.items) el.animate(leave, timing)
+  for (const el of to.items) el.animate(arrive, timing)
+}
 
 export function startReach(root: HTMLElement): () => void {
   const scene = root.querySelector<HTMLElement>(".rs-box")
@@ -205,9 +301,10 @@ export function startReach(root: HTMLElement): () => void {
   const disconnect = (id: Rx) => {
     delete dev(id).dataset.link
   }
-  /** Who holds an item now (a receiver), and handing it over. The sender's
-   * copy leaves towards the receiver's side (data-<item>: L or R) and the
-   * receiver's lands from the sender's; home, the other way round. */
+  /** Who holds an item now (a receiver), and handing it over: the state
+   * (styles/reach.css draws each copy where it rests: data-<item> L or R
+   * puts the sender's off its screen on that side, data-has puts the
+   * receiver's in place), and the trip between (carryAcross). */
   const holder = (k: Item) => RECEIVERS.find((id) => has(id).includes(k))
   const has = (id: Rx) => (dev(id).dataset.has ?? "").split(" ").filter(Boolean)
   const hold = (id: Rx, k: Item, on: boolean) => {
@@ -216,14 +313,35 @@ export function startReach(root: HTMLElement): () => void {
     if (now.length) dev(id).dataset.has = now.join(" ")
     else delete dev(id).dataset.has
   }
-  const send = (k: Item, id: Rx) => {
-    root.setAttribute(`data-${k}`, slotOf(id))
-    hold(id, k, true)
+  const move = (k: Item, id: Rx, out: boolean) => {
+    const own = scene.querySelector<HTMLElement>(`.rs-own-${OWNER[k]} [data-k="${k}"]`)!
+    const sel = k === "tc" || k === "tb" ? ".rs-rt" : `[data-k="${k}"]`
+    const theirs = [...dev(id).querySelectorAll<HTMLElement>(`.rs-desk ${sel}`)].filter((el) => parseFloat(getComputedStyle(el.closest(".rs-desk")!).opacity) > 0.5)
+    // Where each copy rests, measured before the state moves them.
+    const copies = [own, ...theirs]
+    for (const el of copies) el.style.transform = "none"
+    const panel = boxOf(root)
+    const bar = (el: Element) => (el.closest(".rs-own, .rs-desk")!.querySelector(".rs-mbar, .rs-lbar") as HTMLElement | null)?.getBoundingClientRect().height ?? 0
+    const mine: Side = { items: [own], rest: boxOf(own), screen: clip(boxOf(own.closest(".rs-screen")!), panel), bar: bar(own) }
+    const there: Side | null = theirs.length
+      ? { items: theirs, rest: boxOf(theirs[0]), screen: clip(id === "duo" ? union([...dev(id).querySelectorAll(".rs-half")].map(boxOf)) : boxOf(theirs[0].closest(".rs-screen")!), panel), bar: bar(theirs[0]) }
+      : null
+    const plan = there && (() => (out ? carryAcross(mine, there) : carryAcross(there, mine)))
+    for (const el of copies) el.style.transform = ""
+    if (out) {
+      root.setAttribute(`data-${k}`, slotOf(id))
+      hold(id, k, true)
+    } else {
+      hold(id, k, false)
+      root.setAttribute(`data-${k}`, "home")
+    }
+    plan?.()
   }
+  const send = (k: Item, id: Rx) => move(k, id, true)
   const bring = (k: Item) => {
     const id = holder(k)
-    if (id) hold(id, k, false)
-    root.setAttribute(`data-${k}`, "home")
+    if (id) move(k, id, false)
+    else root.setAttribute(`data-${k}`, "home")
   }
   /** A quarter-turn, on its line (or back). */
   const turn = (id: Rx, on: boolean) => {
@@ -427,6 +545,7 @@ export function startReach(root: HTMLElement): () => void {
     if (reduced) {
       steps.forEach(clearTimeout)
       steps = []
+      for (const el of scene.querySelectorAll(".rs-item")) for (const a of el.getAnimations()) a.cancel()
       for (const id of [...RECEIVERS, "mac", "linux"] as (Os | Rx)[]) {
         const el = dev(id)
         const slot = FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined

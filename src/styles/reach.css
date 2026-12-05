@@ -1002,7 +1002,9 @@
    take it (lib/reachLoop.ts TAKES), each copy clipped by its own screen, so
    a move reads as one desktop across the displays: the sender's copy
    leaves towards the receiver (data-doc and co.: L or R), the receiver's
-   lands from the sender's side (data-has on the receiver). A window keeps
+   lands from the sender's side (data-has on the receiver); the trip
+   between is played by lib/reachLoop.ts (carryAcross), one window crossing
+   where the two screens meet. A window keeps
    its size in points, and points are smaller on denser, smaller screens,
    so each receiver draws it at its own scale (--ps: the Mac's 20em for
    1512 points against each screen's own): 0.83 on the iPad, 0.85 on an
@@ -1432,23 +1434,6 @@
     transition: transform 800ms var(--rs-unfold);
   }
 
-  /* An item leaves its screen speeding up, and lands on the other slowing
-     down, a moment later (the window straddles the two on the way). */
-  .rs-box .rs-item {
-    transition: transform 360ms cubic-bezier(0.55, 0, 0.85, 0.4);
-  }
-
-  .reach[data-doc="home"] .rs-own .rs-w,
-  .reach[data-mini="home"] .rs-own .rs-mini,
-  .reach[data-tc="home"] .rs-own .rs-tc,
-  .reach[data-tb="home"] .rs-own .rs-tb,
-  .rs-box .rs-dev[data-has~="doc"] .rs-desk .rs-w,
-  .rs-box .rs-dev[data-has~="mini"] .rs-desk .rs-mini,
-  .rs-box .rs-dev[data-has~="tc"] .rs-desk .rs-rt,
-  .rs-box .rs-dev[data-has~="tb"] .rs-desk .rs-rt {
-    transition: transform 460ms 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
   /* The pointer comes and goes; the tiles left behind re-flow as one
      leaves (Hyprland stretches them into place). */
   .rs-cursor {
@@ -1466,7 +1451,6 @@
   }
 
   /* Out of sight, back home without moving. */
-  .reach[data-snap] .rs-box .rs-item,
   .reach[data-snap] .rs-box .rs-tile,
   .reach[data-snap] .rs-box .rs-cursor,
   .reach[data-snap] .rs-fold,
