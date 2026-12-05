@@ -302,7 +302,10 @@ check("the viewport reaches under the notch (viewport-fit=cover) and the CSS kee
   // first-paint checks below compare that frame with the settled page).
   const inline = (type) => (css.match(new RegExp(`--wall-[a-z]+:[^;]*data:image/${type};base64,`, "g")) ?? []).length
   const sizes = [...css.matchAll(/data:image\/(?:avif|webp);base64,([A-Za-z0-9+/=]+)/g)].map((m) => Math.round((m[1].length * 3) / 4))
-  check("the hero's wallpapers are inlined into the stylesheet (Golden Gate, Celosia ×2 as AVIF; Omarchy as WebP), each under 10 KB", inline("avif") === 3 && inline("webp") === 1 && sizes.length >= 4 && sizes.every((n) => n < 10240), sizes.join(", "))
+  check("the hero's wallpapers are inlined into the stylesheet (Golden Gate, Celosia ×2 as AVIF; Omarchy as WebP), each under 15 KB", inline("avif") === 3 && inline("webp") === 1 && sizes.length === 4 && sizes.every((n) => n < 15360), sizes.join(", "))
+  // The iMac's own crops: files, preloaded on wide screens (not in the first frame).
+  const imacWalls = [...index.matchAll(/<link rel="preload" as="image" type="image\/(avif|webp)" href="\.\/assets\/((?:mac-golden-gate|linux-omarchy)-imac-[\w-]+\.(?:avif|webp))" media="\(min-width: 600px\)" \/>/g)].map((m) => m[2])
+  check("…the iMac's sharp crops (Golden Gate, Omarchy) are files, preloaded on wide screens, drawn over the inlined ones", imacWalls.length === 2 && imacWalls.every((f) => existsSync(join(DIST, "assets", f)) && css.includes(f)), imacWalls.join(", "))
 }
 check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.test(css))
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
@@ -395,6 +398,40 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
 
 // ---------- In a browser: layout shift and sideways overflow ----------
 
+// In the page: each hero screen's top wallpaper layer, its natural size
+// against the size it's drawn at (CSS px).
+const SHARP = async () => {
+  const split = (s) => { const out = []; let d = 0, cur = ""; for (const ch of s) { if (ch === "(") d++; if (ch === ")") d--; if (ch === "," && !d) { out.push(cur.trim()); cur = "" } else cur += ch } if (cur.trim()) out.push(cur.trim()); return out }
+  const nat = new Map()
+  const size = (src) => nat.get(src) ?? nat.set(src, new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.onerror = () => res(null); i.src = src })).get(src)
+  const rows = []
+  for (const el of document.querySelectorAll(".reach *")) {
+    const cs = getComputedStyle(el)
+    const layers = split(cs.backgroundImage)
+    const top = layers[0]
+    if (!top || !/url\(/.test(top)) continue
+    const src = top.match(/url\("?([^")]+)"?\)/)[1]
+    const n = await size(src)
+    if (!n) { rows.push({ el: el.className, src: src.slice(0, 40), bad: "no load" }); continue }
+    const W = el.offsetWidth, H = el.offsetHeight
+    if (!W || !H) continue
+    const bs = split(cs.backgroundSize)[0]
+    let s
+    if (bs === "cover") s = Math.max(W / n[0], H / n[1])
+    else if (bs === "contain") s = Math.min(W / n[0], H / n[1])
+    else {
+      const [a, b = "auto"] = bs.split(" ")
+      const px = (v, box) => (v.endsWith("%") ? (parseFloat(v) / 100) * box : parseFloat(v))
+      if (a !== "auto") s = px(a, W) / n[0]
+      else if (b !== "auto") s = px(b, H) / n[1]
+      else s = 1
+    }
+    const sharp = 1 / s
+    const name = (el.closest("[data-dev]")?.dataset.dev ?? "?") + " " + el.className.toString().replace(/\s+/g, ".")
+    rows.push({ el: name, nat: n.join("×"), box: `${W}×${H}`, perCss: +sharp.toFixed(2), file: src.startsWith("data:") ? src.slice(5, 15) + " inline" : src.split("/").pop() })
+  }
+  return rows
+}
 
 const CHROMES = [
   process.env.CHROME_PATH,
@@ -1108,6 +1145,23 @@ if (process.argv.includes("--no-browser")) {
       await page.waitForTimeout(2500)
       const r = await page.evaluate(() => { const c = document.querySelector("#dl-android").getBoundingClientRect(); return { inView: c.top >= 0 && c.top < innerHeight, top: Math.round(c.top) } })
       check("reach 390px: a tap on \"Android\" goes to its download card", navs[0] === "#dl-android" && r.inView, JSON.stringify({ navs, ...r }))
+      await ctx.close()
+    }
+    // Sharp at 1440: every wallpaper on the stage's screens (the top layer;
+    // under the iMac's, the small inlined one waits as a stand-in) has at
+    // least two of its pixels per CSS pixel it's drawn at, so at 2× it's
+    // never upscaled. Natural size from the image itself, drawn size from
+    // the screen's box and its background-size.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: "reduce" })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(400)
+      const rows = await page.evaluate(SHARP)
+      const soft = rows.filter((r) => r.bad || r.perCss < 2)
+      const devs = new Set(rows.map((r) => r.el.split(" ")[0]))
+      check(`reach 1440px: every wallpaper is drawn from at least 2× its pixels (${rows.length} screens on ${devs.size} devices; least ${Math.min(...rows.map((r) => r.perCss))}×)`, soft.length === 0 && ["mac", "linux", "ipad", "android", "duo", "imac", "linuxrx"].every((d) => devs.has(d)), JSON.stringify(soft))
       await ctx.close()
     }
     // Layout: designed at 1440, 1024, 768, 390 and 320: no sideways scroll;

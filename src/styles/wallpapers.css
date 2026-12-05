@@ -6,7 +6,14 @@
    them): macOS's Golden Gate Sunset (the aerial's still, from this Mac),
    Omarchy 4's default background (Tokyo Night, "winding road"), and iOS
    27 / iPadOS 27's default, light. Where AVIF isn't understood, a WebP
-   file; Omarchy's is a WebP either way (smaller than its AVIF). */
+   file; Omarchy's is a WebP either way (smaller than its AVIF).
+
+   The iMac's screen is far bigger than the rest, so it has its own crop of
+   each sender's wallpaper, cut to its screen's shape at twice its largest
+   drawn size. Those are files, not inlined (the iMac is never in the first
+   frame; index.html preloads them on screens wide enough to show it), drawn
+   over the small inlined one, so its screen is never blank. Narrow stages
+   never show the iMac, so they never fetch them. */
 
 .reach {
   --wall-mac: url("../assets/wallpapers/mac-golden-gate.webp");
@@ -20,5 +27,21 @@
     --wall-mac: image-set(url("../assets/wallpapers/mac-golden-gate.inline.avif") type("image/avif"), url("../assets/wallpapers/mac-golden-gate.webp") type("image/webp"));
     --wall-ios: image-set(url("../assets/wallpapers/iphone-celosia.inline.avif") type("image/avif"), url("../assets/wallpapers/iphone-celosia.webp") type("image/webp"));
     --wall-ipad: image-set(url("../assets/wallpapers/ipad-celosia-landscape.inline.avif") type("image/avif"), url("../assets/wallpapers/ipad-celosia-landscape.webp") type("image/webp"));
+  }
+}
+
+@container stage (min-width: 480px) {
+  .rs-imac .rs-desk-mac {
+    background-image: url("../assets/wallpapers/mac-golden-gate-imac.webp"), var(--wall-mac);
+  }
+
+  .rs-imac .rs-desk-linux {
+    background-image: url("../assets/wallpapers/linux-omarchy-imac.webp"), var(--wall-linux);
+  }
+
+  @supports (background-image: image-set(url("x.avif") type("image/avif"))) {
+    .rs-imac .rs-desk-mac {
+      background-image: image-set(url("../assets/wallpapers/mac-golden-gate-imac.avif") type("image/avif"), url("../assets/wallpapers/mac-golden-gate-imac.webp") type("image/webp")), var(--wall-mac);
+    }
   }
 }
