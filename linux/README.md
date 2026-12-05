@@ -8,7 +8,8 @@ The OpenDisplay Linux sender (`od-sender`) extends a Linux desktop onto an
 OpenDisplay receiver: an iPhone, iPad, Android device or spare Mac running the
 OpenDisplay app. It creates a **virtual display** on your desktop sized for
 the receiver (an "output", in compositor terms), captures it, encodes it as
-H.264 and streams it over Wi-Fi. Taps and two-finger scrolls on the receiver
+H.264 and streams it over Wi-Fi, or a USB cable to an iPhone or iPad
+(experimental). Taps and two-finger scrolls on the receiver
 come back as pointer input, and rotating the device rebuilds the virtual
 display in portrait.
 
@@ -30,15 +31,17 @@ Tested on **Omarchy / Hyprland 0.56 on Apple silicon (Asahi Linux)**; x86_64
 is expected to work and needs testers. Sway, KDE Plasma and GNOME have their
 own backends, marked **experimental**: each passes an automated test on a
 headless copy of that desktop, but none has run on a real desktop session yet.
+X11 sessions have an experimental backend too.
 Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/299)).
 
 | | Setup |
 |---|---|
 | **Tested** | Arch / Omarchy, Hyprland 0.56, aarch64 (Asahi Linux on an M1 Pro), CPU encoding. Receivers: iPhone (App Store), Mac receiver app (Intel iMac) |
-| **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android (Google Play beta) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
-| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
+| **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
+| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
+| **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](#x11) |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
-| **Not supported yet** | X11 sessions, Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable transport, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
+| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
 On an unsupported desktop `od-sender` exits with a message that names what is
 missing.
@@ -118,15 +121,16 @@ cargo build --release -p od-sender
 
 Open the OpenDisplay app on the receiver, in the foreground and on the same
 Wi-Fi as your computer. Receivers: iPhone and iPad from the App Store,
-Android from the Google Play beta, Mac: OpenDisplay Receiver from the
+Android from [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Mac: OpenDisplay Receiver from the
 [releases page](https://github.com/peetzweg/opendisplay/releases/latest).
 Then:
 
 ```sh
 od-sender doctor              # what od-sender will use on this desktop
-od-sender list                # receivers on the network: name, address, protocol version, id
+od-sender list                # receivers on the network (name, address, protocol version, id) and devices on a USB cable
 od-sender run                 # the only receiver on the network
 od-sender run --to iPhone     # or pick one by name, receiver id, or address (host:port)
+od-sender run --usb           # an iPhone or iPad on a USB cable (usbmuxd)
 od-sender clean               # remove virtual displays left behind by a crashed sender
 ```
 
@@ -137,6 +141,23 @@ the [config file](#configuration)). `--to` matches part of a receiver's name
 or its full id, or connects straight to a `host:port`. `--wait` keeps looking
 until the receiver appears.
 
+**USB cable (iPhone and iPad, experimental).** `od-sender run --usb` (or `--to usb`) dials
+an iPhone or iPad on a USB cable through usbmuxd instead of the network: no
+Wi-Fi needed, and no Wi-Fi hitches. Install `usbmuxd` (libimobiledevice;
+most distributions package it and start it when a device is plugged in),
+plug the device in with a data cable, unlock it and tap **Trust** the first
+time. Like discovery, `run` waits up to 10 seconds for a device on the cable
+(exit code 3 if none), or as long as it takes with `--wait`. With several
+devices on cables it uses the first whose OpenDisplay app accepts, says which,
+and stays with that one while it is on the cable (once it has been unplugged
+for 10 seconds, the next device that connects takes over). `od-sender list` shows
+devices on a cable with their UDID; `--to usb:<UDID>` picks one of several.
+`systemctl --user enable --now od-sender@usb.service` starts it on login; for
+one device, escaping the UDID is recommended (systemd turns `-` into `/`;
+an unescaped one also works, since a UDID never contains `/`):
+`systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"`.
+Android receivers are not reachable over the cable from Linux yet.
+
 Bonjour does not cross VPNs. When it finds nothing and
 [Tailscale](https://tailscale.com) is running, `run` and `list` also try the
 online Tailscale peers on port 9000 and use the ones that answer as an
@@ -145,7 +166,8 @@ a second, only when Bonjour found nothing; `tailscale = false` in the config
 file turns it off. `run --wait` does not try Tailscale: give it the address
 (`--to <tailscale-ip>:9000`).
 
-`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma or GNOME) and
+`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma, GNOME or an X11
+session) and
 creates the virtual display there, by default to the right of your current
 monitors; `--backend` overrides the choice. Once it is up, `run` prints one
 line such as `Extending onto iPhone: 852x393 logical at 3x (od-3f9a1c, right
@@ -162,7 +184,7 @@ gives up.
 Stop the sender with Ctrl+C, `SIGTERM` (what `systemctl --user stop` sends)
 or `SIGHUP` (closing its terminal): each removes the virtual display before
 exiting. After a crash or `kill -9` the virtual display stays behind on
-Hyprland and Sway; `od-sender clean` removes it, and the next `run` for the
+Hyprland, Sway and X11; `od-sender clean` removes it, and the next `run` for the
 same receiver reuses it. KDE Plasma and GNOME remove it themselves.
 
 Only one sender can drive a receiver at a time. A second `run` for the same
@@ -172,7 +194,7 @@ Useful `run` options:
 
 | Option | Default | |
 |---|---|---|
-| `--to` | the only receiver found | Receiver name, id, or `host:port` |
+| `--to` | the only receiver found | Receiver name, id, `host:port`, or `usb` / `usb:<UDID>` |
 | `--wait` | off | Keep looking until the receiver appears (the login unit uses it) |
 | `--position` | `auto-right` | Where the virtual display goes: `auto-right`, `auto-left`, `auto-up`, `auto-down`, or `x,y` |
 | `--scale` | `passthrough` | `passthrough` (the receiver's own, 3 on most iPhones), `mac` (2 for Retina-class screens, else 1, like the Mac sender) or a number. GNOME and Hyprland round to a scale they support (GNOME: an iPhone's 3 becomes 2; Hyprland: a Pixel's 2.625 becomes 2.667). If text is too small, try a larger number |
@@ -181,14 +203,22 @@ Useful `run` options:
 | `--encoder` | `auto` | `auto`, `v4l2m2m`, `x264` or `openh264` |
 | `--cursor` | `auto` | `auto`, `video` (always paint the cursor into the video) or `off`; `--no-cursor` is `off`. `auto` sends the cursor separately when the receiver and desktop support it, which today means never on Hyprland |
 | `--capture` | `auto` | Screen-capture protocol on Hyprland and Sway: `auto`, `ext` or `wlr`. `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when a display disappears |
-| `--workspace` | next free one | Show this workspace (name or number) on the virtual display, keeping your focus where it is. Hyprland and Sway; ignored with a warning on KDE Plasma and GNOME |
-| `--backend` | detected | `hyprland`, `wlroots` (Sway), `kde`, `gnome`, or `adopt` with `--output <name>` |
+| `--workspace` | next free one | Show this workspace (name or number) on the virtual display, keeping your focus where it is. Hyprland and Sway; ignored with a warning on KDE Plasma, GNOME and X11 |
+| `--backend` | detected | `hyprland`, `wlroots` (Sway), `kde`, `gnome`, `x11`, or `adopt` with `--output <name>` |
 
 `--instance <index|signature>` (any command) targets one of several running
 Hyprland instances, like `hyprctl -i`; `od-sender doctor` lists them.
 
 Exit codes: 0 done, 1 error, 2 unsupported desktop or a config file that does
-not parse, 3 no receiver found, 4 several receivers and no `--to`.
+not parse, 3 no receiver (or, for a USB target, no device on a cable) found, 4
+several receivers and no `--to`. With `--no-reconnect`, `run` stops when the
+connection ends instead of redialing. It exits 0 when the receiver closed or
+dropped the connection, on Ctrl+C, after `--duration`, and when it gives up
+(the virtual display kept vanishing, or the receiver accepts no stream this
+sender can produce; the same as without `--no-reconnect`). It exits 1 when
+the dial or the session failed on this side (capture, encoder, compositor,
+another sender driving the receiver), and 3 when a USB target has no device
+on the cable.
 
 ### `doctor`
 
@@ -284,12 +314,66 @@ the tarball's `./install.sh` (into `~/.local/bin`), log out and in, and check
 
 ### GNOME
 
-GNOME 50 or newer (Mutter 50); verified on a headless Mutter in CI, so please
-report whether it holds on your desktop. `od-sender` uses Mutter's own
+GNOME 48 or newer (Mutter 48); verified in CI on a headless Mutter 48
+(Debian 13) and the current Mutter (Arch). An earlier build was reported
+working on a Debian 13 desktop with GNOME 48, but sized the virtual display
+1280x720 there; the fix for that is only verified headless so far, so please
+report whether it holds on yours. `od-sender` uses Mutter's own
 screen-cast and remote-desktop interfaces, so there is no sharing dialog. To
 set the scale and position it applies a temporary display configuration that
 keeps all your other monitors exactly as they are, and GNOME restores your
 layout when the virtual display goes away. Not available from a Flatpak.
+
+### X11
+
+Any desktop running on Xorg (KDE Plasma 5, Cinnamon, Xfce, MATE, GNOME on
+Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`, or when
+there is a local X display and no sign of a Wayland session (`startx`);
+`--backend x11` forces it. A `WAYLAND_DISPLAY` whose socket exists means Wayland, and a
+forwarded display (`ssh -X`, `DISPLAY=localhost:10.0`) is never picked on its
+own: capture needs MIT-SHM on a local X server, so even forced it is refused
+there.
+
+X11 cannot create a monitor out of nothing, so `od-sender` borrows an unused
+video connector: an HDMI or DisplayPort socket with nothing plugged in, and a
+display controller (CRTC) that no monitor is using. It gives that connector a
+mode named after the receiver (`od-xxxxxx`) and turns it on with RandR, so it
+behaves like a real monitor for your window manager and panels. `od-sender
+doctor` lists the connectors it can use. It has been tried on Intel Iris Xe
+(modesetting driver); other Intel and AMD GPUs on the modesetting or amdgpu
+driver are expected to work but untested. The proprietary NVIDIA driver
+usually does not allow it, and a machine with every connector in use has none
+to spare.
+
+- **Size**: X11 has no per-display scale, so the display is made in logical
+  pixels (an iPhone at 3x gets 390x844) and the receiver scales it up. Use
+  `--scale 2` or `--scale 1.5` for more room at a smaller size.
+- **Display settings**: KDE's display settings do not list the virtual
+  display (other desktops' may not either), because the connector still
+  reports nothing plugged in. It works as a monitor all the same; `xrandr`
+  shows it, and moving it there (`xrandr --output <name> --pos x,y`) is
+  followed while streaming.
+- **Position**: an X11 screen starts at 0,0, so the display goes right of or
+  below the desktop (`auto-right`, `auto-down`, or `x,y` with both >= 0);
+  `auto-left` and `auto-up` are refused.
+- **The borrowed socket**: if a real monitor is plugged into it while
+  streaming, `od-sender` moves the virtual display to another free connector
+  (or ends the session when there is none). This is untested on real
+  hardware; stopping `od-sender` first is safer.
+- **Capture** reads the display's part of the screen with MIT-SHM, only when
+  something in it changed (XDamage), so an idle display costs almost nothing.
+  The cursor goes over the side channel, or is drawn into the video with
+  `--cursor video`.
+- **Scrolling** is sent as mouse-wheel clicks, since X11 has no smooth
+  scrolling for injected input.
+- `--output <name>` streams an output that is already on (a second monitor,
+  or one you set up with `xrandr`) instead of creating one.
+- After a crash the connector stays on; `od-sender clean` turns it off, and
+  the next `run` for the same receiver reuses it.
+- **Headless Xorg with the dummy driver** (`xf86-video-dummy`, as in CI): a
+  DUMMY connector reports itself connected once it has been lit, and stays
+  so, so `od-sender` will not take it again. Each placement uses up one of
+  DUMMY1..15: about 15 per Xorg start.
 
 ### Hyprland permissions
 
@@ -321,6 +405,11 @@ session.
   <device-ip>:9000` skips discovery. Over a VPN, Bonjour does not reach the
   device: Tailscale peers are tried automatically (`RUST_LOG=debug` shows
   each probe); with another VPN, use `--to <vpn-ip>:9000`.
+* **"no iPhone or iPad on a USB cable"** or **"no device with UDID … on a USB
+  cable"** (exit 3, a USB target): use a data
+  cable (some charge only), unlock the device and tap **Trust**. usbmuxd
+  starts when the device is plugged in; `od-sender doctor` says whether it is
+  installed and lists the devices it sees.
 * **"several receivers found"** (exit 4): pick one with `--to <name>`, or set
   `to = "…"` in the config file.
 * **The receiver stays black**: on Hyprland, see
@@ -385,7 +474,9 @@ a Mac or a Linux desktop extends onto it like onto an iPad. It is a GTK 4
 window that fills the screen once a sender connects, draws the sender's
 cursor and sends pointer input back. It is tested windowed on Asahi Linux /
 Hyprland (aarch64), at 24 ms end to end; other desktops and fullscreen use
-are expected to work but untested. Decoding runs in software through
+are expected to work but untested. It also runs in X11 sessions (Xfce,
+Cinnamon, MATE, Plasma on X11); CI checks the X11 path on a virtual X server,
+but no real X11 desktop has been tried yet. Decoding runs in software through
 GStreamer (`gst-libav`); VA-API hardware decoding (Intel/AMD,
 `gst-plugin-va`) is used when installed. Like the sender, the stream is not
 encrypted.

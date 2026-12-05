@@ -6,10 +6,12 @@
 //!
 //! `RecordVirtual` takes the monitor's mode in `modes` since Mutter 50; older
 //! Mutter ignores the key and sizes the monitor from the PipeWire format the
-//! consumer negotiates, so the capture asks for the same size.
+//! consumer negotiates, so the capture asks for exactly that size and rate.
+//! Mutter 48 also adds the monitor only once a consumer has negotiated, so
+//! the consumer connects before the wait for the monitor (#471).
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
@@ -121,20 +123,63 @@ impl Placement {
     }
 }
 
+/// A monitor's (connector, vendor, product, serial). Mutter reuses virtual
+/// connector names (a recreated monitor is Meta-1 again, and the state can
+/// still list the old one), but numbers virtual monitor serials from a
+/// counter that does not repeat within its process.
+pub type MonitorId = (String, String, String, String);
+
+/// Vendor and product of a monitor Mutter makes for ScreenCast `RecordVirtual`.
+const VIRTUAL_VENDOR: &str = "MetaVendor";
+const VIRTUAL_PRODUCT: &str = "Virtual remote monitor";
+
 impl State {
-    pub fn connectors(&self) -> Vec<String> {
-        self.1.iter().map(|m| m.0.0.clone()).collect()
+    pub fn monitor_ids(&self) -> Vec<MonitorId> {
+        self.1.iter().map(|m| m.0.clone()).collect()
+    }
+
+    /// The active monitor not in `before` whose current mode is `size`, a
+    /// ScreenCast virtual one first. Mutter makes the mode the size asked
+    /// for, rotated displays included (they are asked for at the rotated
+    /// size), so a new monitor of another size is never ours.
+    fn new_placement(&self, before: &[MonitorId], size: (u32, u32)) -> Option<Placement> {
+        let fits: Vec<_> = self
+            .1
+            .iter()
+            .filter(|m| !before.contains(&m.0))
+            .filter_map(|m| Some((&m.0.2, self.placement_of(m)?)))
+            .filter(|(_, p)| (p.width, p.height) == size)
+            .collect();
+        let i = fits
+            .iter()
+            .position(|(product, _)| *product == VIRTUAL_PRODUCT)
+            .unwrap_or(0);
+        fits.into_iter().nth(i).map(|(_, p)| p)
+    }
+
+    /// The monitors not in `before`, for an error: `Meta-2 0x000002
+    /// 1280x720`, or `Meta-1 0x000003 (no current mode)` when the display
+    /// configuration keeps it off.
+    fn describe_new(&self, before: &[MonitorId]) -> Vec<String> {
+        self.1
+            .iter()
+            .filter(|m| !before.contains(&m.0))
+            .map(|m| match self.placement_of(m) {
+                Some(p) => format!("{} {}x{}", label(&m.0), p.width, p.height),
+                None => format!("{} (no current mode)", label(&m.0)),
+            })
+            .collect()
     }
 
     pub fn placement(&self, connector: &str) -> Option<Placement> {
-        let m = self.1.iter().find(|m| m.0.0 == connector)?;
+        self.placement_of(self.1.iter().find(|m| m.0.0 == connector)?)
+    }
+
+    fn placement_of(&self, m: &Monitor) -> Option<Placement> {
         let mode = m.1.iter().find(|m| m.is_current())?;
-        let l = self
-            .2
-            .iter()
-            .find(|l| l.5.iter().any(|(c, ..)| c == connector));
+        let l = self.2.iter().find(|l| l.5.contains(&m.0));
         Some(Placement {
-            connector: connector.to_string(),
+            connector: m.0.0.clone(),
             width: mode.1.max(0) as u32,
             height: mode.2.max(0) as u32,
             refresh: mode.3,
@@ -143,6 +188,16 @@ impl State {
             scale: l.map_or(1.0, |l| l.2),
             logical_layout: super::layout::logical_layout(self),
         })
+    }
+}
+
+/// A monitor for logs: the connector, and the serial of Mutter's virtual
+/// monitors (another monitor's is its EDID serial, private).
+fn label((connector, vendor, _, serial): &MonitorId) -> String {
+    if vendor == VIRTUAL_VENDOR {
+        format!("{connector} {serial}")
+    } else {
+        connector.clone()
     }
 }
 
@@ -233,6 +288,9 @@ pub struct VirtualMonitor {
     /// PipeWire node of the stream (Mutter's own PipeWire connection).
     pub node: u32,
     pub placement: Placement,
+    /// Our monitor and the monitors before it, for the log: whether Mutter
+    /// reused a connector name shows here.
+    pub origin: String,
     stopped: bool,
 }
 
@@ -244,9 +302,16 @@ pub struct Request {
 }
 
 impl VirtualMonitor {
-    pub fn create(req: &Request) -> Result<Self> {
+    /// `stream_ended` reports why the consumer `connect_stream` made has
+    /// already stopped, if it has, so a failed stream is named instead of
+    /// timing out as a missing monitor.
+    pub fn create<T>(
+        req: &Request,
+        connect_stream: impl FnOnce(u32) -> Result<T>,
+        stream_ended: impl Fn(&T) -> Option<String>,
+    ) -> Result<(Self, T)> {
         let conn = Connection::session().context("connecting to the session bus")?;
-        let before = display_state(&conn)?.connectors();
+        let before = display_state(&conn)?.monitor_ids();
 
         let reply = conn
             .call_method(Some(RD), RD_PATH, Some(RD), "CreateSession", &())
@@ -271,6 +336,7 @@ impl VirtualMonitor {
                 scale: 1.0,
                 logical_layout: true,
             },
+            origin: String::new(),
             stopped: false,
         };
         let conn = vm.conn.clone();
@@ -326,26 +392,54 @@ impl VirtualMonitor {
             NODE_WITHIN,
         ))?;
 
-        // The new connector is ours; Mutter names virtual ones Meta-<n>.
-        let mut placement = None;
-        for _ in 0..20 {
+        debug!(node = vm.node, stream = %vm.stream, "Mutter announced PipeWire node; connecting consumer before waiting for monitor");
+        // Mutter < 50 creates the monitor only after a consumer negotiates
+        // the PipeWire format. Keep that consumer alive for the session.
+        let capture = connect_stream(vm.node)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let added = loop {
             let state = display_state(&conn)?;
-            placement = state
-                .connectors()
+            let added: Vec<_> = state
+                .monitor_ids()
                 .into_iter()
-                .find(|c| !before.contains(c))
-                .and_then(|c| state.placement(&c));
-            if placement.is_some() {
-                break;
+                .filter(|id| !before.contains(id))
+                .collect();
+            debug!(node = vm.node, serial = state.0, ?before, ?added,
+                monitors = ?state.1, logical_monitors = ?state.2,
+                "waiting for negotiated virtual monitor");
+            if let Some(p) = state.new_placement(&before, (req.width, req.height)) {
+                vm.placement = p;
+                break added;
+            }
+            if let Some(why) = stream_ended(&capture) {
+                bail!(
+                    "the PipeWire stream of node {} ended before Mutter added its monitor: {why}",
+                    vm.node
+                );
+            }
+            if Instant::now() >= deadline {
+                // A refused size: Mutter logs why and closes its stream,
+                // which need not end ours.
+                bail!(
+                    "Mutter added no {}x{} @{} virtual monitor within 5s of connecting PipeWire node {} (new monitors: {:?}); when Mutter refuses a size it closes the stream, and `journalctl --user -b | grep -i 'virtual monitor'` says why",
+                    req.width,
+                    req.height,
+                    req.hz,
+                    vm.node,
+                    state.describe_new(&before)
+                );
             }
             std::thread::sleep(Duration::from_millis(50));
-        }
-        match placement {
-            Some(p) => vm.placement = p,
-            None => bail!("Mutter added no monitor for the stream"),
-        }
+        };
+        let ours = added.iter().find(|id| id.0 == vm.placement.connector);
+        let before: Vec<_> = before.iter().map(label).collect();
+        vm.origin = format!(
+            "{}, monitors before: {}",
+            ours.map_or_else(|| vm.placement.connector.clone(), label),
+            before.join(", ")
+        );
         debug!("mutter virtual monitor {:?} node {}", vm.placement, vm.node);
-        Ok(vm)
+        Ok((vm, capture))
     }
 
     /// Set the monitor's scale (nearest one Mutter supports) and position
@@ -516,10 +610,129 @@ mod tests {
         )
     }
 
+    fn monitor(c: &str, serial: u32, (w, h): (i32, i32)) -> Monitor {
+        let mut id = connector(c);
+        id.3 = format!("0x{serial:06x}");
+        Monitor(id, vec![mode(w, h, 60.0, true)], HashMap::new())
+    }
+
+    #[test]
+    fn new_monitor_must_have_a_current_mode_and_can_appear_after_negotiation() {
+        let mut s = state();
+        let before = s.monitor_ids();
+        // A PipeWire node alone is not a DisplayConfig monitor.
+        assert_eq!(s.new_placement(&before, (2360, 1640)), None);
+        s.1.push(Monitor(
+            connector("Meta-2"),
+            vec![mode(2360, 1640, 60.0, false)],
+            HashMap::new(),
+        ));
+        assert_eq!(s.new_placement(&before, (2360, 1640)), None);
+        s.1.last_mut().unwrap().1[0]
+            .6
+            .insert("is-current".into(), true.into());
+        assert_eq!(
+            s.new_placement(&before, (2360, 1640)).unwrap().connector,
+            "Meta-2"
+        );
+    }
+
+    #[test]
+    fn inactive_new_connector_does_not_hide_an_active_one() {
+        let mut s = state();
+        s.1.insert(
+            0,
+            Monitor(
+                connector("pending"),
+                vec![mode(1170, 2532, 60.0, false)],
+                HashMap::new(),
+            ),
+        );
+        assert_eq!(
+            s.new_placement(&[connector("Meta-0")], (1170, 2532))
+                .unwrap()
+                .connector,
+            "Meta-1"
+        );
+    }
+
+    #[test]
+    fn recreated_monitor_with_a_reused_connector_is_new() {
+        // `before` taken while Mutter still lists the old Meta-1.
+        let mut s = state();
+        let before = s.monitor_ids();
+        assert_eq!(s.new_placement(&before, (1170, 2532)), None);
+        // The new Meta-1 replaces it: same connector, next serial.
+        s.1[1] = monitor("Meta-1", 2, (2532, 1170));
+        let p = s.new_placement(&before, (2532, 1170)).unwrap();
+        assert_eq!(p.connector, "Meta-1");
+        assert_eq!((p.width, p.height), (2532, 1170));
+        // Its logical monitor is matched by the whole id, not the old one's.
+        assert_eq!((p.x, p.scale), (0, 1.0));
+    }
+
+    #[test]
+    fn a_new_monitor_of_another_size_is_not_ours() {
+        let mut s = state();
+        let before = s.monitor_ids();
+        // Another sender's, or a dock's, appears first.
+        s.1.push(monitor("Meta-2", 2, (1280, 720)));
+        assert_eq!(s.new_placement(&before, (2360, 1640)), None);
+        s.1.push(monitor("Meta-3", 3, (2360, 1640)));
+        assert_eq!(
+            s.new_placement(&before, (2360, 1640)).unwrap().connector,
+            "Meta-3"
+        );
+        assert_eq!(
+            s.describe_new(&before),
+            ["Meta-2 0x000002 1280x720", "Meta-3 0x000003 2360x1640"]
+        );
+    }
+
+    #[test]
+    fn a_virtual_monitor_is_preferred_to_a_physical_one_of_the_same_size() {
+        let mut s = state();
+        let before = s.monitor_ids();
+        let dock = (
+            "DP-2".into(),
+            "DEL".into(),
+            "DELL U2720Q".into(),
+            "EDID-1".into(),
+        );
+        s.1.push(Monitor(
+            dock,
+            vec![mode(2560, 1440, 60.0, true)],
+            HashMap::new(),
+        ));
+        s.1.push(monitor("Meta-2", 2, (2560, 1440)));
+        assert_eq!(
+            s.new_placement(&before, (2560, 1440)).unwrap().connector,
+            "Meta-2"
+        );
+        // A physical monitor's serial (from its EDID) stays out of logs.
+        assert_eq!(
+            s.describe_new(&before),
+            ["DP-2 2560x1440", "Meta-2 0x000002 2560x1440"]
+        );
+    }
+
+    #[test]
+    fn a_monitor_kept_off_is_named_as_such() {
+        let mut s = state();
+        let before = s.monitor_ids();
+        let mut off = monitor("Meta-2", 3, (2360, 1640));
+        off.1[0].6.clear();
+        s.1.push(off);
+        assert_eq!(s.new_placement(&before, (2360, 1640)), None);
+        assert_eq!(
+            s.describe_new(&before),
+            ["Meta-2 0x000003 (no current mode)"]
+        );
+    }
+
     #[test]
     fn placement_is_the_current_mode_and_logical_position() {
         let s = state();
-        assert_eq!(s.connectors(), ["Meta-0", "Meta-1"]);
         assert_eq!(
             s.placement("Meta-1"),
             Some(Placement {

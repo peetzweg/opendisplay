@@ -3,7 +3,7 @@ title: Use the Linux sender
 nav: Usage
 description: First run of od-sender, picking a receiver, using several devices, putting a workspace on the receiver, and starting the OpenDisplay Linux sender on login.
 order: 2
-updated: 2026-10-22
+updated: 2026-12-02
 ---
 
 ## First run
@@ -13,7 +13,7 @@ Wi-Fi** as your computer. Then:
 
 ```sh
 od-sender doctor              # what od-sender will use on this desktop
-od-sender list                # receivers on the network: name, address, protocol version, id
+od-sender list                # receivers on the network (name, address, protocol version, id) and devices on a USB cable
 od-sender connect iMac        # connect to a receiver by name (case doesn't matter)
 od-sender connect             # no name: the only receiver, or pick from a list
 od-sender disconnect iMac     # from any terminal; no name disconnects all
@@ -29,9 +29,14 @@ which one to use. A name that matches nothing lists the receivers that did
 answer. Scripts and agents get no prompt: `connect` then exits with code 4
 (several receivers) or 3 (none matching) and prints the list, and
 `od-sender list --json` returns the receivers as JSON (`name`, `addr`, `id`,
-`pv`).
+`pv`, and `transport`: `network`, or `usb` for a device on a USB cable, whose
+`addr` is what `--to` takes and whose `pv` is `null`). `list --json` exits 0
+when it found anything, which can be only an iPhone or iPad on a cable:
+usbmuxd lists any Apple device on a cable, whether OpenDisplay is open on it
+or not.
 
-`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma or GNOME) and
+`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma, GNOME or an X11
+session) and
 creates the virtual display there, by default to the right of your current
 monitors. Once it is up, `run` prints one line such as:
 
@@ -62,6 +67,40 @@ od-sender run --to iPhone           # part of the name
 od-sender run --to 192.168.1.42:9000  # an address, no discovery
 od-sender run --to iMac --wait      # wait until the iMac shows up
 ```
+
+## Over a USB cable (iPhone and iPad)
+
+`od-sender run --usb` (or `--to usb`) dials an iPhone or iPad on a USB cable
+through usbmuxd instead of the network: no Wi-Fi needed, and no Wi-Fi
+hitches.
+This is **experimental**: it was tried on an iPad with Arch / KDE, and reports
+from other setups are very welcome.
+
+1. Install `usbmuxd` (libimobiledevice). Most distributions package it and
+   start it when a device is plugged in.
+2. Plug the device in with a data cable, unlock it, and tap **Trust** the
+   first time.
+3. Open OpenDisplay on the device and run `od-sender run --usb`.
+
+Like discovery, `run` waits up to 10 seconds for a device on the cable and
+exits with code 3 if none appears; `--wait` waits as long as it takes. With
+several devices on cables it uses the first whose OpenDisplay app accepts,
+says which, and stays with that one while it is on the cable; once it has
+been unplugged for 10 seconds, the next device that connects takes over.
+
+`od-sender list` shows the devices on a cable with their UDID;
+`--to usb:<UDID>` picks one of several. To start on login:
+
+```sh
+systemctl --user enable --now od-sender@usb.service
+# one device: escaping its UDID is recommended, since systemd turns `-` into `/`
+systemctl --user enable --now "od-sender@$(systemd-escape usb:<UDID>).service"
+```
+
+An unescaped `od-sender@usb:<UDID>.service` also works: a UDID never
+contains `/`, so od-sender turns it back into `-`.
+
+Android receivers are not reachable over the cable from Linux yet.
 
 ## Placing the display
 
@@ -143,8 +182,8 @@ Stop the sender with Ctrl+C, `SIGTERM` (what `systemctl --user stop` sends) or
 `SIGHUP` (closing its terminal): each removes the virtual display before
 exiting.
 
-After a crash or `kill -9`, the virtual display stays behind on Hyprland and
-Sway. `od-sender clean` removes it, and the next `run` for the same receiver
+After a crash or `kill -9`, the virtual display stays behind on Hyprland,
+Sway and X11. `od-sender clean` removes it, and the next `run` for the same receiver
 reuses it. KDE Plasma and GNOME remove it themselves.
 
 ```sh

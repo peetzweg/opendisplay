@@ -1,5 +1,48 @@
 # Changelog
 
+## [1.31.1](https://github.com/peetzweg/opendisplay/compare/v1.31.0...v1.31.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **linux:** stop a frozen receiver from hanging the sender ([#543](https://github.com/peetzweg/opendisplay/issues/543)) ([b85e5f6](https://github.com/peetzweg/opendisplay/commit/b85e5f65e2886ae7877aee1627a27878b642b4fa))
+
+## [1.31.0](https://github.com/peetzweg/opendisplay/compare/v1.30.3...v1.31.0) (2026-12-02)
+
+
+### Features
+
+* **linux:** connect to an iPhone or iPad over a USB cable (usbmuxd) ([#451](https://github.com/peetzweg/opendisplay/issues/451)) ([d08f33f](https://github.com/peetzweg/opendisplay/commit/d08f33f779dae61d94e65ac2e795ff93978ba690))
+* **linux:** X11 backend for od-sender ([#461](https://github.com/peetzweg/opendisplay/issues/461)) ([88d7f02](https://github.com/peetzweg/opendisplay/commit/88d7f022a9c8a6ab0e866e202d0ee1c291c0f920))
+* **web:** replace the demo section with a wall of love ([#537](https://github.com/peetzweg/opendisplay/issues/537)) ([df65202](https://github.com/peetzweg/opendisplay/commit/df65202ead1009e6d65ebebbf1f2f54abb95c808))
+
+
+### Bug Fixes
+
+* **linux:** connect the PipeWire consumer before waiting for GNOME 48's monitor ([#472](https://github.com/peetzweg/opendisplay/issues/472)) ([bda9803](https://github.com/peetzweg/opendisplay/commit/bda9803f0a11ae1224d31b6dbbade42e9757c709))
+* **linux:** show the stream in X11 sessions on the receiver ([#538](https://github.com/peetzweg/opendisplay/issues/538)) ([528d018](https://github.com/peetzweg/opendisplay/commit/528d01876caca244e588c9a402a20d2dad033ec1))
+* **linux:** update FFmpeg bindings for FFmpeg 9.1 ([#510](https://github.com/peetzweg/opendisplay/issues/510)) ([fd5076e](https://github.com/peetzweg/opendisplay/commit/fd5076e3d0d20b08a1798c6b2d364400e3f056f7))
+* **mac:** declare a portrait size macOS honours for the virtual display ([#500](https://github.com/peetzweg/opendisplay/issues/500)) ([8568e18](https://github.com/peetzweg/opendisplay/commit/8568e1810e798532622b1e56dd9e17148f401eee))
+* **mac:** stop leaking an encoder session on every capture recovery ([#522](https://github.com/peetzweg/opendisplay/issues/522)) ([3897251](https://github.com/peetzweg/opendisplay/commit/389725117f2ebc71ae5141fcb87a928ac4cd8a30))
+* restore analytics on new service domain ([#511](https://github.com/peetzweg/opendisplay/issues/511)) ([7f61aeb](https://github.com/peetzweg/opendisplay/commit/7f61aeb619a93c3a5b310107cdd7029c8708e433))
+
+## [1.30.3](https://github.com/peetzweg/opendisplay/compare/v1.30.2...v1.30.3) (2026-11-14)
+
+
+### Bug Fixes
+
+* **mac:** declare a physical size macOS 26.1 accepts for the virtual display ([#480](https://github.com/peetzweg/opendisplay/issues/480)) ([91b8783](https://github.com/peetzweg/opendisplay/commit/91b87838a8a10309b9378595a6deb31dddaff711))
+* **mac:** dial receivers without the system proxy ([#483](https://github.com/peetzweg/opendisplay/issues/483)) ([ac3b3cb](https://github.com/peetzweg/opendisplay/commit/ac3b3cbfee848807a1a2219b30003b2f612aafb6))
+
+## [1.30.2](https://github.com/peetzweg/opendisplay/compare/v1.30.1...v1.30.2) (2026-11-06)
+
+
+### Bug Fixes
+
+* **linux:** convert captured frames in their own byte order ([#457](https://github.com/peetzweg/opendisplay/issues/457)) ([245e78b](https://github.com/peetzweg/opendisplay/commit/245e78b22702846ffa198de9a91feee28e71e723))
+* **mac:** keep asking an Android phone that adb holds, instead of giving up ([#466](https://github.com/peetzweg/opendisplay/issues/466)) ([710c45c](https://github.com/peetzweg/opendisplay/commit/710c45c8fdd99cf972b39d4f6ff8311366394ff4))
+* **mac:** say why WiFi discovery finds no devices ([#465](https://github.com/peetzweg/opendisplay/issues/465)) ([5e4ff50](https://github.com/peetzweg/opendisplay/commit/5e4ff50000decb66cfc764bc26b82a557fedcd1d))
+
 ## [1.30.1](https://github.com/peetzweg/opendisplay/compare/v1.30.0...v1.30.1) (2026-10-29)
 
 

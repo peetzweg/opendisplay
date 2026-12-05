@@ -1,0 +1,328 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 8,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-01T18:52:59.000Z",
+  "display_text_range": [
+    0,
+    96
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/wbqbkUgUkA",
+        "expanded_url": "https://x.com/navindra404/status/2116966750482809152/photo/1",
+        "indices": [
+          97,
+          120
+        ],
+        "url": "https://t.co/wbqbkUgUkA"
+      }
+    ]
+  },
+  "id_str": "2116966750482809152",
+  "text": "Trying out OpenDisplay on an old iPad and an Omarchy Thinkpad. Not bad so far and a quick setup. https://t.co/wbqbkUgUkA",
+  "user": {
+    "id_str": "914701759079112705",
+    "name": "Navindra",
+    "screen_name": "navindra404",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2097446368226967552/yeWf4LaN_normal.jpg"
+  },
+  "edit_control": {
+    "initial_tweet_id": "2116966514477744240",
+    "edit_tweet_ids": [
+      "2116966514477744240",
+      "2116966750482809152"
+    ],
+    "editable_until_msecs": "1793562723000",
+    "edits_remaining": "4",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/wbqbkUgUkA",
+      "expanded_url": "https://x.com/navindra404/status/2116966750482809152/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        97,
+        120
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HWD50pGWQAAisq9.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 2294,
+            "w": 4096,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 3072,
+            "x": 1024,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 2695,
+            "x": 1401,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 1536,
+            "x": 2201,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 4096,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 3072,
+        "width": 4096
+      },
+      "sizes": {
+        "large": {
+          "h": 1536,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 900,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 510,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/wbqbkUgUkA"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 2294,
+          "w": 4096,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 3072,
+          "x": 1024,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 2695,
+          "x": 1401,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 1536,
+          "x": 2201,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 4096,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/navindra404/status/2116966750482809152/photo/1",
+      "url": "https://pbs.twimg.com/media/HWD50pGWQAAisq9.jpg",
+      "width": 4096,
+      "height": 3072
+    }
+  ],
+  "conversation_count": 2,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 1566,
+    "lang": "en",
+    "possibly_sensitive": false,
+    "reply_count": 24,
+    "retweet_count": 99,
+    "created_at": "2026-10-28T10:03:43.000Z",
+    "display_text_range": [
+      0,
+      181
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/lMYnRxWD1G",
+          "expanded_url": "https://x.com/peetzweg/status/2115384004233031821/video/1",
+          "indices": [
+            182,
+            205
+          ],
+          "url": "https://t.co/lMYnRxWD1G"
+        }
+      ]
+    },
+    "id_str": "2115384004233031821",
+    "text": "OpenDisplay for Linux is now available, Sender &amp; Receiver! \n\nIt's still early, therefore happy to receive feedback and contributions to support as many linux setups as possible. https://t.co/lMYnRxWD1G",
+    "user": {
+      "id_str": "1370705514271797250",
+      "name": "peetzweg/",
+      "screen_name": "peetzweg",
+      "is_blue_verified": false,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2115384004233031821"
+      ],
+      "editable_until_msecs": "1793185423000",
+      "edits_remaining": "5",
+      "is_edit_eligible": false
+    },
+    "mediaDetails": [
+      {
+        "additional_media_info": {},
+        "display_url": "pic.x.com/lMYnRxWD1G",
+        "expanded_url": "https://x.com/peetzweg/status/2115384004233031821/video/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          182,
+          205
+        ],
+        "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2115383339410432000/img/MbdlU1CBfZgadLlV.jpg",
+        "original_info": {
+          "focus_rects": [],
+          "height": 1080,
+          "width": 1920
+        },
+        "sizes": {
+          "large": {
+            "h": 1080,
+            "resize": "fit",
+            "w": 1920
+          },
+          "medium": {
+            "h": 675,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 383,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "video",
+        "url": "https://t.co/lMYnRxWD1G",
+        "video_info": {
+          "aspect_ratio": [
+            16,
+            9
+          ],
+          "duration_millis": 37680,
+          "variants": [
+            {
+              "content_type": "application/x-mpegURL",
+              "url": "https://video.twimg.com/amplify_video/2115383339410432000/pl/aGpOEp5w4htHuZdf.m3u8?tag=14&v=cfc"
+            },
+            {
+              "bitrate": 288000,
+              "content_type": "video/mp4",
+              "url": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/480x270/l_iD6igDqL-al218.mp4?tag=14"
+            },
+            {
+              "bitrate": 832000,
+              "content_type": "video/mp4",
+              "url": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/640x360/uXbOKuAeqBlCL4O9.mp4?tag=14"
+            },
+            {
+              "bitrate": 2176000,
+              "content_type": "video/mp4",
+              "url": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/1280x720/kidOH6xsNAQLWIhN.mp4?tag=14"
+            }
+          ]
+        }
+      }
+    ],
+    "photos": [],
+    "video": {
+      "aspectRatio": [
+        16,
+        9
+      ],
+      "contentType": "media_entity",
+      "durationMs": 37680,
+      "mediaAvailability": {
+        "status": "available"
+      },
+      "poster": "https://pbs.twimg.com/amplify_video_thumb/2115383339410432000/img/MbdlU1CBfZgadLlV.jpg",
+      "variants": [
+        {
+          "type": "application/x-mpegURL",
+          "src": "https://video.twimg.com/amplify_video/2115383339410432000/pl/aGpOEp5w4htHuZdf.m3u8?tag=14&v=cfc"
+        },
+        {
+          "type": "video/mp4",
+          "src": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/480x270/l_iD6igDqL-al218.mp4?tag=14"
+        },
+        {
+          "type": "video/mp4",
+          "src": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/640x360/uXbOKuAeqBlCL4O9.mp4?tag=14"
+        },
+        {
+          "type": "video/mp4",
+          "src": "https://video.twimg.com/amplify_video/2115383339410432000/vid/avc1/1280x720/kidOH6xsNAQLWIhN.mp4?tag=14"
+        }
+      ],
+      "videoId": {
+        "type": "tweet",
+        "id": "2115384004233031821"
+      },
+      "viewCount": 0
+    },
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": true,
+  "isStaleEdit": false,
+  "previous_counts": {
+    "favorite_count": 0,
+    "quote_count": 0,
+    "reply_count": 0,
+    "retweet_count": 0
+  }
+}

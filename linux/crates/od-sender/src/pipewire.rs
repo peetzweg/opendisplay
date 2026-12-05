@@ -1,7 +1,7 @@
 //! Frames from a PipeWire video node as CPU buffers: KWin's virtual outputs
-//! (zkde_screencast) today, Mutter / portal ScreenCast streams next. No
-//! modifiers are offered, so the producer falls back to memfd/shm buffers;
-//! the dmabuf path comes with hardware encode.
+//! (zkde_screencast) and Mutter's virtual monitors (ScreenCast
+//! `RecordVirtual`). No modifiers are offered, so the producer falls back to
+//! memfd/shm buffers; the dmabuf path comes with hardware encode.
 
 // Built for a backend; with the feature alone nothing calls it yet.
 #![cfg_attr(not(any(feature = "kde", feature = "gnome")), allow(dead_code))]
@@ -29,6 +29,13 @@ pub struct PwSource {
     /// A PipeWire remote handed out by a portal (`OpenPipeWireRemote`);
     /// `None` connects to the session's daemon.
     pub remote_fd: Option<OwnedFd>,
+    /// `Some(hz)`: offer only the wanted size, and `hz` as the maximum frame
+    /// rate, instead of ranges. Mutter 48 sizes its virtual monitor from the
+    /// negotiated format: from a size range it picks its own 1280x720
+    /// default (#471), and the refresh rate is the negotiated maximum frame
+    /// rate, 60 unless asked. KWin resamples to whatever is negotiated, so
+    /// it keeps the ranges (`None`).
+    pub exact: Option<u32>,
 }
 
 pub struct PwCapture {
@@ -44,7 +51,7 @@ impl PwCapture {
         let (quit_tx, quit_rx) = pw::channel::channel::<()>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let thread = std::thread::Builder::new()
-            .name("kde-pipewire".into())
+            .name("pipewire".into())
             .spawn(move || {
                 if let Err(e) = run(src, size, sink, quit_rx, &ready_tx) {
                     let _ = ready_tx.send(Err(e));
@@ -102,24 +109,18 @@ fn pixel_format(f: VideoFormat) -> Option<PixelFormat> {
     }
 }
 
-fn format_param((width, height): (u32, u32)) -> Result<Vec<u8>> {
+fn format_param((width, height): (u32, u32), exact: Option<u32>) -> Result<Vec<u8>> {
     use spa::param::format::{FormatProperties, MediaSubtype, MediaType};
-    let obj = spa::pod::object!(
-        spa::utils::SpaTypes::ObjectParamFormat,
-        spa::param::ParamType::EnumFormat,
-        spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
-        spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+    // With `exact` the framerate range tops out at `hz` too. Mutter offers
+    // 0/1 (variable rate), which lies in either range.
+    let rate = exact.unwrap_or(60);
+    let size = if exact.is_some() {
         spa::pod::property!(
-            FormatProperties::VideoFormat,
-            Choice,
-            Enum,
-            Id,
-            VideoFormat::BGRx,
-            VideoFormat::BGRx,
-            VideoFormat::BGRA,
-            VideoFormat::RGBx,
-            VideoFormat::RGBA
-        ),
+            FormatProperties::VideoSize,
+            Rectangle,
+            spa::utils::Rectangle { width, height }
+        )
+    } else {
         spa::pod::property!(
             FormatProperties::VideoSize,
             Choice,
@@ -136,20 +137,49 @@ fn format_param((width, height): (u32, u32)) -> Result<Vec<u8>> {
                 width: 8192,
                 height: 8192
             }
+        )
+    };
+    let mut obj = spa::pod::object!(
+        spa::utils::SpaTypes::ObjectParamFormat,
+        spa::param::ParamType::EnumFormat,
+        spa::pod::property!(FormatProperties::MediaType, Id, MediaType::Video),
+        spa::pod::property!(FormatProperties::MediaSubtype, Id, MediaSubtype::Raw),
+        spa::pod::property!(
+            FormatProperties::VideoFormat,
+            Choice,
+            Enum,
+            Id,
+            VideoFormat::BGRx,
+            VideoFormat::BGRx,
+            VideoFormat::BGRA,
+            VideoFormat::RGBx,
+            VideoFormat::RGBA
         ),
+        size,
         spa::pod::property!(
             FormatProperties::VideoFramerate,
             Choice,
             Range,
             Fraction,
-            spa::utils::Fraction { num: 60, denom: 1 },
+            spa::utils::Fraction {
+                num: rate,
+                denom: 1
+            },
             spa::utils::Fraction { num: 0, denom: 1 },
             spa::utils::Fraction {
-                num: 1000,
+                num: exact.unwrap_or(1000),
                 denom: 1
             }
         ),
     );
+    if let Some(hz) = exact {
+        // Mutter offers a range: up to the mode's rate (50+) or to 1000 (48).
+        obj.properties.push(spa::pod::property!(
+            FormatProperties::VideoMaxFramerate,
+            Fraction,
+            spa::utils::Fraction { num: hz, denom: 1 }
+        ));
+    }
     Ok(spa::pod::serialize::PodSerializer::serialize(
         std::io::Cursor::new(Vec::new()),
         &spa::pod::Value::Object(obj),
@@ -224,13 +254,16 @@ fn run(
             }
             d.pixel = pixel_format(d.format.format());
             let size = d.format.size();
+            let (rate, max) = (d.format.framerate(), d.format.max_framerate());
             info!(
-                "pipewire format {:?} {}x{} @{}/{}",
+                "pipewire format {:?} {}x{} @{}/{} max {}/{}",
                 d.format.format(),
                 size.width,
                 size.height,
-                d.format.framerate().num,
-                d.format.framerate().denom
+                rate.num,
+                rate.denom,
+                max.num,
+                max.denom
             );
             if d.pixel.is_none() {
                 d.end(format!(
@@ -286,7 +319,7 @@ fn run(
         })
         .register()?;
 
-    let values = format_param(size)?;
+    let values = format_param(size, src.exact)?;
     let mut params = [Pod::from_bytes(&values).context("format pod")?];
     stream.connect(
         spa::utils::Direction::Input,
@@ -301,4 +334,72 @@ fn run(
     let _ = stream.disconnect();
     debug!("pipewire capture done");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use spa::param::format::FormatProperties;
+    use spa::pod::deserialize::PodDeserializer;
+    use spa::pod::{ChoiceValue, Value};
+    use spa::utils::{Choice, ChoiceEnum, Fraction, Rectangle};
+
+    fn props(exact: Option<u32>) -> Vec<(u32, Value)> {
+        let bytes = format_param((1170, 2532), exact).unwrap();
+        let Value::Object(obj) = PodDeserializer::deserialize_any_from(&bytes).unwrap().1 else {
+            panic!("not an object");
+        };
+        obj.properties
+            .into_iter()
+            .map(|p| (p.key, p.value))
+            .collect()
+    }
+
+    fn prop(props: &[(u32, Value)], key: FormatProperties) -> Option<&Value> {
+        props.iter().find(|p| p.0 == key.as_raw()).map(|p| &p.1)
+    }
+
+    fn rate_range(v: Option<&Value>) -> (u32, u32, u32) {
+        match v {
+            Some(Value::Choice(ChoiceValue::Fraction(Choice(
+                _,
+                ChoiceEnum::Range { default, min, max },
+            )))) => (default.num, min.num, max.num),
+            v => panic!("not a framerate range: {v:?}"),
+        }
+    }
+
+    #[test]
+    fn exact_offers_the_size_and_tops_the_rates_at_hz() {
+        let p = props(Some(30));
+        assert_eq!(
+            prop(&p, FormatProperties::VideoSize),
+            Some(&Value::Rectangle(Rectangle {
+                width: 1170,
+                height: 2532
+            }))
+        );
+        assert_eq!(
+            prop(&p, FormatProperties::VideoMaxFramerate),
+            Some(&Value::Fraction(Fraction { num: 30, denom: 1 }))
+        );
+        assert_eq!(
+            rate_range(prop(&p, FormatProperties::VideoFramerate)),
+            (30, 0, 30)
+        );
+    }
+
+    #[test]
+    fn without_exact_the_size_and_rate_are_ranges() {
+        let p = props(None);
+        assert!(matches!(
+            prop(&p, FormatProperties::VideoSize),
+            Some(Value::Choice(ChoiceValue::Rectangle(_)))
+        ));
+        assert_eq!(prop(&p, FormatProperties::VideoMaxFramerate), None);
+        assert_eq!(
+            rate_range(prop(&p, FormatProperties::VideoFramerate)),
+            (60, 0, 1000)
+        );
+    }
 }

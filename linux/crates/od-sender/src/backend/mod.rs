@@ -12,6 +12,7 @@ pub mod hyprland;
 pub mod kde;
 pub mod lock;
 pub mod wlroots;
+pub mod x11;
 
 use std::fmt;
 use std::str::FromStr;
@@ -38,6 +39,9 @@ pub enum BackendId {
     /// GNOME: virtual monitor and input over Mutter's D-Bus APIs.
     Gnome,
     Portal,
+    /// X11 (Xorg): an output turned on through RandR on a spare connector,
+    /// MIT-SHM capture, XTest input.
+    X11,
 }
 
 impl fmt::Display for BackendId {
@@ -49,6 +53,7 @@ impl fmt::Display for BackendId {
             BackendId::Kde => "kde",
             BackendId::Gnome => "gnome",
             BackendId::Portal => "portal",
+            BackendId::X11 => "x11",
         })
     }
 }
@@ -126,6 +131,20 @@ pub fn place(position: Position, w: i32, h: i32, others: &[LayoutRect]) -> (i32,
     }
 }
 
+/// A placement this desktop can never honour (X11: left of or above the
+/// screen, or past its maximum size). Retrying will not help, so the
+/// session ends instead of redialing.
+#[derive(Debug)]
+pub struct Unplaceable(pub String);
+
+impl fmt::Display for Unplaceable {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unplaceable {}
+
 /// What the session asks for, derived from `hello`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DisplaySpec {
@@ -200,10 +219,15 @@ pub trait Backend: Send {
     fn describe(&self) -> String;
     fn caps(&self) -> Caps;
     /// Frames come through a Wayland capture protocol (`wayland/capture.rs`,
-    /// `wayland/screencopy.rs`); false for PipeWire backends, which ignore
-    /// the capture choice.
+    /// `wayland/screencopy.rs`); false for PipeWire and X11 backends, which
+    /// ignore the capture choice.
     fn wayland_capture(&self) -> bool {
         true
+    }
+    /// How a backend without Wayland capture gets its frames, for the log
+    /// and `doctor`.
+    fn capture_label(&self) -> &'static str {
+        "PipeWire"
     }
     /// A reason to capture with something other than the default protocol
     /// (backend/capture.rs); `None` = no preference.
@@ -232,6 +256,11 @@ pub trait Backend: Send {
     /// The output lock [`open`](Self::open) takes for `spec`.
     fn lock_name(&self, spec: &DisplaySpec) -> String {
         spec.name.clone()
+    }
+    /// Why displays can never go at `position` here, so `run` refuses it
+    /// before a receiver connects; `None` when they can.
+    fn refuse_position(&self, _position: Position) -> Option<String> {
+        None
     }
 }
 
@@ -339,7 +368,6 @@ pub enum FrameBuf {
         width: u32,
         height: u32,
         stride: u32,
-        #[allow(dead_code)] // the encoders assume BGRX/BGRA, which is what capture prefers
         format: PixelFormat,
     },
     /// Already converted to the encoder's 4:2:0 format by the convert stage

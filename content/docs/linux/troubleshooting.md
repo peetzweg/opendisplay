@@ -3,7 +3,7 @@ title: Troubleshooting the Linux sender
 nav: Troubleshooting
 description: Fix common od-sender problems (no receiver found, a black display, taps that do nothing, high CPU), read doctor output and exit codes, report a bug, and uninstall.
 order: 6
-updated: 2026-10-22
+updated: 2026-12-02
 ---
 
 ## Start with doctor
@@ -28,8 +28,19 @@ your config file. It changes nothing.
 | 0 | Done |
 | 1 | Error |
 | 2 | Unsupported desktop, or a config file that does not parse |
-| 3 | No receiver found |
+| 3 | No receiver found (or, for a USB target, no device on a USB cable) |
 | 4 | Several receivers found and no `--to` |
+
+With `--no-reconnect`, `run` stops when the connection ends instead of
+redialing:
+
+- **0**: the receiver closed or dropped the connection, Ctrl+C, `--duration`
+  elapsed, or the sender gave up (the virtual display kept vanishing, or the
+  receiver accepts no stream this sender can produce). Giving up exits 0
+  with or without `--no-reconnect`.
+- **1**: the dial or the session failed on this side (capture, encoder,
+  compositor, another sender driving the receiver).
+- **3**: a USB target has no device on the cable.
 
 ## "no receiver found" (exit 3)
 
@@ -45,6 +56,16 @@ straight to the device's address:
 ```sh
 od-sender run --to <device-ip>:9000
 ```
+
+## "no iPhone or iPad on a USB cable" (exit 3)
+
+Also "no device with UDID … on a USB cable". With `--usb` or
+`--to usb[:<UDID>]`:
+
+- Use a data cable; some cables only charge.
+- Unlock the device and tap **Trust** the first time.
+- usbmuxd starts when an Apple device is plugged in. `od-sender doctor` says
+  whether it is installed and lists the devices it sees.
 
 ## "several receivers found" (exit 4)
 
@@ -82,8 +103,8 @@ three tries and says so.
 
 ## A virtual display is left over
 
-After a crash or `kill -9`, the virtual display stays behind on Hyprland and
-Sway. Remove it with:
+After a crash or `kill -9`, the virtual display stays behind on Hyprland,
+Sway and X11. Remove it with:
 
 ```sh
 od-sender clean

@@ -1,0 +1,180 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 60,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-07T04:00:05.000Z",
+  "display_text_range": [
+    0,
+    172
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/5Hxx53UkEw",
+        "expanded_url": "https://x.com/GitHub_Daily/status/2074342665605493115/photo/1",
+        "indices": [
+          173,
+          196
+        ],
+        "url": "https://t.co/5Hxx53UkEw"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "github.com/peetzweg/opend…",
+        "expanded_url": "http://github.com/peetzweg/opendisplay",
+        "indices": [
+          149,
+          172
+        ],
+        "url": "https://t.co/Ex8QFavDP0"
+      }
+    ]
+  },
+  "id_str": "2074342665605493115",
+  "text": "家里有旧的 iPhone 或 iPad 设备，其实可以给 Mac 当第二块屏幕，不要让它们吃灰。\n\n借助 OpenDisplay 这个开源项目，不用买外接硬件，插根数据线或连同个 WiFi 就能用。\n\nmacOS 会把旧手机认成一台显示器，并且支持窗口直接拖过去，不是单纯的镜像。\n\nGitHub：https://t.co/Ex8QFavDP0 https://t.co/5Hxx53UkEw",
+  "user": {
+    "id_str": "1660598418409127937",
+    "name": "GitHubDaily",
+    "screen_name": "GitHub_Daily",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1660876795347111937/EIo6fIr4_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074342665605493115"
+    ],
+    "editable_until_msecs": "1783400405000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/5Hxx53UkEw",
+      "expanded_url": "https://x.com/GitHub_Daily/status/2074342665605493115/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        173,
+        196
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMmLp_rbkAA--AJ.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1147,
+            "w": 2048,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1213,
+            "w": 1213,
+            "x": 160,
+            "y": 0
+          },
+          {
+            "h": 1213,
+            "w": 1064,
+            "x": 234,
+            "y": 0
+          },
+          {
+            "h": 1213,
+            "w": 607,
+            "x": 463,
+            "y": 0
+          },
+          {
+            "h": 1213,
+            "w": 2048,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1213,
+        "width": 2048
+      },
+      "sizes": {
+        "large": {
+          "h": 1213,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 711,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 403,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/5Hxx53UkEw"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1147,
+          "w": 2048,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1213,
+          "w": 1213,
+          "x": 160,
+          "y": 0
+        },
+        {
+          "h": 1213,
+          "w": 1064,
+          "x": 234,
+          "y": 0
+        },
+        {
+          "h": 1213,
+          "w": 607,
+          "x": 463,
+          "y": 0
+        },
+        {
+          "h": 1213,
+          "w": 2048,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/GitHub_Daily/status/2074342665605493115/photo/1",
+      "url": "https://pbs.twimg.com/media/HMmLp_rbkAA--AJ.jpg",
+      "width": 2048,
+      "height": 1213
+    }
+  ],
+  "conversation_count": 7,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDc0MzQyNjY1NDg4MTA5NTY4"
+  }
+}

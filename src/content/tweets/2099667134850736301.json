@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-15T01:10:29.000Z",
+  "display_text_range": [
+    0,
+    279
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/UESSbFCQGR",
+        "expanded_url": "https://x.com/ainotesus/status/2099667134850736301/photo/1",
+        "indices": [
+          279,
+          302
+        ],
+        "url": "https://t.co/UESSbFCQGR"
+      }
+    ]
+  },
+  "id_str": "2099667134850736301",
+  "text": "🔥 Trending on GitHub: OpenDisplay\n\nOpenDisplay turns an iPhone, iPad, or spare Mac into a real second monitor for your Mac, free and without a subscription.\n\nIt helps you get more screen space from devices you already own, with no account or server connection for streaming. Use https://t.co/UESSbFCQGR",
+  "user": {
+    "id_str": "1637363680030384128",
+    "name": "AINotes",
+    "screen_name": "ainotesus",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2082656347590373376/BTeh0FmO_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2099667134850736301"
+    ],
+    "editable_until_msecs": "1789438229000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/UESSbFCQGR",
+      "expanded_url": "https://x.com/ainotesus/status/2099667134850736301/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        279,
+        302
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSOEIYwXEAAzTvT.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 600,
+            "w": 1071,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 600,
+            "w": 600,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 600,
+            "w": 526,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 600,
+            "w": 300,
+            "x": 60,
+            "y": 0
+          },
+          {
+            "h": 600,
+            "w": 1200,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 600,
+        "width": 1200
+      },
+      "sizes": {
+        "large": {
+          "h": 600,
+          "resize": "fit",
+          "w": 1200
+        },
+        "medium": {
+          "h": 600,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 340,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/UESSbFCQGR"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 600,
+          "w": 1071,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 600,
+          "w": 600,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 600,
+          "w": 526,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 600,
+          "w": 300,
+          "x": 60,
+          "y": 0
+        },
+        {
+          "h": 600,
+          "w": 1200,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/ainotesus/status/2099667134850736301/photo/1",
+      "url": "https://pbs.twimg.com/media/HSOEIYwXEAAzTvT.jpg",
+      "width": 1200,
+      "height": 600
+    }
+  ],
+  "conversation_count": 2,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDk5NjY3MTM0NzUwMTEzNzky"
+  }
+}

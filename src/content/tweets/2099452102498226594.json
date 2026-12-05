@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 18,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-14T10:56:01.000Z",
+  "display_text_range": [
+    0,
+    278
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/JreDpaOYio",
+        "expanded_url": "https://x.com/KanikaBK/status/2099452102498226594/photo/1",
+        "indices": [
+          279,
+          302
+        ],
+        "url": "https://t.co/JreDpaOYio"
+      }
+    ]
+  },
+  "id_str": "2099452102498226594",
+  "text": "Turns your iPhone or iPad into a true second monitor for macOS via USB or WiFi.\n\n100% FREE Open source. No subscription, dongle or Apple ID required.\n\nDuet Display: monthly subscription.\nLuna Display: expensive hardware dongle.\nApple Sidecar: iPad only, same Apple ID, supported https://t.co/JreDpaOYio",
+  "user": {
+    "id_str": "1483409796531625987",
+    "name": "Kanika",
+    "screen_name": "KanikaBK",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1769261588807344128/KonwHRlC_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2099452102498226594"
+    ],
+    "editable_until_msecs": "1789386961000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/JreDpaOYio",
+      "expanded_url": "https://x.com/KanikaBK/status/2099452102498226594/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        279,
+        302
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSLAj75bQAA-g1L.png",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 428,
+            "w": 765,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 765,
+            "w": 765,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 767,
+            "w": 673,
+            "x": 66,
+            "y": 0
+          },
+          {
+            "h": 767,
+            "w": 384,
+            "x": 210,
+            "y": 0
+          },
+          {
+            "h": 767,
+            "w": 765,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 767,
+        "width": 765
+      },
+      "sizes": {
+        "large": {
+          "h": 767,
+          "resize": "fit",
+          "w": 765
+        },
+        "medium": {
+          "h": 767,
+          "resize": "fit",
+          "w": 765
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 678
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/JreDpaOYio"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 428,
+          "w": 765,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 765,
+          "w": 765,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 767,
+          "w": 673,
+          "x": 66,
+          "y": 0
+        },
+        {
+          "h": 767,
+          "w": 384,
+          "x": 210,
+          "y": 0
+        },
+        {
+          "h": 767,
+          "w": 765,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/KanikaBK/status/2099452102498226594/photo/1",
+      "url": "https://pbs.twimg.com/media/HSLAj75bQAA-g1L.png",
+      "width": 765,
+      "height": 767
+    }
+  ],
+  "conversation_count": 6,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDk5NDUyMTAyMzgwNzUyODk2"
+  }
+}

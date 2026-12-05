@@ -185,15 +185,29 @@ targets:
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
       - Mac/AndroidUSBFunction.swift
+      - Mac/USBAccessory.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/VideoEncoder.swift
+      - Mac/MacSender.swift
+      - Mac/VirtualDisplay.swift
+      - Mac/InputInjector.swift
+      - Mac/Usbmux.swift
+      - Mac/TestPatternWindow.swift
+      - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/Pairing.swift
+      - Shared/TLSConfigurator.swift
+      - Shared/TrustStore.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift
       - MacReceiver/FullscreenPreference.swift
       - iOS/ReceiverPanelGeometry.swift
     dependencies:
+      - package: SwiftCertificates
+        product: X509
+      - package: SwiftASN1
+        product: SwiftASN1
       - package: SRP
         product: SRP
     settings:

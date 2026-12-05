@@ -3,7 +3,7 @@ title: OpenDisplay on Linux
 nav: Linux
 description: The OpenDisplay Linux sender (beta) extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver (beta) makes a Linux machine the display.
 order: 10
-updated: 2026-10-22
+updated: 2026-12-02
 ---
 
 ## What the Linux sender does
@@ -12,7 +12,8 @@ The OpenDisplay Linux sender, `od-sender`, extends a Linux desktop onto an
 OpenDisplay receiver: an iPhone, iPad, Android device or spare Mac running the
 OpenDisplay app. It creates a **virtual display** on your desktop sized for
 the receiver (an "output", in compositor terms), captures it, encodes it as
-H.264 and streams it over Wi-Fi. Taps and two-finger scrolls on the receiver
+H.264 and streams it over Wi-Fi, or a USB cable to an iPhone or iPad
+(experimental). Taps and two-finger scrolls on the receiver
 come back as pointer input, and rotating the device rebuilds the virtual
 display in portrait.
 
@@ -34,16 +35,19 @@ The sender is a **beta**. It is tested on **Omarchy / Hyprland 0.56 on Apple
 silicon (Asahi Linux)**; x86_64 is expected to work and needs testers. Sway,
 KDE Plasma and GNOME have their own backends, marked **experimental**: each
 passes an automated test on a headless copy of that desktop, but none has run
-on a real desktop session yet. Reports are very welcome in
+on a real desktop session yet. X11 sessions have an experimental backend
+too. Reports are very welcome in
 [#299](https://github.com/peetzweg/opendisplay/issues/299).
 
 | | Setup |
 |---|---|
 | **Tested** | Arch / Omarchy, Hyprland 0.56, aarch64 (Asahi Linux on an M1 Pro), CPU encoding. Receivers: iPhone (App Store), Mac receiver app (Intel iMac) |
-| **Expected to work** | Arch / Omarchy on x86_64. Any distribution with Hyprland 0.55+. iPad and Android (Google Play beta) as receivers: Android streamed fine in a first session, but touch, scroll, rotation, lock and quit are not checked yet |
-| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](/docs/linux/desktops/#kde-plasma)), **GNOME 50+** (older GNOME may work, untested). Verified on headless desktops only |
+| **Expected to work** | Arch / Omarchy on x86_64. Any distribution with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session, but touch, scroll, rotation, lock and quit are not checked yet |
+| **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](/docs/linux/desktops/#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
+| **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](/docs/linux/desktops/#x11) |
+| **Experimental over USB** | iPhone and iPad on a USB cable through usbmuxd (`od-sender run --usb`). Tried on an iPad with Arch / KDE; see [Over a USB cable](/docs/linux/usage/#over-a-usb-cable-iphone-and-ipad) |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
-| **Not supported yet** | X11 sessions, Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable transport, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
+| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
 Prebuilt tarballs exist for **x86_64** and **aarch64**. On an unsupported
 desktop `od-sender` exits with a message that names what is missing.
