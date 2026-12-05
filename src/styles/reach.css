@@ -24,6 +24,9 @@
   /* Tension 260, friction 24 (lib/reachLoop.ts: RISE): lands with a hint
      of overshoot. Before linear(): the plain ease-out. */
   --rs-land: var(--ease-out);
+  /* The iPhone Duo opening: slow off the fold, quick through the middle,
+     a touch past flat and back. Before linear(): no settle. */
+  --rs-unfold: cubic-bezier(0.6, 0, 0.25, 1);
   position: relative;
   display: grid;
   margin-top: clamp(36px, 5vw, 56px);
@@ -34,6 +37,7 @@
 
 @supports (transition-timing-function: linear(0, 1)) {
   .reach {
+    --rs-unfold: linear(0, 0.012 8%, 0.05 16%, 0.13 25%, 0.27 34%, 0.47 43%, 0.67 52%, 0.83 61%, 0.94 70%, 1.006 79%, 1.014 86%, 1.004 94%, 1);
     --rs-land: linear(0, 0.039, 0.13, 0.248, 0.376, 0.502, 0.617, 0.717, 0.802, 0.87, 0.923, 0.962, 0.99, 1.009, 1.021, 1.027, 1.029, 1.028, 1.026, 1.022, 1.019, 1.015, 1.012, 1.009, 1.006, 1.004, 1.003, 1.001, 1, 1, 0.999, 1);
   }
 }
@@ -266,7 +270,8 @@
    by --k (--kw wide, --kt tall), centred on its slot, standing on its
    line; off stage, sunk below it. All true to scale with each other: at
    k 1 an em is about 1.5cm (the MacBook's 30cm screen is 20em), so the
-   iPad is 16.6em wide, an iPhone 4.8em, an Android phone 4.8em. */
+   iPad is 16.6em wide, an Android phone 4.8em, the iPhone Duo 5.5em
+   folded and 11em open. */
 .rs-dev {
   --k: var(--kt);
   --cx: var(--sx);
@@ -333,11 +338,12 @@
   --kt: 0.71;
 }
 
-.rs-iphones {
-  --w: 11.8;
-  --h: 11;
-  --kw: 0.89;
-  --kt: 0.68;
+/* The iPhone Duo open: 164.6 × 117.8mm; folded, half as wide. */
+.rs-duo {
+  --w: 10.97;
+  --h: 7.85;
+  --kw: 1;
+  --kt: 0.76;
 }
 
 /* The iMac at its true size: much bigger than the laptop, so it stands
@@ -457,58 +463,41 @@
   background: rgba(0, 0, 0, 0.16);
 }
 
-/* A Linux laptop: dark and chunky; thick bezels with a camera, hinge
-   blocks, a thick deck. */
-.rs-chunky .rs-lid {
-  height: 13.5em;
-  padding: 0.95em 0.95em 0.85em;
-  border-radius: 0.6em 0.6em 0.15em 0.15em;
-  background: #26272b;
-  box-shadow: 0 0 0 0.09em #3e3f44, var(--float-sm);
+/* A Linux laptop: the same slim build, in black, and no notch (a camera
+   in the bezel): its wallpaper and its bar say what it is. */
+.rs-black .rs-lid {
+  border-radius: 0.7em 0.7em 0.2em 0.2em;
+  background: #0e0e10;
+  box-shadow: 0 0 0 0.11em #3b3c41, var(--float-sm);
 }
 
-.rs-chunky .rs-lid .rs-screen {
-  border-radius: 0.12em;
-}
-
-.rs-chunky .rs-lid::after {
-  content: "";
-  position: absolute;
-  left: 2.6em;
-  right: 2.6em;
-  bottom: -0.32em;
-  height: 0.4em;
-  background: linear-gradient(90deg, #17181a 0 3.2em, transparent 3.2em calc(100% - 3.2em), #17181a calc(100% - 3.2em));
+.rs-black .rs-lid .rs-screen {
+  border-radius: 0.3em 0.3em 0.1em 0.1em;
 }
 
 .rs-box .rs-cam {
   position: absolute;
   left: 50%;
-  top: 0.34em;
-  width: 0.3em;
-  height: 0.3em;
-  margin-left: -0.15em;
+  top: 0.12em;
+  width: 0.26em;
+  height: 0.26em;
+  margin-left: -0.13em;
   border-radius: 50%;
-  background: #101012;
-  box-shadow: inset 0 0 0 0.06em #3a3b40;
+  background: #1c1d21;
+  box-shadow: inset 0 0 0 0.05em #34353b;
 }
 
-.rs-chunky .rs-deck {
-  top: 13.5em;
-  height: 1.7em;
-  border-radius: 0.12em 0.12em 0.7em 0.7em;
-  background: linear-gradient(#44454a, #2a2b2f 40%, #1b1c1f);
+.rs-black .rs-deck {
+  background: linear-gradient(#4b4c51, #2a2b2f 42%, #141416);
 }
 
-.rs-chunky .rs-deck::after {
-  width: 4.4em;
-  margin-left: -2.2em;
-  height: 0.28em;
-  background: rgba(255, 255, 255, 0.06);
+.rs-black .rs-deck::after {
+  background: rgba(255, 255, 255, 0.08);
 }
 
-/* ---------- The iMac (24"): a big thin screen in the same graphite
-   bezel, on the aluminium chin and stand ---------- */
+/* ---------- The iMac (24"), silver: a big thin screen with the
+   MacBook's outline (the aluminium edge, slim black bezels), on the
+   aluminium chin and stand ---------- */
 
 .rs-panel {
   position: absolute;
@@ -518,8 +507,8 @@
   height: 21.7em;
   padding: 0.9em;
   border-radius: 1.4em 1.4em 0 0;
-  background: #1d1d1f;
-  box-shadow: 0 0 0 0.11em #bcc6d0, var(--float-sm);
+  background: var(--imac-bezel, #1d1d1f);
+  box-shadow: 0 0 0 0.11em #c4c6ca, var(--float-sm);
 }
 
 .rs-panel .rs-screen {
@@ -533,8 +522,8 @@
   width: 36.5em;
   height: 2.8em;
   border-radius: 0 0 1.4em 1.4em;
-  background: linear-gradient(#dfe5ec, #c3ced9 45%, #a2b1c1);
-  box-shadow: 0 0 0 0.11em #bcc6d0;
+  background: linear-gradient(#eeeff1, #dcdee1 45%, #c3c5c9);
+  box-shadow: 0 0 0 0.11em #c4c6ca;
 }
 
 .rs-neck {
@@ -544,7 +533,7 @@
   width: 9.8em;
   height: 5.95em;
   margin-left: -4.9em;
-  background: linear-gradient(#bac6d2, #93a4b6);
+  background: linear-gradient(#d9dbde, #a9abb0);
   clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
 }
 
@@ -556,7 +545,7 @@
   height: 0.3em;
   margin-left: -5.2em;
   border-radius: 0.15em;
-  background: #8b9cae;
+  background: #9c9ea3;
 }
 
 /* ---------- The slabs: iPad, iPhone, Android ---------- */
@@ -584,28 +573,6 @@
   margin-left: -0.12em;
 }
 
-.rs-iphones .rs-slab {
-  padding: 0.26em;
-  border-radius: 1.05em;
-}
-
-.rs-iphones .rs-screen {
-  border-radius: 0.82em;
-}
-
-.rs-screen > .rs-island {
-  z-index: 3;
-  left: 50%;
-  top: 0.3em;
-  right: auto;
-  bottom: auto;
-  width: 1.6em;
-  height: 0.46em;
-  margin-left: -0.8em;
-  border-radius: 0.23em;
-  background: #000;
-}
-
 .rs-android .rs-slab {
   padding: 0.24em;
   border-radius: 0.62em;
@@ -630,30 +597,139 @@
   background: #000;
 }
 
-/* Two iPhones side by side, as two more displays. Sideways, each turns
-   about its middle, moves out to make room and settles onto the line; the
-   slot already has the room. */
-.rs-iphones .rs-turn {
+/* ---------- The iPhone Duo: Apple's foldable ----------
+   Folded, a phone (84 × 118mm) with its outer screen; it opens like a book
+   into one big landscape screen (157 × 111mm). Drawn as the half that
+   stays (the inner screen's right half) and a leaf hinged on its left edge:
+   the leaf's front is the folded phone, its back the inner screen's left
+   half. Opening turns the leaf over to the left about the hinge while the
+   whole thing slides so the open device sits where the folded one did.
+   Each half of the inner screen holds the whole screen's picture and shows
+   its own side of it, so the two read as one; a faint crease between. */
+.rs-fold {
+  position: absolute;
+  inset: 0;
+  perspective: 40em;
+  perspective-origin: 50% 40%;
+  transform: translateX(-2.74em);
+}
+
+.rs-duo[data-open] .rs-fold {
+  transform: none;
+}
+
+.rs-box .rs-duo-r,
+.rs-box .rs-leaf {
+  position: absolute;
+  left: 5.485em;
+  top: 0;
+  width: 5.485em;
+  height: 7.85em;
+}
+
+.rs-leaf {
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
+}
+
+.rs-duo[data-open] .rs-leaf {
+  transform: rotateY(-180deg);
+}
+
+/* Folded, the half that stays is wholly under the leaf: hidden, so its
+   square hinge-side corners never peek past the leaf's round ones. */
+.rs-duo:not([data-open]) .rs-duo-r {
+  opacity: 0;
+}
+
+.rs-box .rs-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.rs-duo-r,
+.rs-face {
+  background: #1d1d1f;
+}
+
+.rs-box .rs-duo-r {
+  padding: 0.23em 0.23em 0.23em 0;
+  border-radius: 0 0.68em 0.68em 0;
+  box-shadow: 0.08em 0 0 #8e9095, 0 0.08em 0 #8e9095, 0 -0.08em 0 #8e9095, var(--float-sm);
+}
+
+/* The leaf's front: the folded phone, its outer screen (the camera at its
+   top right, as Apple shows it). */
+.rs-box .rs-face-out {
+  padding: 0.16em;
+  border-radius: 0.68em;
+  box-shadow: 0 0 0 0.08em #8e9095;
+}
+
+.rs-face-out .rs-screen {
+  border-radius: 0.54em;
+}
+
+.rs-face-out .rs-screen > .rs-hole {
+  left: auto;
+  right: 0.32em;
+  margin-left: 0;
+}
+
+/* The leaf's back: the inner screen's left half (turned over once more,
+   so it reads the right way round once the leaf has turned). */
+.rs-box .rs-face-in {
+  padding: 0.23em 0 0.23em 0.23em;
+  border-radius: 0.68em 0 0 0.68em;
+  box-shadow: -0.08em 0 0 #8e9095, 0 0.08em 0 #8e9095, 0 -0.08em 0 #8e9095;
+  transform: rotateY(180deg);
+}
+
+.rs-box .rs-half {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.rs-duo-r .rs-half {
+  border-radius: 0 0.5em 0.5em 0;
+}
+
+.rs-face-in .rs-half {
+  border-radius: 0.5em 0 0 0.5em;
+}
+
+.rs-box .rs-inner {
   position: absolute;
   top: 0;
-  width: 5.4em;
-  height: 11em;
-}
-
-.rs-ph-a {
   left: 0;
+  width: 10.49em;
+  height: 100%;
 }
 
-.rs-ph-b {
-  left: 6.4em;
+.rs-box .rs-duo-r .rs-inner {
+  left: -5.245em;
 }
 
-.rs-iphones[data-turn] .rs-ph-a {
-  transform: translate(-2.8em, 2.8em) rotate(90deg);
+.rs-inner > span {
+  position: absolute;
+  inset: 0;
 }
 
-.rs-iphones[data-turn] .rs-ph-b {
-  transform: translate(2.8em, 2.8em) rotate(90deg);
+.rs-duo-r .rs-half::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 2;
+  width: 0.14em;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.16), transparent);
+}
+
+/* Open and waiting: the iPad's Celosia, landscape like the screen. */
+.rs-idle-duo {
+  background: var(--wall-ipad) center / cover;
 }
 
 /* ---------- Resting screens ---------- */
@@ -679,6 +755,10 @@
   margin-top: 0.08em;
   font: 700 1.55em/1 var(--display);
   letter-spacing: -0.03em;
+}
+
+.rs-duo .rs-date {
+  margin-top: 1.3em;
 }
 
 .rs-ipad .rs-date {
@@ -802,33 +882,6 @@
   background-position: 62% 50%;
 }
 
-/* Across the two iPhones, one desktop: each shows its half of the same
-   picture, upright or sideways (the screens' gap is 1.52em; their middles
-   are 6.4em apart upright, 12em sideways). */
-.rs-iphones .rs-desk:not(.rs-l) {
-  background-size: auto 100%;
-}
-
-.rs-ph-a .rs-desk:not(.rs-l) {
-  background-position: calc(50% + 3.2em) 50%;
-}
-
-.rs-ph-b .rs-desk:not(.rs-l) {
-  background-position: calc(50% - 3.2em) 50%;
-}
-
-.rs-iphones .rs-desk.rs-l {
-  background-size: 22.48em auto;
-}
-
-.rs-ph-a .rs-desk.rs-l {
-  background-position: calc(50% + 6em) 50%;
-}
-
-.rs-ph-b .rs-desk.rs-l {
-  background-position: calc(50% - 6em) 50%;
-}
-
 .rs-lid {
   --bs: 0.95em;
 }
@@ -843,6 +896,10 @@
 
 .rs-phone {
   --bs: 0.5em;
+}
+
+.rs-duo {
+  --bs: 0.6em;
 }
 
 /* macOS's menu bar. Sized per screen (--bs). */
@@ -1055,6 +1112,16 @@
   border-color: #7aa2f7;
 }
 
+/* On the iMac's big screen the tile takes the half nearest the sender,
+   as Hyprland would, the wallpaper beside it. */
+.rs-box .rs-imac[data-slot="L"] .rs-desk-linux .rs-t {
+  left: 50%;
+}
+
+.rs-box .rs-imac[data-slot="R"] .rs-desk-linux .rs-t {
+  right: 50%;
+}
+
 .rs-tile i {
   width: 70%;
   height: 0.26em;
@@ -1135,21 +1202,6 @@
   opacity: 1;
 }
 
-/* The iPhone's desktop laid out sideways, for when it's turned: as wide
-   as the screen is tall, turned back so it stays upright. */
-.rs-screen > .rs-desk.rs-l {
-  inset: 50% auto auto 50%;
-  width: 10.48em;
-  height: 4.88em;
-  translate: -50% -50%;
-  rotate: -90deg;
-}
-
-.rs-iphones:not([data-turn]) .rs-desk.rs-l,
-.rs-iphones[data-turn] .rs-desk:not(.rs-l) {
-  opacity: 0;
-}
-
 /* ---------- Motion: only for those who haven't asked for less ---------- */
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1181,21 +1233,10 @@
     transition: opacity 420ms ease-out, transform 620ms var(--ease-out);
   }
 
-  /* Sideways, the iPhones swap layouts half-way round. */
-  .rs-iphones[data-turn] .rs-desk:not(.rs-l),
-  .rs-iphones:not([data-turn]) .rs-desk.rs-l {
-    transition: opacity 200ms 280ms, transform 0s 480ms;
-  }
-
-  .rs-iphones[data-link="mac"]:not([data-turn]) .rs-desk-mac:not(.rs-l),
-  .rs-iphones[data-link="linux"]:not([data-turn]) .rs-desk-linux:not(.rs-l),
-  .rs-iphones[data-link="mac"][data-turn] .rs-desk-mac.rs-l,
-  .rs-iphones[data-link="linux"][data-turn] .rs-desk-linux.rs-l {
-    transition: opacity 200ms 280ms, transform 620ms var(--ease-out);
-  }
-
-  .rs-iphones .rs-turn {
-    transition: transform 760ms cubic-bezier(0.65, 0, 0.35, 1);
+  /* The Duo opens like a book, settling flat. */
+  .rs-fold,
+  .rs-leaf {
+    transition: transform 980ms var(--rs-unfold);
   }
 
   /* A window leaves its screen speeding up, and arrives on the other
@@ -1216,8 +1257,8 @@
   /* Out of sight, back home without moving. */
   .reach[data-snap] .rs-box .rs-w,
   .reach[data-snap] .rs-box .rs-t,
-  .reach[data-snap] .rs-iphones .rs-turn,
-  .reach[data-snap] .rs-iphones .rs-desk {
+  .reach[data-snap] .rs-fold,
+  .reach[data-snap] .rs-leaf {
     transition: none;
   }
 

@@ -9,7 +9,7 @@ import { FIRST, NAME, lit, say, startReach, type Os, type Rx } from "../lib/reac
 // after another, switching in place around the sender in the middle
 // (styles/reach.css, lib/reachLoop.ts): receivers rise into the slots
 // either side of it and sink away, the sender itself swaps, a window moves
-// across, two iPhones turn sideways. Each device on stage has its name
+// across, an iPhone Duo unfolds. Each device on stage has its name
 // under it. Before a receiver connects it shows its own resting screen;
 // connected, the sender's desktop takes it over.
 //
@@ -89,15 +89,14 @@ function SenderDesk({ os }: { os: Os }) {
 }
 
 /** The sender's desktop as a receiver shows it (no Dock: that stays home). */
-function Desks({ id, l }: { id: Rx; l?: boolean }) {
-  const cls = l ? " rs-l" : ""
+function Desks({ id }: { id: Rx }) {
   return (
     <>
-      <span className={`rs-desk rs-desk-mac${cls}`}>
+      <span className="rs-desk rs-desk-mac">
         <MacBar />
         {id === "ipad" && <MacWin />}
       </span>
-      <span className={`rs-desk rs-desk-linux${cls}`}>
+      <span className="rs-desk rs-desk-linux">
         <LinuxBar />
         {(id === "imac" || id === "ipad") && <Tile className="rs-t" />}
       </span>
@@ -107,7 +106,7 @@ function Desks({ id, l }: { id: Rx; l?: boolean }) {
 
 /** A receiver's resting screen, before anything connects. */
 function Idle({ id }: { id: Rx }) {
-  if (id === "iphones" || id === "ipad")
+  if (id === "duo" || id === "ipad")
     return (
       <span className="rs-idle rs-idle-ios">
         <span className="rs-date">Saturday 5</span>
@@ -130,12 +129,11 @@ function Idle({ id }: { id: Rx }) {
   )
 }
 
-function Screen({ id, turns, children }: { id: Rx; turns?: boolean; children?: ReactNode }) {
+function Screen({ id, children }: { id: Rx; children?: ReactNode }) {
   return (
     <span className="rs-screen">
       <Idle id={id} />
       <Desks id={id} />
-      {turns && <Desks id={id} l />}
       {children}
     </span>
   )
@@ -172,13 +170,33 @@ function Laptop({ kind, children }: { kind: "mbp" | "linux"; children: ReactNode
   )
 }
 
-const Phone = ({ which }: { which: "a" | "b" }) => (
-  <span className={`rs-turn rs-ph-${which}`}>
-    <span className="rs-slab">
-      <Screen id="iphones" turns><span className="rs-island" /></Screen>
+/** The iPhone Duo (styles/reach.css): the half that stays, and the leaf
+ * that turns over, the folded phone on its front, the inner screen's
+ * other half on its back. */
+function Duo() {
+  const inner = (
+    <span className="rs-half">
+      <span className="rs-inner">
+        <span className="rs-idle rs-idle-duo" />
+        <Desks id="duo" />
+      </span>
     </span>
-  </span>
-)
+  )
+  return (
+    <span className="rs-fold">
+      <span className="rs-duo-r">{inner}</span>
+      <span className="rs-leaf">
+        <span className="rs-face rs-face-out">
+          <span className="rs-screen">
+            <Idle id="duo" />
+            <span className="rs-hole" />
+          </span>
+        </span>
+        <span className="rs-face rs-face-in">{inner}</span>
+      </span>
+    </span>
+  )
+}
 
 function Scene() {
   const cap = (slot: "L" | "S" | "R") => {
@@ -205,9 +223,8 @@ function Scene() {
             <Screen id="android"><span className="rs-hole" /></Screen>
           </span>
         </Device>
-        <Device id="iphones" className="rs-phone">
-          <Phone which="a" />
-          <Phone which="b" />
+        <Device id="duo">
+          <Duo />
         </Device>
         <Device id="imac">
           <span className="rs-panel">
@@ -217,7 +234,7 @@ function Scene() {
           <span className="rs-neck" />
           <span className="rs-foot" />
         </Device>
-        <Device id="linuxrx" className="rs-laptop rs-chunky">
+        <Device id="linuxrx" className="rs-laptop rs-black">
           <Laptop kind="linux"><Screen id="linuxrx" /></Laptop>
         </Device>
       </span>
@@ -225,7 +242,7 @@ function Scene() {
         <Device id="mac" className="rs-sender rs-laptop">
           <Laptop kind="mbp"><SenderDesk os="mac" /></Laptop>
         </Device>
-        <Device id="linux" className="rs-sender rs-laptop rs-chunky">
+        <Device id="linux" className="rs-sender rs-laptop rs-black">
           <Laptop kind="linux"><SenderDesk os="linux" /></Laptop>
         </Device>
       </span>

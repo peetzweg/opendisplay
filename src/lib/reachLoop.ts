@@ -7,8 +7,8 @@
 // sender itself swaps by sinking out while the other rises in; the
 // receivers that stay let go first and take the new desktop once it's
 // there. Within a setup, a window (Mac) or a tile (Linux) moves across to a
-// receiver, and two iPhones turn sideways together, the desktop laying
-// itself out again across both.
+// receiver, and an iPhone Duo arrives folded, at rest, and opens like a
+// book before the desktop continues onto its big inner screen.
 //
 // The first state is the prerendered frame and the reduced-motion still,
 // so the loop starts from exactly what's on screen. All motion is CSS
@@ -18,21 +18,19 @@
 // while its name is hovered (mouse) or focused (keyboard).
 
 export type Os = "mac" | "linux"
-export type Rx = "ipad" | "android" | "iphones" | "imac" | "linuxrx"
+export type Rx = "ipad" | "android" | "duo" | "imac" | "linuxrx"
 export type Slot = "L" | "R"
 export type State = {
   sender: Os
   L: Rx | null
   R: Rx | null
-  /** The two iPhones on their sides. */
-  turn?: boolean
   /** The Mac's window over on the iPad. */
   w?: boolean
   /** Linux's tile over on the iMac (or, where there's no iMac, the iPad). */
   t?: boolean
 }
 
-export const RECEIVERS: Rx[] = ["ipad", "android", "iphones", "imac", "linuxrx"]
+export const RECEIVERS: Rx[] = ["ipad", "android", "duo", "imac", "linuxrx"]
 export const FIRST: State = { sender: "mac", L: "ipad", R: "android" }
 
 export const NAME: Record<Os | Rx, string> = {
@@ -40,15 +38,15 @@ export const NAME: Record<Os | Rx, string> = {
   linux: "Linux",
   ipad: "iPad",
   android: "Android",
-  iphones: "Two iPhones",
+  duo: "iPhone Duo",
   imac: "iMac",
   linuxrx: "Linux laptop",
 }
 
 /** The narration: who drives what. */
 export function say(s: State) {
-  const to = [s.L, s.R].filter((r): r is Rx => !!r).map((r) => (r === "iphones" ? "two iPhones" : NAME[r]))
-  return `${NAME[s.sender]} → ${to.join(" + ")}${s.turn && (s.L === "iphones" || s.R === "iphones") ? ", sideways" : ""}`
+  const to = [s.L, s.R].filter((r): r is Rx => !!r).map((r) => NAME[r])
+  return `${NAME[s.sender]} → ${to.join(" + ")}`
 }
 
 type Beat = { state: State; say?: string; hold?: number }
@@ -58,8 +56,7 @@ const LOOP: Beat[] = [
   { state: { sender: "linux", L: "ipad", R: "android" } },
   { state: { sender: "linux", L: "imac", R: "android" } },
   { state: { sender: "linux", L: "imac", R: "android", t: true }, say: "A tile over to the iMac" },
-  { state: { sender: "mac", L: null, R: "iphones" } },
-  { state: { sender: "mac", L: null, R: "iphones", turn: true } },
+  { state: { sender: "mac", L: null, R: "duo" } },
   { state: { sender: "mac", L: "linuxrx", R: null } },
 ]
 /** On a narrow stage there's no room for the iMac at its true size: the
@@ -77,7 +74,7 @@ const HOLD = 2500
 export function lit(state: { sender: Os | null; on: Rx[] }) {
   const on = new Set<string>()
   if (state.sender) on.add(`s:${state.sender}`)
-  for (const r of state.on) on.add(`r:${r === "ipad" || r === "iphones" ? "ios" : r === "imac" ? "mac" : r === "linuxrx" ? "linux" : r}`)
+  for (const r of state.on) on.add(`r:${r === "ipad" || r === "duo" ? "ios" : r === "imac" ? "mac" : r === "linuxrx" ? "linux" : r}`)
   return on
 }
 
@@ -86,7 +83,9 @@ const RISE = 720 // ms, styles/reach.css: the landing spring
 const SINK = 380
 const SQUASH_AT = 240 // into the rise: where it first reaches its line
 const MOVE = 900 // a window's whole trip, leaving and arriving
-const TURN = 760
+const UNFOLD = 980 // styles/reach.css: the Duo opening
+/** Folded and at rest a moment before it opens. */
+const UNFOLD_AT = RISE + 200
 const reducedQuery = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 
 export function startReach(root: HTMLElement): () => void {
@@ -204,20 +203,19 @@ export function startReach(root: HTMLElement): () => void {
     const staying = [...wanted.keys()].filter((id) => standing(id) && slotOf(id) === wanted.get(id))
     const arriving = [...wanted.keys()].filter((id) => !staying.includes(id))
 
-    // The window, the tile and the turn go home where nobody sees.
+    // The window and the tile go home, and the Duo shuts, where nobody sees.
     const w = root.dataset.w === "out"
     const t = root.dataset.t === "out"
-    const turned = dev("iphones").hasAttribute("data-turn")
     const wGone = w && (swap || leaving.includes("ipad"))
     const tTo: Rx = wanted.has("imac") || dev("imac").dataset.at === "on" ? "imac" : "ipad"
     const tGone = t && (swap || leaving.includes("imac") || leaving.includes("ipad"))
-    const turnGone = turned && leaving.includes("iphones")
-    if (wGone || tGone || turnGone)
+    const shut = leaving.includes("duo") && dev("duo").hasAttribute("data-open")
+    if (wGone || tGone || shut)
       at(200 + SINK + 40, () =>
         snap(() => {
           if (wGone) root.dataset.w = "home"
           if (tGone) root.dataset.t = "home"
-          if (turnGone) dev("iphones").removeAttribute("data-turn")
+          if (shut) dev("duo").removeAttribute("data-open")
         })
       )
 
@@ -241,9 +239,20 @@ export function startReach(root: HTMLElement): () => void {
     arriving.forEach((id, k) => {
       const at0 = first + k * 180
       at(at0, () => rise(id, wanted.get(id)))
-      due.push([id, at0 + RISE - 260])
+      // The Duo arrives folded, opens, and only then takes the desktop,
+      // onto its inner screen as it settles flat.
+      if (id === "duo") {
+        at(at0 + UNFOLD_AT, () => dev("duo").setAttribute("data-open", ""))
+        due.push([id, at0 + UNFOLD_AT + UNFOLD - 180])
+      } else due.push([id, at0 + RISE - 260])
     })
-    for (const id of staying) if (swap || !shows(id, to.sender)) due.push([id, ready])
+    // A Duo caught folded (a change cut in before it opened) opens first.
+    const folded = staying.includes("duo") && !dev("duo").hasAttribute("data-open")
+    if (folded) {
+      at(0, () => dev("duo").setAttribute("data-open", ""))
+      due.push(["duo", Math.max(ready, UNFOLD - 180)])
+    }
+    for (const id of staying) if (!(folded && id === "duo") && (swap || !shows(id, to.sender))) due.push([id, ready])
     due.sort((a, b) => a[1] - b[1] || (wanted.get(a[0]) === "L" ? -1 : 1))
 
     // Connect, one after the other: the desktop continues onto each.
@@ -255,11 +264,6 @@ export function startReach(root: HTMLElement): () => void {
     if (due.length) end += 520
 
     // Then, one at a time, what moves within the screens.
-    const duo = to.L === "iphones" || to.R === "iphones"
-    if (duo && !!to.turn !== (turned && !turnGone)) {
-      at(end, () => dev("iphones").toggleAttribute("data-turn", !!to.turn))
-      end += TURN
-    }
     if (to.sender === "mac" && wanted.has("ipad") && !!to.w !== (w && !wGone)) {
       at(end, () => {
         root.dataset.wdir = wanted.get("ipad")!
@@ -321,8 +325,8 @@ export function startReach(root: HTMLElement): () => void {
   const pairFor = (pair: string): State => {
     const cur = current
     const [kind, name] = pair.split(":")
-    if (kind === "s") return { sender: name as Os, L: cur.L, R: cur.R ?? (cur.L ? null : "ipad"), turn: cur.turn }
-    if (name === "ios") return { sender: cur.sender, L: "ipad", R: "iphones" }
+    if (kind === "s") return { sender: name as Os, L: cur.L, R: cur.R ?? (cur.L ? null : "ipad") }
+    if (name === "ios") return { sender: cur.sender, L: "ipad", R: "duo" }
     const rx: Rx = name === "mac" ? "imac" : name === "linux" ? "linuxrx" : "android"
     return { sender: cur.sender, L: null, R: rx }
   }
@@ -376,7 +380,7 @@ export function startReach(root: HTMLElement): () => void {
           else delete el.dataset.link
         }
       }
-      dev("iphones").removeAttribute("data-turn")
+      dev("duo").removeAttribute("data-open")
       root.dataset.w = "home"
       root.dataset.t = "home"
       label("L", FIRST.L)
