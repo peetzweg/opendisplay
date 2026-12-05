@@ -263,24 +263,18 @@
 }
 
 /* A phone: each name under the part of its device that shows (the device
-   clipped to the panel), and wholly inside the panel (--hw: half its link,
-   which is its words and 12px either side). */
+   clipped to the panel), and wholly inside the panel. The shift is clamped
+   by the link's own width (translate's percentages), so it holds with any
+   font: no width is assumed. */
 @container stage (max-width: 479.98px) {
   .rs-box .rs-cap {
-    --hw: 39px;
     --vl: calc(var(--cv) * var(--u) - 50cqw - var(--pad));
     --vr: calc(var(--cv) * var(--u) + 50cqw + var(--pad));
     --dl: max(var(--vl), (var(--cx) - var(--w) * var(--k) / 2) * var(--u));
     --dr: min(var(--vr), (var(--cx) + var(--w) * var(--k) / 2) * var(--u));
-    left: clamp(calc(var(--vl) + var(--hw)), calc((var(--dl) + var(--dr)) / 2), calc(var(--vr) - var(--hw)));
-  }
-
-  .rs-box .rs-cap-linuxrx {
-    --hw: 51px;
-  }
-
-  .rs-box .rs-cap-duo {
-    --hw: 49px;
+    --at: clamp(var(--vl), calc((var(--dl) + var(--dr)) / 2), var(--vr));
+    left: var(--at);
+    transform: translateX(clamp(calc(var(--vl) - var(--at)), -50%, calc(var(--vr) - var(--at) - 100%)));
   }
 }
 

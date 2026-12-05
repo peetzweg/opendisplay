@@ -347,7 +347,8 @@ export default function App() {
               <div className="card" id="dl-ios" data-reveal>
                 <div className="card-head">
                   <div>
-                    <div className="platform"><PlatformLogo name="apple" />iOS<span className="amp">&amp;</span>iPadOS</div>
+                    {/* <wbr>: a wider font (Linux) breaks after the "&" rather than push the QR code out of the card. */}
+                    <div className="platform"><PlatformLogo name="apple" />iOS<span className="amp">&amp;</span><wbr />iPadOS</div>
                     <p className="dl-sub">The receiver app for your iPhone and iPad.</p>
                   </div>
                   <QrCode code={APP_STORE_QR} store="apple" label="QR code for OpenDisplay in the App Store" />
