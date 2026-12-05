@@ -1,50 +1,43 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
-import { FIRST, NAME, lit, say, startReach, type Os, type Rx } from "../lib/reachLoop"
+import { FIRST, NAME, TALL_WIDTH, startReach, type Os, type Rx } from "../lib/reachLoop"
 
-// The hero's picture: one sender, many receivers, in both directions.
-// The names are the facts: real links to each download card, readable
-// before anything moves; they light up with what's on stage, and hovering
-// or focusing one plays that pairing. Beside them (under them on narrower
-// screens) a small stage in "How it works"'s drawn world plays one setup
-// after another, switching in place around the sender in the middle
-// (styles/reach.css, lib/reachLoop.ts): receivers rise into the slots
-// either side of it and sink away, the sender itself swaps, a window moves
-// across, an iPhone Duo unfolds. Each device on stage has its name
-// under it. Before a receiver connects it shows its own resting screen;
-// connected, the sender's desktop takes it over.
+// The hero's picture: one sender, many receivers, in both directions. A
+// stage in "How it works"'s drawn world plays one setup after another,
+// switching in place around the sender in the middle (styles/reach.css,
+// lib/reachLoop.ts): receivers rise in right beside it, as they'd stand on
+// a desk, and sink away; the sender itself swaps, a window moves across,
+// an iPhone Duo unfolds. Before a receiver connects it shows its own
+// resting screen; connected, the sender's desktop takes it over.
+//
+// The names live in the scene, nowhere else: under each device on stage,
+// "Sender" or "Receiver" over its name, a link to its download card (a tap
+// goes there). The drawing itself is hidden from screen readers, which get
+// one sentence naming every platform instead; Download is the full list.
 //
 // The prerendered frame is the loop's first and the reduced-motion still:
 // a Mac extended onto an iPad (sideways) and an Android phone (upright).
 
-type Pair = { name: string; href: string; pair: string }
+/** Each device's download card. */
+const CARD: Record<Os | Rx, string> = {
+  mac: "#dl-mac",
+  linux: "#dl-linux",
+  ipad: "#dl-ios",
+  duo: "#dl-ios",
+  android: "#dl-android",
+  imac: "#dl-mac-receiver",
+  linuxrx: "#dl-linux-receiver",
+}
 
-const SENDERS: Pair[] = [
-  { name: "Mac", href: "#dl-mac", pair: "s:mac" },
-  { name: "Linux", href: "#dl-linux", pair: "s:linux" },
-]
+const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux."
 
-const RECEIVER_NAMES: Pair[] = [
-  { name: "iPhone & iPad", href: "#dl-ios", pair: "r:ios" },
-  { name: "Android", href: "#dl-android", pair: "r:android" },
-  { name: "Mac", href: "#dl-mac-receiver", pair: "r:mac" },
-  { name: "Linux", href: "#dl-linux-receiver", pair: "r:linux" },
-]
-
-const FIRST_LIT = lit({ sender: FIRST.sender, on: [FIRST.L, FIRST.R].filter((r): r is Rx => !!r) })
-
-function Names({ items }: { items: Pair[] }) {
-  return (
-    <ul>
-      {items.map((p) => (
-        <li key={p.href}>
-          <a href={p.href} data-pair={p.pair} data-on={FIRST_LIT.has(p.pair) ? "" : undefined}>
-            <span className="reach-dot" aria-hidden="true"></span>
-            <span className="reach-name">{p.name}</span>
-          </a>
-        </li>
-      ))}
-    </ul>
-  )
+const isSender = (id: Os | Rx): id is Os => id === "mac" || id === "linux"
+const slotOf = (id: Os | Rx) => (FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined)
+const onStage = (id: Os | Rx) => (isSender(id) ? FIRST.sender === id : !!slotOf(id))
+/** On the tall stage a pair stands centred, each placed by the other's width. */
+const placing = (id: Os | Rx) => {
+  const slot = slotOf(id)
+  const other = slot && FIRST[slot === "L" ? "R" : "L"]
+  return other ? ({ "--ow": TALL_WIDTH[other] } as CSSProperties) : undefined
 }
 
 /* ---------- What's on the screens ---------- */
@@ -142,16 +135,16 @@ function Screen({ id, children }: { id: Rx; children?: ReactNode }) {
 /* ---------- The devices ---------- */
 
 function Device({ id, className = "", children }: { id: Os | Rx; className?: string; children: ReactNode }) {
-  const slot = FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined
-  const sender = id === "mac" || id === "linux"
-  const on = sender ? FIRST.sender === id : !!slot
+  const sender = isSender(id)
+  const on = onStage(id)
   return (
     <span
       className={`rs-dev rs-${id} ${className}`}
       data-dev={id}
       data-at={on ? "on" : "off"}
-      data-slot={sender ? undefined : slot ?? "R"}
+      data-slot={sender ? undefined : slotOf(id) ?? "R"}
       data-link={!sender && on ? FIRST.sender : undefined}
+      style={placing(id)}
     >
       <span className="rs-body">{children}</span>
     </span>
@@ -198,19 +191,32 @@ function Duo() {
   )
 }
 
+/** A device's name under it, "Sender" or "Receiver" over it: a link to its
+ * card for pointer and touch (the scene is hidden from screen readers and
+ * out of the tab order; Download has every card). Shown while it's on. */
+function Caption({ id }: { id: Os | Rx }) {
+  const sender = isSender(id)
+  return (
+    <a
+      className={`rs-cap rs-cap-${id}`}
+      href={CARD[id]}
+      tabIndex={-1}
+      data-cap={id}
+      data-slot={sender ? undefined : slotOf(id) ?? "R"}
+      data-on={onStage(id) ? "" : undefined}
+      style={placing(id)}
+    >
+      <span className="rs-kicker">{sender ? "Sender" : "Receiver"}</span>
+      <span className="rs-cap-name">{NAME[id]}</span>
+    </a>
+  )
+}
+
+const ALL: (Os | Rx)[] = ["mac", "linux", "ipad", "android", "duo", "imac", "linuxrx"]
+
 function Scene() {
-  const cap = (slot: "L" | "S" | "R") => {
-    const id = slot === "S" ? FIRST.sender : FIRST[slot]
-    return (
-      <span className={`rs-cap rs-cap-${slot}`} data-on={id ? "" : undefined}>
-        {id ? NAME[id] : ""}
-      </span>
-    )
-  }
   return (
     <span className="rs-box">
-      <span className="rs-say"><span className="rs-say-text">{say(FIRST)}</span></span>
-      <span className="rs-floor" />
       <span className="rs-layer rs-layer-r">
         <Device id="ipad">
           <span className="rs-slab">
@@ -246,9 +252,7 @@ function Scene() {
           <Laptop kind="linux"><SenderDesk os="linux" /></Laptop>
         </Device>
       </span>
-      {cap("L")}
-      {cap("S")}
-      {cap("R")}
+      {ALL.map((id) => <Caption key={id} id={id} />)}
     </span>
   )
 }
@@ -261,17 +265,8 @@ export default function PlatformPanel() {
   }, [])
 
   return (
-    <div className="reach" ref={ref} style={{ "--i": 10 } as CSSProperties} data-w="home" data-t="home" data-wdir="L" data-tdir="L" data-tto="imac">
-      <div className="reach-names">
-        <div className="reach-group">
-          <p className="kicker">Sender</p>
-          <Names items={SENDERS} />
-        </div>
-        <div className="reach-group">
-          <p className="kicker">Receiver</p>
-          <Names items={RECEIVER_NAMES} />
-        </div>
-      </div>
+    <div className="reach" ref={ref} style={{ "--i": 10 } as CSSProperties} aria-live="off" data-w="home" data-t="home" data-wdir="L" data-tdir="L" data-tto="imac">
+      <p className="sr-only">{DESCRIPTION}</p>
       <div className="reach-scene" aria-hidden="true">
         <Scene />
       </div>

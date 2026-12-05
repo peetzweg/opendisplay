@@ -14,8 +14,8 @@
 // so the loop starts from exactly what's on screen. All motion is CSS
 // transitions on transform and opacity keyed to data attributes set here;
 // the squash is one short Web Animation. Nothing runs per frame. It waits
-// while the scene is offscreen or the tab is hidden, and holds a pairing
-// while its name is hovered (mouse) or focused (keyboard).
+// while the scene is offscreen or the tab is hidden. Each device's name
+// (its link) comes and goes with it.
 
 export type Os = "mac" | "linux"
 export type Rx = "ipad" | "android" | "duo" | "imac" | "linuxrx"
@@ -43,40 +43,30 @@ export const NAME: Record<Os | Rx, string> = {
   linuxrx: "Linux laptop",
 }
 
-/** The narration: who drives what. */
-export function say(s: State) {
-  const to = [s.L, s.R].filter((r): r is Rx => !!r).map((r) => NAME[r])
-  return `${NAME[s.sender]} → ${to.join(" + ")}`
-}
-
-type Beat = { state: State; say?: string; hold?: number }
+type Beat = { state: State; hold?: number }
 const LOOP: Beat[] = [
   { state: FIRST },
-  { state: { ...FIRST, w: true }, say: "A window over to the iPad" },
+  { state: { ...FIRST, w: true } },
   { state: { sender: "linux", L: "ipad", R: "android" } },
   { state: { sender: "linux", L: "imac", R: "android" } },
-  { state: { sender: "linux", L: "imac", R: "android", t: true }, say: "A tile over to the iMac" },
-  { state: { sender: "mac", L: null, R: "duo" } },
+  { state: { sender: "linux", L: "imac", R: "android", t: true } },
+  { state: { sender: "mac", L: "duo", R: null } },
   { state: { sender: "mac", L: "linuxrx", R: null } },
 ]
 /** On a narrow stage there's no room for the iMac at its true size: the
  * tile goes to the iPad instead. */
 const LOOP_TALL: Beat[] = [
   ...LOOP.slice(0, 3),
-  { state: { sender: "linux", L: "ipad", R: "android", t: true }, say: "A tile over to the iPad" },
+  { state: { sender: "linux", L: "ipad", R: "android", t: true } },
   ...LOOP.slice(5),
 ]
+/** Each receiver's width on the tall stage (styles/reach.css: --w × --kt),
+ * so a pair there can stand centred: each is placed by the other's. */
+export const TALL_WIDTH: Record<Rx, number> = { ipad: 12.6, android: 3.69, duo: 8.34, imac: 27.74, linuxrx: 18.24 }
+
 /** The first frame stays a while longer on arrival, to be read. */
 const FIRST_HOLD = 4400
 const HOLD = 2500
-
-/** Which names a state lights: the sender, and every receiver it drives. */
-export function lit(state: { sender: Os | null; on: Rx[] }) {
-  const on = new Set<string>()
-  if (state.sender) on.add(`s:${state.sender}`)
-  for (const r of state.on) on.add(`r:${r === "ipad" || r === "duo" ? "ios" : r === "imac" ? "mac" : r === "linuxrx" ? "linux" : r}`)
-  return on
-}
 
 const SLOTS: Slot[] = ["L", "R"]
 const RISE = 720 // ms, styles/reach.css: the landing spring
@@ -90,13 +80,10 @@ const reducedQuery = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 
 export function startReach(root: HTMLElement): () => void {
   const scene = root.querySelector<HTMLElement>(".rs-box")
-  const sayText = root.querySelector<HTMLElement>(".rs-say-text")
-  if (!scene || !sayText) return () => {}
+  if (!scene) return () => {}
   const dev = (id: string) => scene.querySelector<HTMLElement>(`[data-dev="${id}"]`)!
-  const caption = (slot: Slot | "S") => scene.querySelector<HTMLElement>(`.rs-cap-${slot}`)!
-  const links = [...root.querySelectorAll<HTMLAnchorElement>("a[data-pair]")]
+  const caption = (id: string) => scene.querySelector<HTMLElement>(`[data-cap="${id}"]`)!
 
-  let current: State = { ...FIRST }
   let steps: number[] = []
   let index = 0
   let next = 0
@@ -104,35 +91,21 @@ export function startReach(root: HTMLElement): () => void {
   let remaining = FIRST_HOLD
   let onScreen = false
   let visible = !document.hidden
-  let holding = false
   let reduced = reducedQuery().matches
 
-  const tall = () => getComputedStyle(scene).getPropertyValue("--W").trim() === "44"
+  // The tall stage (styles/reach.css) is the one under 50em wide.
+  const tall = () => parseFloat(getComputedStyle(scene).getPropertyValue("--W")) < 50
   const standing = (id: string) => dev(id).dataset.at === "on"
   const slotOf = (id: string) => dev(id).dataset.slot as Slot
-  const names = () => {
-    const sender = (["mac", "linux"] as Os[]).find((os) => standing(os)) ?? null
-    const on = lit({ sender, on: RECEIVERS.filter((id) => dev(id).hasAttribute("data-link")) })
-    for (const a of links) a.toggleAttribute("data-on", on.has(a.dataset.pair!))
-  }
   const at = (ms: number, fn: () => void) => steps.push(window.setTimeout(fn, ms))
 
-  let sayTimer = 0
-  const narrate = (text: string) => {
-    if (sayText.textContent === text) return
-    clearTimeout(sayTimer)
-    sayText.dataset.swap = ""
-    sayTimer = window.setTimeout(() => {
-      sayText.textContent = text
-      delete sayText.dataset.swap
-    }, 160)
-  }
-  const label = (slot: Slot | "S", id: string | null) => {
-    const c = caption(slot)
-    if (id) {
-      c.textContent = NAME[id as Os | Rx]
-      c.toggleAttribute("data-on", true)
-    } else c.toggleAttribute("data-on", false)
+  /** A device and its name: where they stand, whether they're on. */
+  const place = (id: string, attrs: { slot?: Slot; alone?: boolean; other?: Rx | null }) => {
+    for (const el of [dev(id), caption(id)]) {
+      if (attrs.slot) el.dataset.slot = attrs.slot
+      el.toggleAttribute("data-alone", !!attrs.alone)
+      el.style.setProperty("--ow", String(attrs.other ? TALL_WIDTH[attrs.other] : 0))
+    }
   }
 
   const squash = (el: HTMLElement) => {
@@ -146,28 +119,25 @@ export function startReach(root: HTMLElement): () => void {
       { duration: 340, easing: "ease-out" }
     )
   }
-  const rise = (id: string, slot?: Slot) => {
+  const rise = (id: string, slot?: Slot, other?: Rx | null) => {
     const el = dev(id)
-    if (slot) el.dataset.slot = slot
-    // Let a new slot (a jump in `left`, hidden below the line) take effect
+    if (slot) place(id, { slot, alone: !other, other })
+    // Let a new place (a jump in `left`, hidden below the line) take effect
     // before the rise, so it rises straight up where it stands.
     void el.offsetWidth
     el.dataset.at = "on"
-    label(slot ?? "S", id)
+    caption(id).toggleAttribute("data-on", true)
     window.setTimeout(() => squash(el), SQUASH_AT)
   }
   const sink = (id: string) => {
-    const el = dev(id)
-    el.dataset.at = "off"
-    label((el.dataset.slot as Slot) ?? "S", null)
+    dev(id).dataset.at = "off"
+    caption(id).toggleAttribute("data-on", false)
   }
   const connect = (id: Rx, os: Os) => {
     dev(id).dataset.link = os
-    names()
   }
   const disconnect = (id: Rx) => {
     delete dev(id).dataset.link
-    names()
   }
   /** Out of sight, things go back where they started, without moving. */
   const snap = (fn: () => void) => {
@@ -183,11 +153,9 @@ export function startReach(root: HTMLElement): () => void {
    * mid-way through another (a hover) picks up from there, and nothing is
    * left half-done. Returns how long the change takes.
    */
-  const go = (to: State, text = say(to)) => {
+  const go = (to: State) => {
     steps.forEach(clearTimeout)
     steps = []
-    current = to
-    narrate(text)
     const shows = (id: Rx, os: Os) => dev(id).dataset.link === os
     const wanted = new Map<Rx, Slot>()
     for (const s of SLOTS) if (to[s]) wanted.set(to[s]!, s)
@@ -225,10 +193,7 @@ export function startReach(root: HTMLElement): () => void {
       for (const id of staying) at(0, () => disconnect(id))
       for (const os of senders) if (os !== to.sender && standing(os)) at(200, () => sink(os))
       if (!standing(to.sender)) {
-        at(560, () => {
-          rise(to.sender)
-          names()
-        })
+        at(560, () => rise(to.sender))
         ready = 560 + RISE - 200
       } else ready = 300
     }
@@ -238,7 +203,10 @@ export function startReach(root: HTMLElement): () => void {
     const due: [Rx, number][] = []
     arriving.forEach((id, k) => {
       const at0 = first + k * 180
-      at(at0, () => rise(id, wanted.get(id)))
+      // On its own (the other place empty), a receiver stands under the
+      // sender, centred, where the receivers have a line of their own.
+      const slot = wanted.get(id)!
+      at(at0, () => rise(id, slot, to[slot === "L" ? "R" : "L"]))
       // The Duo arrives folded, opens, and only then takes the desktop,
       // onto its inner screen as it settles flat.
       if (id === "duo") {
@@ -285,13 +253,13 @@ export function startReach(root: HTMLElement): () => void {
   const schedule = (ms: number) => {
     clearTimeout(next)
     remaining = ms
-    if (!onScreen || !visible || holding || reduced) return
+    if (!onScreen || !visible || reduced) return
     due = performance.now() + ms
     next = window.setTimeout(() => {
       const loop = tall() ? LOOP_TALL : LOOP
       index = (index + 1) % loop.length
       const beat = loop[index]
-      const took = go(beat.state, beat.say)
+      const took = go(beat.state)
       schedule(took + (beat.hold ?? HOLD))
     }, ms)
   }
@@ -301,7 +269,7 @@ export function startReach(root: HTMLElement): () => void {
     next = 0
   }
   const update = () => {
-    const playing = onScreen && visible && !holding && !reduced
+    const playing = onScreen && visible && !reduced
     root.toggleAttribute("data-playing", playing)
     if (playing) schedule(remaining)
     else pause()
@@ -321,47 +289,6 @@ export function startReach(root: HTMLElement): () => void {
   }
   document.addEventListener("visibilitychange", onVisibility)
 
-  // A name hovered (mouse) or focused (keyboard): play that pairing, hold it.
-  const pairFor = (pair: string): State => {
-    const cur = current
-    const [kind, name] = pair.split(":")
-    if (kind === "s") return { sender: name as Os, L: cur.L, R: cur.R ?? (cur.L ? null : "ipad") }
-    if (name === "ios") return { sender: cur.sender, L: "ipad", R: "duo" }
-    const rx: Rx = name === "mac" ? "imac" : name === "linux" ? "linuxrx" : "android"
-    return { sender: cur.sender, L: null, R: rx }
-  }
-  let release = 0
-  const hold = (a: HTMLAnchorElement) => {
-    if (reduced) return
-    clearTimeout(release)
-    holding = true
-    pause()
-    root.toggleAttribute("data-playing", false)
-    go(pairFor(a.dataset.pair!))
-  }
-  const letGo = () => {
-    clearTimeout(release)
-    release = window.setTimeout(() => {
-      holding = false
-      remaining = 1400
-      update()
-    }, 200)
-  }
-  const fine = window.matchMedia("(hover: hover) and (pointer: fine)")
-  const onEnter = (e: PointerEvent) => {
-    if (e.pointerType === "mouse" && fine.matches) hold(e.currentTarget as HTMLAnchorElement)
-  }
-  const onFocus = (e: FocusEvent) => {
-    const a = e.currentTarget as HTMLAnchorElement
-    if (a.matches(":focus-visible")) hold(a)
-  }
-  for (const a of links) {
-    a.addEventListener("pointerenter", onEnter)
-    a.addEventListener("pointerleave", letGo)
-    a.addEventListener("focus", onFocus)
-    a.addEventListener("blur", letGo)
-  }
-
   // Less motion, asked for mid-way: back to the first frame, still (the
   // transitions are off under reduced motion, so this is instant).
   const mq = reducedQuery()
@@ -374,7 +301,8 @@ export function startReach(root: HTMLElement): () => void {
         const el = dev(id)
         const slot = FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined
         el.dataset.at = slot || id === FIRST.sender ? "on" : "off"
-        if (slot) el.dataset.slot = slot
+        if (slot) place(id, { slot, other: FIRST[slot === "L" ? "R" : "L"] })
+        caption(id).toggleAttribute("data-on", el.dataset.at === "on")
         if (id !== "mac" && id !== "linux") {
           if (slot) el.dataset.link = FIRST.sender
           else delete el.dataset.link
@@ -383,15 +311,7 @@ export function startReach(root: HTMLElement): () => void {
       dev("duo").removeAttribute("data-open")
       root.dataset.w = "home"
       root.dataset.t = "home"
-      label("L", FIRST.L)
-      label("S", FIRST.sender)
-      label("R", FIRST.R)
-      clearTimeout(sayTimer)
-      delete sayText.dataset.swap
-      sayText.textContent = say(FIRST)
-      current = { ...FIRST }
       index = 0
-      names()
       remaining = FIRST_HOLD
       root.setAttribute("data-still", "")
     } else root.removeAttribute("data-still")
@@ -402,16 +322,8 @@ export function startReach(root: HTMLElement): () => void {
   return () => {
     steps.forEach(clearTimeout)
     clearTimeout(next)
-    clearTimeout(release)
-    clearTimeout(sayTimer)
     io.disconnect()
     document.removeEventListener("visibilitychange", onVisibility)
     mq.removeEventListener("change", onPrefs)
-    for (const a of links) {
-      a.removeEventListener("pointerenter", onEnter)
-      a.removeEventListener("pointerleave", letGo)
-      a.removeEventListener("focus", onFocus)
-      a.removeEventListener("blur", letGo)
-    }
   }
 }

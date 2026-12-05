@@ -1,19 +1,20 @@
 /* ---------- The reach: one sender, many receivers (components/PlatformPanel.tsx) ----------
-   The names are the facts: real links to each download card, set in type
-   and readable before anything moves. Beside them (under them on narrower
-   screens) a small stage in "How it works"'s drawn world plays one setup
-   after another, switching in place (lib/reachLoop.ts): the sender stands
-   in the middle, receivers rise into the slots either side of it and sink
-   away below their line, each with its name under it, and the sender's
-   desktop takes over each receiver it connects to.
+   A stage in "How it works"'s drawn world, the whole panel: it plays one
+   setup after another, switching in place (lib/reachLoop.ts). The sender
+   stands in the middle; receivers rise in right beside it, a centimetre or
+   two away as on a real desk, and sink away out of sight; the sender's
+   desktop takes over each receiver it connects to. Under each device on
+   stage, "Sender" or "Receiver" over its name, a link to its download card:
+   the names live here and nowhere else. No floor line: the devices stand
+   on the panel itself.
 
    The stage is one drawing with its own unit: 1em is ten design pixels,
    scaled to the space it has (container query units), so it's the same
    picture at every width, never reflowed. Two arrangements: wide (the
    sender in the middle, a receiver either side) from 480px of stage, and
-   tall (the sender on a line of its own, the receivers in front, below)
-   under that. Motion only for those who haven't asked for less; the markup
-   is the first frame and the still. */
+   tall (the sender on a line of its own, the receivers side by side under
+   it) below that. Motion only for those who haven't asked for less; the
+   markup is the first frame and the still. */
 
 .reach {
   /* The wallpapers, drawn; styles/wallpapers.css puts the real ones in. */
@@ -28,7 +29,6 @@
      a touch past flat and back. Before linear(): no settle. */
   --rs-unfold: cubic-bezier(0.6, 0, 0.25, 1);
   position: relative;
-  display: grid;
   margin-top: clamp(36px, 5vw, 56px);
   border-radius: var(--radius-stage);
   background: var(--fill);
@@ -39,111 +39,6 @@
   .reach {
     --rs-unfold: linear(0, 0.012 8%, 0.05 16%, 0.13 25%, 0.27 34%, 0.47 43%, 0.67 52%, 0.83 61%, 0.94 70%, 1.006 79%, 1.014 86%, 1.004 94%, 1);
     --rs-land: linear(0, 0.039, 0.13, 0.248, 0.376, 0.502, 0.617, 0.717, 0.802, 0.87, 0.923, 0.962, 0.99, 1.009, 1.021, 1.027, 1.029, 1.028, 1.026, 1.022, 1.019, 1.015, 1.012, 1.009, 1.006, 1.004, 1.003, 1.001, 1, 1, 0.999, 1);
-  }
-}
-
-/* ---------- The names ---------- */
-
-.reach-names {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 48px;
-  padding: 20px 22px 0;
-}
-
-.reach .kicker {
-  margin-bottom: 0;
-}
-
-.reach-names ul {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
-  list-style: none;
-}
-
-.reach-names a {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 44px;
-  color: var(--label-2);
-  text-decoration: none;
-}
-
-.reach-names a[data-on] {
-  color: var(--label);
-}
-
-.reach-name {
-  font: 600 clamp(18px, 1.8vw, 21px) / 1.2 var(--display);
-  letter-spacing: -0.022em;
-  white-space: nowrap;
-}
-
-/* A status dot, the apps' own: a ring while waiting, green while it's part
-   of what's on stage (the sender, or a receiver it drives). */
-.reach-dot {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--label-3);
-}
-
-.reach-names a[data-on] .reach-dot {
-  background: var(--status-green);
-  box-shadow: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .reach-names a:hover {
-    color: var(--label);
-  }
-}
-
-/* Wide screens: the names in a column beside the stage. */
-@media (min-width: 1000px) {
-  .reach {
-    grid-template-columns: 250px minmax(0, 1fr);
-  }
-
-  .reach-names {
-    align-self: center;
-  }
-
-  .reach-names {
-    display: grid;
-    gap: 18px;
-    padding: 24px 0 24px 28px;
-  }
-
-  .reach-names ul {
-    display: grid;
-    gap: 0;
-  }
-}
-
-/* Phones: two names a row, in two even columns, Sender and Receiver
-   lined up. */
-@media (max-width: 639px) {
-  .reach-names {
-    display: grid;
-    gap: 10px;
-    padding: 18px 18px 0;
-  }
-
-  .reach-names ul {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 16px;
-  }
-}
-
-@media (max-width: 359px) {
-  .reach-names ul {
-    grid-template-columns: repeat(2, max-content);
-    gap: 0 14px;
   }
 }
 
@@ -170,36 +65,41 @@
 }
 
 .rs-box {
-  /* Tall: the sender on its line (--sf), the receivers on theirs (--rf). */
-  --W: 44;
-  --H: 34.6;
-  --sx: 22;
-  --sf: 14.4;
-  --lx: 11;
-  --rx: 33;
-  --rf: 30.6;
+  /* Tall: the sender on its line (--sf), the receivers on theirs (--rf);
+     the sender's scale (--ks) and the gap between neighbours (--g, about
+     1.5cm at its true size). */
+  --W: 30;
+  --H: 31.2;
+  --sx: 15;
+  --sf: 11.9;
+  --rf: 27.2;
+  --ks: 0.76;
+  --g: 0.76;
   position: relative;
   display: block;
   width: calc(var(--W) * 1em);
   height: calc(var(--H) * 1em);
   margin: 0 auto;
-  font-size: min(12px, calc(100cqw / var(--W)));
+  font-size: min(14px, calc(100cqw / var(--W)));
   --u: 1em;
 }
 
-/* Wide: one line; the sender in the middle, a slot either side. */
+/* Wide: one line; the sender a little right of the middle, so the first
+   setup (the wide iPad left, the narrow phone right) sits centred, and a
+   receiver either side. */
 @container stage (min-width: 480px) {
   .rs-box {
-    --W: 76;
-    --H: 23.4;
-    --sx: 38;
+    --W: 70;
+    --H: 22.6;
+    --sx: 41;
     --sf: 19;
-    --lx: 13;
-    --rx: 62.5;
     --rf: 19;
+    --ks: 1;
+    --g: 1;
   }
 
-  .rs-box .rs-dev {
+  .rs-box .rs-dev,
+  .rs-box .rs-cap {
     --k: var(--kw);
   }
 }
@@ -209,45 +109,6 @@
 .rs-box b {
   display: block;
   box-sizing: border-box;
-}
-
-/* The narration: who drives what right now (decoration, like the rest of
-   the stage; the names say it). */
-.rs-say {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  transform: translateX(-50%);
-  color: var(--label-2);
-  font: 500 clamp(12px, calc(1.35 * var(--u)), 14px) / 1 var(--sans);
-  letter-spacing: -0.005em;
-  white-space: nowrap;
-}
-
-.rs-say-text[data-swap] {
-  opacity: 0;
-}
-
-/* The lines things stand on: what leaves sinks below its line. */
-.rs-floor::before,
-.rs-floor::after {
-  content: "";
-  position: absolute;
-  height: 0.1em;
-  border-radius: 0.05em;
-  background: rgba(29, 29, 31, 0.08);
-}
-
-.rs-floor::before {
-  left: calc((var(--sx) - 12) * 1em);
-  width: 24em;
-  top: calc(var(--sf) * 1em);
-}
-
-.rs-floor::after {
-  left: 1em;
-  right: 1em;
-  top: calc(var(--rf) * 1em);
 }
 
 .rs-layer {
@@ -267,15 +128,22 @@
 }
 
 /* Each device: its own drawing at its own size (--w × --h, below), scaled
-   by --k (--kw wide, --kt tall), centred on its slot, standing on its
-   line; off stage, sunk below it. All true to scale with each other: at
-   k 1 an em is about 1.5cm (the MacBook's 30cm screen is 20em), so the
-   iPad is 16.6em wide, an Android phone 4.8em, the iPhone Duo 5.5em
-   folded and 11em open. */
-.rs-dev {
+   by --k (--kw wide, --kt tall), standing on its line; off stage, sunk
+   below it. All true to scale with each other: at k 1 an em is about
+   1.5cm (the MacBook's 30cm screen is 20em), so the iPad is 16.6em wide,
+   an Android phone 4.8em, the iPhone Duo 5.5em folded and 11em open. Its
+   name (.rs-cap) shares its size and place. Wide: a receiver stands a gap
+   beside the sender's deck. Tall: the two receivers stand a gap apart,
+   the pair centred (--ow: the other one's width, from lib/reachLoop.ts),
+   or one alone in the middle. */
+.rs-dev,
+.rs-cap {
   --k: var(--kt);
   --cx: var(--sx);
   --fl: var(--sf);
+}
+
+.rs-dev {
   position: absolute;
   left: calc((var(--cx) - var(--w) * var(--k) / 2) * 1em);
   top: calc((var(--fl) - var(--h) * var(--k)) * 1em);
@@ -283,16 +151,33 @@
   height: calc(var(--h) * var(--k) * 1em);
 }
 
-.rs-layer-r .rs-dev {
+.rs-layer-r .rs-dev,
+.rs-box .rs-cap[data-slot] {
   --fl: var(--rf);
 }
 
-.rs-dev[data-slot="L"] {
-  --cx: var(--lx);
+.rs-box [data-slot="L"] {
+  --cx: calc(var(--sx) - (var(--g) + var(--ow, 0)) / 2);
 }
 
-.rs-dev[data-slot="R"] {
-  --cx: var(--rx);
+.rs-box [data-slot="R"] {
+  --cx: calc(var(--sx) + (var(--g) + var(--ow, 0)) / 2);
+}
+
+@container stage (max-width: 479.98px) {
+  .rs-box [data-alone] {
+    --cx: var(--sx);
+  }
+}
+
+@container stage (min-width: 480px) {
+  .rs-box [data-slot="L"] {
+    --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--w) * var(--k) / 2);
+  }
+
+  .rs-box [data-slot="R"] {
+    --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--w) * var(--k) / 2);
+  }
 }
 
 .rs-dev[data-at="off"] {
@@ -310,28 +195,33 @@
 }
 
 .rs-mac,
-.rs-linux {
+.rs-linux,
+.rs-cap-mac,
+.rs-cap-linux {
   --w: 24;
   --h: 15.2;
   --kw: 1;
   --kt: 0.76;
 }
 
-.rs-linuxrx {
+.rs-linuxrx,
+.rs-cap-linuxrx {
   --w: 24;
   --h: 15.2;
   --kw: 1;
   --kt: 0.76;
 }
 
-.rs-ipad {
+.rs-ipad,
+.rs-cap-ipad {
   --w: 14;
   --h: 10;
   --kw: 1.19;
   --kt: 0.9;
 }
 
-.rs-android {
+.rs-android,
+.rs-cap-android {
   --w: 5.2;
   --h: 10.8;
   --kw: 0.93;
@@ -339,7 +229,8 @@
 }
 
 /* The iPhone Duo open: 164.6 × 117.8mm; folded, half as wide. */
-.rs-duo {
+.rs-duo,
+.rs-cap-duo {
   --w: 10.97;
   --h: 7.85;
   --kw: 1;
@@ -347,52 +238,60 @@
 }
 
 /* The iMac at its true size: much bigger than the laptop, so it stands
-   beside it and runs off the stage's edge, mostly screen. */
-.rs-imac {
+   beside it and runs off the stage's edge, mostly screen (its name under
+   the part that shows). */
+.rs-imac,
+.rs-cap-imac {
   --w: 36.5;
   --h: 30.7;
   --kw: 1;
   --kt: 0.76;
 }
 
-.rs-imac[data-slot="L"] {
-  --cx: calc(var(--sx) - 12 * var(--k) - 1 - 18.25 * var(--k));
-}
-
-.rs-imac[data-slot="R"] {
-  --cx: calc(var(--sx) + 12 * var(--k) + 1 + 18.25 * var(--k));
-}
-
-/* The name of each device on stage, under it. */
+/* The name under each device on stage: "Sender" or "Receiver" over it, a
+   link to its card, at least 44px to tap; kept inside the stage. */
 .rs-box .rs-cap {
   position: absolute;
-  left: calc(var(--cx) * var(--u));
-  top: calc((var(--fl) + 1) * var(--u));
-  color: var(--label-2);
-  font: 600 clamp(12px, calc(1.45 * var(--u)), 15px) / 1.2 var(--display);
-  letter-spacing: -0.01em;
+  left: clamp(calc(3.4 * var(--u)), calc(var(--cx) * var(--u)), calc((var(--W) - 3.4) * var(--u)));
+  top: calc(var(--fl) * var(--u) + 2px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 12px;
+  color: var(--label);
+  text-decoration: none;
   white-space: nowrap;
   opacity: 0;
+  pointer-events: none;
   transform: translateX(-50%);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .rs-box .rs-cap[data-on] {
   opacity: 1;
+  pointer-events: auto;
 }
 
-.rs-cap-S {
-  --cx: var(--sx);
-  --fl: var(--sf);
+.rs-box .rs-kicker {
+  color: var(--label-2);
+  font: 600 clamp(9px, calc(0.78 * var(--u)), 11px) / 1.2 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.rs-cap-L {
-  --cx: var(--lx);
-  --fl: var(--rf);
+.rs-box .rs-cap-name {
+  margin-top: 2px;
+  font: 600 clamp(13px, calc(1.2 * var(--u)), 17px) / 1.2 var(--display);
+  letter-spacing: -0.01em;
 }
 
-.rs-cap-R {
-  --cx: var(--rx);
-  --fl: var(--rf);
+@media (hover: hover) and (pointer: fine) {
+  .rs-box .rs-cap:hover .rs-cap-name {
+    text-decoration: underline;
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.16em;
+  }
 }
 
 .rs-box .rs-screen {
@@ -605,7 +504,7 @@
    half. Opening turns the leaf over to the left about the hinge while the
    whole thing slides so the open device sits where the folded one did.
    Each half of the inner screen holds the whole screen's picture and shows
-   its own side of it, so the two read as one; a faint crease between. */
+   its own side of it, so the two read as one, no seam. */
 .rs-fold {
   position: absolute;
   inset: 0;
@@ -625,6 +524,17 @@
   top: 0;
   width: 5.485em;
   height: 7.85em;
+}
+
+/* The half that stays reaches a hair under the leaf, so no seam shows
+   where the two halves of the inner screen meet. */
+.rs-box .rs-duo-r {
+  left: 5.385em;
+  width: 5.585em;
+}
+
+.rs-box .rs-duo-r .rs-inner {
+  left: -5.145em;
 }
 
 .rs-leaf {
@@ -709,22 +619,9 @@
   height: 100%;
 }
 
-.rs-box .rs-duo-r .rs-inner {
-  left: -5.245em;
-}
-
 .rs-inner > span {
   position: absolute;
   inset: 0;
-}
-
-.rs-duo-r .rs-half::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 2;
-  width: 0.14em;
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0.16), transparent);
 }
 
 /* Open and waiting: the iPad's Celosia, landscape like the screen. */
@@ -1262,12 +1159,15 @@
     transition: none;
   }
 
-  .rs-cap,
-  .rs-say-text {
+  .rs-box .rs-cap {
     transition: opacity 180ms;
   }
+}
 
-  .reach-names a {
-    transition: color 200ms;
+/* Less motion: the names don't fade their underline either (links do,
+   site-wide). */
+@media (prefers-reduced-motion: reduce) {
+  .rs-box .rs-cap {
+    transition: none;
   }
 }
