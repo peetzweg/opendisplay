@@ -281,6 +281,17 @@ check("the Ko-fi link is a plain link, with no Ko-fi script", !/ko-fi\.com\/[^"]
 
 // ---------- Phone details, light only ----------
 const css = readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("\n")
+// The store QR codes are inline SVG (an SVG <img> is drawn at a rounded size
+// and rescaled, greying every module edge), named, sized by the stylesheet
+// from their module count, never cut at their box edge.
+{
+  const qr = (store, n, label) => new RegExp(`<span class="qr ${store}"><svg viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" role="img" aria-label="${label}"><path fill="#000" d="M[^"]+"></path></svg></span>`).test(index)
+  // Declarations of every rule for a selector (the minifier may reorder them).
+  const decl = (sel, scope = css) => [...scope.matchAll(new RegExp(`(?:^|[}\\s])${sel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\{([^}]*)\\}`, "g"))].map((m) => m[1].split(";").map((d) => d.replace(/\s+/g, "")))
+  const has = (sel, want, scope) => decl(sel, scope).some((ds) => want.every((w) => ds.includes(w)))
+  const hiDpi = css.match(/@media \((?:min-resolution:\s*2dppx|resolution>=2x)\)\{([^@]*?\})\}/)?.[1] ?? ""
+  check("the App Store and Google Play QR codes are inline SVG (29 and 37 modules), named, sized per module by the stylesheet (4px/3px, 4.5px/3.5px at 2x), never cut at their box edge, with no QR <img> left", qr("apple", 29, "QR code for OpenDisplay in the App Store") && qr("google", 37, "QR code for OpenDisplay on Google Play") && !/<img[^>]*qr\.svg/.test(index) && has(".qr", ["--n:29", "--m:4px"]) && has(".qr.google", ["--n:37", "--m:3px"]) && has(".qr", ["--m:4.5px"], hiDpi) && has(".qr.google", ["--m:3.5px"], hiDpi) && has(".qr svg", ["width:calc(var(--n)*var(--m))", "height:calc(var(--n)*var(--m))", "overflow:visible"]), JSON.stringify({ qr: decl(".qr"), svg: decl(".qr svg"), hiDpi }).slice(0, 400))
+}
 check("the viewport reaches under the notch (viewport-fit=cover) and the CSS keeps clear of it", index.includes("viewport-fit=cover") && css.includes("safe-area-inset-top") && css.includes("safe-area-inset-bottom"))
 {
   // Drawbacks in the comparison tables: a red ✕ first, then the text (or a
@@ -1733,6 +1744,68 @@ if (process.argv.includes("--no-browser")) {
       await page.waitForTimeout(800)
       const after = await page.evaluate(() => { const b = document.querySelector(".hero a.button.big.primary"); return { bg: getComputedStyle(b).backgroundColor, settling: document.documentElement.hasAttribute("data-settling"), transition: getComputedStyle(b).transitionProperty } })
       check(`first paint ${width}px, the stylesheet late and the Download styled before it: no fade, already its final look, and transitions back after`, first.early === "rgba(0, 0, 0, 0)" && first.moving.length === 0 && first.bg === after.bg && after.bg === "rgb(29, 29, 31)" && !after.settling && /background-color/.test(after.transition), JSON.stringify({ first, after }))
+      await ctx.close()
+    }
+    // The store QR codes on the Download cards: big enough to scan from a
+    // laptop screen, decoding to the badge's own link, sharp (every module a
+    // whole number of device pixels, no grey edge), a quiet zone of 4+
+    // modules, and the cards still in order around them. From 1024px the
+    // code spans the words and the badge; below, the badge goes under it.
+    for (const [width, dpr] of [[820, 2], [1023, 2], [1024, 2], [1440, 2], [1440, 1]]) {
+      const ctx = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: dpr, reducedMotion: "reduce" })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.addInitScript(() => { window.__cls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value }).observe({ type: "layout-shift", buffered: true }) })
+      await page.goto(url + "#dl-ios", { waitUntil: "load" })
+      await page.waitForTimeout(400)
+      const geo = await page.evaluate(async () => {
+        const R = (el) => el.getBoundingClientRect()
+        const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5
+        const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+        const det = new BarcodeDetector({ formats: ["qr_code"] })
+        const out = {}
+        for (const id of ["dl-ios", "dl-android"]) {
+          const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), note = c.querySelector(".note")
+          const cs = getComputedStyle(c), cr = R(c), inner = { left: cr.left + parseFloat(cs.paddingLeft), right: cr.right - parseFloat(cs.paddingRight), top: cr.top + parseFloat(cs.paddingTop), bottom: cr.bottom - parseFloat(cs.paddingBottom) }
+          const n = svg.viewBox.baseVal.width, q = R(qr), i = R(svg), m = i.width / n, b = R(badge), inset = badge.classList.contains("google") ? (b.height * 42) / 250 : 0
+          const vis = { left: b.left + inset, right: b.right - inset, top: b.top + inset, bottom: b.bottom - inset }
+          const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode()
+          const cv = document.createElement("canvas"); cv.width = cv.height = 480; const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 480, 480); x.drawImage(img, 60, 60, 360, 360)
+          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded: (await det.detect(cv))[0]?.rawValue ?? null, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner), clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)), top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
+        }
+        return { cards: out, cls: +window.__cls.toFixed(4) }
+      })
+      // The pixels as drawn: every dark run a whole number of modules, no grey.
+      for (const id of ["dl-ios", "dl-android"]) {
+        const [bx, by, bw, bh] = geo.cards[id].box
+        const png = await page.screenshot({ clip: { x: Math.floor(bx) - 3, y: Math.floor(by) - 3, width: Math.ceil(bw) + 7, height: Math.ceil(bh) + 7 } })
+        geo.cards[id].px = await page.evaluate(async ({ b64, m }) => {
+          const bmp = await createImageBitmap(await (await fetch("data:image/png;base64," + b64)).blob())
+          const c = new OffscreenCanvas(bmp.width, bmp.height), x = c.getContext("2d"); x.drawImage(bmp, 0, 0)
+          const d = x.getImageData(0, 0, bmp.width, bmp.height).data, W = bmp.width, H = bmp.height
+          let grey = 0, runs = 0, off = 0
+          for (let p = 0; p < W * H; p++) if (d[p * 4] > 40 && d[p * 4] < 215) grey++
+          for (const across of [true, false]) for (let a = 0; a < (across ? H : W); a++) { let run = 0; for (let b = 0; b <= (across ? W : H); b++) { const dark = b < (across ? W : H) && d[((across ? a : b) * W + (across ? b : a)) * 4] < 128; if (dark) run++; else if (run) { runs++; if (run % m) off++; run = 0 } } }
+          return { devModule: m, grey, runs, off }
+        }, { b64: png.toString("base64"), m: geo.cards[id].m * dpr })
+      }
+      const [ios, android] = [geo.cards["dl-ios"], geo.cards["dl-android"]]
+      const both = [ios, android]
+      const want = dpr >= 2 ? { "dl-ios": 4.5, "dl-android": 3.5 } : { "dl-ios": 4, "dl-android": 3 }
+      check(`QR ${width}px @${dpr}x: each decodes to its badge's link (App Store, Google Play)`, both.every((c) => c.decoded && c.decoded === c.href), JSON.stringify(both.map((c) => [c.decoded, c.href])))
+      check(`QR ${width}px @${dpr}x: big enough to scan from a laptop (${dpr >= 2 ? "128–144px" : "a whole px per module, 110px+"}), a whole number of device pixels per module, a quiet zone of 4+ modules`, ios.m === want["dl-ios"] && android.m === want["dl-android"] && both.every((c) => (dpr >= 2 ? c.code >= 128 && c.code <= 144 : c.code >= 110) && Number.isInteger(c.m * dpr) && c.quiet >= 4), JSON.stringify(both.map(({ n, code, m, quiet }) => ({ n, code, m, quiet }))))
+      check(`QR ${width}px @${dpr}x: sharp as drawn: no grey pixel, every dark run a whole number of modules`, both.every((c) => c.px.grey === 0 && c.px.off === 0 && c.px.runs > 500), JSON.stringify(both.map((c) => c.px)))
+      check(`QR ${width}px @${dpr}x: the code, the words, the badge and the note all inside the card, none over another; the two cards level and the same height; no layout shift`, both.every((c) => c.fits && c.clear) && Math.abs(ios.top - android.top) <= 1 && Math.abs(ios.height - android.height) <= 1 && geo.cls === 0, JSON.stringify({ cls: geo.cls, cards: both.map(({ fits, clear, top, height }) => ({ fits, clear, top, height })) }))
+      check(`QR ${width}px @${dpr}x: ${width >= 1024 ? "the code spans the words and the badge (the badge beside it, not pushed below)" : "the badge under the code, the words beside it"}`, both.every((c) => (width >= 1024 ? c.grid && c.badgeBeside : !c.grid && c.badgeUnder)), JSON.stringify(both.map(({ grid, badgeBeside, badgeUnder }) => ({ grid, badgeBeside, badgeUnder }))))
+      await ctx.close()
+    }
+    for (const [name, opts] of [["390px phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ["1024px touch tablet", { viewport: { width: 1024, height: 1366 }, isMobile: true, hasTouch: true }], ["819px window", { viewport: { width: 819, height: 900 } }]]) {
+      const ctx = await browser.newContext({ ...opts, reducedMotion: "reduce" })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      const page = await ctx.newPage()
+      await page.goto(url + "#dl-ios", { waitUntil: "load" })
+      const shown = await page.evaluate(() => [...document.querySelectorAll(".qr")].map((q) => getComputedStyle(q).display))
+      check(`QR codes hidden on a ${name} (no phone to point at it)`, shown.length === 2 && shown.every((d) => d === "none"), JSON.stringify(shown))
       await ctx.close()
     }
     // The hero's word, per platform (src/lib/heroWords.ts): with the app

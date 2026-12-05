@@ -866,23 +866,86 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 }
 
 /* QR codes only where a phone could scan them: a wide screen with a mouse. */
+/* Store QR codes, sized to scan from a phone held in front of a laptop.
+   The inline SVG is only the code (src/lib/storeQr.ts); the white tile is
+   the quiet zone, 4+ modules on every side. A module is always a whole
+   number of device pixels (Chrome antialiases a part-pixel edge even with
+   crispEdges): on a 2x screen 4.5px and 3.5px (App Store, 29 modules: 9
+   device px; Google Play, 37 modules: 7), elsewhere 4px and 3px, about as
+   big on the glass, since a 1x screen's pixels are bigger. The tile is the
+   same size on both, so the card doesn't change. */
 .qr {
+  --n: 29;
+  --m: 4px;
   flex: none;
-  width: 104px;
-  height: 104px;
-  padding: 8px;
-  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  width: 167.5px;
+  height: 167.5px;
+  border-radius: 22px;
   background: #fff;
 }
 
-.qr img {
-  width: 88px;
-  height: 88px;
+.qr.google {
+  --n: 37;
+  --m: 3px;
+}
+
+@media (min-resolution: 2dppx) {
+  .qr {
+    --m: 4.5px;
+  }
+
+  .qr.google {
+    --m: 3.5px;
+  }
+}
+
+/* overflow: visible, so the code's outer modules aren't cut at a box edge
+   that falls between device pixels. */
+.qr svg {
+  display: block;
+  width: calc(var(--n) * var(--m));
+  height: calc(var(--n) * var(--m));
+  overflow: visible;
 }
 
 @media (max-width: 819px), (hover: none) {
   .qr {
     display: none;
+  }
+}
+
+/* Wide cards: the code spans the words and the badge, so the badge sits
+   under the words and level with the code's foot, not pushed below it. */
+@media (min-width: 1024px) and (hover: hover) {
+  .card:has(.qr) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+    align-content: start;
+  }
+
+  .card:has(.qr) .card-head {
+    display: contents;
+  }
+
+  .card:has(.qr) .card-head > div {
+    grid-area: 1 / 1;
+  }
+
+  .card:has(.qr) .qr {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+  }
+
+  .card:has(.qr) .card-action {
+    grid-area: 2 / 1;
+    align-self: end;
+  }
+
+  .card:has(.qr) .note {
+    grid-column: 1 / -1;
   }
 }
 

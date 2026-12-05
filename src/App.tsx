@@ -11,6 +11,7 @@ import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
 import { ROTORS, wordsFor, type Platform } from "./lib/heroWords"
+import { APP_STORE_QR, GOOGLE_PLAY_QR, type StoreQr } from "./lib/storeQr"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
 // The released Android receiver is on Google Play; beta enrollment stays optional.
@@ -49,6 +50,19 @@ function AllReleases() {
     <p className="download-more" data-reveal>
       Looking for an older version? <a href={ALL_RELEASES_URL}>Browse all releases ↗</a>
     </p>
+  )
+}
+
+/** A store's QR code on its Download card, for the phone in your hand
+    (pointer screens only). The white tile is the quiet zone; the size per
+    module is in landing.css. */
+function QrCode({ code, store, label }: { code: StoreQr; store: "apple" | "google"; label: string }) {
+  return (
+    <span className={`qr ${store}`}>
+      <svg viewBox={`0 0 ${code.n} ${code.n}`} shapeRendering="crispEdges" role="img" aria-label={label}>
+        <path fill="#000" d={code.d} />
+      </svg>
+    </span>
   )
 }
 
@@ -336,9 +350,7 @@ export default function App() {
                     <div className="platform"><PlatformLogo name="apple" />iOS<span className="amp">&amp;</span>iPadOS</div>
                     <p className="dl-sub">The receiver app for your iPhone and iPad.</p>
                   </div>
-                  <span className="qr">
-                    <img src="app-store-qr.svg" alt="QR code for OpenDisplay in the App Store" width="88" height="88" />
-                  </span>
+                  <QrCode code={APP_STORE_QR} store="apple" label="QR code for OpenDisplay in the App Store" />
                 </div>
                 <div className="card-action">
                   <a className="store-badge apple" href={APP_STORE_URL} aria-label="Download on the App Store">
@@ -355,9 +367,7 @@ export default function App() {
                     <div className="platform"><PlatformLogo name="android" />Android</div>
                     <p className="dl-sub">The receiver app for your Android phone and tablet, over WiFi. Android&nbsp;7.0 or later.</p>
                   </div>
-                  <span className="qr">
-                    <img src="android-play-qr.svg" alt="QR code for OpenDisplay on Google Play" width="88" height="88" />
-                  </span>
+                  <QrCode code={GOOGLE_PLAY_QR} store="google" label="QR code for OpenDisplay on Google Play" />
                 </div>
                 <div className="card-action">
                   <a className="store-badge google" href={ANDROID_STORE_URL} aria-label="Get it on Google Play">
