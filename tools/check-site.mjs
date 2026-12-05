@@ -508,9 +508,12 @@ const CHROMES = [
 const chrome = CHROMES.find((p) => existsSync(p))
 if (process.argv.includes("--no-browser")) {
   console.log("– browser pass skipped (--no-browser)")
-} else if (!chrome) {
+} else if (!chrome && !process.env.CI) {
   console.log("– browser pass skipped: no Chrome found (set CHROME_PATH)")
 } else {
+  // On CI the browser pass never skips: with none of the paths above, it
+  // asks Playwright for the installed Google Chrome (channel "chrome"), and
+  // fails if there is none.
   const { chromium } = await import("playwright-core")
   const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".json": "application/json", ".mp4": "video/mp4", ".xml": "application/xml", ".txt": "text/plain" }
   // Serve docs/ locally; the outside world (GitHub API, analytics, X's
@@ -524,7 +527,8 @@ if (process.argv.includes("--no-browser")) {
   })
   await new Promise((r) => server.listen(0, "127.0.0.1", r))
   const url = `http://127.0.0.1:${server.address().port}/`
-  const browser = await chromium.launch({ executablePath: chrome, headless: true })
+  const browser = await chromium.launch(chrome ? { executablePath: chrome, headless: true } : { channel: "chrome", headless: true })
+  console.log(`– browser: ${chrome ?? 'channel "chrome"'} (${browser.version()})`)
   for (const width of [390, 1440]) {
     for (const scheme of ["light"]) {
       const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, colorScheme: scheme, isMobile: width < 600, hasTouch: width < 600 })
@@ -1855,7 +1859,18 @@ if (process.argv.includes("--no-browser")) {
         const R = (el) => el.getBoundingClientRect()
         const inside = (a, b) => a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5
         const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
-        const det = new BarcodeDetector({ formats: ["qr_code"] })
+        // Decoded where the browser can (BarcodeDetector: macOS, not desktop
+        // Linux); elsewhere the drawn code must be the store's reference code
+        // (public/*-qr.svg, which decodes to the link) module for module.
+        const det = "BarcodeDetector" in window ? new BarcodeDetector({ formats: ["qr_code"] }) : null
+        const grid = async (src, total, margin) => {
+          const im = new Image(); im.src = src; await im.decode()
+          const S = 12, c = document.createElement("canvas"); c.width = c.height = total * S; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height)
+          const d = x.getImageData(0, 0, c.width, c.height).data, n = total - 2 * margin; let g = ""
+          for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) g += d[(((r + margin) * S + S / 2) * c.width + (k + margin) * S + S / 2) * 4] < 128 ? "1" : "0"
+          return g
+        }
+        const REF = { "dl-ios": ["app-store-qr.svg", 37, 4], "dl-android": ["android-play-qr.svg", 47, 5] }
         const out = {}
         for (const id of ["dl-ios", "dl-android"]) {
           const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), note = c.querySelector(".note")
@@ -1864,7 +1879,10 @@ if (process.argv.includes("--no-browser")) {
           const vis = { left: b.left + inset, right: b.right - inset, top: b.top + inset, bottom: b.bottom - inset }
           const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode()
           const cv = document.createElement("canvas"); cv.width = cv.height = 480; const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 480, 480); x.drawImage(img, 60, 60, 360, 360)
-          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded: (await det.detect(cv))[0]?.rawValue ?? null, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner), clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)), top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
+          const [refFile, refTotal, refMargin] = REF[id]
+          const same = (await grid(img.src, n, 0)) === (await grid(`/${refFile}`, refTotal, refMargin))
+          const decoded = det ? (await det.detect(cv))[0]?.rawValue ?? null : same ? `(no BarcodeDetector; module for module ${refFile})` : null
+          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded, same, viaDetector: !!det, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner), clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)), top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
         }
         return { cards: out, cls: +window.__cls.toFixed(4) }
       })
@@ -1885,7 +1903,7 @@ if (process.argv.includes("--no-browser")) {
       const [ios, android] = [geo.cards["dl-ios"], geo.cards["dl-android"]]
       const both = [ios, android]
       const want = dpr >= 2 ? { "dl-ios": 4.5, "dl-android": 3.5 } : { "dl-ios": 4, "dl-android": 3 }
-      check(`QR ${width}px @${dpr}x: each decodes to its badge's link (App Store, Google Play)`, both.every((c) => c.decoded && c.decoded === c.href), JSON.stringify(both.map((c) => [c.decoded, c.href])))
+      check(`QR ${width}px @${dpr}x: each decodes to its badge's link (App Store, Google Play), and is the store's reference code module for module${both[0].viaDetector ? "" : " (no BarcodeDetector here: the module match only)"}`, both.every((c) => c.same && (!c.viaDetector || c.decoded === c.href)), JSON.stringify(both.map((c) => [c.decoded, c.href, c.same])))
       check(`QR ${width}px @${dpr}x: big enough to scan from a laptop (${dpr >= 2 ? "128–144px" : "a whole px per module, 110px+"}), a whole number of device pixels per module, a quiet zone of 4+ modules`, ios.m === want["dl-ios"] && android.m === want["dl-android"] && both.every((c) => (dpr >= 2 ? c.code >= 128 && c.code <= 144 : c.code >= 110) && Number.isInteger(c.m * dpr) && c.quiet >= 4), JSON.stringify(both.map(({ n, code, m, quiet }) => ({ n, code, m, quiet }))))
       check(`QR ${width}px @${dpr}x: sharp as drawn: no grey pixel, every dark run a whole number of modules`, both.every((c) => c.px.grey === 0 && c.px.off === 0 && c.px.runs > 500), JSON.stringify(both.map((c) => c.px)))
       check(`QR ${width}px @${dpr}x: the code, the words, the badge and the note all inside the card, none over another; the two cards level and the same height; no layout shift`, both.every((c) => c.fits && c.clear) && Math.abs(ios.top - android.top) <= 1 && Math.abs(ios.height - android.height) <= 1 && geo.cls === 0, JSON.stringify({ cls: geo.cls, cards: both.map(({ fits, clear, top, height }) => ({ fits, clear, top, height })) }))

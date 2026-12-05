@@ -98,9 +98,10 @@ const LOOP: Beat[] = [
  * the part of the iPad that shows: Linux sends its one tile, to Android. */
 const LOOP_PHONE: Beat[] = [...LOOP.slice(0, 5), ...LOOP.slice(7)]
 
-/** The first move comes this long after the scene starts: just after the
- * hero's entrance (the panel rises in over its first ~1.3s). Seen later
- * (scrolled to, or back from another tab), it goes on after RESUME. */
+/** The first move comes this long after the navigation: just after the
+ * hero's entrance (the panel rises in over its first ~1.3s from the first
+ * paint), however long the script took to start. Seen later (scrolled to,
+ * or back from another tab), it goes on after RESUME. */
 const FIRST_HOLD = 1800
 const RESUME = 700
 const HOLD = 1900
@@ -248,7 +249,6 @@ export function startReach(root: HTMLElement): () => void {
   let reduced = reducedQuery().matches
 
   // A phone's stage (styles/reach.css) is the one seen closer (--V).
-  const born = performance.now()
   let started = false
   const phone = () => parseFloat(getComputedStyle(scene).getPropertyValue("--V")) > 0
   const standing = (id: string) => dev(id).dataset.at === "on"
@@ -506,7 +506,8 @@ export function startReach(root: HTMLElement): () => void {
     // The first time: just after the entrance (or soon, if it's long over);
     // back from a pause: soon, not after the rest of a long hold.
     if (playing) {
-      if (!next) schedule(started ? Math.min(remaining, RESUME) : Math.max(RESUME, born + FIRST_HOLD - performance.now()))
+      const entrance = FIRST_HOLD - performance.now()
+      if (!next) schedule(started ? Math.min(remaining, RESUME) : entrance > 0 ? entrance : RESUME)
     } else pause()
   }
 
