@@ -48,6 +48,10 @@ export default defineConfig(async () => ({
   build: {
     outDir: "docs",
     emptyOutDir: true,
+    // The hero's wallpapers (styles/wallpapers.css) are on the screens from
+    // the first paint: the small "*.inline.*" files go into the CSS as data
+    // URIs; their WebP fallbacks stay files, fetched only where AVIF isn't.
+    assetsInlineLimit: (file: string) => (file.includes(".inline.") ? true : file.includes("/wallpapers/") ? false : undefined),
   },
   // react-tweet imports its own CSS modules; bundle it into the prerender
   // build so Node never has to load a .css file.

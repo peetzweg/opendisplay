@@ -1,0 +1,24 @@
+/* ---------- The hero's wallpapers (components/PlatformPanel.tsx) ----------
+   The real ones, small: each sender's own desktop, and the iPhone's and
+   iPad's lock screens. Encoded at about twice the largest size they're
+   drawn at and inlined into this stylesheet (vite.config.ts), so they're
+   on the screens in the first frame. Sources (see the commit that added
+   them): macOS's Golden Gate Sunset (the aerial's still, from this Mac),
+   Omarchy 4's default background (Tokyo Night, "winding road"), and iOS
+   27 / iPadOS 27's default, light. Where AVIF isn't understood, a WebP
+   file; Omarchy's is a WebP either way (smaller than its AVIF). */
+
+.reach {
+  --wall-mac: url("../assets/wallpapers/mac-golden-gate.webp");
+  --wall-linux: url("../assets/wallpapers/linux-omarchy.inline.webp");
+  --wall-ios: url("../assets/wallpapers/iphone-celosia.webp");
+  --wall-ipad: url("../assets/wallpapers/ipad-celosia-landscape.webp");
+}
+
+@supports (background-image: image-set(url("x.avif") type("image/avif"))) {
+  .reach {
+    --wall-mac: image-set(url("../assets/wallpapers/mac-golden-gate.inline.avif") type("image/avif"), url("../assets/wallpapers/mac-golden-gate.webp") type("image/webp"));
+    --wall-ios: image-set(url("../assets/wallpapers/iphone-celosia.inline.avif") type("image/avif"), url("../assets/wallpapers/iphone-celosia.webp") type("image/webp"));
+    --wall-ipad: image-set(url("../assets/wallpapers/ipad-celosia-landscape.inline.avif") type("image/avif"), url("../assets/wallpapers/ipad-celosia-landscape.webp") type("image/webp"));
+  }
+}

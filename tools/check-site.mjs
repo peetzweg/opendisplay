@@ -292,6 +292,14 @@ check("the viewport reaches under the notch (viewport-fit=cover) and the CSS kee
   const uses = [...css.matchAll(/([^{}]+)\{[^{}]*var\(--blue\)[^{}]*\}/g)].map((m) => m[1].trim())
   check("the logo blue (#0090fc) is the one accent, used only in the hero", /--blue:\s*#0090fc/.test(css) && uses.length > 0 && uses.every((sel) => /\.hero|\.rotator-pill/.test(sel)), uses.join(" | "))
 }
+{
+  // The hero's wallpapers (styles/wallpapers.css): small, and inlined into
+  // the stylesheet, so they're on the screens in the first frame (the
+  // first-paint checks below compare that frame with the settled page).
+  const inline = (type) => (css.match(new RegExp(`--wall-[a-z]+:[^;]*data:image/${type};base64,`, "g")) ?? []).length
+  const sizes = [...css.matchAll(/data:image\/(?:avif|webp);base64,([A-Za-z0-9+/=]+)/g)].map((m) => Math.round((m[1].length * 3) / 4))
+  check("the hero's wallpapers are inlined into the stylesheet (Golden Gate, Celosia ×2 as AVIF; Omarchy as WebP), each under 10 KB", inline("avif") === 3 && inline("webp") === 1 && sizes.length >= 4 && sizes.every((n) => n < 10240), sizes.join(", "))
+}
 check("no tap-highlight flash", /-webkit-tap-highlight-color:\s*transparent/.test(css))
 check("button labels aren't selectable", /user-select:\s*none/.test(css) && /-webkit-touch-callout:\s*none/.test(css))
 check("no 100vh (it's wrong on phones; svh/dvh instead)", !/100vh/.test(css))
