@@ -7,8 +7,11 @@
 // sender itself swaps by sinking out while the other rises in; the
 // receivers that stay let go first and take the new desktop once it's
 // there. Within a setup, a window (Mac) or a tile (Linux) moves across to a
-// receiver, and an iPhone Duo arrives folded, at rest, and opens like a
-// book before the desktop continues onto its big inner screen.
+// receiver; the iPad switches to mirroring the Mac and back; an iPhone Duo
+// arrives folded, at rest, and opens like a book before the desktop
+// continues onto its big inner screen; and an iPad and an iPhone turn
+// together, one to portrait, the other to landscape, their desktops laying
+// themselves out again the right way up.
 //
 // The first state is the prerendered frame and the reduced-motion still,
 // so the loop starts from exactly what's on screen. All motion is CSS
@@ -18,7 +21,7 @@
 // (its link) comes and goes with it.
 
 export type Os = "mac" | "linux"
-export type Rx = "ipad" | "android" | "duo" | "imac" | "linuxrx"
+export type Rx = "ipad" | "android" | "iphone" | "duo" | "imac" | "linuxrx"
 export type Slot = "L" | "R"
 export type State = {
   sender: Os
@@ -28,9 +31,15 @@ export type State = {
   w?: boolean
   /** Linux's tile over on the iMac (or, where there's no iMac, the iPad). */
   t?: boolean
+  /** The iPad mirroring the Mac (mirroring is the Mac's alone: never with
+   * Linux, where it isn't supported yet). */
+  m?: boolean
+  /** The iPad and the iPhone turned: the iPad to portrait, the iPhone to
+   * landscape. */
+  rot?: boolean
 }
 
-export const RECEIVERS: Rx[] = ["ipad", "android", "duo", "imac", "linuxrx"]
+export const RECEIVERS: Rx[] = ["ipad", "android", "iphone", "duo", "imac", "linuxrx"]
 export const FIRST: State = { sender: "mac", L: "ipad", R: "android" }
 
 export const NAME: Record<Os | Rx, string> = {
@@ -38,6 +47,7 @@ export const NAME: Record<Os | Rx, string> = {
   linux: "Linux",
   ipad: "iPad",
   android: "Android",
+  iphone: "iPhone",
   duo: "iPhone Duo",
   imac: "iMac",
   linuxrx: "Linux laptop",
@@ -47,25 +57,31 @@ type Beat = { state: State; hold?: number }
 const LOOP: Beat[] = [
   { state: FIRST },
   { state: { ...FIRST, w: true } },
+  { state: { ...FIRST, m: true } },
   { state: { sender: "linux", L: "ipad", R: "android" } },
   { state: { sender: "linux", L: "imac", R: "android" } },
   { state: { sender: "linux", L: "imac", R: "android", t: true } },
   { state: { sender: "mac", L: "duo", R: null } },
   { state: { sender: "mac", L: "linuxrx", R: null } },
+  { state: { sender: "mac", L: "ipad", R: "iphone" } },
+  { state: { sender: "mac", L: "ipad", R: "iphone", rot: true } },
 ]
 /** On a narrow stage there's no room for the iMac at its true size: the
  * tile goes to the iPad instead. */
 const LOOP_TALL: Beat[] = [
-  ...LOOP.slice(0, 3),
+  ...LOOP.slice(0, 4),
   { state: { sender: "linux", L: "ipad", R: "android", t: true } },
-  ...LOOP.slice(5),
+  ...LOOP.slice(6),
 ]
 /** Each receiver's width on the tall stage (styles/reach.css: --w × --kt),
  * so a pair there can stand centred: each is placed by the other's. */
-export const TALL_WIDTH: Record<Rx, number> = { ipad: 12.6, android: 3.69, duo: 8.34, imac: 27.74, linuxrx: 18.24 }
+export const TALL_WIDTH: Record<Rx, number> = { ipad: 12.6, android: 3.69, iphone: 7.6, duo: 8.34, imac: 27.74, linuxrx: 18.24 }
 
-/** The first frame stays a while longer on arrival, to be read. */
-const FIRST_HOLD = 4400
+/** The first move comes this long after the scene starts: just after the
+ * hero's entrance (the panel rises in over its first ~1.3s). Seen later
+ * (scrolled to, or back from another tab), it goes on after RESUME. */
+const FIRST_HOLD = 1800
+const RESUME = 700
 const HOLD = 2500
 
 const SLOTS: Slot[] = ["L", "R"]
@@ -76,6 +92,26 @@ const MOVE = 900 // a window's whole trip, leaving and arriving
 const UNFOLD = 980 // styles/reach.css: the Duo opening
 /** Folded and at rest a moment before it opens. */
 const UNFOLD_AT = RISE + 200
+const TURN = 900 // the iPad and the iPhone turning
+const MIRROR = 600
+
+/** Turning a device a quarter-turn on its line: each step of the way, the
+ * offset that keeps its lowest corner on the line (never dipping under
+ * it, where the stage is clipped), in its own units. w × h: its drawing
+ * upright; dir: which way it turns. */
+function turnFrames(w: number, h: number, dir: 1 | -1): Keyframe[] {
+  const frames: Keyframe[] = []
+  for (let deg = 0; deg <= 90; deg += 10) {
+    const a = (deg * Math.PI) / 180
+    const lift = h / 2 - ((w / 2) * Math.sin(a) + (h / 2) * Math.cos(a))
+    // A hair up between the steps, where the corner travels on an arc.
+    const y = deg % 90 ? lift - 0.06 : lift
+    frames.push({ transform: `translateY(${y.toFixed(3)}em) rotate(${dir * deg}deg)` })
+  }
+  return frames
+}
+/** The turning devices: their drawings (styles/reach.css) and directions. */
+const TURNS: Partial<Record<Rx, [number, number, 1 | -1]>> = { ipad: [14, 10, -1], iphone: [4.8, 10, 1] }
 const reducedQuery = () => window.matchMedia("(prefers-reduced-motion: reduce)")
 
 export function startReach(root: HTMLElement): () => void {
@@ -94,6 +130,8 @@ export function startReach(root: HTMLElement): () => void {
   let reduced = reducedQuery().matches
 
   // The tall stage (styles/reach.css) is the one under 50em wide.
+  const born = performance.now()
+  let started = false
   const tall = () => parseFloat(getComputedStyle(scene).getPropertyValue("--W")) < 50
   const standing = (id: string) => dev(id).dataset.at === "on"
   const slotOf = (id: string) => dev(id).dataset.slot as Slot
@@ -139,6 +177,22 @@ export function startReach(root: HTMLElement): () => void {
   const disconnect = (id: Rx) => {
     delete dev(id).dataset.link
   }
+  /** The iPad mirrors the Mac, or goes back to extending it; its kicker
+   * says which. */
+  const mirror = (on: boolean) => {
+    dev("ipad").toggleAttribute("data-mirror", on)
+    root.toggleAttribute("data-mirror", on)
+    caption("ipad").querySelector(".rs-kicker")!.textContent = on ? "Mirror" : "Receiver"
+  }
+  /** A quarter-turn, on its line (or back). */
+  const turn = (id: Rx, on: boolean) => {
+    const el = dev(id)
+    const [w, h, dir] = TURNS[id]!
+    el.toggleAttribute("data-rot", on)
+    const frames = turnFrames(w, h, dir)
+    el.querySelector<HTMLElement>(".rs-rot")?.animate(on ? frames : frames.reverse(), { duration: TURN, easing: "cubic-bezier(0.45, 0, 0.2, 1)" })
+  }
+
   /** Out of sight, things go back where they started, without moving. */
   const snap = (fn: () => void) => {
     root.setAttribute("data-snap", "")
@@ -171,21 +225,31 @@ export function startReach(root: HTMLElement): () => void {
     const staying = [...wanted.keys()].filter((id) => standing(id) && slotOf(id) === wanted.get(id))
     const arriving = [...wanted.keys()].filter((id) => !staying.includes(id))
 
-    // The window and the tile go home, and the Duo shuts, where nobody sees.
+    // The window and the tile go home, the Duo shuts and the turned
+    // devices turn back, where nobody sees.
     const w = root.dataset.w === "out"
     const t = root.dataset.t === "out"
     const wGone = w && (swap || leaving.includes("ipad"))
     const tTo: Rx = wanted.has("imac") || dev("imac").dataset.at === "on" ? "imac" : "ipad"
     const tGone = t && (swap || leaving.includes("imac") || leaving.includes("ipad"))
     const shut = leaving.includes("duo") && dev("duo").hasAttribute("data-open")
-    if (wGone || tGone || shut)
+    const unturn = leaving.filter((id) => id in TURNS && dev(id).hasAttribute("data-rot"))
+    if (wGone || tGone || shut || unturn.length)
       at(200 + SINK + 40, () =>
         snap(() => {
           if (wGone) root.dataset.w = "home"
           if (tGone) root.dataset.t = "home"
           if (shut) dev("duo").removeAttribute("data-open")
+          for (const id of unturn) dev(id).removeAttribute("data-rot")
         })
       )
+    // Mirroring ends before anything else changes (and never outlives the
+    // Mac as the sender).
+    const mirrored = dev("ipad").hasAttribute("data-mirror")
+    const mirrors = !!to.m && to.sender === "mac" && wanted.has("ipad")
+    if (mirrored && !mirrors) at(0, () => mirror(false))
+    // Turned devices that stay turn back at once.
+    for (const id of staying) if (id in TURNS && dev(id).hasAttribute("data-rot") && !to.rot) at(0, () => turn(id, false))
 
     let ready = 0
     if (swap) {
@@ -247,6 +311,18 @@ export function startReach(root: HTMLElement): () => void {
       })
       end += MOVE
     }
+    // Mirroring: once the window's home, the iPad shows the Mac's whole
+    // screen, its pointer moving with the Mac's.
+    if (mirrors && !mirrored) {
+      at(end, () => mirror(true))
+      end += MIRROR
+    }
+    // Both turn together.
+    const turning = (Object.keys(TURNS) as Rx[]).filter((id) => to.rot && wanted.has(id) && !dev(id).hasAttribute("data-rot"))
+    if (turning.length) {
+      at(end, () => turning.forEach((id) => turn(id, true)))
+      end += TURN
+    }
     return end + 300
   }
 
@@ -254,6 +330,7 @@ export function startReach(root: HTMLElement): () => void {
     clearTimeout(next)
     remaining = ms
     if (!onScreen || !visible || reduced) return
+    started = true
     due = performance.now() + ms
     next = window.setTimeout(() => {
       const loop = tall() ? LOOP_TALL : LOOP
@@ -271,8 +348,11 @@ export function startReach(root: HTMLElement): () => void {
   const update = () => {
     const playing = onScreen && visible && !reduced
     root.toggleAttribute("data-playing", playing)
-    if (playing) schedule(remaining)
-    else pause()
+    // The first time: just after the entrance (or soon, if it's long over);
+    // back from a pause: soon, not after the rest of a long hold.
+    if (playing) {
+      if (!next) schedule(started ? Math.min(remaining, RESUME) : Math.max(RESUME, born + FIRST_HOLD - performance.now()))
+    } else pause()
   }
 
   const io = new IntersectionObserver(
@@ -309,10 +389,12 @@ export function startReach(root: HTMLElement): () => void {
         }
       }
       dev("duo").removeAttribute("data-open")
+      for (const id of Object.keys(TURNS)) dev(id).removeAttribute("data-rot")
+      mirror(false)
       root.dataset.w = "home"
       root.dataset.t = "home"
       index = 0
-      remaining = FIRST_HOLD
+      started = false
       root.setAttribute("data-still", "")
     } else root.removeAttribute("data-still")
     update()

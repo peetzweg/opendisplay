@@ -69,10 +69,10 @@
      the sender's scale (--ks) and the gap between neighbours (--g, about
      1.5cm at its true size). */
   --W: 30;
-  --H: 31.2;
+  --H: 34.4;
   --sx: 15;
   --sf: 11.9;
-  --rf: 27.2;
+  --rf: 30.4;
   --ks: 0.76;
   --g: 0.76;
   position: relative;
@@ -142,7 +142,8 @@
    name (.rs-cap) shares its size and place. Wide: a receiver stands a gap
    beside the sender's deck. Tall: the two receivers stand a gap apart,
    the pair centred (--ow: the other one's width, from lib/reachLoop.ts),
-   or one alone in the middle. */
+   or one alone in the middle. A device that turns keeps the room of its
+   longer side (--sw), so its name and its neighbours never move. */
 .rs-dev,
 .rs-cap {
   --k: var(--kt);
@@ -179,11 +180,11 @@
 
 @container stage (min-width: 480px) {
   .rs-box [data-slot="L"] {
-    --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--w) * var(--k) / 2);
+    --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--sw, var(--w)) * var(--k) / 2);
   }
 
   .rs-box [data-slot="R"] {
-    --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--w) * var(--k) / 2);
+    --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--sw, var(--w)) * var(--k) / 2);
   }
 }
 
@@ -233,6 +234,16 @@
   --h: 10.8;
   --kw: 0.93;
   --kt: 0.71;
+}
+
+/* An iPhone: 71.5 × 149.6mm; it turns, so its room is its length. */
+.rs-iphone,
+.rs-cap-iphone {
+  --w: 4.8;
+  --h: 10;
+  --sw: 10;
+  --kw: 1;
+  --kt: 0.76;
 }
 
 /* The iPhone Duo open: 164.6 × 117.8mm; folded, half as wide. */
@@ -477,6 +488,100 @@
   width: 0.24em;
   height: 0.24em;
   margin-left: -0.12em;
+}
+
+.rs-iphone .rs-slab {
+  padding: 0.2em;
+  border-radius: 0.8em;
+}
+
+.rs-iphone .rs-screen {
+  border-radius: 0.62em;
+}
+
+.rs-screen > .rs-island {
+  z-index: 3;
+  left: 50%;
+  top: 0.24em;
+  right: auto;
+  bottom: auto;
+  width: 1.3em;
+  height: 0.38em;
+  margin-left: -0.65em;
+  border-radius: 0.19em;
+  background: #000;
+}
+
+/* ---------- Turning: the iPad to portrait, the iPhone to landscape ----------
+   The whole drawing turns a quarter about its middle, offset so it ends
+   standing on its line (lib/reachLoop.ts plays the turn itself, keeping
+   its lowest corner on the line all the way round). On each screen the
+   desktop then lays itself out for the screen's new shape, the bar along
+   its new top (.rs-r: turned back, as wide as the screen is tall). */
+.rs-box .rs-rot {
+  position: absolute;
+  inset: 0;
+}
+
+.rs-ipad[data-rot] .rs-rot {
+  transform: translateY(-2em) rotate(-90deg);
+}
+
+.rs-iphone[data-rot] .rs-rot {
+  transform: translateY(2.6em) rotate(90deg);
+}
+
+.rs-box .rs-screen > .rs-desk.rs-r {
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+
+.rs-box .rs-ipad .rs-screen > .rs-desk.rs-r {
+  width: 8.9em;
+  height: 12.9em;
+  rotate: 90deg;
+}
+
+.rs-box .rs-iphone .rs-screen > .rs-desk.rs-r {
+  width: 9.6em;
+  height: 4.4em;
+  rotate: -90deg;
+}
+
+.rs-dev:not([data-rot]) .rs-desk.rs-r,
+.rs-dev[data-rot] .rs-desk:not(.rs-r) {
+  opacity: 0;
+}
+
+/* ---------- Mirroring (the Mac only) ----------
+   The iPad shows the Mac's whole screen, its window, its Dock and its
+   pointer, scaled to fit and letterboxed (a mirror keeps the Mac's shape:
+   20 × 12.9 on the iPad's 12.9 × 8.9). */
+.rs-box .rs-screen > .rs-mirror {
+  inset: 50% 0 auto;
+  aspect-ratio: 20 / 12.9;
+  translate: 0 -50%;
+  /* The letterbox bars: black, filling the rest of the screen (the screen
+     clips the spread). */
+  box-shadow: 0 0 0 4em #000;
+  opacity: 0;
+}
+
+.rs-mirror > .rs-own {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 20em;
+  height: 12.9em;
+  font-size: 0.645em;
+}
+
+.rs-dev[data-mirror] .rs-mirror {
+  opacity: 1;
+}
+
+.rs-dev[data-mirror][data-link] .rs-desk {
+  opacity: 0;
 }
 
 .rs-android .rs-slab {
@@ -778,11 +883,13 @@
 }
 
 /* On an upright phone, the part of the picture with the most in it. */
-.rs-android .rs-desk-mac {
+.rs-android .rs-desk-mac,
+.rs-iphone .rs-desk-mac:not(.rs-r) {
   background-position: 74% 50%;
 }
 
-.rs-android .rs-desk-linux {
+.rs-android .rs-desk-linux,
+.rs-iphone .rs-desk-linux:not(.rs-r) {
   background-position: 62% 50%;
 }
 
@@ -1135,6 +1242,45 @@
   .rs-dev[data-link="linux"] .rs-desk-linux {
     transform: none;
     transition: opacity 420ms ease-out, transform 620ms var(--ease-out);
+  }
+
+  /* Turning, each screen swaps to its new layout half-way round. */
+  .rs-dev[data-rot] .rs-desk:not(.rs-r),
+  .rs-dev:not([data-rot]) .rs-desk.rs-r {
+    transition: opacity 160ms 300ms, transform 0s 460ms;
+  }
+
+  .rs-dev[data-rot][data-link="mac"] .rs-desk-mac.rs-r,
+  .rs-dev[data-rot][data-link="linux"] .rs-desk-linux.rs-r,
+  .rs-dev:not([data-rot])[data-link="mac"] .rs-desk-mac:not(.rs-r),
+  .rs-dev:not([data-rot])[data-link="linux"] .rs-desk-linux:not(.rs-r) {
+    transition: opacity 160ms 300ms, transform 620ms var(--ease-out);
+  }
+
+  /* Mirroring fades in over the iPad's own part of the desktop, and the
+     pointer moves on both screens at once. */
+  .rs-mirror,
+  .rs-dev[data-mirror][data-link] .rs-desk {
+    transition: opacity 320ms ease;
+  }
+
+  .reach[data-mirror] .rs-own-mac .rs-cursor {
+    animation: rs-point 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  @keyframes rs-point {
+    0%,
+    100% {
+      transform: none;
+    }
+
+    35% {
+      transform: translate(-2.2em, 1.6em);
+    }
+
+    65% {
+      transform: translate(0.8em, 2.6em);
+    }
   }
 
   /* The Duo opens like a book, settling flat. */

@@ -11,7 +11,8 @@
    The iMac's screen is far bigger than the rest, so it has its own crop of
    each sender's wallpaper, cut to its screen's shape at twice its largest
    drawn size. Those are files, not inlined (the iMac is never in the first
-   frame; index.html preloads them on screens wide enough to show it), drawn
+   frame; index.html preloads them on screens wide enough to show it; the
+   iPad turned to portrait, tall as it is then, uses them too), drawn
    over the small inlined one, so its screen is never blank. Narrow stages
    never show the iMac, so they never fetch them. */
 
@@ -31,16 +32,19 @@
 }
 
 @container stage (min-width: 480px) {
-  .rs-imac .rs-desk-mac {
+  .rs-imac .rs-desk-mac,
+  .rs-ipad .rs-desk-mac.rs-r {
     background-image: url("../assets/wallpapers/mac-golden-gate-imac.webp"), var(--wall-mac);
   }
 
-  .rs-imac .rs-desk-linux {
+  .rs-imac .rs-desk-linux,
+  .rs-ipad .rs-desk-linux.rs-r {
     background-image: url("../assets/wallpapers/linux-omarchy-imac.webp"), var(--wall-linux);
   }
 
   @supports (background-image: image-set(url("x.avif") type("image/avif"))) {
-    .rs-imac .rs-desk-mac {
+    .rs-imac .rs-desk-mac,
+    .rs-ipad .rs-desk-mac.rs-r {
       background-image: image-set(url("../assets/wallpapers/mac-golden-gate-imac.avif") type("image/avif"), url("../assets/wallpapers/mac-golden-gate-imac.webp") type("image/webp")), var(--wall-mac);
     }
   }

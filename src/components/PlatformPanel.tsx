@@ -6,7 +6,8 @@ import { FIRST, NAME, TALL_WIDTH, startReach, type Os, type Rx } from "../lib/re
 // switching in place around the sender in the middle (styles/reach.css,
 // lib/reachLoop.ts): receivers rise in right beside it, as they'd stand on
 // a desk, and sink away; the sender itself swaps, a window moves across,
-// an iPhone Duo unfolds. Before a receiver connects it shows its own
+// the iPad mirrors the Mac for a moment, an iPhone Duo unfolds, an iPad and
+// an iPhone turn together. Before a receiver connects it shows its own
 // resting screen; connected, the sender's desktop takes it over.
 //
 // The names live in the scene, nowhere else: under each device on stage,
@@ -24,11 +25,12 @@ const CARD: Record<Os | Rx, string> = {
   ipad: "#dl-ios",
   duo: "#dl-ios",
   android: "#dl-android",
+  iphone: "#dl-ios",
   imac: "#dl-mac-receiver",
   linuxrx: "#dl-linux-receiver",
 }
 
-const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux."
+const DESCRIPTION = "Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux. Extend or mirror (mirror on Mac)."
 
 const isSender = (id: Os | Rx): id is Os => id === "mac" || id === "linux"
 const slotOf = (id: Os | Rx) => (FIRST.L === id ? "L" : FIRST.R === id ? "R" : undefined)
@@ -81,8 +83,17 @@ function SenderDesk({ os }: { os: Os }) {
   )
 }
 
-/** The sender's desktop as a receiver shows it (no Dock: that stays home). */
-function Desks({ id }: { id: Rx }) {
+/** The sender's desktop as a receiver shows it (no Dock: that stays home).
+ * Turned (`turned`): laid out for the screen on its side, the bar along
+ * what is then its top. */
+function Desks({ id, turned }: { id: Rx; turned?: boolean }) {
+  if (turned)
+    return (
+      <>
+        <span className="rs-desk rs-desk-mac rs-r"><MacBar /></span>
+        <span className="rs-desk rs-desk-linux rs-r"><LinuxBar /></span>
+      </>
+    )
   return (
     <>
       <span className="rs-desk rs-desk-mac">
@@ -99,7 +110,7 @@ function Desks({ id }: { id: Rx }) {
 
 /** A receiver's resting screen, before anything connects. */
 function Idle({ id }: { id: Rx }) {
-  if (id === "duo" || id === "ipad")
+  if (id === "duo" || id === "ipad" || id === "iphone")
     return (
       <span className="rs-idle rs-idle-ios">
         <span className="rs-date">Saturday 5</span>
@@ -122,11 +133,18 @@ function Idle({ id }: { id: Rx }) {
   )
 }
 
-function Screen({ id, children }: { id: Rx; children?: ReactNode }) {
+function Screen({ id, turns, mirrors, children }: { id: Rx; turns?: boolean; mirrors?: boolean; children?: ReactNode }) {
   return (
     <span className="rs-screen">
       <Idle id={id} />
       <Desks id={id} />
+      {turns && <Desks id={id} turned />}
+      {/* Mirroring: the Mac's whole screen, scaled, letterboxed. */}
+      {mirrors && (
+        <span className="rs-mirror">
+          <SenderDesk os="mac" />
+        </span>
+      )}
       {children}
     </span>
   )
@@ -146,7 +164,7 @@ function Device({ id, className = "", children }: { id: Os | Rx; className?: str
       data-link={!sender && on ? FIRST.sender : undefined}
       style={placing(id)}
     >
-      <span className="rs-body">{children}</span>
+      <span className="rs-body">{id === "ipad" || id === "iphone" ? <span className="rs-rot">{children}</span> : children}</span>
     </span>
   )
 }
@@ -212,7 +230,7 @@ function Caption({ id }: { id: Os | Rx }) {
   )
 }
 
-const ALL: (Os | Rx)[] = ["mac", "linux", "ipad", "android", "duo", "imac", "linuxrx"]
+const ALL: (Os | Rx)[] = ["mac", "linux", "ipad", "android", "iphone", "duo", "imac", "linuxrx"]
 
 function Scene() {
   return (
@@ -220,13 +238,18 @@ function Scene() {
       <span className="rs-layer rs-layer-r">
         <Device id="ipad">
           <span className="rs-slab">
-            <Screen id="ipad" />
+            <Screen id="ipad" turns mirrors />
             <span className="rs-cam" />
           </span>
         </Device>
         <Device id="android" className="rs-phone">
           <span className="rs-slab">
             <Screen id="android"><span className="rs-hole" /></Screen>
+          </span>
+        </Device>
+        <Device id="iphone" className="rs-phone">
+          <span className="rs-slab">
+            <Screen id="iphone" turns><span className="rs-island" /></Screen>
           </span>
         </Device>
         <Device id="duo">

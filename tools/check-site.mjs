@@ -70,16 +70,16 @@ check("the old hero art (duo, minis) is gone; the hero's picture is the reach pa
   // naming every platform (and no live updates). Its first frame is in the
   // markup: a Mac extended onto an iPad and an Android phone.
   const reach = hero.match(/<div class="reach"[\s\S]*$/)?.[0] ?? ""
-  check("the reach has no separate list of names; one sentence tells screen readers every platform, and the panel never announces its changes", !/reach-names|data-pair=|reach-dot/.test(reach) && /<div class="reach"[^>]* aria-live="off"/.test(reach) && reach.includes('<p class="sr-only">Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux.</p>'))
+  check("the reach has no separate list of names; one sentence tells screen readers every platform and both modes (mirroring on the Mac only), and the panel never announces its changes", !/reach-names|data-pair=|reach-dot/.test(reach) && /<div class="reach"[^>]* aria-live="off"/.test(reach) && reach.includes('<p class="sr-only">Senders: Mac, Linux. Receivers: iPhone, iPad, Android, Mac, Linux. Extend or mirror (mirror on Mac).</p>'))
   const scene = reach.match(/<div class="reach-scene" aria-hidden="true">[\s\S]*/)?.[0] ?? ""
   const caps = [...scene.matchAll(/<a class="rs-cap rs-cap-(\w+)" href="#([\w-]+)" tabindex="-1" data-cap="\w+"(?: data-slot="([LR])")?( data-on="")?[^>]*><span class="rs-kicker">(Sender|Receiver)<\/span><span class="rs-cap-name">([^<]+)<\/span><\/a>/g)].map((m) => ({ id: m[1], href: m[2], slot: m[3], on: !!m[4], kicker: m[5], name: m[6] }))
-  check("every device has its name under it, a link to its download card (\"Sender\" over a sender's, \"Receiver\" over a receiver's), out of the tab order", caps.length === 7 && caps.every((c) => index.includes(`<div class="card" id="${c.href}"`) && c.kicker === (["mac", "linux"].includes(c.id) ? "Sender" : "Receiver")), caps.map((c) => `${c.name}→${c.href}`).join(" "))
+  check("every device has its name under it, a link to its download card (\"Sender\" over a sender's, \"Receiver\" over a receiver's), out of the tab order", caps.length === 8 && caps.every((c) => index.includes(`<div class="card" id="${c.href}"`) && c.kicker === (["mac", "linux"].includes(c.id) ? "Sender" : "Receiver")), caps.map((c) => `${c.name}→${c.href}`).join(" "))
   check("…the first frame names its three: the Mac (sender), the iPad (left) and Android (right)", caps.filter((c) => c.on).map((c) => `${c.slot ?? "S"}:${c.name}`).join(" ") === "S:Mac L:iPad R:Android", caps.filter((c) => c.on).map((c) => c.name).join(" "))
   check("…no hairline under the devices, and no crease on the iPhone Duo", !/rs-floor/.test(scene) && !/rs-floor|\.rs-half::after/.test(read("../src/styles/reach.css")))
   const dev = (id) => scene.match(new RegExp(`<span class="rs-dev rs-${id}[^"]*" data-dev="${id}" data-at="(on|off)"(?: data-slot="([LR])")?(?: data-link="(\\w+)")?(?: style="[^"]*")?>`))
-  const at = Object.fromEntries(["mac", "linux", "ipad", "android", "duo", "imac", "linuxrx"].map((id) => { const m = dev(id); return [id, m ? `${m[1]}${m[1] === "on" ? m[2] ?? "" : ""}${m[3] ? `+${m[3]}` : ""}` : "missing"] }))
-  check("the stage is in the prerendered page, decoration only: both senders and five receivers drawn, the first frame set (the Mac in the middle; the iPad left and the Android phone right, both on its desktop)", JSON.stringify(at) === JSON.stringify({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", duo: "off", imac: "off", linuxrx: "off" }), JSON.stringify(at))
-  check("…the receivers not connected show their own resting screens (lock screens, an Android home screen, the app waiting)", (scene.match(/class="rs-idle rs-idle-ios"/g) ?? []).length === 2 && (scene.match(/class="rs-idle rs-idle-duo"/g) ?? []).length === 2 && (scene.match(/class="rs-idle rs-idle-android"/g) ?? []).length === 1 && (scene.match(/class="rs-idle rs-idle-app"/g) ?? []).length === 2 && /<div class="reach"[^>]* data-w="home" data-t="home"/.test(reach))
+  const at = Object.fromEntries(["mac", "linux", "ipad", "android", "iphone", "duo", "imac", "linuxrx"].map((id) => { const m = dev(id); return [id, m ? `${m[1]}${m[1] === "on" ? m[2] ?? "" : ""}${m[3] ? `+${m[3]}` : ""}` : "missing"] }))
+  check("the stage is in the prerendered page, decoration only: both senders and six receivers drawn, the first frame set (the Mac in the middle; the iPad left and the Android phone right, both on its desktop)", JSON.stringify(at) === JSON.stringify({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", iphone: "off", duo: "off", imac: "off", linuxrx: "off" }), JSON.stringify(at))
+  check("…the receivers not connected show their own resting screens (lock screens, an Android home screen, the app waiting)", (scene.match(/class="rs-idle rs-idle-ios"/g) ?? []).length === 3 && (scene.match(/class="rs-idle rs-idle-duo"/g) ?? []).length === 2 && (scene.match(/class="rs-idle rs-idle-android"/g) ?? []).length === 1 && (scene.match(/class="rs-idle rs-idle-app"/g) ?? []).length === 2 && /<div class="reach"[^>]* data-w="home" data-t="home"/.test(reach))
   const duo = scene.match(/data-dev="duo"[\s\S]*?(?=<span class="rs-dev )/)?.[0] ?? ""
   check("…the iPhone Duo is drawn folded, a leaf with the outer screen on its front and half the inner screen on its back, over the inner screen's other half", /data-dev="duo" data-at="off" data-slot="R">/.test(scene) && !/data-dev="duo"[^>]*data-open/.test(scene) && ["rs-fold", "rs-duo-r", "rs-leaf", "rs-face rs-face-out", "rs-face rs-face-in"].every((c) => duo.includes(`class="${c}"`)) && (duo.match(/class="rs-inner"/g) ?? []).length === 2, duo.length)
   const laptop = (id) => scene.match(new RegExp(`data-dev="${id}"[\\s\\S]*?class="rs-deck"`))?.[0] ?? ""
@@ -1048,7 +1048,7 @@ if (process.argv.includes("--no-browser")) {
       return { devs: JSON.stringify(devs), w: root.dataset.w, lit, named: lit.split(" ").sort().join(" ") === standing, playing: root.hasAttribute("data-playing") }
     }
     const devsOf = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort((x, y) => x[0].localeCompare(y[0]))))
-    const FIRST_DEVS = devsOf({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", duo: "off", imac: "off", linuxrx: "off" })
+    const FIRST_DEVS = devsOf({ mac: "on", linux: "off", ipad: "onL+mac", android: "onR+mac", iphone: "off", duo: "off", imac: "off", linuxrx: "off" })
     const centreReach = () => { const r = document.querySelector(".reach").getBoundingClientRect(); scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2, behavior: "instant" }) }
     for (const reducedMotion of ["no-preference", "reduce"]) {
       const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion })
@@ -1078,7 +1078,7 @@ if (process.argv.includes("--no-browser")) {
         const st = await page.evaluate(sceneState)
         if (!st.named) unnamed.push(st.lit)
         if (!moved && st.w === "out") moved = st
-        if (st.devs === devsOf({ mac: "off", linux: "on", ipad: "onL+linux", android: "onR+linux", duo: "off", imac: "off", linuxrx: "off" })) linux = st
+        if (st.devs === devsOf({ mac: "off", linux: "on", ipad: "onL+linux", android: "onR+linux", iphone: "off", duo: "off", imac: "off", linuxrx: "off" })) linux = st
       }
       check(`${tag}: the loop plays on: a window goes over to the iPad, the setup unchanged`, !!moved && moved.devs === FIRST_DEVS, JSON.stringify(moved))
       check(`${tag}: …then Linux takes the same iPad and Android phone, named under it`, !!linux && linux.lit === "linux ipad android" && linux.w === "home", JSON.stringify(linux))
@@ -1093,12 +1093,16 @@ if (process.argv.includes("--no-browser")) {
       await page.evaluate(centreReach)
       await page.waitForTimeout(400)
       const onAgain = await page.evaluate(sceneState)
-      let goes = false
-      for (let t = 0; t < 8000 && !goes; t += 250) {
-        await page.waitForTimeout(250)
-        goes = (await page.evaluate(sceneState)).devs !== onAgain.devs
+      // Back on screen it goes on soon (lib/reachLoop.ts RESUME, 0.7s),
+      // not after a whole hold.
+      const back = Date.now()
+      let goes = 0
+      for (let t = 0; t < 8000 && !goes; t += 100) {
+        await page.waitForTimeout(100)
+        const st = await page.evaluate(sceneState)
+        if (st.devs !== onAgain.devs || st.w !== onAgain.w) goes = Date.now() - back
       }
-      check(`${tag}: back on screen it plays on`, onAgain.playing && goes)
+      check(`${tag}: back on screen it plays on within 1.5s (${goes}ms)`, onAgain.playing && goes > 0 && goes <= 1500)
       // A hidden tab: it waits too.
       await page.evaluate(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => true }); document.dispatchEvent(new Event("visibilitychange")) })
       const hidden = await page.evaluate(sceneState)
@@ -1125,6 +1129,107 @@ if (process.argv.includes("--no-browser")) {
       }
       check("reach 390px: the loop leaves the iMac out; Linux's tile goes over to the iPad", !imac && !!tile && tile.tto === "ipad" && tile.ipad === "linux", JSON.stringify({ imac, tile }))
       await ctx.close()
+    }
+    // The whole loop, watched from the first paint at 1440 and 390, with
+    // the panel in view and no pointer anywhere:
+    // - it starts on its own and soon (the first change ≤ 2.2s from the
+    //   navigation; it never waits on a hover);
+    // - mirroring: only ever with the Mac sending, the iPad's kicker
+    //   "Mirror" while it lasts and "Receiver" after, the pointer moving
+    //   on both screens at once;
+    // - the turn: the iPad (landscape → portrait) and the iPhone (portrait
+    //   → landscape) turn together, each on its line; the names stay where
+    //   they are, nothing in the panel shifts (no layout shift at all), and
+    //   each desktop is laid out again for its new shape.
+    {
+      const WATCH = () => {
+        const ATTRS = ["data-w", "data-t", "data-at", "data-link", "data-open", "data-rot", "data-mirror"]
+        window.__reach = { first: 0, firstWhat: "", mirrors: [], bad: [], rot: [], shifts: [] }
+        const R = window.__reach
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) if (!e.hadRecentInput && e.sources?.some((s) => s.node && s.node.closest?.(".reach"))) R.shifts.push({ t: Math.round(e.startTime), v: e.value })
+        }).observe({ type: "layout-shift", buffered: true })
+        const watch = () => {
+          const root = document.querySelector(".reach")
+          if (!root) return
+          root.scrollIntoView({ block: "center", behavior: "instant" })
+          new MutationObserver((records) => {
+            const now = performance.now()
+            for (const r of records) {
+              if (r.attributeName === "data-playing") continue
+              if (!R.first) { R.first = Math.round(now); R.firstWhat = `${r.target.dataset.dev ?? "root"} ${r.attributeName}` }
+              if (r.attributeName === "data-rot") R.rot.push({ dev: r.target.dataset.dev, on: r.target.hasAttribute("data-rot"), t: Math.round(now) })
+            }
+            const mac = document.querySelector('[data-dev="mac"]').dataset.at === "on"
+            const linux = document.querySelector('[data-dev="linux"]').dataset.at === "on"
+            const kicker = document.querySelector(".rs-cap-ipad .rs-kicker").textContent
+            const mirroring = document.querySelector('[data-dev="ipad"]').hasAttribute("data-mirror")
+            if (mirroring !== root.hasAttribute("data-mirror")) R.bad.push("root and iPad disagree")
+            if (mirroring && (!mac || linux)) R.bad.push(`mirroring with ${linux ? "Linux" : "no Mac"}`)
+            if (kicker !== (mirroring ? "Mirror" : "Receiver")) R.bad.push(`kicker "${kicker}" while ${mirroring ? "mirroring" : "extending"}`)
+            if (mirroring && !R.mirrors.at(-1)?.open) R.mirrors.push({ open: true, t: Math.round(now) })
+            if (!mirroring && R.mirrors.at(-1)?.open) R.mirrors.at(-1).open = false
+          }).observe(root, { subtree: true, attributes: true })
+        }
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", watch)
+        else watch()
+      }
+      const capsAt = () => Object.fromEntries([...document.querySelectorAll(".rs-cap[data-on]")].map((c) => { const r = c.getBoundingClientRect(); return [c.dataset.cap, [r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10)] }))
+      const loopAt = async (width) => {
+        const phone = width < 600
+        const ctx = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone })
+        await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+        await ctx.addInitScript(WATCH)
+        const page = await ctx.newPage()
+        await page.goto(url, { waitUntil: "load" })
+        const tag = `reach ${width}px`
+        // The beat before the turn: the Mac on an iPad (left, landscape)
+        // and an iPhone (right, upright).
+        let pre = null
+        let syncs = []
+        for (let t = 0; t < 70000 && !pre; t += 100) {
+          await page.waitForTimeout(100)
+          const st = await page.evaluate(() => {
+            const d = (id) => document.querySelector(`[data-dev="${id}"]`)
+            const mirroring = d("ipad").hasAttribute("data-mirror")
+            // Both pointers (the Mac's and its copy on the iPad) on the same frame of the same move.
+            const cur = mirroring ? [...document.querySelectorAll(".rs-own-mac .rs-cursor")].map((c) => c.getAnimations().find((a) => a.animationName === "rs-point")?.currentTime ?? null) : []
+            return { ready: d("ipad").dataset.link === "mac" && d("iphone").dataset.link === "mac" && d("iphone").dataset.at === "on" && !d("ipad").hasAttribute("data-rot"), cur }
+          })
+          if (st.cur.length) syncs.push(st.cur)
+          if (st.ready) pre = true
+        }
+        await page.waitForTimeout(400)
+        const before = await page.evaluate(capsAt)
+        const boxBefore = await page.evaluate(() => Object.fromEntries(["ipad", "iphone"].map((id) => { const r = document.querySelector(`[data-dev="${id}"] .rs-rot`).getBoundingClientRect(); return [id, { w: r.width, h: r.height, b: r.bottom }] })))
+        let turned = false
+        for (let t = 0; t < 8000 && !turned; t += 100) {
+          await page.waitForTimeout(100)
+          turned = await page.evaluate(() => ["ipad", "iphone"].every((id) => document.querySelector(`[data-dev="${id}"]`).hasAttribute("data-rot")))
+        }
+        await page.waitForTimeout(1500)
+        const after = await page.evaluate(capsAt)
+        const res = await page.evaluate(() => {
+          const box = Object.fromEntries(["ipad", "iphone"].map((id) => { const r = document.querySelector(`[data-dev="${id}"] .rs-rot`).getBoundingClientRect(); return [id, { w: r.width, h: r.height, b: r.bottom }] }))
+          // The desktop on each turned screen is the one laid out for it (menu bar along the new top).
+          const desks = ["ipad", "iphone"].every((id) => {
+            const op = (sel) => [...document.querySelectorAll(`[data-dev="${id}"] ${sel}`)].map((el) => +getComputedStyle(el).opacity)
+            return op(".rs-desk-mac.rs-r").every((o) => o === 1) && op(".rs-desk-mac:not(.rs-r)").every((o) => o === 0)
+          })
+          return { box, desks, R: window.__reach }
+        })
+        const R = res.R
+        const moved = Object.keys(before).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
+        const ons = R.rot.filter((r) => r.on)
+        const together = ons.length >= 2 && Math.abs(ons.find((r) => r.dev === "ipad")?.t - ons.find((r) => r.dev === "iphone")?.t) <= 20
+        const { box } = res
+        check(`${tag}: the loop starts on its own and soon: first change ${R.first}ms from the navigation (${R.firstWhat}), no pointer needed`, R.first > 0 && R.first <= 2200, JSON.stringify({ first: R.first, what: R.firstWhat }))
+        check(`${tag}: the iPad mirrors the Mac once (only ever the Mac, kicker "Mirror", then "Receiver" again), the pointer moving on both screens at once`, R.mirrors.length === 1 && !R.mirrors[0].open && R.bad.length === 0 && syncs.length > 0 && syncs.every((c) => c.length === 2 && c.every((x) => x !== null) && Math.abs(c[0] - c[1]) < 34), JSON.stringify({ mirrors: R.mirrors, bad: [...new Set(R.bad)], syncs: syncs.slice(0, 3) }))
+        check(`${tag}: the iPad and the iPhone turn together (landscape → portrait, portrait → landscape), each on its line, its desktop laid out again for the new shape`, !!pre && turned && together && boxBefore.ipad.w > boxBefore.ipad.h && box.ipad.h > box.ipad.w && boxBefore.iphone.h > boxBefore.iphone.w && box.iphone.w > box.iphone.h && Math.abs(box.ipad.b - boxBefore.ipad.b) < 1 && Math.abs(box.iphone.b - boxBefore.iphone.b) < 1 && res.desks, JSON.stringify({ pre, turned, rot: R.rot, boxBefore, box, desks: res.desks }))
+        check(`${tag}: through the turn every name stays where it is, and nothing in the panel shifts the whole loop (no layout shift)`, Object.keys(before).length === 3 && moved.length === 0 && JSON.stringify(Object.keys(before).sort()) === JSON.stringify(Object.keys(after).sort()) && R.shifts.length === 0, JSON.stringify({ moved, before, after, shifts: R.shifts }))
+        await ctx.close()
+      }
+      await Promise.all([loopAt(1440), loopAt(390)])
     }
     // Touch: a tap on a name goes to its card.
     {
@@ -1159,7 +1264,7 @@ if (process.argv.includes("--no-browser")) {
       const rows = await page.evaluate(SHARP)
       const soft = rows.filter((r) => r.bad || r.perCss < 2)
       const devs = new Set(rows.map((r) => r.el.split(" ")[0]))
-      check(`reach 1440px: every wallpaper is drawn from at least 2× its pixels (${rows.length} screens on ${devs.size} devices; least ${Math.min(...rows.map((r) => r.perCss))}×)`, soft.length === 0 && ["mac", "linux", "ipad", "android", "duo", "imac", "linuxrx"].every((d) => devs.has(d)), JSON.stringify(soft))
+      check(`reach 1440px: every wallpaper is drawn from at least 2× its pixels (${rows.length} screens on ${devs.size} devices; least ${Math.min(...rows.map((r) => r.perCss))}×)`, soft.length === 0 && ["mac", "linux", "ipad", "android", "iphone", "duo", "imac", "linuxrx"].every((d) => devs.has(d)), JSON.stringify(soft))
       await ctx.close()
     }
     // Layout: designed at 1440, 1024, 768, 390 and 320: no sideways scroll;
