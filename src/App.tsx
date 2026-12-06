@@ -305,13 +305,6 @@ export default function App() {
           <HowSteps />
         </section>
 
-        {/* Proof before the install ask: the demo videos (components/Demos.tsx). */}
-        <section className="demo-sec" id="demo">
-          <p className="kicker" data-reveal>Demo</p>
-          <h2 data-reveal>See it in action.</h2>
-          <Demos />
-        </section>
-
         {/* 3 · Install */}
         <section className="download" id="download">
           <p className="kicker" data-reveal>Download</p>
@@ -412,7 +405,14 @@ export default function App() {
           </div>
         </section>
 
-        {/* 4 · Support, right after the downloads */}
+        {/* 4 · See it in action, once the downloads are in reach (components/Demos.tsx). */}
+        <section className="demo-sec" id="demo">
+          <p className="kicker" data-reveal>Demo</p>
+          <h2 data-reveal>See it in action.</h2>
+          <Demos />
+        </section>
+
+        {/* 5 · Support, right after the downloads and the demo */}
         <section className="support" id="support">
           <div className="support-inner" data-reveal>
             <p className="kicker">Support the project</p>

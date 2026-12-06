@@ -36,11 +36,11 @@ if (!index) {
 const meta = (attr, key) => index.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, "\\$&")}" content="([^"]*)"`))?.[1]
 
 // ---------- The page's order and the support path ----------
-// The idea, how it works, the demo videos (owner, 2026-12-06: proof before
-// the install ask), install, then support (owner, 2026-12-01: higher up, it
+// The idea, how it works, install, the demo videos (owner, 2026-12-06:
+// after Download), then support (owner, 2026-12-01: higher up, it
 // matters), then what you get, what people say, why, questions and
 // contributing.
-const ORDER = ["hero", "how", "demo", "download", "support", "features", "wall-of-love", "why", "faq", "contribute"]
+const ORDER = ["hero", "how", "download", "demo", "support", "features", "wall-of-love", "why", "faq", "contribute"]
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
@@ -225,16 +225,16 @@ for (const a of imgs) {
   const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
 }
-// The demo videos (components/Demos.tsx), after How it works and before
-// Download: the featured one first, then the two others. Each a link to the
+// The demo videos (components/Demos.tsx), after Download and before
+// Support: the featured one first, then the two others. Each a link to the
 // video with our own poster (YouTube's 1280×720 thumbnail as AVIF and WebP at
 // 640, 960 and 1280, never upscaled); no player in the page until a click.
 {
   const DEMO_IDS = ["wyEUkMgH3zw", "W3dGq8yXOcA", "XHQ1IFU43_E"]
-  const order = ["how", "demo", "download"].map((id) => index.indexOf(`<section class="${id === "demo" ? "demo-sec" : id}" id="${id}">`))
+  const order = ["download", "demo", "support"].map((id) => index.indexOf(`<section class="${id === "demo" ? "demo-sec" : id}" id="${id}">`))
   const sec = index.slice(order[1], order[2])
   const figs = [...sec.matchAll(/<figure class="(demo(?: demo-featured)?)"[^>]*>([\s\S]*?)<\/figure>/g)].map((m) => ({ cls: m[1], id: m[2].match(/watch\?v=([\w-]{11})/)?.[1], cap: m[2].match(/<figcaption>([\s\S]*?)<\/figcaption>/)?.[1].replace(/<span class="sr-only">[^<]*<\/span>/, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }))
-  check("the demo section sits between How it works and Download: \"Demo\", \"See it in action.\", three videos, the featured one (MacBook → iPad) first", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && /<p class="kicker"[^>]*>Demo<\/p>/.test(sec) && /<h2[^>]*>See it in action\.<\/h2>/.test(sec) && !/class="lede"/.test(sec) && figs.map((f) => f.id).join() === DEMO_IDS.join() && figs[0].cls === "demo demo-featured" && figs.slice(1).every((f) => f.cls === "demo") && figs.map((f) => f.cap).join(" | ") === "MacBook → iPad | MacBook → MacBook | MacBook → 5K iMac", JSON.stringify({ order, figs }))
+  check("the demo section sits between Download and Support: \"Demo\", \"See it in action.\", three videos, the featured one (MacBook → iPad) first", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && /<p class="kicker"[^>]*>Demo<\/p>/.test(sec) && /<h2[^>]*>See it in action\.<\/h2>/.test(sec) && !/class="lede"/.test(sec) && figs.map((f) => f.id).join() === DEMO_IDS.join() && figs[0].cls === "demo demo-featured" && figs.slice(1).every((f) => f.cls === "demo") && figs.map((f) => f.cap).join(" | ") === "MacBook → iPad | MacBook → MacBook | MacBook → 5K iMac", JSON.stringify({ order, figs }))
   check("the bar links to the demo first, in the page's order", /<nav aria-label="Sections"><a class="nav-link" href="#demo">Demo<\/a><a class="nav-link" href="#support">/.test(index))
   check("no player in the prerendered page: no iframe, nothing from YouTube's player or image hosts in the markup", !/<iframe/i.test(index) && !/youtube-nocookie\.com\/embed\/[\w-]+\?|i\.ytimg\.com|googlevideo/.test(index.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")))
   const files = DEMO_IDS.flatMap((id) => [640, 960, 1280].flatMap((w) => ["avif", "webp"].map((ext) => ({ f: `demo/${id}-${w}.${ext}`, w }))))
@@ -2069,7 +2069,7 @@ if (process.argv.includes("--no-browser")) {
         return { src: fr?.getAttribute("src") ?? null, link: !!f.querySelector(".demo-link"), box: [b.x, b.y, b.width, b.height].map(Math.round).join(","), frame: fr ? [fr.offsetWidth, fr.offsetHeight] : null, focus: document.activeElement === fr, cls: window.__cls, href: location.href }
       })
       check(`demo ${width}px: the play link names its video ("${name}")`, /^Play “OpenDisplay demo”: MacBook to iPad, 0:47$/.test(name ?? ""))
-      check(`demo ${width}px: a click swaps the featured poster, in place, for the nocookie player (autoplay, the focus on it, no layout shift)`, played.src === "https://www.youtube-nocookie.com/embed/wyEUkMgH3zw?autoplay=1&rel=0&playsinline=1" && !played.link && played.box === before && played.focus && played.cls === 0 && !/youtube/.test(played.href), JSON.stringify({ before, ...played }))
+      check(`demo ${width}px: a click swaps the featured poster, in place, for the nocookie player (autoplay, muted, the focus on it, no layout shift)`, played.src === "https://www.youtube-nocookie.com/embed/wyEUkMgH3zw?autoplay=1&mute=1&rel=0&playsinline=1" && !played.link && played.box === before && played.focus && played.cls === 0 && !/youtube/.test(played.href), JSON.stringify({ before, ...played }))
       // Another one: the first goes back to its poster.
       await page.evaluate(() => document.querySelector("#demo .demo:nth-child(2)").scrollIntoView({ block: "center", behavior: "instant" }))
       await page.waitForTimeout(300)

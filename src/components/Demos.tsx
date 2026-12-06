@@ -46,7 +46,7 @@ function Video({ demo, i, playing, onPlay }: { demo: Demo; i: number; playing: b
         {playing ? (
           <iframe
             ref={frame}
-            src={`https://www.youtube-nocookie.com/embed/${demo.id}?autoplay=1&rel=0&playsinline=1`}
+            src={`https://www.youtube-nocookie.com/embed/${demo.id}?autoplay=1&mute=1&rel=0&playsinline=1`}
             title={demo.title}
             allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
             allowFullScreen
