@@ -36,10 +36,11 @@ if (!index) {
 const meta = (attr, key) => index.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, "\\$&")}" content="([^"]*)"`))?.[1]
 
 // ---------- The page's order and the support path ----------
-// The idea, how it works, install, then support (owner, 2026-12-01: higher
-// up, it matters), then what you get, what people say, why, questions and
+// The idea, how it works, the demo videos (owner, 2026-12-06: proof before
+// the install ask), install, then support (owner, 2026-12-01: higher up, it
+// matters), then what you get, what people say, why, questions and
 // contributing.
-const ORDER = ["hero", "how", "download", "support", "features", "wall-of-love", "why", "faq", "contribute"]
+const ORDER = ["hero", "how", "demo", "download", "support", "features", "wall-of-love", "why", "faq", "contribute"]
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
@@ -196,6 +197,10 @@ function naturalSize(file) {
     if (kind === "VP8X") return [buf.readUIntLE(24, 3) + 1, buf.readUIntLE(27, 3) + 1]
     if (kind === "VP8 ") return [buf.readUInt16LE(26) & 0x3fff, buf.readUInt16LE(28) & 0x3fff]
   }
+  if (buf.subarray(4, 12).toString() === "ftypavif") {
+    const i = buf.indexOf("ispe")
+    if (i > 0) return [buf.readUInt32BE(i + 8), buf.readUInt32BE(i + 12)]
+  }
   if (extname(file) === ".svg") {
     const svg = buf.toString("utf8").match(/<svg[^>]*>/)?.[0] ?? ""
     const vb = svg.match(/viewBox="[\d.\s-]*?([\d.]+)\s+([\d.]+)"/)
@@ -208,7 +213,7 @@ const unsized = imgs.filter((a) => !/ width="\d+"/.test(a) || !/ height="\d+"/.t
 check("every image of the page's own has a width and a height (nothing shifts)", unsized.length === 0, unsized.map((a) => a.match(/src="([^"]*)"/)?.[1]).join(", "))
 for (const a of imgs) {
   const src = a.match(/src="([^"]*)"/)?.[1] ?? ""
-  if (/^https?:/.test(src)) continue
+  if (/^https?:/.test(src) || src.startsWith("demo/")) continue
   const file = join(DIST, src)
   const w = Number(a.match(/ width="(\d+)"/)?.[1])
   const h = Number(a.match(/ height="(\d+)"/)?.[1])
@@ -219,6 +224,31 @@ for (const a of imgs) {
   const [nw, nh, vector] = naturalSize(file) ?? [0, 0]
   const ratio = Math.abs(w / h - nw / nh) / (nw / nh)
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
+}
+// The demo videos (components/Demos.tsx), after How it works and before
+// Download: the featured one first, then the two others. Each a link to the
+// video with our own poster (YouTube's 1280×720 thumbnail as AVIF and WebP at
+// 640, 960 and 1280, never upscaled); no player in the page until a click.
+{
+  const DEMO_IDS = ["wyEUkMgH3zw", "W3dGq8yXOcA", "XHQ1IFU43_E"]
+  const order = ["how", "demo", "download"].map((id) => index.indexOf(`<section class="${id === "demo" ? "demo-sec" : id}" id="${id}">`))
+  const sec = index.slice(order[1], order[2])
+  const figs = [...sec.matchAll(/<figure class="(demo(?: demo-featured)?)"[^>]*>([\s\S]*?)<\/figure>/g)].map((m) => ({ cls: m[1], id: m[2].match(/watch\?v=([\w-]{11})/)?.[1], cap: m[2].match(/<figcaption>([\s\S]*?)<\/figcaption>/)?.[1].replace(/<span class="sr-only">[^<]*<\/span>/, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }))
+  check("the demo section sits between How it works and Download: \"Demo\", \"See it in action.\", three videos, the featured one (MacBook → iPad) first", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && /<p class="kicker"[^>]*>Demo<\/p>/.test(sec) && /<h2[^>]*>See it in action\.<\/h2>/.test(sec) && !/class="lede"/.test(sec) && figs.map((f) => f.id).join() === DEMO_IDS.join() && figs[0].cls === "demo demo-featured" && figs.slice(1).every((f) => f.cls === "demo") && figs.map((f) => f.cap).join(" | ") === "MacBook → iPad | MacBook → MacBook | MacBook → 5K iMac", JSON.stringify({ order, figs }))
+  check("the bar links to the demo first, in the page's order", /<nav aria-label="Sections"><a class="nav-link" href="#demo">Demo<\/a><a class="nav-link" href="#support">/.test(index))
+  check("no player in the prerendered page: no iframe, nothing from YouTube's player or image hosts in the markup", !/<iframe/i.test(index) && !/youtube-nocookie\.com\/embed\/[\w-]+\?|i\.ytimg\.com|googlevideo/.test(index.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")))
+  const files = DEMO_IDS.flatMap((id) => [640, 960, 1280].flatMap((w) => ["avif", "webp"].map((ext) => ({ f: `demo/${id}-${w}.${ext}`, w }))))
+  const wrong = files.filter(({ f, w }) => { const p = join(DIST, f); if (!existsSync(p)) return true; const [nw, nh] = naturalSize(p) ?? []; return nw !== w || nh !== (w * 9) / 16 || statSync(p).size > 90_000 })
+  const tags = [...sec.matchAll(/<picture>([\s\S]*?)<\/picture>/g)].map((m) => m[1])
+  const wired = tags.length === 3 && tags.every((t, i) => { const id = DEMO_IDS[i]; const set = (ext) => [640, 960, 1280].map((w) => `demo/${id}-${w}.${ext} ${w}w`).join(", "); return t.toLowerCase().includes(`<source type="image/avif" srcset="${set("avif")}"`.toLowerCase()) && t.toLowerCase().includes(`srcset="${set("webp")}"`.toLowerCase()) && t.includes(`src="demo/${id}-1280.webp"`) && / width="1280" height="720"/.test(t) && / loading="lazy"/.test(t) && / alt=""/.test(t) })
+  check("demo posters are our own files: AVIF and WebP at 640, 960 and 1280 wide, 16:9, under 90 KB each; each <picture> offers all three, lazy, sized 1280×720", wrong.length === 0 && wired, JSON.stringify({ wrong: wrong.map((x) => x.f), tags: tags.map((t) => t.slice(0, 160)) }).slice(0, 600))
+  // Sharp at 2x where the thumbnail allows: the two side by side are drawn
+  // 588px wide at most (1176 device px ≤ 1280). The featured one is drawn up
+  // to 1200px: 1280 is YouTube's largest thumbnail, so it gets that, about
+  // 1.07 at 1x, as sharp as the source goes, not upscaled.
+  check("demo posters sharp at 2x side by side (588px at most ≤ 1280/2 = 640); the featured one gets YouTube's largest thumbnail, 1280, not upscaled", /\(min-width: 1280px\) 588px/.test(sec) && /\(min-width: 1280px\) 1200px/.test(sec) && files.every(({ w }) => w <= 1280))
+  const ld = [...readFileSync(join(DIST, "index.html"), "utf8").matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).flatMap((j) => j["@graph"] ?? [j]).filter((j) => j["@type"] === "VideoObject")
+  check("VideoObject data for the three videos: name, our poster, the nocookie embed, the upload date and length YouTube shows", ld.length === 3 && ld.every((v, i) => v.embedUrl === `https://www.youtube-nocookie.com/embed/${DEMO_IDS[i]}` && v.thumbnailUrl === `https://opendisplay.app/demo/${DEMO_IDS[i]}-1280.webp` && /^2026-09-0[27]T\d\d:\d\d:\d\d-07:00$/.test(v.uploadDate) && /^PT\d+S$/.test(v.duration) && v.name), JSON.stringify(ld).slice(0, 300))
 }
 check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", (index.match(/viewBox="0 0 241 194"/g) ?? []).length === 1 && (index.match(/viewBox="0 0 738 202"/g) ?? []).length === 1 && !/kofi-mark\.webp|kofi-logo\.png/.test(index))
 {
@@ -515,7 +545,7 @@ if (process.argv.includes("--no-browser")) {
   // asks Playwright for the installed Google Chrome (channel "chrome"), and
   // fails if there is none.
   const { chromium } = await import("playwright-core")
-  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".json": "application/json", ".mp4": "video/mp4", ".xml": "application/xml", ".txt": "text/plain" }
+  const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webp": "image/webp", ".avif": "image/avif", ".json": "application/json", ".mp4": "video/mp4", ".xml": "application/xml", ".txt": "text/plain" }
   // Serve docs/ locally; the outside world (GitHub API, analytics, X's
   // images) is cut off so the run measures only the page.
   const server = createServer((req, res) => {
@@ -1917,6 +1947,57 @@ if (process.argv.includes("--no-browser")) {
       await page.goto(url + "#dl-ios", { waitUntil: "load" })
       const shown = await page.evaluate(() => [...document.querySelectorAll(".qr")].map((q) => getComputedStyle(q).display))
       check(`QR codes hidden on a ${name} (no phone to point at it)`, shown.length === 2 && shown.every((d) => d === "none"), JSON.stringify(shown))
+      await ctx.close()
+    }
+    // The demo videos (components/Demos.tsx): nothing from YouTube or Google
+    // on load or with the section on screen; a plain click swaps the poster,
+    // in place, for the nocookie player (autoplay, the focus moved to it, no
+    // layout shift); starting another returns the first to its poster; a
+    // modifier click is left to the browser (it opens YouTube).
+    const VIDEO_HOSTS = /youtube\.com|youtube-nocookie\.com|ytimg\.com|googlevideo\.com|google\.com|gstatic\.com|doubleclick\.net/
+    for (const [width, phone] of [[1440, false], [390, true]]) {
+      const ctx = await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, isMobile: phone, hasTouch: phone, deviceScaleFactor: 2 })
+      await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort())
+      await ctx.route(/youtube-nocookie\.com\/embed\//, (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><title>player</title>" }))
+      const page = await ctx.newPage()
+      const asked = []
+      page.on("request", (r) => { if (VIDEO_HOSTS.test(new URL(r.url()).hostname)) asked.push(r.url()) })
+      await page.addInitScript(() => { window.__cls = 0; new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value }).observe({ type: "layout-shift", buffered: true }) })
+      await page.goto(url, { waitUntil: "load" })
+      await page.waitForTimeout(400)
+      const onLoad = asked.length
+      for (const sel of ["#demo .demo-featured", "#demo .demo:last-child"]) {
+        await page.evaluate((q) => document.querySelector(q).scrollIntoView({ block: "center", behavior: "instant" }), sel)
+        await page.waitForTimeout(900)
+      }
+      const posters = await page.evaluate(() => [...document.querySelectorAll("#demo img")].map((i) => ({ src: i.currentSrc.split("/").slice(-2).join("/"), done: i.complete && i.naturalWidth > 0, w: Math.round(i.getBoundingClientRect().width) })))
+      check(`demo ${width}px: nothing from YouTube or Google on load or with the section on screen (${asked.length} requests); the posters our own, loaded`, asked.length === 0 && posters.length === 3 && posters.every((p) => p.done && /^demo\/[\w-]{11}-(640|960|1280)\.(avif|webp)$/.test(p.src)), JSON.stringify({ onLoad, asked: asked.slice(0, 3), posters }))
+      // Play the featured one: a plain click.
+      await page.evaluate(() => document.querySelector("#demo .demo-featured").scrollIntoView({ block: "center", behavior: "instant" }))
+      await page.waitForTimeout(300)
+      const before = await page.evaluate(() => { const b = document.querySelector("#demo .demo-featured .demo-frame").getBoundingClientRect(); window.__cls = 0; return [b.x, b.y, b.width, b.height].map(Math.round).join(",") })
+      const name = await page.locator("#demo .demo-featured .demo-link").getAttribute("aria-label")
+      await page.locator("#demo .demo-featured .demo-link").click()
+      await page.waitForTimeout(500)
+      const played = await page.evaluate(() => {
+        const f = document.querySelector("#demo .demo-featured"), fr = f.querySelector("iframe"), b = f.querySelector(".demo-frame").getBoundingClientRect()
+        return { src: fr?.getAttribute("src") ?? null, link: !!f.querySelector(".demo-link"), box: [b.x, b.y, b.width, b.height].map(Math.round).join(","), frame: fr ? [fr.offsetWidth, fr.offsetHeight] : null, focus: document.activeElement === fr, cls: window.__cls, href: location.href }
+      })
+      check(`demo ${width}px: the play link names its video ("${name}")`, /^Play “OpenDisplay demo”: MacBook to iPad, 0:47$/.test(name ?? ""))
+      check(`demo ${width}px: a click swaps the featured poster, in place, for the nocookie player (autoplay, the focus on it, no layout shift)`, played.src === "https://www.youtube-nocookie.com/embed/wyEUkMgH3zw?autoplay=1&rel=0&playsinline=1" && !played.link && played.box === before && played.focus && played.cls === 0 && !/youtube/.test(played.href), JSON.stringify({ before, ...played }))
+      // Another one: the first goes back to its poster.
+      await page.evaluate(() => document.querySelector("#demo .demo:nth-child(2)").scrollIntoView({ block: "center", behavior: "instant" }))
+      await page.waitForTimeout(300)
+      await page.locator("#demo .demo:nth-child(2) .demo-link").click()
+      await page.waitForTimeout(400)
+      const swapped = await page.evaluate(() => ({ frames: [...document.querySelectorAll("#demo iframe")].map((f) => f.getAttribute("src").split("/embed/")[1].slice(0, 11)), featuredPoster: !!document.querySelector("#demo .demo-featured .demo-link img") }))
+      check(`demo ${width}px: starting a second video returns the first to its poster (one player at a time)`, swapped.frames.join() === "W3dGq8yXOcA" && swapped.featuredPoster, JSON.stringify(swapped))
+      // A modifier or middle click is the browser's: not taken over.
+      const left = await page.evaluate(() => {
+        const a = document.querySelector("#demo .demo:last-child .demo-link")
+        return [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }].map((o) => { const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...o }); let taken = null; document.addEventListener("click", (x) => { taken = x.defaultPrevented; x.preventDefault() }, { once: true }); a.dispatchEvent(e); return taken !== false || !!document.querySelector("#demo .demo:last-child iframe") })
+      })
+      check(`demo ${width}px: a modifier or middle click is left to the browser (no player swapped in)`, left.every((t) => t === false), JSON.stringify(left))
       await ctx.close()
     }
     // The hero's word, per platform (src/lib/heroWords.ts): with the app

@@ -675,6 +675,154 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   font: 500 12px/1.5 var(--mono);
 }
 
+/* ---------- Demo (components/Demos.tsx) ----------
+   The featured video the column's width, the other two side by side under
+   it; on phones all three stacked, each wide enough to watch where it is.
+   Each box is 16:9 with a neutral fill from the first frame, so a poster
+   arriving late (lazy, below the fold) shifts nothing and flashes nothing,
+   and the player swaps in at the same size. */
+
+.demos {
+  display: grid;
+  gap: 28px 24px;
+  margin-top: 36px;
+}
+
+@media (min-width: 720px) {
+  .demos {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .demo-featured {
+    grid-column: 1 / -1;
+  }
+}
+
+.demo {
+  min-width: 0;
+}
+
+.demo-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--fill-2);
+}
+
+.demo-featured .demo-frame {
+  border-radius: 24px;
+}
+
+.demo-link,
+.demo-frame iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.demo-link img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The play button: the bar's material, dark, a white glyph: it reads over
+   a light poster and a dark one alike. */
+.demo-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: rgba(29, 29, 31, 0.72);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 6px 20px rgba(0, 0, 0, 0.22);
+  color: #fff;
+  transition: background-color 140ms ease;
+}
+
+@media (min-width: 720px) {
+  .demo-featured .demo-play {
+    width: 80px;
+    height: 80px;
+    margin: -40px 0 0 -40px;
+  }
+
+  .demo-featured figcaption {
+    font-size: 19px;
+  }
+}
+
+.demo-play svg {
+  width: 42%;
+  height: 42%;
+  margin-left: 6%;
+  fill: currentColor;
+}
+
+.demo-time {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(29, 29, 31, 0.72);
+  color: #fff;
+  font: 500 12px/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-link:focus-visible {
+  outline: none;
+}
+
+.demo-frame:has(.demo-link:focus-visible) {
+  outline: 2px solid var(--label);
+  outline-offset: 3px;
+}
+
+/* Pressed, it goes solid (with less motion, that's the whole press). */
+.demo-link:active .demo-play {
+  background: rgb(29, 29, 31);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .demo-link:hover .demo-play {
+    background: rgb(29, 29, 31);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .demo-play,
+  .demo-time {
+    background: rgb(29, 29, 31);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Its name in the hero's words: the sender, an arrow, the receiver. */
+.demo figcaption {
+  margin-top: 12px;
+  color: var(--label);
+  font: 600 17px/1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.demo-arrow {
+  color: var(--label-2);
+}
+
 /* ---------- Download ---------- */
 
 .download h2 {
@@ -1721,6 +1869,17 @@ thead th a {
 
   html[data-ready] .reach {
     animation: rise-far 900ms 420ms var(--ease-sheet) both;
+  }
+
+  /* The play button gives under the finger (an icon button's press,
+     handbook: scale 0.88, 140ms) and springs back. */
+  .demo-play {
+    transition: background-color 140ms ease, transform 420ms var(--spring);
+  }
+
+  .demo-link:active .demo-play {
+    transform: scale(0.88);
+    transition: background-color 140ms ease, transform 140ms var(--ease-out);
   }
 
   /* Things rise into view once, as they're scrolled to (App.tsx: data-in). */

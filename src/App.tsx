@@ -7,6 +7,7 @@ import SupportToast from "./components/SupportToast"
 import TextRotate from "./components/TextRotate"
 import SupportButton from "./components/SupportButton"
 import PlatformPanel from "./components/PlatformPanel"
+import Demos from "./components/Demos"
 import PlatformLogo from "./components/PlatformLogo"
 import { HowSteps } from "./components/HowArt"
 import { usePageMotion } from "./lib/usePageMotion"
@@ -212,6 +213,7 @@ export default function App() {
             <span className="wordmark-name">OpenDisplay</span>
           </a>
           <nav aria-label="Sections">
+            <a className="nav-link" href="#demo">Demo</a>
             <a className="nav-link" href="#support">Support</a>
             <a className="nav-link" href="#features">Features</a>
             <a className="nav-link" href="#wall-of-love">Wall of love</a>
@@ -301,6 +303,13 @@ export default function App() {
             display. Install both to get going.
           </p>
           <HowSteps />
+        </section>
+
+        {/* Proof before the install ask: the demo videos (components/Demos.tsx). */}
+        <section className="demo-sec" id="demo">
+          <p className="kicker" data-reveal>Demo</p>
+          <h2 data-reveal>See it in action.</h2>
+          <Demos />
         </section>
 
         {/* 3 · Install */}
