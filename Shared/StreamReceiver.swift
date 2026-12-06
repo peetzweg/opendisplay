@@ -189,6 +189,17 @@ final class StreamReceiver: ObservableObject {
     // Metal renderer path (experimental, "metalRenderer" setting): we decode
     // explicitly and hand BGRA buffers out; called on the receiver queue.
     var onDecodedFrame: ((_ pixelBuffer: CVPixelBuffer, _ captureMs: Double?) -> Void)?
+    // AVSampleBufferDisplayLayer path: called on the receiver queue each time
+    // a frame is handed to the layer. The iOS video view uses it to tell a
+    // moving picture from a still one (iOS/PanelRateHold.swift). Read and
+    // written on the receiver queue only: frames are already flowing when a
+    // view installs or replaces it.
+    private var onFrameEnqueued: (() -> Void)?
+
+    /// Installs (or with nil removes) the frame hook. Any thread.
+    func setOnFrameEnqueued(_ handler: (() -> Void)?) {
+        queue.async { self.onFrameEnqueued = handler }
+    }
     private var decompressionSession: VTDecompressionSession?
     private var decodeWindow: [Double] = []
     private var photonWindow: [Double] = []
@@ -1375,6 +1386,7 @@ final class StreamReceiver: ObservableObject {
                 decodeFlushes += 1
                 displayLayer.flush()
             }
+            onFrameEnqueued?()
             displayLayer.enqueue(sample)
         }
 
