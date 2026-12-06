@@ -425,6 +425,7 @@ check("privacy.html is there, light only (one theme colour), and keeps the analy
   const site = privacy.match(/<h2>This website<\/h2>\s*<p>([\s\S]*?)<\/p>/)?.[1].replace(/\s+/g, " ") ?? ""
   check("privacy.html no longer says the site runs no analytics: it names the self-hosted, cookieless Plausible, says the apps have none, and keeps GitHub's logging and link", /self-hosted, cookieless Plausible instance/.test(site) && /The apps contain no analytics\./.test(site) && !/runs no analytics|no analytics or tracking/i.test(privacy) && /GitHub may log standard web-server/.test(site) && /github-general-privacy-statement/.test(site) && /content="OpenDisplay's privacy policy: the apps collect no data, with no analytics/.test(privacy) && privacy.includes("<h1>No accounts. No analytics. No servers.</h1>"), site.slice(0, 300))
 }
+check("privacy.html says where the demo videos come from: nothing from YouTube until play, then youtube-nocookie.com under Google's privacy policy (linked)", /The demo videos come from YouTube: nothing loads from YouTube until you press play, and they then play from youtube-nocookie\.com under <a href="https:\/\/policies\.google\.com\/privacy">Google's privacy policy<\/a>\./.test((privacy.match(/<h2>This website<\/h2>\s*<p>([\s\S]*?)<\/p>/)?.[1] ?? "").replace(/\s+/g, " ")))
 const docsPages = []
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
