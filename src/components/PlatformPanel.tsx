@@ -51,6 +51,14 @@ const LinuxBar = () => (
 /** The pointer, on whatever it's carrying (styles/reach.css shows it on
  * the item named by the stage's data-carry). */
 const Cursor = () => <span className="rs-cursor" />
+/** The Mac's pointer between items (lib/reachLoop.ts travel): one on each
+ * Mac screen, shown while it travels from one item to the next, so it never
+ * vanishes and reappears; it hands over to the item's own at the same spot. */
+const Pointer = () => (
+  <span className="rs-ptr">
+    <Cursor />
+  </span>
+)
 /** A Mac document window: the traffic lights (grey), a few lines. */
 const MacWin = () => (
   <span className="rs-item rs-w" data-k="doc">
@@ -59,9 +67,12 @@ const MacWin = () => (
     <Cursor />
   </span>
 )
-/** A small Mac window, a checklist: 300 points square, so it fits a phone. */
-const MiniWin = () => (
-  <span className="rs-item rs-mini" data-k="mini">
+/** A small Mac window, a checklist: 300 points square, so it fits a phone.
+ * On a phone a second copy (`fit`) is laid out filling the screen and
+ * shows once the window has landed (lib/reachLoop.ts fit): the swap moves
+ * no layout, so nothing in the panel shifts. */
+const MiniWin = ({ fit }: { fit?: boolean }) => (
+  <span className={fit ? "rs-item rs-mini rs-mini-fit" : "rs-item rs-mini"} data-k={fit ? undefined : "mini"} data-fit-of={fit ? "mini" : undefined}>
     <span className="rs-w-top"><i /><i /><i /></span>
     <span className="rs-mini-list"><i /><b /><b /><b /></span>
     <Cursor />
@@ -87,6 +98,7 @@ function SenderDesk({ os }: { os: Os }) {
       <MacBar />
       <MacWin />
       <MiniWin />
+      <Pointer />
       <span className="rs-dock"><i /><i /><i /><i /><i /><i /></span>
     </span>
   ) : (
@@ -115,6 +127,8 @@ function Desks({ id, turned }: { id: Rx; turned?: boolean }) {
       <MacBar />
       {takes.includes("doc") && !turned && <MacWin />}
       {takes.includes("mini") && <MiniWin />}
+      {takes.includes("mini") && <MiniWin fit />}
+      {!turned && <Pointer />}
     </>
   )
   return (

@@ -1076,8 +1076,10 @@
   padding: 0.12em 0.45em;
 }
 
+/* Sized in its own units, not the window's: fitted to a phone's screen,
+   the window grows and its checklist stays as drawn. */
 .rs-mini-list i {
-  width: 58%;
+  width: 1.8em;
   height: 0.28em;
   margin-bottom: 0.42em;
   border-radius: 0.14em;
@@ -1107,18 +1109,18 @@
 
 .rs-mini-list b::after {
   content: "";
-  width: 72%;
+  width: 2.23em;
   height: 0.24em;
   border-radius: 0.12em;
   background: #e2e3e6;
 }
 
 .rs-mini-list b:nth-of-type(2)::after {
-  width: 52%;
+  width: 1.61em;
 }
 
 .rs-mini-list b:nth-of-type(3)::after {
-  width: 64%;
+  width: 1.98em;
 }
 
 /* The pointer: on whatever it's carrying (data-carry), nowhere else. */
@@ -1143,6 +1145,28 @@
   z-index: 1;
 }
 
+/* The pointer between items (lib/reachLoop.ts travel): placed where it
+   sets off, played to where it's going, shown only while it travels. */
+.rs-box .rs-ptr {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 0.72em;
+  height: 1.02em;
+}
+
+.rs-box .rs-ptr > .rs-cursor {
+  left: 0;
+  top: 0;
+}
+
+.rs-cursor,
+.rs-box .rs-mini,
+.rs-box .rs-mini > * {
+  transform-origin: 0 0;
+}
+
 .rs-box .rs-tc > .rs-cursor,
 .rs-box .rs-tb > .rs-cursor,
 .rs-box .rs-rt > .rs-cursor {
@@ -1155,7 +1179,8 @@
 .reach[data-carry="tc"] .rs-tc .rs-cursor,
 .reach[data-carry="tb"] .rs-tb .rs-cursor,
 .reach[data-carry="tc"] [data-has~="tc"] .rs-rt .rs-cursor,
-.reach[data-carry="tb"] [data-has~="tb"] .rs-rt .rs-cursor {
+.reach[data-carry="tb"] [data-has~="tb"] .rs-rt .rs-cursor,
+.reach[data-carry="ptr"] .rs-ptr[data-on] > .rs-cursor {
   opacity: 1;
 }
 
@@ -1292,25 +1317,50 @@
 .rs-box .rs-iphone .rs-desk .rs-mini {
   --ps: 0.85em;
   --m: 0.6em;
-  top: 2.6em;
+  --mt: 2.6em;
+  top: var(--mt);
 }
 
 /* The iPhone on its side: the small window sits in the middle, under the bar. */
 .rs-box .rs-iphone .rs-desk.rs-r .rs-mini {
   --m: 3.65em;
-  top: 0.85em;
+  --mt: 0.85em;
+  top: var(--mt);
 }
 
 .rs-box .rs-android .rs-desk .rs-mini {
   --ps: 0.86em;
   --m: 0.73em;
-  top: 2.8em;
+  --mt: 2.8em;
+  top: var(--mt);
 }
 
 .rs-box .rs-duo .rs-desk .rs-mini {
   --ps: 0.81em;
   --m: 1.7em;
-  top: 1.7em;
+  --mt: 1.7em;
+  top: var(--mt);
+}
+
+/* The pointer on each receiver at that screen's scale, as the items. */
+.rs-box .rs-ipad .rs-desk .rs-ptr {
+  font-size: 0.83em;
+}
+
+.rs-box .rs-android .rs-desk .rs-ptr {
+  font-size: 0.86em;
+}
+
+.rs-box .rs-iphone .rs-desk .rs-ptr {
+  font-size: 0.85em;
+}
+
+.rs-box .rs-duo .rs-desk .rs-ptr {
+  font-size: 0.81em;
+}
+
+.rs-box .rs-imac .rs-desk .rs-ptr {
+  font-size: 1.17em;
 }
 
 .rs-box .rs-desk .rs-rt {
@@ -1371,6 +1421,65 @@
   left: auto;
   right: var(--m);
   transform: translateX(calc(100% + var(--m)));
+}
+
+/* Landed on a phone, the small window fills its screen, as a window
+   snapped to a small display: full width inside a margin, under the menu
+   bar (and the iPhone's island). Its own copy is always laid out so, and
+   shows in place of the other once fitted (lib/reachLoop.ts: data-fit):
+   only visibility changes, never layout. */
+.rs-box .rs-desk .rs-mini-fit,
+.rs-box .rs-dev[data-fit] .rs-desk .rs-mini:not(.rs-mini-fit) {
+  visibility: hidden;
+}
+
+.rs-box .rs-dev[data-fit] .rs-desk .rs-mini-fit {
+  visibility: visible;
+}
+
+.rs-box .rs-dev .rs-desk .rs-mini.rs-mini-fit {
+  --fm: 0.4em;
+  top: var(--ft, 0.87em);
+  width: calc(100% - 2 * var(--fm));
+  height: calc(100% - var(--ft, 0.87em) - var(--fm));
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-mini.rs-mini-fit {
+  left: var(--fm);
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini.rs-mini-fit {
+  right: var(--fm);
+}
+
+.rs-box .rs-iphone .rs-desk:not(.rs-r) .rs-mini {
+  --ft: 1.05em;
+}
+
+/* Fitted, the pointer is where it let go: its place in the window moves as
+   much as the window's corner did, the other way (--mt, --m: where the
+   window rested; on the left of the sender the window grows from its right
+   edge, so the pointer is placed from there). lib/reachLoop.ts plays the
+   fit (transform only) and holds the pointer still through it. */
+.rs-box .rs-dev .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  top: calc(0.28em + var(--mt) - var(--ft, 0.87em));
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  left: calc(2.3em + var(--m) - var(--fm));
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini > .rs-cursor {
+  left: auto;
+  right: 0.98em;
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  right: calc(0.98em + var(--m) - var(--fm));
+}
+
+.rs-box .rs-duo .rs-desk .rs-mini {
+  --ft: 1em;
 }
 
 .rs-box .rs-dev[data-has~="doc"] .rs-desk .rs-w,
@@ -1460,6 +1569,13 @@
      leaves (Hyprland stretches them into place). */
   .rs-cursor {
     transition: opacity 160ms;
+  }
+
+  /* The Mac's pointer hands over between an item and the travelling one
+     at the same spot: at once, never a fade (it never leaves the screen). */
+  .rs-own-mac .rs-cursor,
+  .rs-desk-mac .rs-cursor {
+    transition: none;
   }
 
   .rs-box .rs-tile-a,

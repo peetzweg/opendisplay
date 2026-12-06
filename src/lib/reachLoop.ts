@@ -104,7 +104,7 @@ const LOOP_PHONE: Beat[] = [...LOOP.slice(0, 5), ...LOOP.slice(7)]
  * or back from another tab), it goes on after RESUME. */
 const FIRST_HOLD = 1800
 const RESUME = 700
-const HOLD = 1900
+const HOLD = 1500
 
 const SLOTS: Slot[] = ["L", "R"]
 const RISE = 580 // ms, styles/reach.css: the landing spring
@@ -112,7 +112,18 @@ const SINK = 300
 const SQUASH_AT = 195 // into the rise: where it first reaches its line
 const LET_GO = 160 // a receiver lets go of the desktop, then sinks
 const MOVE = 900 // an item's whole trip (MOVE_RUN), and a breath
-const CARRY = 260 // the pointer comes to an item before it moves it
+const CARRY = 260 // the pointer comes to an item before it moves it (Linux)
+/** The Mac's pointer travelling to the next item: across the Mac's own
+ * screen, or back from a receiver over the seam; then it takes the window
+ * (a press) before it moves it. */
+const HOP = 560 // the Mac's pointer to the next item on its own screen
+const HOP_BACK = 820 // …or back across the seam from a receiver
+const GRAB = 200 // its press on the window it takes
+/** The small window fitting a phone's screen once it's there, or going
+ * back to its own size before it leaves (styles/reach.css: data-fit). */
+const FIT = 460 // FIT_RUN, and a beat
+const FIT_RUN = 440
+const FIT_EASE = "cubic-bezier(0.2, 0.7, 0.3, 1)" // the tiles re-flowing
 const UNFOLD = 800 // styles/reach.css: the Duo opening
 /** Folded and at rest a moment before it opens. */
 const UNFOLD_AT = RISE + 160
@@ -176,7 +187,7 @@ const MOVE_EASE = "cubic-bezier(0.45, 0, 0.25, 1)"
  * screen they're on and its menu bar's height). The animations' id says
  * where in the trip the crossing's middle is and on which axis the two
  * parts line up ("y" side by side, "x" stacked), for pnpm check. */
-export function carryAcross(from: Side, to: Side) {
+export function carryAcross(from: Side, to: Side, opts: { duration?: number; id?: string; fill?: FillMode } = {}) {
   const f = from.rest
   const t = to.rest
   const fs = from.screen
@@ -224,7 +235,7 @@ export function carryAcross(from: Side, to: Side) {
       const [tx, ty] = stacked ? [dy, dx] : [dx, dy]
       return { offset: Math.min(1, Math.max(0, o)), transform: `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px)` }
     })
-  const timing: KeyframeAnimationOptions = { duration: MOVE_RUN, easing: MOVE_EASE, id: `rs-move ${((oa + ob) / 2).toFixed(4)} ${stacked ? "x" : "y"}` }
+  const timing: KeyframeAnimationOptions = { duration: opts.duration ?? MOVE_RUN, easing: MOVE_EASE, fill: opts.fill ?? "none", id: `${opts.id ?? "rs-move"} ${((oa + ob) / 2).toFixed(4)} ${stacked ? "x" : "y"}` }
   const leave = frames([...at(lead, 0, oa, a), { p: p2, o: ob }, { p: p2, o: 1 }], fc)
   const arrive = frames([{ p: q1, o: 0 }, { p: q1, o: oa }, ...at(land, ob, 1 - ob, c)], tc)
   // Every copy moves the same way from where it rests (the Duo's two
@@ -342,6 +353,128 @@ export function startReach(root: HTMLElement): () => void {
     el.querySelector<HTMLElement>(".rs-rot")?.animate(on ? frames : frames.reverse(), { duration: TURN, easing: "cubic-bezier(0.45, 0, 0.2, 1)" })
   }
 
+  /* ---------- The Mac's pointer between items ----------
+     It never vanishes: from the cursor on what it last carried (on the Mac
+     or, over the seam, on a receiver) the travelling pointer (.rs-ptr, one
+     on each Mac screen) takes over at the same spot, goes to the next
+     item's cursor (across the seam the way an item crosses: carryAcross),
+     and hands over to it there. */
+  const panelBox = () => boxOf(root)
+  const barOf = (el: Element) => (el.closest(".rs-own, .rs-desk")!.querySelector(".rs-mbar, .rs-lbar") as HTMLElement | null)?.getBoundingClientRect().height ?? 0
+  const macPtr = () => scene.querySelector<HTMLElement>(".rs-own-mac .rs-ptr")!
+  const ptrs = () => [...scene.querySelectorAll<HTMLElement>(".rs-ptr")]
+  /** A pointer's arrow: what travels (its pointer is placed, by transform
+   * alone so no layout moves, where a trip starts or ends). */
+  const arrow = (ptr: HTMLElement) => ptr.firstElementChild as HTMLElement
+  /** Puts a pointer (still) where a box is, on its own screen. */
+  const placeAt = (ptr: HTMLElement, b: Box) => {
+    for (const a of arrow(ptr).getAnimations()) a.cancel()
+    ptr.style.transform = "none"
+    const p = boxOf(ptr)
+    ptr.style.transform = `translate(${(b.l - p.l).toFixed(2)}px, ${(b.t - p.t).toFixed(2)}px)`
+  }
+  const showPtrs = (on: HTMLElement[]) => {
+    for (const el of ptrs()) el.toggleAttribute("data-on", on.includes(el))
+    root.dataset.carry = "ptr"
+  }
+  /** The cursor showing now: on the item last carried (where it rests), or
+   * the travelling one. */
+  const shownCursor = () => {
+    const k = root.dataset.carry
+    if (k === "ptr") return macPtr().querySelector<HTMLElement>(".rs-cursor")!
+    const id = holder(k as Item)
+    const copy = id
+      ? [...dev(id).querySelectorAll<HTMLElement>(`.rs-desk-mac [data-k="${k}"], .rs-desk-mac [data-fit-of="${k}"]`)].find((el) => getComputedStyle(el).visibility === "visible" && parseFloat(getComputedStyle(el.closest(".rs-desk")!).opacity) > 0.5)
+      : scene.querySelector<HTMLElement>(`.rs-own-mac [data-k="${k}"]`)
+    return copy?.querySelector<HTMLElement>(".rs-cursor") ?? null
+  }
+  /** The pointer goes from where it shows to item k, at home on the Mac. */
+  const travel = (k: Item, run: number) => {
+    const target = scene.querySelector<HTMLElement>(`.rs-own-mac [data-k="${k}"] .rs-cursor`)!
+    const dest = boxOf(target)
+    const from = shownCursor()
+    const mine = macPtr()
+    const rx = from?.closest<HTMLElement>(".rs-desk-mac")
+    if (from && rx) {
+      // Over the seam: its two parts, each on its screen, cross where the
+      // screens meet, as a window does.
+      const theirs = rx.querySelector<HTMLElement>(".rs-ptr")!
+      placeAt(theirs, boxOf(from))
+      placeAt(mine, dest)
+      const panel = panelBox()
+      const there: Side = { items: [arrow(theirs)], rest: boxOf(arrow(theirs)), screen: clip(boxOf(rx.closest(".rs-screen")!), panel), bar: barOf(theirs) }
+      const home: Side = { items: [arrow(mine)], rest: boxOf(arrow(mine)), screen: clip(boxOf(mine.closest(".rs-screen")!), panel), bar: barOf(mine) }
+      showPtrs([theirs, mine])
+      carryAcross(there, home, { duration: run, id: "rs-ptr", fill: "forwards" })
+      return
+    }
+    // On the Mac: a gentle arc from where it is to the item.
+    const start = from ? boxOf(from) : dest
+    placeAt(mine, dest)
+    showPtrs([mine])
+    const dx = start.l - dest.l, dy = start.t - dest.t
+    const lift = Math.min(18, Math.hypot(dx, dy) * 0.12)
+    const ps = curve([dx, dy], [dx / 2, dy / 2 - lift], [0, 0])
+    arrow(mine).animate(ps.map(([x, y], i) => ({ offset: i / (ps.length - 1), transform: `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)` })), { duration: run, easing: MOVE_EASE, fill: "forwards", id: "rs-hop" })
+  }
+  /** It takes the window: the pointer's own press. */
+  const grab = (k: Item) => {
+    root.dataset.carry = k
+    for (const el of ptrs()) el.removeAttribute("data-on")
+    scene.querySelector<HTMLElement>(`.rs-own-mac [data-k="${k}"] .rs-cursor`)?.animate(
+      [{ transform: "scale(1)" }, { transform: "scale(0.86)", offset: 0.4 }, { transform: "scale(1)" }],
+      { duration: 220, easing: "ease-out" }
+    )
+  }
+  /** The Mac rising: its pointer rests in the middle of its screen. */
+  const park = () => {
+    const mine = macPtr()
+    const s = boxOf(mine.closest(".rs-screen")!)
+    placeAt(mine, { l: (s.l + s.r) / 2, t: (s.t + s.b) / 2, r: 0, b: 0 })
+    showPtrs([mine])
+  }
+  /** The small window fitting the phone's screen, or back to its size: the
+   * other copy shows in its place (styles/reach.css: data-fit; no layout
+   * moves) and plays from where the first one was, by transform alone (the
+   * Linux tiles re-flow the same way): the box grows, its checklist drawn
+   * at its own size all the way (counter-scaled), and the pointer holds
+   * still where it let go. Dense keyframes keep box and content in step. */
+  const fit = (id: Rx, on: boolean, play = true) => {
+    const el = dev(id)
+    if (el.hasAttribute("data-fit") === on) return
+    const shown = () => [...el.querySelectorAll<HTMLElement>(".rs-desk-mac .rs-mini")].filter((c) => getComputedStyle(c).visibility === "visible" && parseFloat(getComputedStyle(c.closest(".rs-desk")!).opacity) > 0.5)
+    const parts = (c: HTMLElement) => [c, ...(c.children as unknown as HTMLElement[])]
+    for (const c of el.querySelectorAll<HTMLElement>(".rs-desk-mac .rs-mini")) for (const p of parts(c)) for (const a of p.getAnimations()) if (a.id === "rs-fit") a.cancel()
+    const from = play && !reduced ? shown() : []
+    const before = from.map((c) => ({ desk: c.closest(".rs-desk"), box: c.getBoundingClientRect(), cur: c.querySelector(".rs-cursor")!.getBoundingClientRect() }))
+    el.toggleAttribute("data-fit", on)
+    if (!before.length) return
+    for (const c of shown()) {
+      const was = before.find((b) => b.desk === c.closest(".rs-desk"))
+      if (!was) continue
+      const b0 = was.box
+      const b1 = c.getBoundingClientRect()
+      const cur = c.querySelector<HTMLElement>(".rs-cursor")!
+      const c1 = cur.getBoundingClientRect()
+      const kids = [...(c.children as unknown as HTMLElement[])].filter((k) => k !== cur).map((k) => ({ k, ox: k.offsetLeft, oy: k.offsetTop }))
+      const box: Keyframe[] = [], cfr: Keyframe[] = [], kfr: Keyframe[][] = kids.map(() => [])
+      const n = 16
+      for (let j = 0; j <= n; j++) {
+        const q = j / n
+        const x = b0.left + (b1.left - b0.left) * q, y = b0.top + (b1.top - b0.top) * q
+        const sx = (b0.width + (b1.width - b0.width) * q) / b1.width, sy = (b0.height + (b1.height - b0.height) * q) / b1.height
+        box.push({ offset: q, transform: `translate(${(x - b1.left).toFixed(2)}px, ${(y - b1.top).toFixed(2)}px) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})` })
+        kids.forEach(({ ox, oy }, m) => kfr[m].push({ offset: q, transform: `translate(${(ox / sx - ox).toFixed(2)}px, ${(oy / sy - oy).toFixed(2)}px) scale(${(1 / sx).toFixed(4)}, ${(1 / sy).toFixed(4)})` }))
+        const lx = c1.left - b1.left, ly = c1.top - b1.top
+        cfr.push({ offset: q, transform: `translate(${((was.cur.left - x) / sx - lx).toFixed(2)}px, ${((was.cur.top - y) / sy - ly).toFixed(2)}px) scale(${(1 / sx).toFixed(4)}, ${(1 / sy).toFixed(4)})` })
+      }
+      const timing: KeyframeAnimationOptions = { duration: FIT_RUN, easing: FIT_EASE, id: "rs-fit" }
+      c.animate(box, timing)
+      kids.forEach(({ k }, m) => k.animate(kfr[m], timing))
+      cur.animate(cfr, timing)
+    }
+  }
+
   /** Out of sight, things go back where they started, without moving. */
   const snap = (fn: () => void) => {
     root.setAttribute("data-snap", "")
@@ -370,22 +503,38 @@ export function startReach(root: HTMLElement): () => void {
     const senders: Os[] = ["mac", "linux"]
     const swap = senders.some((os) => standing(os) !== (os === to.sender))
     let carrying = root.dataset.carry
-    /** The pointer goes to an item (a moment), then carries it. */
+    const held = new Map(ITEMS.map((k) => [k, holder(k)]))
+    /** The pointer goes to an item, then carries it. On Linux it's on the
+     * tile it takes; on the Mac it travels there, from what it last
+     * carried, visibly (back over the seam if that's on a receiver), and
+     * takes the window. */
     const carry = (k: Item, t: number) => {
       if (carrying === k) return t
+      const was = carrying
       carrying = k
-      at(t, () => (root.dataset.carry = k))
-      return t + CARRY
+      if (OWNER[k] !== "mac") {
+        at(t, () => (root.dataset.carry = k))
+        return t + CARRY
+      }
+      const back = !!was && was !== "ptr" && OWNER[was as Item] === "mac" && !!held.get(was as Item)
+      const run = back ? HOP_BACK : HOP
+      at(t, () => travel(k, run))
+      at(t + run, () => grab(k))
+      return t + run + GRAB
     }
 
     // With the same sender, what's out on a screen that's leaving (or
     // isn't wanted there any more) comes home first, one at a time.
     let b = 0
-    const held = new Map(ITEMS.map((k) => [k, holder(k)]))
     if (!swap)
       for (const k of ITEMS) {
         const h = held.get(k)
         if (!h || to[k] === h) continue
+        // Fitted to a phone, the small window goes back to its size first.
+        if (dev(h).hasAttribute("data-fit")) {
+          at(b, () => fit(h, false))
+          b += FIT
+        }
         b = carry(k, b)
         at(b, () => bring(k))
         b += MOVE
@@ -414,6 +563,7 @@ export function startReach(root: HTMLElement): () => void {
         snap(() => {
           if (out) {
             for (const id of RECEIVERS) delete dev(id).dataset.has
+            for (const id of RECEIVERS) fit(id, false, false)
             for (const k of ITEMS) root.setAttribute(`data-${k}`, "home")
           }
           if (shut) dev("duo").removeAttribute("data-open")
@@ -429,7 +579,12 @@ export function startReach(root: HTMLElement): () => void {
       for (const id of staying) later(0, () => disconnect(id))
       for (const os of senders) if (os !== to.sender && standing(os)) later(LET_GO, () => sink(os))
       if (!standing(to.sender)) {
-        later(460, () => rise(to.sender))
+        later(460, () => {
+          // The Mac's pointer comes with it, in the middle of its screen.
+          if (to.sender === "mac") park()
+          rise(to.sender)
+        })
+        if (to.sender === "mac") carrying = "ptr"
         ready = 460 + RISE - 160
       } else ready = 240
     }
@@ -471,6 +626,11 @@ export function startReach(root: HTMLElement): () => void {
       end = carry(k, b + end) - b
       later(end, () => send(k, id))
       end += MOVE
+      // On a phone the small window then fills the screen.
+      if (k === "mini") {
+        later(end - 40, () => fit(id, true))
+        end += FIT - 40
+      }
     }
     // Both turn together.
     const turning = (Object.keys(TURNS) as Rx[]).filter((id) => to.rot && wanted.has(id) && !dev(id).hasAttribute("data-rot"))
@@ -548,6 +708,11 @@ export function startReach(root: HTMLElement): () => void {
       dev("duo").removeAttribute("data-open")
       for (const id of Object.keys(TURNS)) dev(id).removeAttribute("data-rot")
       for (const id of RECEIVERS) delete dev(id).dataset.has
+      for (const id of RECEIVERS) fit(id, false, false)
+      for (const el of ptrs()) {
+        el.removeAttribute("data-on")
+        for (const a of arrow(el).getAnimations()) a.cancel()
+      }
       for (const k of ITEMS) root.setAttribute(`data-${k}`, "home")
       root.dataset.carry = "doc"
       index = 0
