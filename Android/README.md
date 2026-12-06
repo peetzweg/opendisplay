@@ -16,6 +16,15 @@ immersive insets) are used when present.
   MediaCodec decodes straight to a SurfaceView. Stream changes (rotation,
   quality) rebuild the decoder from the new parameter sets, and lost decode
   state asks the sender for a keyframe.
+- Smoother on 120 Hz screens (Android 11 and later): while a stream is shown
+  and its picture moves, the app asks the panel for twice the stream rate,
+  or the next whole multiple of it the panel has, never more than 120 Hz.
+  For a 60 fps stream that is 120 Hz, so nearly every frame gets a refresh
+  of its own. A panel with no such rate (60 Hz only, or 60/90 Hz) is left
+  alone. Half a second without motion takes the request back, so a still
+  desktop lets the panel idle as before; a lone frame (a blinking caret, the
+  clock) neither brings it back nor keeps it. It is a request: Battery Saver
+  and a switched-off Smooth Display keep the panel at 60 Hz.
 - The panel (`hello.panel`) is the window in its current orientation at the
   real density, so rotating the device re-shapes the Mac's virtual display.
 - Cursor: the Mac pointer is drawn over the video from `cursor`/`cursorImg`,
@@ -91,13 +100,30 @@ Mac sender with `-testPattern YES`, HEVC 2424x1080 at 60 fps:
 
 End-to-end is capture on the Mac to decoder output on the phone.
 
+What the screen then shows of a 60 fps stream (frames presented per second
+by SurfaceFlinger, full-screen motion, two-minute runs, phone untouched):
+
+| Transport | Panel left at 60 Hz | Panel asked for 120 Hz |
+|---|---|---|
+| USB (accessory mode) | 56 | 59.7 |
+| Wi-Fi | 48 | 55 |
+
+At 120 Hz a frame also reaches the glass about 3 ms sooner (20 ms instead
+of 23 ms after the decoder releases it). The price is display power while
+the picture moves: 595 mW instead of 506 mW at 43 % brightness with
+full-screen motion (+18 %). On a still desktop the request is withdrawn and
+the display draws what it did before, 236 mW on both.
+
 ## Code map
 
 ```
 protocol/  framing, demux, Annex B, H.264 SPS size, clock sync, hello,
            cursor sequence, touch gestures (pure Kotlin, unit tested)
 net/       ReceiverServer (TCP 9000), CursorChannel (UDP 9001), Advertiser (NSD)
-video/     VideoDecoder (MediaCodec), DecoderCaps (videoCaps), StreamStats
+video/     VideoDecoder (MediaCodec), DecoderCaps (videoCaps), PanelRate
+           (refresh rate to ask for), PanelRateHold (only while the picture
+           moves), PanelRateRequest (the call per Android version),
+           StreamStats
 ui/        MainActivity, VideoFrame (aspect fit), CursorView, DeviceIdentity
 ```
 
