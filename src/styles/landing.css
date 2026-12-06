@@ -1551,7 +1551,7 @@ td:first-child {
   white-space: nowrap;
 }
 
-tr:last-child td {
+tbody tr:last-child > * {
   border-bottom: 0;
 }
 
@@ -1562,9 +1562,15 @@ thead th {
 }
 
 /* Plain cells ("Free", "?", a version) are the quiet ones: quieter than a
-   ✓ and than a drawback. */
-tbody td {
+   ✓ and than a drawback. Each row's name is its header (th scope="row", so
+   screen readers say which row a cell is in) but looks like a plain cell. */
+tbody td,
+tbody th {
   color: var(--label-2);
+}
+
+tbody th {
+  font-weight: inherit;
 }
 
 .mark-yes {

@@ -280,6 +280,9 @@ check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", 
   // holds its width so nothing moves when it arrives.
   const stars = bar.match(/<span class="gh-stars">([^<]*)<\/span>/)
   check("the bar has the GitHub star count's slot", Boolean(stars) && /\.gh-stars\s*\{[^}]*min-width/.test(readdirSync(join(DIST, "assets")).filter((f) => f.endsWith(".css")).map((f) => readFileSync(join(DIST, "assets", f), "utf8")).join("")))
+  // Its name says the count it shows (Lighthouse's label-content-name-mismatch).
+  const ghLabel = bar.match(/<a class="nav-link gh"[^>]*aria-label="([^"]*)"/)?.[1] ?? ""
+  check("the GitHub link's name includes the star count it shows", stars && stars[1] ? ghLabel === `OpenDisplay on GitHub, ${stars[1]} stars` : ghLabel === "OpenDisplay on GitHub", ghLabel)
   if (stars && /^\d[\d,]*$/.test(stars[1])) console.log(`✓ the star count is baked into the page (${stars[1]})`)
   else console.log("– the star count wasn't baked in (no GitHub API at build time); the browser fetches it")
 }
@@ -360,7 +363,15 @@ check("the viewport reaches under the notch (viewport-fit=cover) and the CSS kee
   const wrong = cells.filter((m) => !/^<span class="x" aria-hidden="true">✕<\/span>(?: (?:<!-- -->)?\S|<span class="sr-only">No<\/span>$)/.test(m[2])).map((m) => m[2])
   check(`every drawback cell (${cells.length}) starts with the ✕ mark, text drawbacks included`, cells.length === 30 && wrong.length === 0 && /<span class="x" aria-hidden="true">✕<\/span> (<!-- -->)?Subscription</.test(index) && /✕<\/span> (<!-- -->)?Same Apple(&nbsp;|\u00a0)ID</.test(index), wrong.join(" | ").slice(0, 200))
   check("the drawback mark is Apple's accessible red, on the mark only", /--red:\s*#d70015/.test(css) && /\.mark-no \.x\{[^}]*color:\s*var\(--red\)/.test(css.replace(/\s*\{/g, "{")))
+  // Screen readers can tell which row and column a cell is in (Lighthouse's
+  // td-has-header): every row is named by a th scope="row", every column by
+  // a th scope="col", and the empty corner is a plain cell, not an empty th.
+  const tables = [...index.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)].map((m) => m[1])
+  const rows = tables.flatMap((t) => [...(t.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => r[1]))
+  const heads = tables.map((t) => t.match(/<thead>\s*<tr>([\s\S]*?)<\/tr>/)?.[1] ?? "")
+  check(`the comparison tables (${tables.length}) name every row (${rows.length}) and column with th scope`, tables.length === 2 && rows.length === 20 && rows.every((r) => /^<th scope="row">[^<]/.test(r)) && heads.every((h) => h.startsWith("<td></td>") && !/<th(?! scope="col")/.test(h)))
 }
+check("the footer's small print is readable (--label-2, not --label-3)", /\.foot \.fine\{[^}]*color:\s*var\(--label-2\)/.test(css.replace(/\s*\{/g, "{")))
 {
   // Light only (owner, round 9): one colour scheme, one theme colour, and no
   // dark rules anywhere, on the page, the docs or privacy.

@@ -221,7 +221,8 @@ export default function App() {
             <a className="nav-link" href="#faq">FAQ</a>
             <a className="nav-link" href="docs/">Docs</a>
             <a className="nav-link" href="#contribute">Contribute</a>
-            <a className="nav-link gh" href={GITHUB_URL} title="Star OpenDisplay on GitHub" aria-label="OpenDisplay on GitHub">
+            {/* The name says the count it shows, so voice control ("click 6,764") finds it. */}
+            <a className="nav-link gh" href={GITHUB_URL} title="Star OpenDisplay on GitHub" aria-label={starCount ? `OpenDisplay on GitHub, ${starCount} stars` : "OpenDisplay on GitHub"}>
               <GitHubLogo />
               {/* Room for the count is kept from the start, so its arrival shifts nothing. */}
               <span className="gh-stars">{starCount}</span>
@@ -505,17 +506,17 @@ export default function App() {
           <div className="tbl-scroll">
             <table>
               <thead>
-                <tr><th></th><th className="os">OpenDisplay</th><th>Apple Sidecar</th><th>Duet</th><th>Luna</th></tr>
+                <tr><td></td><th scope="col" className="os">OpenDisplay</th><th scope="col">Apple Sidecar</th><th scope="col">Duet</th><th scope="col">Luna</th></tr>
               </thead>
               <tbody>
-                <tr><td>Price</td><td className="mark-yes os">Free &amp; open source</td><td>Free</td><No>Subscription</No><No>$$$ + dongle</No></tr>
-                <tr><td>iPhone as display</td><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><No /></tr>
-                <tr><td>Android as display</td><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><No /></tr>
-                <tr><td>Mac as display</td><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>Different Apple IDs</td><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>No account / sign-up</td><td className="mark-yes os">✓</td><td>Apple&nbsp;ID</td><No /><td>?</td></tr>
-                <tr><td>Wired USB</td><td className="mark-yes os">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>Open source</td><td className="mark-yes os">✓</td><No /><No /><No /></tr>
+                <tr><th scope="row">Price</th><td className="mark-yes os">Free &amp; open source</td><td>Free</td><No>Subscription</No><No>$$$ + dongle</No></tr>
+                <tr><th scope="row">iPhone as display</th><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><No /></tr>
+                <tr><th scope="row">Android as display</th><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><No /></tr>
+                <tr><th scope="row">Mac as display</th><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">Different Apple IDs</th><td className="mark-yes os">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">No account / sign-up</th><td className="mark-yes os">✓</td><td>Apple&nbsp;ID</td><No /><td>?</td></tr>
+                <tr><th scope="row">Wired USB</th><td className="mark-yes os">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">Open source</th><td className="mark-yes os">✓</td><No /><No /><No /></tr>
               </tbody>
             </table>
           </div>
@@ -526,21 +527,21 @@ export default function App() {
           <div className="tbl-scroll">
             <table className="wide">
               <thead>
-                <tr><th></th><th className="os">OpenDisplay</th><th>AirPlay to Mac</th><th>Luna</th><th>Duet Air</th><th><a href="https://github.com/swellweb/targetBridge">TargetBridge</a></th><th><a href="https://github.com/amineross/sharp">Sharp</a></th><th><a href="https://www.retinarelay.com/">RetinaRelay</a></th></tr>
+                <tr><td></td><th scope="col" className="os">OpenDisplay</th><th scope="col">AirPlay to Mac</th><th scope="col">Luna</th><th scope="col">Duet Air</th><th scope="col"><a href="https://github.com/swellweb/targetBridge">TargetBridge</a></th><th scope="col"><a href="https://github.com/amineross/sharp">Sharp</a></th><th scope="col"><a href="https://www.retinarelay.com/">RetinaRelay</a></th></tr>
               </thead>
               <tbody>
-                <tr><td>Price</td><td className="mark-yes os">Free &amp; open source</td><td>Free</td><No>$89.99 + dongle</No><No>Subscription</No><td className="mark-yes">Free &amp; open source</td><td className="mark-yes">Free &amp; open source</td><td>$49 one-time</td></tr>
-                <tr><td>Receiving Mac</td><td className="mark-yes os">macOS&nbsp;12+</td><No>iMac 2019+, MacBook 2018+</No><td>macOS&nbsp;10.13+</td><td>macOS&nbsp;10.14.6+</td><td>macOS&nbsp;11+</td><td>macOS&nbsp;10.15+</td><td>iMac 2012+</td></tr>
-                <tr><td>Intel Mac as sender</td><td className="mark-yes os">✓</td><td>2018+</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>Wi-Fi</td><td className="mark-yes os">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>Experimental</td><No /><td>Fallback</td></tr>
-                <tr><td>Cable</td><td className="mark-yes os">Thunderbolt, USB-C, Ethernet</td><td>USB</td><td className="mark-yes">✓</td><td>?</td><td>Thunderbolt</td><td>Ethernet</td><td className="mark-yes">Thunderbolt, USB&nbsp;3, Ethernet</td></tr>
-                <tr><td>Native 5K on a 5K iMac</td><td className="mark-yes os">✓ ~30&nbsp;fps</td><td>?</td><td className="mark-yes">✓</td><td>?</td><td className="mark-yes">✓ 48&nbsp;fps</td><td>Experimental</td><td className="mark-yes">✓ 60&nbsp;fps</td></tr>
-                <tr><td>No account, any Apple&nbsp;ID</td><td className="mark-yes os">✓</td><No>Same Apple&nbsp;ID</No><td className="mark-yes">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>Keyboard &amp; mouse at the receiver</td><No os>Planned</No><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>?</td><td>?</td></tr>
-                <tr><td>Audio</td><No os /><td className="mark-yes">✓</td><td>?</td><td>?</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
-                <tr><td>Shut down the receiver from the sender</td><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
-                <tr><td>iPhone &amp; iPad too</td><td className="mark-yes os">✓</td><No /><td>iPad only</td><td className="mark-yes">✓</td><No /><No /><No /></tr>
-                <tr><td>Open source</td><td className="mark-yes os">✓</td><No /><No /><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /></tr>
+                <tr><th scope="row">Price</th><td className="mark-yes os">Free &amp; open source</td><td>Free</td><No>$89.99 + dongle</No><No>Subscription</No><td className="mark-yes">Free &amp; open source</td><td className="mark-yes">Free &amp; open source</td><td>$49 one-time</td></tr>
+                <tr><th scope="row">Receiving Mac</th><td className="mark-yes os">macOS&nbsp;12+</td><No>iMac 2019+, MacBook 2018+</No><td>macOS&nbsp;10.13+</td><td>macOS&nbsp;10.14.6+</td><td>macOS&nbsp;11+</td><td>macOS&nbsp;10.15+</td><td>iMac 2012+</td></tr>
+                <tr><th scope="row">Intel Mac as sender</th><td className="mark-yes os">✓</td><td>2018+</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">Wi-Fi</th><td className="mark-yes os">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>Experimental</td><No /><td>Fallback</td></tr>
+                <tr><th scope="row">Cable</th><td className="mark-yes os">Thunderbolt, USB-C, Ethernet</td><td>USB</td><td className="mark-yes">✓</td><td>?</td><td>Thunderbolt</td><td>Ethernet</td><td className="mark-yes">Thunderbolt, USB&nbsp;3, Ethernet</td></tr>
+                <tr><th scope="row">Native 5K on a 5K iMac</th><td className="mark-yes os">✓ ~30&nbsp;fps</td><td>?</td><td className="mark-yes">✓</td><td>?</td><td className="mark-yes">✓ 48&nbsp;fps</td><td>Experimental</td><td className="mark-yes">✓ 60&nbsp;fps</td></tr>
+                <tr><th scope="row">No account, any Apple&nbsp;ID</th><td className="mark-yes os">✓</td><No>Same Apple&nbsp;ID</No><td className="mark-yes">✓</td><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">Keyboard &amp; mouse at the receiver</th><No os>Planned</No><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>?</td><td>?</td></tr>
+                <tr><th scope="row">Audio</th><No os /><td className="mark-yes">✓</td><td>?</td><td>?</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
+                <tr><th scope="row">Shut down the receiver from the sender</th><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+                <tr><th scope="row">iPhone &amp; iPad too</th><td className="mark-yes os">✓</td><No /><td>iPad only</td><td className="mark-yes">✓</td><No /><No /><No /></tr>
+                <tr><th scope="row">Open source</th><td className="mark-yes os">✓</td><No /><No /><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /></tr>
               </tbody>
             </table>
           </div>
