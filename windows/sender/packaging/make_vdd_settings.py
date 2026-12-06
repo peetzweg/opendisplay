@@ -1,7 +1,7 @@
 """Write vdd_settings.xml for the bundled MTT Virtual Display Driver: one
-virtual monitor whose modes are the panels of current iPads and iPhones in
-both orientations (opendisplay-win sizes the monitor to the receiver's panel),
-plus a few desktop sizes.
+virtual monitor whose modes are the panels of current iPads, iPhones and
+common Android tablets and phones in both orientations (opendisplay-win sizes
+the monitor to the receiver's panel), plus a few desktop sizes.
 
 Keep the mode count low: the driver silently creates no monitor at all with
 more than ~85 modes (measured: 84 worked, 88 did not). Every resolution is
@@ -30,6 +30,14 @@ PANELS = [
     (2340, 1080),  # iPhone 12/13 mini
     (1792, 828),   # iPhone XR, 11
     (1334, 750),   # iPhone SE
+    # Android. A panel whose decoder cannot take its full size gets the
+    # largest size of the same shape it can (e.g. 2000x1200 -> 1800x1080).
+    (2560, 1600),  # 16:10: Galaxy Tab S, Pixel Tablet, Xiaomi Pad
+    (1920, 1200),  # 16:10: Galaxy Tab A, most mid-range tablets
+    (1280, 800),   # 16:10: budget tablets
+    (2000, 1200),  # 5:3: Lenovo Tab P11/M10, NEC LAVIE Tab
+    (1800, 1080),  # 5:3, decoder-capped
+    (2400, 1080),  # 20:9 phones
 ]
 DESKTOP = [(1920, 1080), (2560, 1440), (3840, 2160)]
 
