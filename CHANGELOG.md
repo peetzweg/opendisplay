@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.32.0](https://github.com/peetzweg/opendisplay/compare/v1.31.1...v1.32.0) (2026-12-06)
+
+
+### Features
+
+* **web:** redesign the landing page ([#549](https://github.com/peetzweg/opendisplay/issues/549)) ([29500ca](https://github.com/peetzweg/opendisplay/commit/29500ca693556b81befa4a397a9745620dfddcea))
+
+
+### Bug Fixes
+
+* **web:** landing page accessibility to 100 ([#556](https://github.com/peetzweg/opendisplay/issues/556)) ([405df64](https://github.com/peetzweg/opendisplay/commit/405df646e8275ff5a6537d3b70af9eaa31af8f51))
+
 ## [1.31.1](https://github.com/peetzweg/opendisplay/compare/v1.31.0...v1.31.1) (2026-12-05)
 
 
