@@ -21,6 +21,9 @@ export default function TweetWall() {
   const wallRef = useRef<HTMLDivElement>(null)
   const trackRefs = useRef<(HTMLDivElement | null)[]>([])
   const [count, setCount] = useState(3)
+  // Placed for the real column count: until then the columns are unseen
+  // (styles/landing.css), so the prerendered three never re-flow on screen.
+  const [placed, setPlaced] = useState(false)
   const [open, setOpen] = useState(false)
   // The loop's second copy is drawn in the browser only, to keep the
   // prerendered page half the size.
@@ -35,6 +38,7 @@ export default function TweetWall() {
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width
       setCount(Math.max(1, Math.min(MAX_COLUMNS, Math.floor((width + GAP) / (MIN_COLUMN + GAP)))))
+      setPlaced(true)
     })
     observer.observe(wall.querySelector(".tweet-columns")!)
     return () => observer.disconnect()
@@ -96,7 +100,7 @@ export default function TweetWall() {
   }
 
   return (
-    <div ref={wallRef} className={`tweet-wall${open ? " is-open" : ""}`} data-theme="light">
+    <div ref={wallRef} className={`tweet-wall${open ? " is-open" : ""}`} data-theme="light" data-placed={placed ? "" : undefined}>
       <div className="tweet-columns">
         {columns.map((column, c) => (
           <div className="tweet-column" key={c}>

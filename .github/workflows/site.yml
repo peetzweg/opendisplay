@@ -1,0 +1,46 @@
+name: Site checks
+
+# The landing page's checks (tools/check-site.mjs) on every pull request that
+# touches the site, so they run before a merge, not first at deploy.
+on:
+  pull_request:
+    paths:
+      - "src/**"
+      - "public/**"
+      - "tools/prerender.mjs"
+      - "tools/docs.mjs"
+      - "tools/check-site.mjs"
+      - "content/docs/**"
+      - "index.html"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/site.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+        env:
+          # Lets the build bake in the star count without the anonymous API limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Sections, links, image sizes, meta, layout and motion in the runner's
+      # Google Chrome (/usr/bin/google-chrome).
+      - run: pnpm check

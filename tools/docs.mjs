@@ -244,7 +244,7 @@ function pageHtml(page, i) {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>${t}</title>
   <meta name="description" content="${d}" />
   <link rel="canonical" href="${url}" />
@@ -263,6 +263,7 @@ ${page.updated ? `  <meta property="article:modified_time" content="${page.updat
   <meta name="twitter:title" content="${t}" />
   <meta name="twitter:description" content="${d}" />
   <meta name="twitter:image" content="${SITE}/og.png" />
+  <meta name="color-scheme" content="only light" />
   <meta name="theme-color" content="#ffffff" />
   <script type="application/ld+json">
 ${jsonLd(article)}

@@ -141,7 +141,7 @@ picks up the iMac's settings.
 One `od-sender run` drives one receiver with one virtual display. For two
 receivers at once, start one sender per receiver, each with its own `--to`
 (or one [login unit](#start-on-login) instance each). Driving several
-receivers at the same time is not part of the tested beta setup yet; please
+receivers at the same time is not part of the tested setup yet; please
 report how it goes in [#299](https://github.com/peetzweg/opendisplay/issues/299).
 
 Only one sender can drive a receiver at a time. A second `run` for the same

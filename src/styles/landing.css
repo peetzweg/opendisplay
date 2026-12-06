@@ -1,0 +1,1928 @@
+/* ---------- The landing page ---------- */
+
+.skip {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 30;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--label);
+  color: var(--bg);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip:focus-visible {
+  top: calc(12px + var(--safe-top));
+}
+
+/* ---------- The bar ----------
+   Transparent at the top; a blurred material with a hairline once the page
+   scrolls (html[data-scrolled]). Content keeps to the page, the material
+   spans the window, and nothing goes under the notch. */
+.bar {
+  /* Clips the bar's hidden Download where the nav is shifted right. */
+  overflow-x: clip;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: var(--safe-top) 0 0;
+  transition: background-color 200ms ease, box-shadow 200ms ease;
+}
+
+html[data-scrolled] .bar {
+  background: var(--material);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0.5px 0 var(--separator);
+}
+
+.bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: var(--bar-h);
+  max-width: calc(var(--page) + 2 * var(--pad));
+  margin: 0 auto;
+  padding: 0 calc(var(--pad) + var(--safe-right)) 0 calc(var(--pad) + var(--safe-left));
+}
+
+/* The icon "hands off" from the hero to the bar once the hero's has scrolled
+   under it (html[data-nav-logo], from index.html's first-paint script). It's
+   always in the markup, holding its place: hidden, the name sits over its
+   spot; shown, it pops in on a spring and the name slides over. Transforms
+   and opacity only, so nothing reflows. */
+.bar .wordmark {
+  --logo: 30px;
+  --gap: 10px;
+  gap: var(--gap);
+}
+
+.bar .wordmark .nav-logo {
+  width: var(--logo);
+  height: var(--logo);
+  opacity: 0;
+  transform: scale(0.6) rotate(-8deg);
+  transition: opacity 200ms var(--ease-out), transform 450ms var(--spring);
+}
+
+.bar .wordmark-name {
+  transform: translateX(calc(-1 * (var(--logo) + var(--gap))));
+  transition: transform 400ms var(--ease-out);
+}
+
+html[data-nav-logo] .bar .wordmark .nav-logo {
+  opacity: 1;
+  transform: none;
+}
+
+html[data-nav-logo] .bar .wordmark-name {
+  transform: none;
+}
+
+/* Until the page has loaded, the bar switches without transitions: a page
+   that opens scrolled starts in its place instead of playing its way there. */
+html:not([data-live]) :is(.bar, .bar nav, .bar .button.small, .bar .nav-logo, .bar .wordmark-name) {
+  transition: none !important;
+}
+
+.bar nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  transition: transform 420ms var(--ease-out);
+}
+
+/* While the hero's Download is on screen the bar's is hidden, and the rest of
+   the nav sits flush right instead of leaving its gap; when it appears, the
+   nav glides over to make room. A transform, so nothing reflows. */
+.bar {
+  --dl-w: 96px;
+  --dl-shift: calc(var(--dl-w) + 8px);
+}
+
+html[data-cta-here] .bar nav {
+  transform: translateX(var(--dl-shift));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bar nav,
+  .bar .nav-logo,
+  .bar .wordmark-name {
+    transition: none;
+  }
+}
+
+.nav-link {
+  display: none;
+  padding: 9px 11px;
+  border-radius: 999px;
+  color: var(--label-2);
+  font-weight: 500;
+  font-size: 14px;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 140ms ease;
+}
+
+@media (min-width: 1080px) {
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+}
+
+.nav-link.gh {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gh-logo {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: currentColor;
+}
+
+.gh-stars {
+  display: inline-block;
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The star count stays on phones: compact, with a 44px tall hit area. */
+.nav-link.gh {
+  min-height: 44px;
+}
+
+@media (max-width: 479px) {
+  .nav-link.gh {
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+
+  .gh-logo {
+    width: 15px;
+    height: 15px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .nav-link:hover {
+    color: var(--label);
+  }
+}
+
+/* The bar's Download waits until the hero's has scrolled away
+   (html[data-cta-here]), so a screen never shows two. Without the script it's
+   simply there. */
+.bar .button.small {
+  flex: none;
+  width: var(--dl-w);
+  padding: 0;
+  margin-left: 6px;
+  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out), background-color 140ms ease;
+}
+
+html[data-cta-here] .bar .button.small {
+  opacity: 0;
+  transform: scale(0.96);
+  pointer-events: none;
+  visibility: hidden;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out), visibility 0s 160ms;
+}
+
+/* Every control in the bar has a 44px tall hit area, whatever it shows. */
+.bar .wordmark {
+  min-height: 44px;
+}
+
+.bar .button.small {
+  position: relative;
+}
+
+.bar .button.small::after {
+  content: "";
+  position: absolute;
+  inset: -5px -2px;
+}
+
+@media (max-width: 479px) {
+  .bar-inner {
+    gap: 4px;
+  }
+
+  .bar .wordmark {
+    --logo: 26px;
+    --gap: 7px;
+    font-size: 17px;
+  }
+
+  .bar {
+    --dl-w: 90px;
+    --dl-shift: calc(var(--dl-w) + 4px);
+  }
+
+  .bar .button.small {
+    margin-left: 2px;
+  }
+}
+
+/* A 320px phone: the wordmark, the stars and Download a size smaller, so all
+   three fit once the page has scrolled. */
+@media (max-width: 359px) {
+  .bar {
+    --dl-w: 80px;
+  }
+
+  .bar .wordmark {
+    --logo: 24px;
+    --gap: 6px;
+    font-size: 16px;
+  }
+
+  .nav-link.gh {
+    padding: 0 4px;
+    font-size: 12px;
+  }
+
+  .bar .button.small {
+    font-size: 13px;
+  }
+}
+
+/* ---------- Sections ---------- */
+
+/* Sections sit in <main>. */
+main section {
+  max-width: calc(var(--page) + 2 * var(--pad));
+  margin: 0 auto;
+  padding-left: calc(var(--pad) + var(--safe-left));
+  padding-right: calc(var(--pad) + var(--safe-right));
+}
+
+main section + section,
+.support-nudge + section {
+  margin-top: clamp(80px, 10vw, 136px);
+}
+
+.kicker {
+  margin-bottom: 16px;
+  color: var(--label-2);
+  font: 600 13px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+main h2 {
+  font: 700 clamp(30px, 4.4vw, 52px) / 1.06 var(--display);
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+main h3 {
+  font: 600 20px/1.2 var(--display);
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+
+.lede {
+  max-width: 34em;
+  margin-top: 18px;
+  color: var(--label-2);
+  font-size: clamp(16px, 1.5vw, 18px);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.lede strong {
+  color: var(--label);
+  font-weight: 600;
+}
+
+.small-print {
+  margin-top: 14px;
+  color: var(--label-2);
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.small-print a,
+.note a {
+  color: inherit;
+}
+
+.no-break {
+  white-space: nowrap;
+}
+
+/* ---------- Hero ---------- */
+
+.hero {
+  padding-top: clamp(20px, 4vw, 48px);
+}
+
+.hero-text {
+  container-type: inline-size;
+}
+
+.hero-logo {
+  width: 64px;
+  height: 64px;
+  margin-bottom: 20px;
+}
+
+/* Lines that never wrap, sized by the column (cqi) so the longest rotating
+   word still fits. On a phone four: "Use your / [girlfriend's iPad] / as your
+   Mac's / second monitor." From 900px two, so the Download button is still on
+   the first screen. Bold, not heavy. */
+.hero h1 {
+  font: 700 min(96px, 10.4cqi) / 1.02 var(--display);
+  letter-spacing: -0.042em;
+}
+
+.hero h1 .pair {
+  display: block;
+}
+
+.hero h1 .line {
+  display: block;
+  white-space: nowrap;
+}
+
+@media (min-width: 900px), (min-width: 640px) and (max-height: 500px) {
+  .hero h1 {
+    font-size: min(72px, 6.2cqi);
+  }
+
+  .hero h1 .pair {
+    white-space: nowrap;
+  }
+
+  .hero h1 .line {
+    display: inline-block;
+  }
+}
+
+/* The rotating word: a pill in the logo's blue, as on the original site. */
+.rotator-pill {
+  display: inline-flex;
+  vertical-align: baseline;
+  margin: 0.05em 0 0.06em -0.03em;
+  padding: 0 0.16em 0.03em;
+  border-radius: 0.18em;
+  background: var(--blue);
+  color: #fff;
+  overflow: hidden;
+}
+
+/* One rotor per platform in the markup (App.tsx); the visitor's shows, from
+   the first frame, and it's laid out as if it were the only one. No platform
+   (Mac, ChromeOS, everything else, no-JS): the default. */
+.rotor {
+  display: none;
+}
+
+html:not([data-platform]) .rotor[data-for=""],
+html[data-platform="ipad"] .rotor[data-for="ipad"],
+html[data-platform="iphone"] .rotor[data-for="iphone"],
+html[data-platform="android"] .rotor[data-for="android"],
+html[data-platform="linux"] .rotor[data-for="linux"] {
+  display: contents;
+}
+
+/* Each split level clips the sliding characters. */
+.rotator-line {
+  overflow: hidden;
+  padding-bottom: 0.08em;
+}
+
+/* "second monitor": a thick blue underline with round ends, drawn in from
+   the left once the line has arrived. */
+.hero h1 .u {
+  position: relative;
+  display: inline-block;
+}
+
+.hero h1 .u::after {
+  content: "";
+  position: absolute;
+  left: 0.02em;
+  right: 0.02em;
+  bottom: 0.02em;
+  height: 0.075em;
+  border-radius: 1em;
+  background: var(--blue);
+  transform-origin: left center;
+}
+
+.hero .lede {
+  max-width: 36em;
+}
+
+.hook {
+  margin-top: 12px;
+  font: 600 clamp(16px, 1.6vw, 18px) / 1.4 var(--sans);
+  letter-spacing: -0.01em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-top: 24px;
+}
+
+/* ---------- The Ko-fi link (components/KofiPill.tsx) ----------
+   One component for the inline nudge after the hero and the toast, so they
+   match: the sentence, "Buy Me a Coffee", then Ko-fi's cup, as one tight
+   group with the same gaps, centred, with even padding at both ends. */
+.kofi-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--label);
+  font-size: 14px;
+  line-height: 1.3;
+  text-decoration: none;
+  white-space: nowrap;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  /* A tap opens it at once: no double-tap-zoom wait. */
+  touch-action: manipulation;
+}
+
+.kofi-pill-text {
+  color: var(--label-2);
+}
+
+/* Narrower screens: a shorter sentence, then none; never a wrap. */
+.kofi-pill-short {
+  display: none;
+}
+
+@media (max-width: 419px) {
+  .kofi-pill-long {
+    display: none;
+  }
+
+  .kofi-pill-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 359px) {
+  .kofi-pill-text {
+    display: none;
+  }
+}
+
+.kofi-pill-cta {
+  font-weight: 700;
+}
+
+.kofi-pill .kofi-pill-cup {
+  display: inline-flex;
+  flex: none;
+}
+
+.kofi-pill-cup svg {
+  width: 25px;
+  height: 20px;
+}
+
+/* ---------- The inline nudge, right after the hero ----------
+   A quiet pill on a wide screen; on a phone a band between two hairlines.
+   It stays where it is; the toast takes over once it has scrolled away. */
+.support-nudge {
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--pad));
+  min-height: var(--nudge-h);
+  margin: clamp(40px, 5vw, 64px) auto 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--separator);
+  transition: background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.support-nudge:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .support-nudge:hover {
+    background: var(--fill);
+  }
+}
+
+@media (max-width: 599px) {
+  .support-nudge {
+    width: auto;
+    max-width: none;
+    border-radius: 0;
+    box-shadow: inset 0 0.5px 0 var(--separator), inset 0 -0.5px 0 var(--separator);
+  }
+
+  .support-nudge:active {
+    transform: none;
+    background: var(--fill);
+  }
+}
+
+/* ---------- The Ko-fi toast (components/SupportToast.tsx) ----------
+   Fixed at the bottom, clear of the home indicator and Safari's bottom bar.
+   It comes up on a spring and leaves quickly downwards; transitions, so a
+   change of mind mid-way retargets instead of restarting. Swipe it down and
+   out; the drag owns the vertical axis on it (touch-action: none). */
+.support-toast {
+  position: fixed;
+  /* Centred by margins, not left: 50% (which would leave it only half the
+     screen to size itself in and squeeze the pill). */
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  max-width: calc(100% - 24px - var(--safe-left) - var(--safe-right));
+  padding: 0;
+  border-radius: 999px;
+  background: var(--material);
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0 0 0.5px var(--separator), var(--float-sm);
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(calc(100% + 16px + env(safe-area-inset-bottom, 0px)));
+  transition:
+    transform 280ms var(--ease-out),
+    opacity 200ms ease,
+    visibility 0s 280ms;
+}
+
+.support-toast[data-visible] {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition:
+    transform 560ms var(--spring),
+    opacity 200ms ease,
+    visibility 0s;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .support-toast {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Less motion: it fades in place. */
+@media (prefers-reduced-motion: reduce) {
+  .support-toast,
+  .support-toast[data-visible] {
+    transform: none;
+  }
+}
+
+/* The toast is the pill itself: its padding is the pill's, even at both ends. */
+.support-toast .kofi-pill {
+  /* The drag owns the toast, link included; still no double-tap wait. */
+  touch-action: none;
+  border-radius: 999px;
+  transition: background-color 140ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .support-toast .kofi-pill:hover {
+    background: var(--fill);
+  }
+}
+
+/* ---------- How it works ---------- */
+
+.how h2 {
+  max-width: 10em;
+}
+
+.steps {
+  display: grid;
+  gap: 32px;
+  margin-top: 36px;
+  list-style: none;
+}
+
+@media (min-width: 980px) {
+  .steps {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+  }
+}
+
+.step {
+  padding-top: 18px;
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+
+.step-n {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.04em;
+}
+
+.step h3 {
+  font-size: clamp(20px, 2vw, 24px);
+}
+
+.step > p {
+  margin-top: 8px;
+  max-width: 28em;
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+.step code {
+  white-space: nowrap;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  font-size: 0.86em;
+}
+
+.step > p.step-for {
+  margin-top: 12px;
+  color: var(--label-3);
+  font: 500 12px/1.5 var(--mono);
+}
+
+/* ---------- Demo (components/Demos.tsx) ----------
+   The featured video the column's width, the other two side by side under
+   it; on phones all three stacked, each wide enough to watch where it is.
+   Each box is 16:9 with a neutral fill from the first frame, so a poster
+   arriving late (lazy, below the fold) shifts nothing and flashes nothing,
+   and the player swaps in at the same size. */
+
+.demos {
+  display: grid;
+  gap: 28px 24px;
+  margin-top: 36px;
+}
+
+@media (min-width: 720px) {
+  .demos {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .demo-featured {
+    grid-column: 1 / -1;
+  }
+}
+
+.demo {
+  min-width: 0;
+}
+
+.demo-frame {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--fill-2);
+}
+
+.demo-featured .demo-frame {
+  border-radius: 24px;
+}
+
+.demo-link,
+.demo-frame iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+.demo-link img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The play button: the bar's material, dark, a white glyph: it reads over
+   a light poster and a dark one alike. */
+.demo-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: -32px 0 0 -32px;
+  border-radius: 50%;
+  background: rgba(29, 29, 31, 0.72);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.18), 0 6px 20px rgba(0, 0, 0, 0.22);
+  color: #fff;
+  transition: background-color 140ms ease;
+}
+
+@media (min-width: 720px) {
+  .demo-featured .demo-play {
+    width: 80px;
+    height: 80px;
+    margin: -40px 0 0 -40px;
+  }
+
+  .demo-featured figcaption {
+    font-size: 19px;
+  }
+}
+
+.demo-play svg {
+  width: 42%;
+  height: 42%;
+  margin-left: 6%;
+  fill: currentColor;
+}
+
+.demo-time {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(29, 29, 31, 0.72);
+  color: #fff;
+  font: 500 12px/1.4 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.demo-link:focus-visible {
+  outline: none;
+}
+
+.demo-frame:has(.demo-link:focus-visible) {
+  outline: 2px solid var(--label);
+  outline-offset: 3px;
+}
+
+/* Pressed, it goes solid (with less motion, that's the whole press). */
+.demo-link:active .demo-play {
+  background: rgb(29, 29, 31);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .demo-link:hover .demo-play {
+    background: rgb(29, 29, 31);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .demo-play,
+  .demo-time {
+    background: rgb(29, 29, 31);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Its name in the hero's words: the sender, an arrow, the receiver. */
+.demo figcaption {
+  margin-top: 12px;
+  color: var(--label);
+  font: 600 17px/1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.demo-arrow {
+  color: var(--label-2);
+}
+
+/* ---------- Download ---------- */
+
+.download h2 {
+  max-width: 9em;
+}
+
+.download-group {
+  margin-top: 40px;
+}
+
+.download-group + .download-group {
+  margin-top: 48px;
+}
+
+.download-role {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.download-role h3 {
+  font-size: clamp(24px, 2.6vw, 30px);
+  letter-spacing: -0.04em;
+}
+
+.download-role p {
+  color: var(--label-2);
+}
+
+.cards {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+@media (min-width: 820px) {
+  .cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* One quiet line under each group, outside the cards, on their left edge:
+   older versions are on GitHub. */
+.download-more {
+  margin-top: 14px;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.download-more a {
+  color: inherit;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: clamp(18px, 2.4vw, 26px);
+  border-radius: var(--radius-card);
+  background: var(--fill);
+}
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+
+.platform {
+  font: 700 clamp(22px, 2.2vw, 26px) / 1.1 var(--display);
+  letter-spacing: -0.04em;
+}
+
+/* The platform's logo (components/PlatformLogo.tsx), set like a glyph of
+   the title: cap-height tall, on its optical centre, in the title's ink. */
+.platform-logo {
+  display: inline-block;
+  width: 0.86em;
+  height: 0.86em;
+  margin-right: 0.3em;
+  vertical-align: -0.1em;
+  color: var(--label);
+}
+
+/* The robot is a wider mark than the apple: a touch smaller. */
+.platform-logo[data-logo="android"] {
+  width: 0.82em;
+  height: 0.82em;
+  vertical-align: -0.07em;
+}
+
+/* Tux is an open outline: drawn a little larger to carry the same weight. */
+.platform-logo[data-logo="linux"] {
+  width: 0.92em;
+  height: 0.92em;
+  vertical-align: -0.12em;
+}
+
+.platform .amp {
+  color: var(--label-3);
+  font-weight: 600;
+  margin: 0 0.12em;
+}
+
+.ver {
+  margin-left: 8px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+
+.dl-sub {
+  margin-top: 8px;
+  color: var(--label-2);
+}
+
+.card-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.note {
+  margin-top: 10px;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.card .note:first-of-type {
+  margin-top: 14px;
+}
+
+/* Homebrew one-liner: a code line with a copy button. */
+.brew {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 3px 3px 3px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  font-size: 14px;
+}
+
+.brew code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--label);
+  -webkit-user-select: all;
+  user-select: all;
+}
+
+.copy {
+  flex: none;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--label-2);
+  font-weight: 600;
+  font-size: 14px;
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms var(--ease-out);
+}
+
+.copy:active {
+  transform: scale(0.95);
+}
+
+.copy[data-copied] {
+  color: var(--label);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .copy:hover {
+    background: var(--fill);
+    color: var(--label);
+  }
+}
+
+/* QR codes only where a phone could scan them: a wide screen with a mouse. */
+/* Store QR codes, sized to scan from a phone held in front of a laptop.
+   The inline SVG is only the code (src/lib/storeQr.ts); the white tile is
+   the quiet zone, 4+ modules on every side. A module is always a whole
+   number of device pixels (Chrome antialiases a part-pixel edge even with
+   crispEdges): on a 2x screen 4.5px and 3.5px (App Store, 29 modules: 9
+   device px; Google Play, 37 modules: 7), elsewhere 4px and 3px, about as
+   big on the glass, since a 1x screen's pixels are bigger. The tile is the
+   same size on both, so the card doesn't change. */
+.qr {
+  --n: 29;
+  --m: 4px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 167.5px;
+  height: 167.5px;
+  border-radius: 22px;
+  background: #fff;
+}
+
+.qr.google {
+  --n: 37;
+  --m: 3px;
+}
+
+@media (min-resolution: 2dppx) {
+  .qr {
+    --m: 4.5px;
+  }
+
+  .qr.google {
+    --m: 3.5px;
+  }
+}
+
+/* overflow: visible, so the code's outer modules aren't cut at a box edge
+   that falls between device pixels. */
+.qr svg {
+  display: block;
+  width: calc(var(--n) * var(--m));
+  height: calc(var(--n) * var(--m));
+  overflow: visible;
+}
+
+@media (max-width: 819px), (hover: none) {
+  .qr {
+    display: none;
+  }
+}
+
+/* Wide cards: the code spans the words and the badge, so the badge sits
+   under the words and level with the code's foot, not pushed below it. */
+@media (min-width: 1024px) and (hover: hover) {
+  .card:has(.qr) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+    align-content: start;
+  }
+
+  .card:has(.qr) .card-head {
+    display: contents;
+  }
+
+  .card:has(.qr) .card-head > div {
+    grid-area: 1 / 1;
+  }
+
+  .card:has(.qr) .qr {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+  }
+
+  .card:has(.qr) .card-action {
+    grid-area: 2 / 1;
+    align-self: end;
+  }
+
+  .card:has(.qr) .note {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Store badges: the stores' own artwork, unaltered, matched to one height. */
+.store-badge {
+  display: block;
+  height: 48px;
+  border-radius: 9px;
+  line-height: 0;
+  transition: transform 140ms var(--ease-out), opacity 140ms ease;
+}
+
+.store-badge:active {
+  transform: scale(0.97);
+}
+
+.store-badge.apple img {
+  width: auto;
+  height: 48px;
+}
+
+/* Google's PNG carries clear space around the badge: keep it, and size the
+   visible badge to the App Store badge's height. */
+.store-badge.google {
+  height: calc(48px * 250 / 166);
+  margin: calc(48px * -42 / 166) calc(48px * -42 / 166);
+}
+
+.store-badge.google img {
+  width: auto;
+  height: 100%;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .store-badge:hover {
+    opacity: 0.86;
+  }
+}
+
+/* ---------- Features ---------- */
+
+.fgrid {
+  display: grid;
+  gap: 0 32px;
+  margin-top: 32px;
+}
+
+@media (min-width: 700px) {
+  .fgrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1040px) {
+  .fgrid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.fcell {
+  padding: 18px 0 24px;
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+
+.fcell .n {
+  display: block;
+  margin-bottom: 10px;
+  color: var(--label-3);
+  font: 500 13px/1 var(--mono);
+}
+
+.fcell h3 {
+  font-size: 19px;
+}
+
+.fcell p {
+  margin-top: 6px;
+  font-size: 16px;
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+/* ---------- Wall of love ---------- */
+
+.wall-head .lede a {
+  color: var(--label);
+}
+
+/* Tweets saved by `pnpm tweets:pull`, drawn by react-tweet the way X shows
+   them (TweetWall.tsx). Folded, the wall is a full-width window one screen
+   tall whose edges blur and fade into the page. Light only, like the page:
+   the wall sets data-theme="light", which outranks react-tweet's own
+   system-dark rule. */
+.tweet-wall {
+  position: relative;
+  margin-top: 32px;
+  width: 100vw;
+  margin-left: calc(50% - 50vw);
+  --bleed-pad: var(--pad);
+  scroll-margin-top: calc(var(--bar-h) + var(--safe-top) + 8px);
+  --wall-height: max(480px, calc(100svh - var(--bar-h)));
+}
+
+.tweet-columns {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding-inline: var(--bleed-pad);
+  height: var(--wall-height);
+  overflow: hidden;
+  interpolate-size: allow-keywords;
+  transition: height 0.6s var(--ease-sheet), opacity 400ms var(--ease-out);
+}
+
+.tweet-wall.is-open .tweet-columns {
+  height: auto;
+}
+
+/* The prerendered page has three columns until the script counts what fits,
+   then places the posts for that count. Until then the columns hold their
+   space unseen (data-placed, TweetWall.tsx), so posts never show and then
+   re-flow; then they fade in. */
+.tweet-wall:not([data-placed]) .tweet-columns {
+  opacity: 0;
+}
+
+html[data-noapp] .tweet-columns {
+  opacity: 1;
+}
+
+.tweet-column {
+  flex: 1;
+  min-width: min(270px, 100%);
+}
+
+.tweet-track {
+  will-change: transform;
+}
+
+.tweet-wall.is-open .tweet-track {
+  will-change: auto;
+}
+
+/* Each copy ends in one gap, so two copies loop seamlessly. */
+.tweet-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding-bottom: 20px;
+}
+
+/* No Follow link: the wall is about what people said, not who to follow. */
+.tweet-wall div:has(> a[href*="/intent/follow"]) {
+  display: none;
+}
+
+.tweet-video {
+  position: relative;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  background: #000;
+  border: var(--tweet-border);
+  border-radius: 12px;
+}
+
+.tweet-video img,
+.tweet-video iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: cover;
+}
+
+.tweet-video button {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.tweet-video button svg {
+  width: 64px;
+  height: 64px;
+  padding: 14px 12px 14px 16px;
+  border-radius: 50%;
+  border: 4px solid #fff;
+  background: rgba(0, 0, 0, 0.72);
+  fill: #fff;
+  transition: transform 160ms var(--ease-out);
+}
+
+.tweet-video button:active svg {
+  transform: scale(0.94);
+}
+
+.tweet-wall .react-tweet-theme {
+  --tweet-container-margin: 0;
+  --tweet-font-family: inherit;
+  --tweet-body-font-size: 0.95rem;
+  --tweet-body-line-height: 1.45;
+  --tweet-border: 1px solid var(--separator);
+  min-width: 0;
+  max-width: none;
+  border-radius: 20px;
+}
+
+/* The date row: react-tweet's TweetInfo styles, for our own TweetInfo
+   (Tweet.tsx: the date in UTC, so it reads the same in every time zone). */
+.tweet-info {
+  display: flex;
+  align-items: center;
+  margin-top: 0.125rem;
+  color: var(--tweet-font-color-secondary);
+  white-space: nowrap;
+}
+.tweet-date {
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--tweet-info-font-size);
+  line-height: var(--tweet-info-line-height);
+}
+.tweet-date:hover {
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+}
+.tweet-info-link {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: var(--tweet-actions-icon-wrapper-size);
+  height: var(--tweet-actions-icon-wrapper-size);
+  margin-left: auto;
+  margin-right: -4px;
+  border-radius: 9999px;
+  color: inherit;
+  transition: background-color 0.2s;
+}
+.tweet-info-link:hover {
+  background-color: var(--tweet-color-blue-secondary-hover);
+  color: var(--tweet-color-blue-secondary);
+}
+.tweet-info-link svg {
+  height: var(--tweet-actions-icon-size);
+  fill: currentColor;
+  user-select: none;
+}
+
+.tweet-edge {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 160px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tweet-edge.is-top {
+  top: 0;
+  --to: to top;
+}
+
+.tweet-edge.is-bottom {
+  bottom: 0;
+  --to: to bottom;
+}
+
+.tweet-edge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(var(--to), transparent 30%, var(--bg));
+}
+
+/* Progressive blur: stacked layers, each blurring more and masked to a later
+   band of the edge. */
+.tweet-edge i { position: absolute; inset: 0; }
+.tweet-edge i:nth-child(1) { backdrop-filter: blur(0.5px); -webkit-backdrop-filter: blur(0.5px);
+  mask-image: linear-gradient(var(--to), transparent 0%, #000 15%, #000 30%, transparent 45%); }
+.tweet-edge i:nth-child(2) { backdrop-filter: blur(1px); -webkit-backdrop-filter: blur(1px);
+  mask-image: linear-gradient(var(--to), transparent 15%, #000 30%, #000 45%, transparent 60%); }
+.tweet-edge i:nth-child(3) { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
+  mask-image: linear-gradient(var(--to), transparent 30%, #000 45%, #000 60%, transparent 75%); }
+.tweet-edge i:nth-child(4) { backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  mask-image: linear-gradient(var(--to), transparent 45%, #000 60%, #000 75%, transparent 90%); }
+.tweet-edge i:nth-child(5) { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  mask-image: linear-gradient(var(--to), transparent 60%, #000 75%, #000 90%); }
+.tweet-edge i:nth-child(6) { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  mask-image: linear-gradient(var(--to), transparent 75%, #000 90%); }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tweet-edge i { display: none; }
+  .tweet-edge::after { background: linear-gradient(var(--to), transparent, var(--bg) 85%); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .tweet-edge i { display: none; }
+}
+
+.tweet-more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* Open, the wall is many screens tall: keep "Show fewer" in reach. */
+.tweet-wall.is-open .tweet-more {
+  position: sticky;
+  bottom: calc(24px + var(--safe-bottom));
+  z-index: 3;
+  pointer-events: none;
+}
+
+.tweet-wall:not(.is-open) .tweet-more {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 28px;
+  z-index: 3;
+  margin: 0;
+  pointer-events: none;
+}
+
+.tweet-more button {
+  pointer-events: auto;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--label);
+  font: 600 16px/1 var(--sans);
+  box-shadow: var(--float-sm);
+  transition: transform 140ms var(--ease-out), opacity 140ms ease;
+}
+
+.tweet-more button:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .tweet-more button:hover {
+    opacity: 0.86;
+  }
+}
+
+@media (max-width: 680px) {
+  /* Thinner edges on phones: the posts need the room. */
+  .tweet-column { min-width: 100%; }
+  .tweet-edge { height: 64px; }
+  .tweet-wall:not(.is-open) .tweet-more { bottom: 12px; }
+}
+
+/* ---------- Compare ---------- */
+
+.why h2 {
+  max-width: 13em;
+}
+
+.compare {
+  margin-top: 32px;
+}
+
+/* 24px horizontal padding everywhere, so every name lines up with the boxed
+   OpenDisplay row. */
+.compare .row {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 20px;
+  padding: 15px 20px;
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+  align-items: baseline;
+}
+
+.compare .row p {
+  max-width: 60ch;
+  color: var(--label-2);
+}
+
+.compare .row .name {
+  font: 600 17px/1.25 var(--display);
+  letter-spacing: -0.02em;
+}
+
+/* The product links: a 44px tall hit area without moving the text. */
+.compare .row .name a,
+thead th a {
+  display: inline-block;
+  padding: 12px 0;
+  margin: -12px 0;
+}
+
+.compare .row.highlight {
+  margin-top: 12px;
+  border-radius: 22px;
+  background: var(--fill-2);
+  box-shadow: none;
+}
+
+@media (max-width: 560px) {
+  .compare .row {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
+.tbl-head {
+  margin: 48px 0 12px;
+  font-size: 22px;
+}
+
+.tbl-note {
+  max-width: 70ch;
+  margin: 0 0 16px;
+  color: var(--label-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.tbl-scroll + .tbl-note {
+  margin: 14px 0 0;
+}
+
+.tbl-scroll {
+  /* The containing block for the cells' visually hidden labels (.sr-only is
+     absolute), so they scroll with the table instead of widening the page. */
+  position: relative;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  margin: 0 calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  min-width: 660px;
+}
+
+th,
+td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 0.5px solid var(--separator);
+  vertical-align: top;
+}
+
+th:first-child,
+td:first-child {
+  white-space: nowrap;
+}
+
+tr:last-child td {
+  border-bottom: 0;
+}
+
+thead th {
+  text-align: center;
+  font-weight: 700;
+  color: var(--label);
+}
+
+/* Plain cells ("Free", "?", a version) are the quiet ones: quieter than a
+   ✓ and than a drawback. */
+tbody td {
+  color: var(--label-2);
+}
+
+.mark-yes {
+  color: var(--label);
+  font-weight: 600;
+}
+
+/* A drawback reads as one, for everyone in the table: a red ✕ and the text
+   at full strength. Colour on the mark only; no cell backgrounds. */
+.mark-no {
+  color: var(--label);
+}
+
+.mark-no .x {
+  color: var(--red);
+  font-weight: 700;
+}
+
+/* The OpenDisplay column: a filled band, rounded at its ends. */
+th.os,
+td.os {
+  background: var(--fill-2);
+}
+
+thead th.os {
+  border-radius: 14px 14px 0 0;
+}
+
+tbody tr:last-child td.os {
+  border-radius: 0 0 14px 14px;
+}
+
+table.wide {
+  min-width: 900px;
+}
+
+table.wide th,
+table.wide td {
+  padding: 12px 9px;
+}
+
+table.wide th:first-child,
+table.wide td:first-child {
+  white-space: normal;
+  min-width: 150px;
+}
+
+thead th a {
+  color: inherit;
+}
+
+/* ---------- FAQ ---------- */
+
+.faq {
+  margin-top: 28px;
+  max-width: 880px;
+}
+
+.faq details {
+  box-shadow: inset 0 -0.5px 0 var(--separator);
+}
+
+.faq summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  font: 600 clamp(16px, 1.5vw, 18px) / 1.35 var(--display);
+  letter-spacing: -0.02em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+/* A plus that turns into a cross. */
+.faq summary::after {
+  content: "";
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background:
+    linear-gradient(var(--label), var(--label)) center / 12px 2px no-repeat,
+    linear-gradient(var(--label), var(--label)) center / 2px 12px no-repeat,
+    var(--fill);
+  transition: transform 260ms var(--spring), background-color 140ms ease;
+}
+
+.faq details[open] summary::after {
+  transform: rotate(45deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .faq summary:hover::after {
+    background-color: var(--fill-2);
+  }
+}
+
+.faq details p {
+  max-width: 68ch;
+  padding: 0 0 18px;
+  color: var(--label-2);
+  font-size: 16px;
+  text-wrap: pretty;
+}
+
+.faq details p + p {
+  margin-top: -10px;
+}
+
+.faq details code,
+.contribute code {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  font-size: 0.86em;
+}
+
+/* Opens and closes by its height where the browser can (Chromium 131+). */
+@supports selector(::details-content) {
+  .faq details::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 300ms var(--ease-out), content-visibility 300ms allow-discrete;
+  }
+
+  .faq details[open]::details-content {
+    block-size: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .faq summary::after {
+    transition: none;
+  }
+
+  .faq details::details-content {
+    transition: none;
+  }
+}
+
+/* ---------- Contribute ---------- */
+
+.contribute h2 {
+  max-width: 10em;
+}
+
+.contribute .lede + .lede {
+  margin-top: 12px;
+}
+
+.contribute .lede a {
+  color: var(--label);
+}
+
+/* ---------- Support ---------- */
+
+.support-inner {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(22px, 3.4vw, 36px) clamp(20px, 3.4vw, 40px);
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+  text-align: center;
+}
+
+.support .kicker {
+  margin-bottom: 12px;
+}
+
+.support h2 {
+  max-width: 18em;
+  margin: 0 auto;
+  font-size: clamp(24px, 3vw, 34px);
+}
+
+/* The letter reads left-aligned, in a centred column. */
+.support-note {
+  max-width: 34em;
+  margin: 14px auto 0;
+  text-align: left;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.support-note p {
+  color: var(--label-2);
+  text-wrap: pretty;
+}
+
+.support-note p + p {
+  margin-top: 8px;
+}
+
+.support-note strong {
+  color: var(--label);
+  font-weight: 600;
+}
+
+/* "Support on" + Ko-fi's wordmark. White with a hairline, so the wordmark
+   reads; even padding at both ends; the section's one button, centred. */
+.support-button {
+  display: flex;
+  width: fit-content;
+  gap: 8px;
+  margin: 22px auto 0;
+  padding: 0 24px;
+  background: var(--bg);
+  color: var(--label);
+  box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+/* Sized to the label: the name's letters about cap height, sitting on its
+   baseline (the drawing carries a little air above and below). */
+.support-wordmark {
+  flex: none;
+  width: 80px;
+  height: 22px;
+  transform: translateY(0.5px);
+}
+
+/* Hovering it, the wordmark itself answers (lib/kofiWake.ts), so the button
+   keeps its colours: Ko-fi's marks are never faded or recoloured. */
+@media (hover: hover) and (pointer: fine) {
+  .support-button:hover {
+    background: var(--bg);
+  }
+}
+
+/* On a phone the section fits one screen at body size: the heading says
+   what the kicker says, so it goes. */
+@media (max-width: 599px) {
+  .support .kicker {
+    display: none;
+  }
+
+  .support h2 {
+    font-size: 23px;
+  }
+
+  .support-note {
+    margin-top: 10px;
+    line-height: 1.45;
+  }
+
+  .support-note p + p {
+    margin-top: 6px;
+  }
+
+  .support-button {
+    margin-top: 16px;
+  }
+}
+
+/* Narrow phones: a little tighter still, so the section fits a 360×740
+   screen at body size. */
+@media (max-width: 374px) {
+  .support-inner {
+    padding: 18px 16px;
+  }
+
+  .support h2 {
+    font-size: 21px;
+  }
+
+  .support-note {
+    line-height: 1.4;
+  }
+}
+
+/* ---------- Motion: only for those who haven't asked for less ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The hero arrives: the icon, then its lines one after the other, the blue
+     underline drawn in under "second monitor", then the rest and the reach.
+     index.html sets data-ready before the first paint, so this runs on CSS
+     alone. */
+  html[data-ready] .hero-logo,
+  html[data-ready] .hero .kicker,
+  html[data-ready] .hero h1 .line,
+  html[data-ready] .hero .lede,
+  html[data-ready] .hero .hook,
+  html[data-ready] .hero .actions,
+  html[data-ready] .hero .small-print {
+    animation: rise 640ms var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 60ms + 40ms);
+  }
+
+  html[data-ready] .hero-logo {
+    animation-name: pop;
+    animation-duration: 820ms;
+    animation-timing-function: var(--spring);
+  }
+
+  html[data-ready] .hero h1 .u::after {
+    animation: draw 700ms 520ms var(--ease-out) both;
+  }
+
+  html[data-ready] .reach {
+    animation: rise-far 900ms 420ms var(--ease-sheet) both;
+  }
+
+  /* The play button gives under the finger (an icon button's press,
+     handbook: scale 0.88, 140ms) and springs back. */
+  .demo-play {
+    transition: background-color 140ms ease, transform 420ms var(--spring);
+  }
+
+  .demo-link:active .demo-play {
+    transform: scale(0.88);
+    transition: background-color 140ms ease, transform 140ms var(--ease-out);
+  }
+
+  /* Things rise into view once, as they're scrolled to (App.tsx: data-in). */
+  html[data-reveal-on] [data-reveal]:not([data-in]) {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+
+  html[data-reveal-on] [data-reveal] {
+    transition: opacity 640ms var(--ease-out), transform 640ms var(--ease-out);
+    transition-delay: calc(var(--i, 0) * 70ms);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@keyframes rise-far {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+
+@keyframes draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-8deg);
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}

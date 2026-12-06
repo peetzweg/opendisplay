@@ -1,13 +1,13 @@
 ---
 title: Linux receiver
 nav: Receiver
-description: Turn a Linux machine into an OpenDisplay display with od-receiver (beta), from the Arch package or the Flatpak bundle, windowed or fullscreen, with optional start on login.
+description: Turn a Linux machine into an OpenDisplay display with od-receiver, from the Arch package or the Flatpak bundle, windowed or fullscreen, with optional start on login.
 order: 5
 updated: 2026-12-01
 ---
 
 `od-receiver` turns a Linux machine's screen into an OpenDisplay display: a
-Mac or a Linux desktop extends onto it like onto an iPad. It is a **beta**.
+Mac or a Linux desktop extends onto it like onto an iPad.
 
 It is a GTK 4 window that fills the screen once a sender connects, draws the
 sender's cursor and sends pointer input back. It is tested windowed on Asahi

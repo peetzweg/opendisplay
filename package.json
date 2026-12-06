@@ -9,7 +9,8 @@
     "dev": "vite",
     "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr --emptyOutDir && node tools/prerender.mjs && node tools/docs.mjs",
     "preview": "vite preview",
-    "tweets:pull": "node tools/pull-tweets.mjs"
+    "tweets:pull": "node tools/pull-tweets.mjs",
+    "check": "node tools/check-site.mjs"
   },
   "dependencies": {
     "motion": "^12.42.0",

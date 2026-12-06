@@ -1,7 +1,7 @@
 ---
 title: OpenDisplay on Linux
 nav: Linux
-description: The OpenDisplay Linux sender (beta) extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver (beta) makes a Linux machine the display.
+description: The OpenDisplay Linux sender extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver makes a Linux machine the display.
 order: 10
 updated: 2026-12-02
 ---
@@ -27,11 +27,11 @@ Video is encoded on the CPU for now (x264); hardware encoding (VA-API) is
 planned.
 
 The other direction, a Linux machine as the display, is the
-[Linux receiver](/docs/linux/receiver/), also in beta.
+[Linux receiver](/docs/linux/receiver/).
 
 ## Supported setups
 
-The sender is a **beta**. It is tested on **Omarchy / Hyprland 0.56 on Apple
+The sender is tested on **Omarchy / Hyprland 0.56 on Apple
 silicon (Asahi Linux)**; x86_64 is expected to work and needs testers. Sway,
 KDE Plasma and GNOME have their own backends, marked **experimental**: each
 passes an automated test on a headless copy of that desktop, but none has run

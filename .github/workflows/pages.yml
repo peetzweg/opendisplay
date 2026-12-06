@@ -8,6 +8,7 @@ on:
       - "public/**"
       - "tools/prerender.mjs"
       - "tools/docs.mjs"
+      - "tools/check-site.mjs"
       - "content/docs/**"
       - "index.html"
       - "package.json"
@@ -41,6 +42,12 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+        env:
+          # Lets the build bake in the star count without the anonymous API limit.
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # The landing page's checks (tools/check-site.mjs): sections, links,
+      # image sizes, meta, and layout shift in the runner's Chrome.
+      - run: pnpm check
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

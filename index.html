@@ -2,12 +2,41 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>OpenDisplay: turn your spare iPhone, iPad, Mac or Android device into a second monitor for your Mac (free &amp; open source)</title>
-  <meta name="description" content="OpenDisplay is a free, open-source alternative to Apple Sidecar and Duet Display. Turn your spare iPhone, iPad, Mac or Android device into a true extended display for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account. A Linux sender and a Linux receiver are in beta (sender tested on Hyprland; Sway, KDE Plasma and GNOME experimental)." />
-  <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="only light" />
+  <!-- The hero's arrival runs on CSS alone, keyed on this attribute; set it
+       before the first paint so nothing shows and then hides again. Skipped
+       for anyone who asked for less motion. -->
+  <script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.setAttribute("data-ready", "")</script>
+  <!-- The hero's rotating word puts the visitor's platform first
+       (src/lib/heroWords.ts). Read here, on the device only, before the first
+       paint: the page carries a rotor per platform and CSS shows this one, so
+       the visitor's own word is there in the first frame. ChromeOS counts as
+       "everything else": neither receiver is verified on it. -->
+  <script>(function () { var ua = navigator.userAgent, p = (navigator.userAgentData && navigator.userAgentData.platform) || "", r = document.documentElement, k = /Android/i.test(ua + p) ? "android" : /iPhone|iPod/.test(ua) ? "iphone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ipad" : !/CrOS|Chrome OS/i.test(ua + p) && /Linux/i.test(ua + p) ? "linux" : ""; if (k) r.setAttribute("data-platform", k) })()</script>
+  <!-- The page starts at its top: the hero's Download is on screen, so the
+       bar's waits (html[data-cta-here]). The script at the end of the page
+       corrects it from the first frame if the page opens scrolled. -->
+  <script>document.documentElement.setAttribute("data-cta-here", "")</script>
+  <!-- Nothing transitions until the page has painted with its stylesheet
+       (html[data-settling], styles/base.css). The browser may style an
+       element before the stylesheet arrives (a style pass while parsing);
+       the stylesheet then started its transitions from the browser's own
+       look, so the hero's Download faded in from a transparent pill in the
+       first frames, even for less motion. Set here, before the stylesheet;
+       lifted by the script at the end of the page, two frames after it ran
+       (it runs only once the stylesheet has, being after it). -->
+  <script>document.documentElement.setAttribute("data-settling", "")</script>
+  <!-- Without scripts, what waits for the app is simply there. -->
+  <noscript><style>.tweet-columns { opacity: 1 !important; }</style></noscript>
+  <title>OpenDisplay: turn any screen into a second monitor</title>
+  <meta name="description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account. An alternative to Apple Sidecar and Duet Display." />
+  <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac, Linux second monitor, use laptop as second monitor, Android phone as second monitor, Linux Wayland virtual display" />
   <link rel="icon" type="image/png" href="./icon-256.png" />
   <link rel="canonical" href="https://opendisplay.app/" />
+  <!-- The hero's iMac wallpapers (styles/wallpapers.css), wide screens only. -->
+  <link rel="preload" as="image" type="image/avif" href="./src/assets/wallpapers/mac-golden-gate-imac.avif" media="(min-width: 600px)" />
+  <link rel="preload" as="image" type="image/webp" href="./src/assets/wallpapers/linux-omarchy-imac.webp" media="(min-width: 600px)" />
   <!-- Smart App Banner: offers the iOS receiver to visitors on iPhone/iPad Safari. -->
   <meta name="apple-itunes-app" content="app-id=6780264891" />
 
@@ -15,14 +44,14 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="OpenDisplay" />
   <meta property="og:locale" content="en_US" />
-  <meta property="og:title" content="OpenDisplay: free, open-source Sidecar/Duet alternative" />
-  <meta property="og:description" content="Use your iPhone, iPad, Mac or Android device as a second monitor for your Mac. A true extended display over USB or WiFi: Retina-sharp, low latency, with touch and scroll. No subscription, no dongle, no account." />
+  <meta property="og:title" content="OpenDisplay: turn any screen into a second monitor" />
+  <meta property="og:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
   <meta property="og:url" content="https://opendisplay.app/" />
   <meta property="og:image" content="https://opendisplay.app/og.png" />
   <meta property="og:image:type" content="image/png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
-  <meta property="og:image:alt" content="OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS &amp; iOS." />
+  <meta property="og:image:alt" content="OpenDisplay: turn any screen into a second display. Free and open source." />
   <!-- Looping splash animation (tools/og-video). Previews that support video
        (Discord, Facebook) play it; everyone else falls back to og:image. -->
   <meta property="og:video" content="https://opendisplay.app/og.mp4" />
@@ -31,10 +60,10 @@
   <meta property="og:video:width" content="1200" />
   <meta property="og:video:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="OpenDisplay: free, open-source Sidecar/Duet alternative" />
-  <meta name="twitter:description" content="Use your iPhone, iPad, Mac or Android device as a second monitor for your Mac. True extended display over USB or WiFi: Retina-sharp, low latency, with touch. No subscription, no dongle, no account." />
+  <meta name="twitter:title" content="OpenDisplay: turn any screen into a second monitor" />
+  <meta name="twitter:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
   <meta name="twitter:image" content="https://opendisplay.app/og.png" />
-  <meta name="twitter:image:alt" content="OpenDisplay — use your partner's iPad as your Mac's second monitor. Free, open source, macOS &amp; iOS." />
+  <meta name="twitter:image:alt" content="OpenDisplay: turn any screen into a second display. Free and open source." />
 
   <script type="application/ld+json">
   {
@@ -42,10 +71,10 @@
     "@type": "SoftwareApplication",
     "name": "OpenDisplay",
     "alternateName": "Open Display",
-    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender beta: Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 experimental; receiver beta)",
+    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Mac or Android device as a true second monitor (extended display, not a mirror) for your Mac over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
+    "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Android device or an old Mac or Linux laptop as a true second monitor (extended display, not a mirror) for your Mac or Linux computer over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
     "featureList": [
       "True extended display via a virtual monitor (not just mirroring)",
       "Wired USB streaming over the charging cable for lowest latency",
@@ -53,7 +82,7 @@
       "Retina / HiDPI (@2x) display matching the device panel",
       "Touch input: tap to click, drag, two-finger scroll",
       "Android receiver for phones and tablets, released on Google Play for Android 7.0 and later, over WiFi",
-      "OpenDisplay Linux sender in beta: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops experimental, as is a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); prebuilt tarballs and an Arch PKGBUILD in the latest release; Linux receiver in beta (Flatpak)",
+      "OpenDisplay Linux sender: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops less tested; over Wi-Fi, or a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); an installer tarball and an Arch PKGBUILD in the latest release; Linux receiver (Flatpak or Arch package), on Wayland or in X11 sessions",
       "Portrait or landscape virtual display",
       "Hardware H.264 (VideoToolbox) low-latency pipeline",
       "Self-hosted and private — no servers, accounts or telemetry"
@@ -69,6 +98,43 @@
       "name": "peetzweg",
       "url": "https://github.com/peetzweg"
     }
+  }
+  </script>
+
+  <!-- The demo videos (section#demo, src/components/Demos.tsx). Names, upload
+       dates and durations as YouTube shows them on each watch page. -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "VideoObject",
+        "name": "OpenDisplay demo",
+        "thumbnailUrl": "https://opendisplay.app/demo/wyEUkMgH3zw-1280.webp",
+        "embedUrl": "https://www.youtube-nocookie.com/embed/wyEUkMgH3zw",
+        "url": "https://www.youtube.com/watch?v=wyEUkMgH3zw",
+        "uploadDate": "2026-09-02T12:13:49-07:00",
+        "duration": "PT47S"
+      },
+      {
+        "@type": "VideoObject",
+        "name": "OpenDisplay Mac Receiver Demo",
+        "thumbnailUrl": "https://opendisplay.app/demo/W3dGq8yXOcA-1280.webp",
+        "embedUrl": "https://www.youtube-nocookie.com/embed/W3dGq8yXOcA",
+        "url": "https://www.youtube.com/watch?v=W3dGq8yXOcA",
+        "uploadDate": "2026-09-02T12:12:12-07:00",
+        "duration": "PT12S"
+      },
+      {
+        "@type": "VideoObject",
+        "name": "OpenDisplay screen extension from MacBook M5Pro to 5K iMac2017",
+        "thumbnailUrl": "https://opendisplay.app/demo/XHQ1IFU43_E-1280.webp",
+        "embedUrl": "https://www.youtube-nocookie.com/embed/XHQ1IFU43_E",
+        "url": "https://www.youtube.com/watch?v=XHQ1IFU43_E",
+        "uploadDate": "2026-09-07T11:18:48-07:00",
+        "duration": "PT15S"
+      }
+    ]
   }
   </script>
 
@@ -132,7 +198,7 @@
         "name": "Does it work on Linux?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes, as a sender in beta: the OpenDisplay Linux sender (od-sender) adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver, with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+ and GNOME 48+ are experimental, and so are X11 desktops (Linux Mint, Kubuntu and others on Xorg) and a USB cable to an iPhone or iPad. It encodes on the CPU for now (VA-API is planned). Install it from the latest release: a tarball with an installer for any distribution, or on Arch / Omarchy the package built from the repository with makepkg. The stream is not encrypted, so use a network you trust. Setup and known issues: https://opendisplay.app/docs/linux/ A Linux receiver, which turns a Linux machine into the display, is in beta too: a Flatpak bundle for any distribution, or the Arch package built with makepkg."
+          "text": "Yes. The OpenDisplay Linux sender (od-sender) adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver, with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops (Linux Mint, Kubuntu and others on Xorg) should work but are less tested. It streams over Wi-Fi, or over a USB cable to an iPhone or iPad (Android over Wi-Fi only). It encodes on the CPU for now (VA-API is planned). Install it from the latest release: an installer for any distribution, or the Arch package. The stream is not encrypted, so use a network you trust. Setup and known issues: https://opendisplay.app/docs/linux/ There's a Linux receiver too, which turns a Linux machine into the display, on Wayland or in an X11 session: a Flatpak for any distribution, or the Arch package."
         }
       },
       {
@@ -156,6 +222,7 @@
   </script>
 
   <meta name="theme-color" content="#ffffff" />
+  <link rel="apple-touch-icon" href="./icon-256.png" />
 
   <!-- Privacy-friendly, cookieless analytics (self-hosted Plausible). -->
   <link rel="preconnect" href="https://analytics.466920160.xyz" crossorigin />
@@ -163,6 +230,16 @@
 </head>
 <body>
   <div id="root"></div>
+  <!-- First paint: the bar follows the scroll from the very first frame, not
+       once the app has loaded. The page may open scrolled (a reload mid-page,
+       a #link), and a restored scroll fires "scroll" before it paints, so
+       the bar's material, its Download (once the hero's has gone) and its
+       icon (once the hero's has slipped under it) are right in every frame.
+       Until the page has loaded they switch without transitions
+       (html:not([data-live]), styles/landing.css), so an opening position
+       never plays as motion. If the app never ran (data-app), the hero word
+       and the wall it would have placed show anyway. -->
+  <script>(function () { var r = document.documentElement; function sync() { var cta = document.querySelector(".hero .actions"), logo = document.querySelector(".hero-logo"); r.toggleAttribute("data-scrolled", scrollY > 4); if (cta) r.toggleAttribute("data-cta-here", cta.getBoundingClientRect().bottom > 0); if (logo) r.toggleAttribute("data-nav-logo", logo.getBoundingClientRect().bottom <= 64) } window.__odSync = sync; sync(); addEventListener("scroll", sync, { passive: true }); addEventListener("resize", sync); requestAnimationFrame(function () { requestAnimationFrame(function () { r.removeAttribute("data-settling") }) }); addEventListener("load", function () { if (!r.hasAttribute("data-app")) r.setAttribute("data-noapp", ""); requestAnimationFrame(function () { requestAnimationFrame(function () { sync(); r.setAttribute("data-live", "") }) }) }) })()</script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
