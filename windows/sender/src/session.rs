@@ -19,7 +19,7 @@ use windows::Win32::Foundation::RECT;
 
 use crate::capture::{Capturer, Grab};
 use crate::cursor::{self, CursorPos};
-use crate::desktop::{self, DesktopOptions, DesktopPlan, Debounce, HELLO_DEBOUNCE};
+use crate::desktop::{self, DesktopOptions, DesktopPlan, Debounce, HELLO_DEBOUNCE, OutputMode};
 use crate::discover::Target;
 use crate::display::{DisplayBackend, Monitor};
 use crate::encoder::{self, Converter, Encoder, EncoderConfig};
@@ -424,11 +424,21 @@ fn fit_stream(src: (u32, u32), bound: (u32, u32)) -> (u32, u32) {
     (even(src.0 as f64 * s), even(src.1 as f64 * s))
 }
 
+/// The Windows scaling for the receiver's monitor: the plan's whole-number
+/// (Mac-style) scale, but never above the receiver's own density. An iPad (2)
+/// and an iPhone (3, planned as 2) keep 200%; an Android tablet at 1.5 gets
+/// 150% instead of a cramped 200% desktop.
+fn windows_scale(plan: &DesktopPlan) -> f64 {
+    let own = plan.facts.scale;
+    if own.is_finite() && own >= 1.0 { plan.output.scale.min(own) } else { plan.output.scale }
+}
+
 fn prepare_display(backend: SharedDisplay, plan: DesktopPlan, tx: Sender<Event>) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut b = backend.lock().unwrap_or_else(|e| e.into_inner());
+        let mode = OutputMode { scale: windows_scale(&plan), ..plan.output };
         let result = b
-            .ensure(&plan.output)
+            .ensure(&mode)
             .map(|m| (m, b.follows_plan()))
             .map_err(|e| format!("{}: {e:#}", b.name()));
         let _ = tx.send(Event::Display { plan, result });
@@ -766,4 +776,27 @@ fn connection(
     drop(wtx);
     let _ = writer_thread.join();
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use opendisplay_proto::ControlMessage;
+
+    fn plan_for(json: &str) -> DesktopPlan {
+        let Ok(ControlMessage::Hello(h)) = ControlMessage::parse(json.as_bytes()) else { panic!("{json}") };
+        let opts = DesktopOptions { scale: desktop::ScalePolicy::Mac, max_fps: None };
+        desktop::plan(&h, &opts).unwrap()
+    }
+
+    #[test]
+    fn windows_scale_never_exceeds_the_receivers_density() {
+        let ipad = plan_for(r#"{"type":"hello","pixelsWide":2224,"pixelsHigh":1668,"scale":2,"panel":{"pixelsWide":2224,"pixelsHigh":1668,"scale":2},"pv":3}"#);
+        assert_eq!(windows_scale(&ipad), 2.0);
+        let iphone = plan_for(r#"{"type":"hello","pixelsWide":2556,"pixelsHigh":1179,"scale":3,"panel":{"pixelsWide":2556,"pixelsHigh":1179,"scale":3},"pv":3}"#);
+        assert_eq!(windows_scale(&iphone), 2.0);
+        let android = plan_for(r#"{"type":"hello","pixelsWide":2000,"pixelsHigh":1200,"scale":1.5,"panel":{"pixelsWide":2000,"pixelsHigh":1200,"scale":1.5},"device":"Android tablet","pv":3}"#);
+        assert_eq!(android.output.scale, 2.0);
+        assert_eq!(windows_scale(&android), 1.5);
+    }
 }
