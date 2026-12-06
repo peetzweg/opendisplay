@@ -20,7 +20,7 @@ export default function SiteFooter({ base = "" }: { base?: string }) {
           <li><a href={`${base}privacy.html`}>Privacy</a></li>
           <li><a href="https://github.com/peetzweg/opendisplay/blob/main/LICENSE">GPL-3.0 License</a></li>
         </ul>
-        <p className="fine">OpenDisplay — use your iPhone or iPad as a second monitor for your Mac.</p>
+        <p className="fine">OpenDisplay — turn any screen into a second monitor.</p>
       </div>
     </footer>
   )

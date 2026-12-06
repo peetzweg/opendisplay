@@ -279,8 +279,9 @@ footer.foot {
   transition: color 140ms ease;
 }
 
+/* Small text, so --label-2 (4.7:1 on white), not --label-3 (2.2:1). */
 .foot .fine {
-  color: var(--label-3);
+  color: var(--label-2);
   font-size: 14px;
 }
 
