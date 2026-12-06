@@ -1,10 +1,10 @@
 //! opendisplay-win: a Windows sender for OpenDisplay (https://opendisplay.app).
-//! Extends (or mirrors) the Windows desktop onto an iPad/iPhone running the
+//! Extends (or mirrors) the Windows desktop onto an iPad/iPhone or Android device running the
 //! OpenDisplay receiver app, over Wi-Fi or USB. Wire protocol: PROTOCOL.md pv 3,
 //! implemented by the upstream `opendisplay-proto`/`opendisplay-session` crates.
 
 use opendisplay_win::app::{self, RunConfig, SingleInstance};
-use opendisplay_win::{capture, desktop, discover, display, driver, encoder, usbmux};
+use opendisplay_win::{adb, capture, desktop, discover, display, driver, encoder, usbmux};
 
 use std::io::Write;
 use std::sync::Arc;
@@ -20,8 +20,8 @@ use display::{DisplayBackend, ExistingMonitor};
 #[derive(Parser)]
 #[command(
     version,
-    about = "Windows sender for OpenDisplay: use an iPad or iPhone as a second display",
-    long_about = "Windows sender for OpenDisplay: use an iPad or iPhone as a second display.\n\n\
+    about = "Windows sender for OpenDisplay: use an iPad, iPhone or Android device as a second display",
+    long_about = "Windows sender for OpenDisplay: use an iPad, iPhone or Android device as a second display.\n\n\
         Without a command it runs silently: waits for the OpenDisplay app on a device \
         (USB or Wi-Fi), extends the desktop onto it, and keeps going until this window is closed."
 )]
@@ -38,8 +38,9 @@ struct Cli {
 
 #[derive(Args, Clone)]
 struct RunArgs {
-    /// Receiver: Bonjour name or id fragment, `ip[:port]`, `usb`, or
-    /// `usb:<udid>`. Default: the receiver over USB when cabled, else on Wi-Fi.
+    /// Receiver: Bonjour name or id fragment, `ip[:port]`, `usb` (any
+    /// cabled device), `usb:<udid>`, `adb` or `adb:<serial>` (Android over
+    /// USB). Default: the receiver over USB when cabled, else on Wi-Fi.
     #[arg(long)]
     to: Option<String>,
     /// What to stream: `auto` (a virtual display driver's monitor as an
@@ -219,7 +220,7 @@ fn run(args: RunArgs, silent: bool) -> Result<()> {
     unsafe {
         let _ = windows::Win32::System::Console::SetConsoleCtrlHandler(Some(on_console_event), true);
         if silent {
-            let title: Vec<u16> = "OpenDisplay - extending this PC to your iPad/iPhone. Close this window to stop."
+            let title: Vec<u16> = "OpenDisplay - extending this PC to your tablet/phone. Close this window to stop."
                 .encode_utf16()
                 .chain([0])
                 .collect();
@@ -279,6 +280,17 @@ fn real_main(cli: Cli) -> Result<()> {
                     }
                 }
                 Err(e) => println!("  {e:#}"),
+            }
+            println!("Android devices on USB (adb):");
+            match (adb::adb_path(), adb::list_devices()) {
+                (None, _) => println!("  adb.exe not found (install Android SDK Platform-Tools)"),
+                (Some(_), Ok(d)) if d.is_empty() => println!("  (none; turn on USB debugging on the device)"),
+                (Some(_), Ok(d)) => {
+                    for d in d {
+                        println!("  adb:{}  {}", d.serial, d.model.as_deref().unwrap_or("-"));
+                    }
+                }
+                (Some(_), Err(e)) => println!("  {e:#}"),
             }
             print_monitors(false);
         }

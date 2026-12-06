@@ -338,9 +338,9 @@ impl Ui {
         match &self.last {
             TrayStatus::Starting | TrayStatus::Status(Status::Searching) => (
                 match self.settings.connection {
-                    Connection::Usb => "Waiting for an iPad/iPhone on USB".into(),
-                    Connection::Wifi => "Looking for an iPad/iPhone on Wi-Fi".into(),
-                    Connection::Auto => "Waiting for an iPad/iPhone (open OpenDisplay on it)".into(),
+                    Connection::Usb => "Waiting for an iPad, iPhone or Android device on USB".into(),
+                    Connection::Wifi => "Looking for an iPad, iPhone or Android device on Wi-Fi".into(),
+                    Connection::Auto => "Waiting for an iPad, iPhone or Android device (open OpenDisplay on it)".into(),
                 },
                 1,
             ),

@@ -1,4 +1,5 @@
-//! Find receivers: Bonjour on the LAN (§2.1) and usbmuxd on the cable (§2.2).
+//! Find receivers: Bonjour on the LAN (§2.1), usbmuxd on the cable (§2.2), and
+//! ADB for Android devices on the cable.
 //! The mDNS browse is adapted from the Linux sender's `discover.rs`.
 
 use std::net::{SocketAddr, TcpStream};
@@ -8,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use opendisplay_proto::{DEFAULT_PORT, SERVICE_TYPE};
 
-use crate::usbmux;
+use crate::{adb, usbmux};
 
 #[derive(Debug, Clone)]
 pub struct WifiReceiver {
@@ -65,6 +66,9 @@ pub enum Target {
     Tcp(SocketAddr),
     /// A usbmuxd device id; `None` means "the first USB device present".
     Usb(Option<u64>),
+    /// An Android device over ADB, by serial; `None` means the first one
+    /// whose OpenDisplay app answers.
+    Adb(Option<String>),
     /// The cable when a device answers on it, else Wi-Fi. `id` is the
     /// receiver's Bonjour/`hello` id: a USB session whose `hello.id` differs
     /// is a different device (§2.1: `id` is the device identity).
@@ -77,6 +81,8 @@ impl Target {
             Target::Tcp(a) => format!("{a} (Wi-Fi/LAN)"),
             Target::Usb(Some(id)) => format!("USB device {id}"),
             Target::Usb(None) => "first USB device".into(),
+            Target::Adb(Some(s)) => format!("Android device {s} over USB"),
+            Target::Adb(None) => "first Android device over USB".into(),
             Target::Auto { wifi: Some(a), .. } => format!("USB, else {a} (Wi-Fi/LAN)"),
             Target::Auto { wifi: None, .. } => "USB".into(),
         }
@@ -101,6 +107,15 @@ impl Target {
         usbmux::connect(id, DEFAULT_PORT)
     }
 
+    /// Whatever answers on a cable: an iPhone/iPad through usbmuxd first,
+    /// then an Android device through ADB.
+    fn dial_cable() -> Result<TcpStream> {
+        match Self::dial_usb(None) {
+            Ok(s) => Ok(s),
+            Err(apple) => adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}")),
+        }
+    }
+
     fn dial_tcp(addr: &SocketAddr) -> Result<TcpStream> {
         TcpStream::connect_timeout(addr, Duration::from_secs(5)).with_context(|| format!("connecting to {addr}"))
     }
@@ -111,9 +126,10 @@ impl Target {
         let (stream, usb) = match self {
             Target::Tcp(addr) => (Self::dial_tcp(addr)?, false),
             Target::Usb(id) => (Self::dial_usb(*id)?, true),
+            Target::Adb(serial) => (adb::connect(serial.as_deref())?, true),
             Target::Auto { wifi, .. } => {
                 let usb = if allow_usb {
-                    match Self::dial_usb(None) {
+                    match Self::dial_cable() {
                         Ok(s) => Some(s),
                         Err(e) => {
                             tracing::debug!("USB: {e:#}");
@@ -135,11 +151,20 @@ impl Target {
     }
 }
 
-/// Turn `--to` into a dial target: `usb`, `usb:<id|serial>`, `ip[:port]`, or
-/// a Bonjour name/id fragment.
+/// Whether any device is on a cable: an iPhone/iPad, or an Android device
+/// with USB debugging on.
+fn cabled() -> bool {
+    usbmux::list_devices().is_ok_and(|d| !d.is_empty()) || adb::list_devices().is_ok_and(|d| !d.is_empty())
+}
+
+/// Turn `--to` into a dial target: `usb` (iPhone/iPad or Android, whichever
+/// answers on the cable), `usb:<id|serial>`, `adb`, `adb:<serial>`,
+/// `ip[:port]`, or a Bonjour name/id fragment.
 pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
     match to {
-        Some("usb") => return Ok(Target::Usb(None)),
+        Some("usb") => return Ok(Target::Auto { wifi: None, id: None }),
+        Some("adb") => return Ok(Target::Adb(None)),
+        Some(t) if t.starts_with("adb:") => return Ok(Target::Adb(Some(t[4..].to_string()))),
         Some(t) if t.starts_with("usb:") => {
             let want = &t[4..];
             let dev = usbmux::list_devices()?
@@ -186,18 +211,18 @@ pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
         }
         0 if to.is_none() => {
             // Nothing on Wi-Fi: a cabled device is the next best guess.
-            if usbmux::list_devices().is_ok_and(|d| !d.is_empty()) {
+            if cabled() {
                 return Ok(Target::Auto { wifi: None, id: None });
             }
             bail!(
                 "no receiver found within {timeout:?}. Is OpenDisplay open in the foreground \
                  on the device, on the same network, with Local Network access allowed? \
-                 Or connect with --to <ip> / --to usb."
+                 Or connect with --to <ip> / --to usb (Android: turn on USB debugging)."
             )
         }
         0 => {
             // A busy receiver can miss a browse window; the cable is still worth a try.
-            if usbmux::list_devices().is_ok_and(|d| !d.is_empty()) {
+            if cabled() {
                 tracing::warn!("{:?} not seen on Wi-Fi; trying the USB device", to.unwrap_or_default());
                 return Ok(Target::Auto { wifi: None, id: None });
             }
