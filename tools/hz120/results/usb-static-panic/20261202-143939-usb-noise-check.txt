@@ -1,0 +1,46 @@
+label: usb-noise-check   settings: testPatternNoise=100 bitrate=500   sampled: 20s   at: Wed Dec  2 14:40:06 IST 2026
+fork: df1759c + working tree
+
+== session
+[14:39:40.258] phone hello: panel 2420x1668 @2.0
+[14:39:40.639] virtual display created: id=143 1210x834pt @2x 120Hz
+[14:39:40.857] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[14:39:40.863] encoder ready: 2420x1668 HEVC 500Mbps @120fps quality=best lowLatencyRC=false
+[14:39:40.936] capture started: 2420x1668 display 143 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     dec50     e2e50     e2e95      ph50      ph95     int50     int95     hitch      mbps  encDrops  netDrops
+     USB       106       111        18         1        22        29        37        42         9        15         8       7.6        14         0
+     USB       107       111        19         1        22        29        39        42         9        14         9       7.9        22         0
+     USB        95       106        16         1        21        31        36        45         9        16        12       6.8        14         0
+     USB       111       100        16         1        21        29        35        44         9        14         8         8        13         0
+
+transport: USB
+median      fps: 106.5
+median   capFps: 108.5
+median    enc50: 17.0
+median    dec50: 1.0
+median    e2e50: 21.5
+median     ph50: 36.5
+median     ph95: 43.0
+median    int50: 9.0
+median     mbps: 7.75
+median encDrops: 14.0
+median netDrops: 0.0
+
+== iPad panel (receiver log, sample window only)
+[14:39:46.010] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:39:50.275] present timing (bgr10_xr drawables 3): frames 535, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 2.4 ms, commit→glass p50 13.4 p95 16.7 ms, replaced 1, not shown 0
+[14:39:51.010] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:39:55.344] present timing (bgr10_xr drawables 3): frames 435, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 8.2 ms, commit→glass p50 14.0 p95 16.8 ms, replaced 0, not shown 0
+[14:39:56.010] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:40:00.351] present timing (bgr10_xr drawables 3): frames 512, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 8.2 ms, commit→glass p50 13.6 p95 16.6 ms, replaced 0, not shown 0
+[14:40:01.010] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:40:05.350] present timing (bgr10_xr drawables 3): frames 538, queue hop p50 0.1 ms, drawable wait p50 0.2 p95 7.3 ms, commit→glass p50 15.2 p95 16.7 ms, replaced 1, not shown 0
+[14:40:06.010] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

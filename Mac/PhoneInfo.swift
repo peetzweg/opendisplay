@@ -23,6 +23,21 @@ struct PhoneInfo: Decodable {
                           // (PROTOCOL.md 6.6); absent = none offered
     let panel: PanelInfo? // the receiver's panel facts (PROTOCOL.md 6.7);
                           // absent on older receivers → legacy facts
+    var features: [String]?  // what the receiver asks for (ReceiverFeature);
+                             // absent on older receivers → nothing extra
+    var gamut: String?       // "p3" or "srgb": the receiver panel's colour
+                             // gamut; absent → sRGB, as before
+    var panelMillimeters: [Double]?  // [wide, high] physical panel size in
+                                     // the current orientation; absent → the
+                                     // fixed sizes (VirtualCanvasSizing)
+
+    var brightness: Double?  // panel brightness 0...1; present = the receiver
+                             // takes `brightness` messages (MediaControls)
+    var audioPort: Int?      // TCP port for the sound connection (MediaControls)
+    var audioToken: String?  // proves an audio connection belongs to this hello
+
+    /// The receiver's panel shows Display P3.
+    var isP3: Bool { gamut == "p3" }
 
     var kind: String { device ?? "device" }
     var protocolVersion: Int { pv ?? WireProtocol.assumedWhenAbsent }

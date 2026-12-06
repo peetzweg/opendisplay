@@ -58,6 +58,23 @@ enum VirtualCanvasSizing {
             : CGSize(width: 175, height: 380)
     }
 
+    /// The receiver's real panel size when macOS will honour it, so the
+    /// display reports its true size and density like a monitor would; else
+    /// the fixed size above. Honoured means, per the measurements above: at
+    /// least 166 mm wide, at least 160 cm², at least 147 pixels per inch of
+    /// width, and the same orientation as the canvas. An 11" iPad in
+    /// landscape (about 233 × 160 mm) qualifies; portrait or a phone doesn't.
+    static func physicalSizeInMillimeters(for canvas: VirtualCanvasSize,
+                                          receiverMillimeters: CGSize?) -> CGSize {
+        let fixed = physicalSizeInMillimeters(for: canvas)
+        guard let mm = receiverMillimeters, mm.width > 0, mm.height > 0,
+              (mm.width >= mm.height) == (canvas.pointsWide >= canvas.pointsHigh),
+              mm.width >= 166, mm.width * mm.height >= 16_000,
+              Double(canvas.pixelsWide) / (mm.width / 25.4) >= 147
+        else { return fixed }
+        return mm
+    }
+
     static func requested(pixelsWide: Int, pixelsHigh: Int, scale: Int = 2) -> VirtualCanvasSize? {
         let scale = scale < 2 ? 1 : 2
         guard pixelsWide >= 2 * scale, pixelsHigh >= 2 * scale else { return nil }

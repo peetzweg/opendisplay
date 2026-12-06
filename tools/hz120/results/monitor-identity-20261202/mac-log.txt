@@ -1,0 +1,3 @@
+[13:26:51.229] open at login: on
+[13:26:51.322] display identity: 232x160 mm, colour Display P3
+[13:26:51.658] virtual display created: id=67 1210x834pt @2x 120Hz

@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- The colour pattern's patches, drawn natively by the iPad (Safari), as the
+     reference for what OpenDisplay should match (run-colour-check.sh native).
+     Same columns and rows as pattern.swift, as full-width bands so the sample
+     points land inside them despite Safari's toolbar. -->
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; }
+  .row { position: absolute; left: 0; width: 100%; display: flex; }
+  .row div { flex: 1; }
+  #greys { top: 14vh; height: 26vh; }
+  #p3 { top: 50vh; height: 26vh; }
+  #srgb { top: 82vh; height: 18vh; }
+</style></head><body>
+<div class="row" id="greys">
+  <div style="background: rgb(0,0,0)"></div><div style="background: rgb(16,16,16)"></div>
+  <div style="background: rgb(32,32,32)"></div><div style="background: rgb(64,64,64)"></div>
+  <div style="background: rgb(96,96,96)"></div><div style="background: rgb(128,128,128)"></div>
+  <div style="background: rgb(192,192,192)"></div><div style="background: rgb(255,255,255)"></div>
+</div>
+<div class="row" id="p3">
+  <div style="background: color(display-p3 1 0 0)"></div><div style="background: color(display-p3 0 1 0)"></div>
+  <div style="background: color(display-p3 0 0 1)"></div><div style="background: color(display-p3 1 1 1)"></div>
+</div>
+<div class="row" id="srgb">
+  <div style="background: rgb(255,0,0)"></div><div style="background: rgb(0,255,0)"></div>
+  <div style="background: rgb(255,128,0)"></div><div style="background: rgb(0,160,255)"></div>
+</div>
+</body></html>

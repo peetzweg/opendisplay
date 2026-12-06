@@ -51,7 +51,49 @@ struct PixelSize: Equatable {
 struct VideoStreamConfiguration: Equatable {
     static let h264Codec = "h264"
     static let hevcCodec = "hevc"
+    /// The rate for a receiver that does not report its panel's refresh rate.
     static let defaultFramesPerSecond = 60
+    /// The highest rate we stream at: a ProMotion panel (iPad Pro, iPhone Pro)
+    /// shows 120. `defaults write <bundle id> maxFps -int 60` lowers it.
+    static var maximumFramesPerSecond: Int {
+        let override = UserDefaults.standard.integer(forKey: "maxFps")
+        return override > 0 ? min(override, 120) : 120
+    }
+    /// Dev knob (`defaults write com.peetzweg.opensidecar.mac.debug
+    /// ignoreReceiverRateCap -bool true`): drive a receiver at its panel rate
+    /// even when its codec offer still says 60, to measure the sender against
+    /// a stock receiver.
+    static var ignoresReceiverRateCap: Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: "ignoreReceiverRateCap")
+        #else
+        return false
+        #endif
+    }
+
+    /// The refresh rate for a receiver's virtual display: the rate its stream
+    /// will run at, so WindowServer composites, ScreenCaptureKit captures and
+    /// the encoder paces at one rate. Follows `make`'s rate rules without a
+    /// source size: the panel's rate, capped by the fastest codec offered.
+    /// Never below the default, as every display was before 120 Hz.
+    ///
+    /// `rateCap` is the everyday low-latency Pencil mode's 110 (`ProResStream`):
+    /// the display and the stream it feeds are capped together, or not at all.
+    static func displayRefreshRate(displayMaxFrameRate: Int?,
+                                   receiverCapabilities: [VideoCapability]?,
+                                   rateCap: Int? = nil) -> Int {
+        var rate = min(maximumFramesPerSecond, rateCap ?? maximumFramesPerSecond,
+                       displayMaxFrameRate.flatMap { $0 > 0 ? $0 : nil } ?? defaultFramesPerSecond)
+        if !ignoresReceiverRateCap, let caps = receiverCapabilities, !caps.isEmpty {
+            let fastestOffer = caps.map { cap in
+                cap.maxFrameRate.flatMap { $0 > 0 ? $0 : nil } ?? rate
+            }.max() ?? rate
+            rate = min(rate, fastestOffer)
+        } else if receiverCapabilities == nil {
+            rate = defaultFramesPerSecond   // legacy receivers are H.264 at 60
+        }
+        return max(defaultFramesPerSecond, rate)
+    }
     // H.264 High@L5.2 MaxFS and MaxMBPS. Keeping these as codec constraints,
     // rather than a model/display special case, is what makes 5K and future
     // receiver sizes follow the same selection path.
@@ -105,16 +147,18 @@ struct VideoStreamConfiguration: Equatable {
                      receiverCapabilities: [VideoCapability]? = nil,
                      displayMaxFrameRate: Int? = nil,
                      presentable: PixelSize? = nil,
-                     requestedFramesPerSecond: Int = defaultFramesPerSecond) throws -> Self {
+                     requestedFramesPerSecond: Int = maximumFramesPerSecond,
+                     rateCap: Int? = nil) throws -> Self {
         guard source.width > 0, source.height > 0 else { throw SelectionError.invalidSource }
 
         let shown = fit(source, inside: presentable)
         let scaled = PixelSize(
             width: even(Int(Double(shown.width) * quality.scale)),
             height: even(Int(Double(shown.height) * quality.scale)))
-        let targetFPS = max(1, min(requestedFramesPerSecond,
+        // A receiver that does not report its panel's rate is a 60 Hz one.
+        let targetFPS = max(1, min(requestedFramesPerSecond, rateCap ?? requestedFramesPerSecond,
                                    displayMaxFrameRate.flatMap { $0 > 0 ? $0 : nil }
-                                       ?? requestedFramesPerSecond))
+                                       ?? defaultFramesPerSecond))
 
         // Absence is the legacy H.264 contract. Never infer HEVC support from
         // an older receiver that did not advertise codec capabilities.
@@ -158,7 +202,7 @@ struct VideoStreamConfiguration: Equatable {
             }
 
             var fps = targetFPS
-            if let maximum = capability?.maxFrameRate, maximum > 0 {
+            if let maximum = capability?.maxFrameRate, maximum > 0, !ignoresReceiverRateCap {
                 fps = min(fps, maximum)
             }
             if let pixelsPerSecond = capability?.maxPixelsPerSecond,
@@ -223,18 +267,19 @@ struct VideoStreamConfiguration: Equatable {
                               legacyCeiling: PixelSize? = nil,
                               receiverCapabilities: [VideoCapability]? = nil,
                               displayMaxFrameRate: Int? = nil,
-                              presentable: PixelSize? = nil) throws -> Self {
+                              presentable: PixelSize? = nil,
+                              rateCap: Int? = nil) throws -> Self {
         let fromCanvas = try make(source: canvas, quality: quality, codec: codec,
                                   legacyCeiling: legacyCeiling,
                                   receiverCapabilities: receiverCapabilities,
                                   displayMaxFrameRate: displayMaxFrameRate,
-                                  presentable: presentable)
+                                  presentable: presentable, rateCap: rateCap)
         guard panel != canvas,
               let fromPanel = try? make(source: panel, quality: quality, codec: codec,
                                         legacyCeiling: legacyCeiling,
                                         receiverCapabilities: receiverCapabilities,
                                         displayMaxFrameRate: displayMaxFrameRate,
-                                        presentable: presentable),
+                                        presentable: presentable, rateCap: rateCap),
               fromPanel.encodedSize.width <= canvas.width,
               fromPanel.encodedSize.height <= canvas.height,
               fromPanel.encodedSize.width * fromPanel.encodedSize.height
