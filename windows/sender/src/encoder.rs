@@ -806,8 +806,65 @@ impl Encoder {
             let mut with = self.sequence_header.clone();
             with.extend_from_slice(&annexb);
             annexb = with;
+        } else if !idr {
+            annexb = strip_repeated_parameter_sets(annexb, &self.sequence_header);
         }
         Encoded { annexb, idr }
+    }
+}
+
+/// Drop SPS/PPS that a non-IDR frame repeats unchanged from the last IDR.
+/// Intel Quick Sync puts the PPS in front of every frame. §5.1 has
+/// non-keyframes carry picture data only, and the Android receiver takes a
+/// parameter-set change as a new stream: it rebuilt its decoder on every
+/// frame and showed a frozen picture. A parameter set that differs from the
+/// last IDR's is kept: dropping it could break decoding.
+fn strip_repeated_parameter_sets(annexb: Vec<u8>, header: &[u8]) -> Vec<u8> {
+    let known: Vec<&[u8]> = nal_units(header).collect();
+    let repeated = |nal: &[u8]| matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps)) && known.contains(&nal);
+    if !nal_units(&annexb).any(repeated) {
+        return annexb;
+    }
+    let mut out = Vec::with_capacity(annexb.len());
+    for nal in nal_units(&annexb).filter(|n| !repeated(n)) {
+        out.extend_from_slice(&[0, 0, 0, 1]);
+        out.extend_from_slice(nal);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_repeated_parameter_sets;
+
+    fn au(nals: &[&[u8]]) -> Vec<u8> {
+        nals.iter().flat_map(|n| [&[0u8, 0, 0, 1][..], n].concat()).collect()
+    }
+
+    const SPS: &[u8] = &[0x27, 0x64, 0x00, 0x28, 0xac];
+    const PPS: &[u8] = &[0x28, 0xee, 0x3c, 0xb0];
+    const AUD: &[u8] = &[0x09, 0xf0];
+    const SEI: &[u8] = &[0x06, 0x05, 0x01];
+    const SLICE: &[u8] = &[0x21, 0x9a, 0x00, 0x00, 0x03, 0x01, 0x42];
+
+    #[test]
+    fn drops_a_pps_repeated_from_the_last_idr() {
+        // What Intel Quick Sync emits for a P frame: AUD, PPS, SEI, slice.
+        let header = au(&[SPS, PPS]);
+        let got = strip_repeated_parameter_sets(au(&[AUD, PPS, SEI, SLICE]), &header);
+        assert_eq!(got, au(&[AUD, SEI, SLICE]));
+    }
+
+    #[test]
+    fn keeps_frames_without_parameter_sets_and_changed_ones() {
+        let header = au(&[SPS, PPS]);
+        let plain = au(&[AUD, SLICE]);
+        assert_eq!(strip_repeated_parameter_sets(plain.clone(), &header), plain);
+        let changed = au(&[AUD, &[0x28, 0xee, 0x3c, 0x80], SLICE]);
+        assert_eq!(strip_repeated_parameter_sets(changed.clone(), &header), changed);
+        // No IDR seen yet: nothing is known, nothing is dropped.
+        let early = au(&[PPS, SLICE]);
+        assert_eq!(strip_repeated_parameter_sets(early.clone(), &[]), early);
     }
 }
 
