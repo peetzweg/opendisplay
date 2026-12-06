@@ -1400,8 +1400,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         cursorImageTimer = nil
         stream?.stopCapture { _ in }
         stream = nil
-        connection?.cancel()
-        connection = nil
+        retireConnection()
         // Cursor-channel state is confined to `queue` (the 120Hz poll and the
         // UDP callbacks run there); tearing it down from the main actor races
         // them.
@@ -1448,8 +1447,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.connectionReady = false
             self.currentPathDirectLink = false   // the new transport re-classifies
             self.dialGeneration += 1   // a dial still in flight must not adopt
-            self.connection?.cancel()
-            self.connection = nil
+            self.retireConnection()
             self.closeCursorChannel()
             self.stopUpgradeProbing()
             self.pendingSends = 0
@@ -1739,8 +1737,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // go non-viable routinely and NW rides them out on its own, and a
         // docked Mac losing its Ethernet (undock) should fall back to WiFi,
         // not end the session.
-        conn.viabilityUpdateHandler = { [weak self] viable in
-            guard let self, self.connection === conn, !viable,
+        conn.viabilityUpdateHandler = { [weak self, weak conn] viable in
+            guard let self, let conn, self.connection === conn, !viable,
                   self.currentPathDirectLink else { return }
             self.linkDied("path no longer viable")
         }
@@ -1931,12 +1929,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // .cancelled callback arrives after becomeReady below and would
         // reset connectionReady, silently blackholing every send on the
         // migrated connection.
-        connection?.stateUpdateHandler = nil
-        connection?.viabilityUpdateHandler = nil
-        connection?.cancel()
+        retireConnection()
         connection = conn
-        conn.stateUpdateHandler = { [weak self] state in
-            guard let self, self.connection === conn else { return }
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, let conn, self.connection === conn else { return }
             switch state {
             case .failed(let error):
                 Log.info("connection failed: \(error)")
@@ -2014,8 +2010,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             Log.info("dial timed out in \(conn.state) — redialing")
             self.scheduleReconnect()
         }
-        conn.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+        conn.stateUpdateHandler = { [weak self, weak conn] state in
+            guard let self, let conn, self.connection === conn else { return }
             switch state {
             case .ready:
                 self.becomeReady(conn)
@@ -2077,8 +2073,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                         return
                     }
                     self.connection = conn
-                    conn.stateUpdateHandler = { [weak self] state in
-                        guard let self else { return }
+                    conn.stateUpdateHandler = { [weak self, weak conn] state in
+                        guard let self, let conn, self.connection === conn else { return }
                         switch state {
                         case .failed(let error):
                             Log.info("usb connection failed: \(error)")
@@ -2147,6 +2143,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    private func retireConnection() {
+        let retired = connection
+        connection = nil
+        retired?.stateUpdateHandler = nil
+        retired?.viabilityUpdateHandler = nil
+        retired?.cancel()
+    }
+
     private func scheduleReconnect() {
         guard !stopped else { return }
         if everConnected {
@@ -2167,8 +2171,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         currentPathDirectLink = false
         dialGeneration += 1   // a USB dial still in flight must not adopt
         let generation = dialGeneration
-        connection?.cancel()
-        connection = nil
+        retireConnection()
         closeCursorChannel()   // rebuilt from the next hello
         pendingSends = 0
         encoder?.forgetInFlight()
