@@ -1249,13 +1249,20 @@ if (process.argv.includes("--no-browser")) {
     //   (the iMac only where it fits), one move at a time, and some come
     //   home again; each lands wholly on its receiver's screen, the
     //   pointer on it;
+    // - while the Mac sends, its pointer never leaves: at every frame from
+    //   its first carry to its last it is on some screen (it travels back
+    //   to the next window rather than vanishing and reappearing), and when
+    //   it travels across to the Mac its two parts meet at the seam as a
+    //   window's do;
+    // - on a phone (Android, the Duo, the iPhone upright and on its side)
+    //   the small window then fills the screen's width under the status bar;
     // - the turn: the iPad (landscape → portrait) and the iPhone (portrait
     //   → landscape) turn together, each on its line; the names stay where
     //   they are, nothing in the panel shifts (no layout shift at all), and
     //   each desktop is laid out again for its new shape.
     {
       const WATCH = () => {
-        window.__reach = { first: 0, firstWhat: "", lands: [], backs: 0, rot: [], shifts: [], cross: [] }
+        window.__reach = { first: 0, firstWhat: "", lands: [], backs: 0, rot: [], shifts: [], cross: [], pcross: [], fits: [], frames: [], has: [] }
         const R = window.__reach
         new PerformanceObserver((list) => {
           for (const e of list.getEntries()) if (!e.hadRecentInput && e.sources?.some((s) => s.node && s.node.closest?.(".reach"))) R.shifts.push({ t: Math.round(e.startTime), v: e.value })
@@ -1264,8 +1271,8 @@ if (process.argv.includes("--no-browser")) {
         // (on a turned iPhone, the one laid out for its side), against the
         // screen it's on (the Duo's inner screen is its two halves).
         const landed = (dev, k) => {
-          const sel = k === "tc" || k === "tb" ? ".rs-rt" : `[data-k="${k}"]`
-          const copy = [...dev.querySelectorAll(`.rs-desk ${sel}`)].find((el) => getComputedStyle(el.closest(".rs-desk")).opacity === "1")
+          const sel = k === "tc" || k === "tb" ? ".rs-rt" : `[data-k="${k}"], .rs-desk [data-fit-of="${k}"]`
+          const copy = [...dev.querySelectorAll(`.rs-desk ${sel}`)].find((el) => getComputedStyle(el).visibility === "visible" && getComputedStyle(el.closest(".rs-desk")).opacity === "1")
           if (!copy) return { dev: dev.dataset.dev, k, shown: false }
           const r = copy.getBoundingClientRect()
           const screens = dev.dataset.dev === "duo" ? [...dev.querySelectorAll(".rs-half")] : [copy.closest(".rs-screen")]
@@ -1289,8 +1296,8 @@ if (process.argv.includes("--no-browser")) {
         // the trip's animation id, with the axis the parts line up on): the
         // window half on each screen, its two parts at the same height side
         // by side (or the same place along the edge, stacked).
-        const crossing = (dev) => {
-          const anims = document.getAnimations().filter((a) => String(a.id).startsWith("rs-move ") && a.playState === "running")
+        const crossing = (dev, prefix = "rs-move ") => {
+          const anims = document.getAnimations().filter((a) => String(a.id).startsWith(prefix) && a.playState === "running")
           if (!anims.length) return null
           const [, mid, axis] = anims[0].id.split(" ")
           const saved = anims.map((a) => a.currentTime)
@@ -1311,6 +1318,55 @@ if (process.argv.includes("--no-browser")) {
           anims.forEach((a, i) => (a.currentTime = saved[i]))
           return res
         }
+        // The small window fitted to a phone's screen: its box against the
+        // screen (the Duo's two halves together), gaps either side even and
+        // small, under the status bar and down to near the bottom.
+        R.fitOf = (dev) => {
+          const m = [...dev.querySelectorAll(".rs-desk-mac .rs-mini")].find((el) => getComputedStyle(el).visibility === "visible" && +getComputedStyle(el.closest(".rs-desk")).opacity === 1)
+          if (!m) return { dev: dev.dataset.dev, ok: false }
+          const r = m.getBoundingClientRect()
+          const s = (dev.dataset.dev === "duo" ? [...dev.querySelectorAll(".rs-half")] : [m.closest(".rs-screen")]).map((el) => el.getBoundingClientRect()).reduce((a, b) => ({ left: Math.min(a.left, b.left), top: Math.min(a.top, b.top), right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom) }))
+          const w = s.right - s.left, h = s.bottom - s.top
+          const gl = r.left - s.left, gr = s.right - r.right, gt = r.top - s.top, gb = s.bottom - r.bottom
+          const ok = gl >= 0 && gr >= 0 && Math.abs(gl - gr) <= 1.5 && Math.max(gl, gr) <= 0.1 * w && gt > 0 && gt <= 0.2 * h && gb >= 0 && gb <= 0.1 * h
+          return { dev: dev.dataset.dev, rot: dev.hasAttribute("data-rot"), ok, box: [r.width, r.height].map(Math.round), screen: [w, h].map(Math.round), gaps: [gl, gr, gt, gb].map((g) => +g.toFixed(1)) }
+        }
+        // Every frame: is the Mac sending, and is a pointer on some screen
+        // (shown, on a device that stands, some of it inside a screen that
+        // shows, inside the panel)?
+        const seenPtr = new WeakSet()
+        const frame = () => {
+          const root = document.querySelector(".reach")
+          if (root) {
+            const mac = document.querySelector('[data-dev="mac"]')?.dataset.at === "on"
+            let vis = false
+            if (mac) {
+              const pan = root.getBoundingClientRect()
+              for (const c of root.querySelectorAll(".rs-cursor")) {
+                const cs = getComputedStyle(c)
+                if (+cs.opacity <= 0.5 || cs.visibility !== "visible") continue
+                const desk = c.closest(".rs-desk, .rs-own")
+                if (desk && +getComputedStyle(desk).opacity <= 0.5) continue
+                const d = c.closest("[data-dev]")
+                if (d && d.dataset.at !== "on") continue
+                const scr = (c.closest(".rs-half") ?? c.closest(".rs-screen"))?.getBoundingClientRect()
+                if (!scr) continue
+                const r = c.getBoundingClientRect()
+                const l = Math.max(r.left, scr.left, pan.left), rt = Math.min(r.right, scr.right, pan.right), t = Math.max(r.top, scr.top, pan.top), b = Math.min(r.bottom, scr.bottom, pan.bottom)
+                if (rt - l > 0.5 && b - t > 0.5) { vis = true; break }
+              }
+              for (const a of document.getAnimations()) {
+                if (!String(a.id).startsWith("rs-ptr ") || a.playState !== "running" || seenPtr.has(a)) continue
+                seenPtr.add(a)
+                const c = crossing("ptr", "rs-ptr ")
+                if (c) R.pcross.push(c)
+              }
+            }
+            R.frames.push([Math.round(performance.now()), mac ? 1 : 0, vis ? 1 : 0])
+          }
+          requestAnimationFrame(frame)
+        }
+        requestAnimationFrame(frame)
         const watch = () => {
           const root = document.querySelector(".reach")
           if (!root) return
@@ -1321,6 +1377,7 @@ if (process.argv.includes("--no-browser")) {
             for (const r of records) {
               if (r.attributeName === "data-playing" || r.attributeName === "data-snap") continue
               if (!R.first) { R.first = Math.round(now); R.firstWhat = `${r.target.dataset.dev ?? "root"} ${r.attributeName}` }
+              if (r.attributeName === "data-fit" && r.target.hasAttribute("data-fit")) { const dev = r.target; setTimeout(() => R.fits.push(R.fitOf(dev)), 700) }
               if (r.attributeName === "data-rot") R.rot.push({ dev: r.target.dataset.dev, on: r.target.hasAttribute("data-rot"), t: Math.round(now) })
               if (r.attributeName === "data-has") {
                 const was = (r.oldValue ?? "").split(" ").filter(Boolean)
@@ -1330,6 +1387,7 @@ if (process.argv.includes("--no-browser")) {
                   const dev = r.target
                   setTimeout(() => R.lands.push({ ...landed(dev, k), t }), 1000)
                 }
+                if (!snapped && is.join() !== was.join()) R.has.push([Math.round(now), document.querySelector('[data-dev="mac"]').dataset.at === "on" ? 1 : 0])
                 if (!snapped && was.some((x) => !is.includes(x))) R.backs++
                 if (!snapped && is.join() !== was.join()) { const c = crossing(r.target.dataset.dev); if (c) R.cross.push(c) }
               }
@@ -1375,12 +1433,13 @@ if (process.argv.includes("--no-browser")) {
             const op = (sel) => [...document.querySelectorAll(`[data-dev="${id}"] ${sel}`)].map((el) => +getComputedStyle(el).opacity)
             return op(".rs-desk-mac.rs-r").every((o) => o === 1) && op(".rs-desk-mac:not(.rs-r)").every((o) => o === 0)
           })
-          // The small window, on the iPhone on its side, still wholly on its screen.
-          const mini = document.querySelector('[data-dev="iphone"] .rs-desk.rs-r .rs-mini').getBoundingClientRect()
-          const whole = document.querySelector('[data-dev="iphone"] .rs-screen').getBoundingClientRect(), pan = document.querySelector(".reach").getBoundingClientRect()
-          const scr = { left: Math.max(whole.left, pan.left), right: Math.min(whole.right, pan.right), top: whole.top, bottom: whole.bottom }
+          // The small window, on the iPhone on its side, still wholly on its
+          // screen (fitted, it fills the screen, so where a narrow panel cuts
+          // the screen it cuts the window with it).
+          const mini = [...document.querySelectorAll('[data-dev="iphone"] .rs-desk.rs-r .rs-mini')].find((el) => getComputedStyle(el).visibility === "visible").getBoundingClientRect()
+          const scr = document.querySelector('[data-dev="iphone"] .rs-screen').getBoundingClientRect()
           const sideways = mini.left >= scr.left - 0.5 && mini.right <= scr.right + 0.5 && mini.top >= scr.top - 0.5 && mini.bottom <= scr.bottom + 0.5
-          return { box, desks, sideways, R: window.__reach }
+          return { box, desks, sideways, turnedFit: window.__reach.fitOf(document.querySelector('[data-dev="iphone"]')), R: window.__reach }
         })
         const R = res.R
         const moved = Object.keys(before).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
@@ -1396,6 +1455,31 @@ if (process.argv.includes("--no-browser")) {
         const askew = R.cross.filter((c) => !(c.off <= 2) || !c.straddles)
         check(`${tag}: every move is one window crossing between the screens: mid-crossing its two parts line up (same height, side by side; ${R.cross.length} crossings, most off ${Math.max(...R.cross.map((c) => c.off))}px)`, R.cross.length === R.lands.length + R.backs && askew.length === 0 && R.cross.every((c) => c.axis === "y"), JSON.stringify({ askew, n: R.cross.length, lands: R.lands.length, backs: R.backs }))
         check(`${tag}: each lands wholly on the part of its receiver's screen that shows (at least 35% of it), the pointer on it, the receiver's name inside the panel under it (also the small window on the iPhone on its side)`, R.lands.length > 0 && bad.length === 0 && res.sideways, JSON.stringify({ bad, sideways: res.sideways, sizes: R.lands.map((l) => `${l.k}→${l.dev} ${l.size} in ${l.screen}`) }))
+        // The Mac's stretches: its moves in a row while it stands (frames
+        // where it doesn't split them), each watched from its pointer's
+        // first trip (a carry starts with one, up to 1.2s before the window
+        // leaves; never before 0.7s after the Mac has risen) to its last move.
+        const stretches = []
+        for (const [t, mac] of R.has) {
+          const cur = stretches.at(-1)
+          if (!mac) { stretches.push(null); continue }
+          const gap = cur && R.frames.some(([ft, m]) => ft > cur[1] && ft < t && !m)
+          if (cur && !gap) cur[1] = t
+          else {
+            const rose = Math.max(0, ...R.frames.filter(([ft, m]) => ft < t && !m).map(([ft]) => ft))
+            stretches.push([Math.max(t - 1200, rose + 700, R.frames[0][0]), t])
+          }
+        }
+        const spans = stretches.filter(Boolean)
+        const watched = spans.map(([a, b]) => R.frames.filter(([t, m]) => t >= a && t <= b && m))
+        const lost = spans.map(([a, b], i) => ({ span: [a, b], frames: watched[i].length, lost: watched[i].filter(([, , v]) => !v).map(([t]) => t) })).filter((s) => s.lost.length)
+        const n = watched.reduce((a, w) => a + w.length, 0)
+        check(`${tag}: while the Mac sends, its pointer is on some screen at every frame from its first carry to its last (${spans.length} stretches, ${n} frames, none without it)`, spans.length >= 2 && n > 600 && lost.length === 0, JSON.stringify({ lost: lost.map((s) => ({ ...s, lost: s.lost.slice(0, 12) })), spans }))
+        const pAskew = R.pcross.filter((c) => !(c.off <= 2) || !c.straddles)
+        check(`${tag}: when the pointer travels across to the Mac, mid-way its two parts line up at the seam as a window's do (${R.pcross.length} trips, most off ${Math.max(0, ...R.pcross.map((c) => c.off))}px)`, R.pcross.length >= 2 && pAskew.length === 0 && R.pcross.every((c) => c.axis === "y"), JSON.stringify({ pAskew, n: R.pcross.length }))
+        const fits = [...R.fits, res.turnedFit]
+        const fitKinds = [...new Set(fits.map((f) => `${f.dev}${f.rot ? " turned" : ""}`))].sort().join(", ")
+        check(`${tag}: the small window then fills each phone's screen (${fitKinds}): even gaps either side, each ≤ 10% of the width, under the status bar (${fits.map((f) => `${f.dev}${f.rot ? "↻" : ""} ${f.box?.join("×")} in ${f.screen?.join("×")}`).join(", ")})`, fitKinds === "android, duo, iphone, iphone turned" && fits.every((f) => f.ok), JSON.stringify(fits.filter((f) => !f.ok)))
         check(`${tag}: the iPad and the iPhone turn together (landscape → portrait, portrait → landscape), each on its line, its desktop laid out again for the new shape`, !!pre && turned && together && boxBefore.ipad.w > boxBefore.ipad.h && box.ipad.h > box.ipad.w && boxBefore.iphone.h > boxBefore.iphone.w && box.iphone.w > box.iphone.h && Math.abs(box.ipad.b - boxBefore.ipad.b) < 1 && Math.abs(box.iphone.b - boxBefore.iphone.b) < 1 && res.desks, JSON.stringify({ pre, turned, rot: R.rot, boxBefore, box, desks: res.desks }))
         check(`${tag}: through the turn every name stays where it is, and nothing in the panel shifts the whole loop (no layout shift)`, Object.keys(before).length === 3 && moved.length === 0 && JSON.stringify(Object.keys(before).sort()) === JSON.stringify(Object.keys(after).sort()) && R.shifts.length === 0, JSON.stringify({ moved, before, after, shifts: R.shifts }))
         await ctx.close()
