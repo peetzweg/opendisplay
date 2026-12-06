@@ -13,8 +13,9 @@ use std::net::{SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use opendisplay_proto::DEFAULT_PORT;
@@ -27,6 +28,19 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// receiver is listening behind it. `hello` is the receiver's first message
 /// on every connection (§6.1), and it arrives within milliseconds.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
+
+/// After a failed USB attempt, skip ADB for this long: the dial loop retries
+/// every second, and each attempt starts several `adb.exe` processes.
+const RETRY_AFTER: Duration = Duration::from_secs(3);
+
+/// The ADB server's port; it runs as a background process shared by every
+/// ADB client on the PC.
+const SERVER: ([u8; 4], u16) = ([127, 0, 0, 1], 5037);
+
+/// Whether our first `adb` call started the ADB server (none was running).
+static STARTED_SERVER: AtomicBool = AtomicBool::new(false);
+static CHECKED_SERVER: OnceLock<()> = OnceLock::new();
+static LAST_FAILURE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdbDevice {
@@ -44,8 +58,10 @@ impl AdbDevice {
     }
 }
 
-/// `adb.exe`, looked up once: next to this executable, on PATH, in the
-/// Android SDK, or where `winget install Google.PlatformTools` puts it.
+/// `adb.exe`, looked up once. An adb the user already has (PATH, Android
+/// SDK, winget) comes first: two different adb versions on one PC keep
+/// killing each other's server. The copy bundled next to this executable is
+/// the fallback.
 pub fn adb_path() -> Option<&'static Path> {
     static PATH: OnceLock<Option<PathBuf>> = OnceLock::new();
     PATH.get_or_init(find_adb).as_deref()
@@ -53,11 +69,6 @@ pub fn adb_path() -> Option<&'static Path> {
 
 fn find_adb() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        candidates.push(dir.join("adb").join("adb.exe"));
-        candidates.push(dir.join("platform-tools").join("adb.exe"));
-        candidates.push(dir.join("adb.exe"));
-    }
     if let Some(path) = std::env::var_os("PATH") {
         candidates.extend(std::env::split_paths(&path).map(|d| d.join("adb.exe")));
     }
@@ -78,6 +89,10 @@ fn find_adb() -> Option<PathBuf> {
             }
         }
     }
+    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+        candidates.push(dir.join("adb").join("adb.exe"));
+        candidates.push(dir.join("platform-tools").join("adb.exe"));
+    }
     let found = candidates.into_iter().find(|p| p.is_file());
     match &found {
         Some(p) => tracing::debug!("adb: {}", p.display()),
@@ -86,8 +101,13 @@ fn find_adb() -> Option<PathBuf> {
     found
 }
 
+fn server_running() -> bool {
+    TcpStream::connect_timeout(&SocketAddr::from(SERVER), Duration::from_millis(300)).is_ok()
+}
+
 fn adb(args: &[&str]) -> Result<String> {
     let exe = adb_path().context("adb.exe not found")?;
+    CHECKED_SERVER.get_or_init(|| STARTED_SERVER.store(!server_running(), Ordering::Relaxed));
     let out = Command::new(exe)
         .args(args)
         .creation_flags(CREATE_NO_WINDOW)
@@ -164,10 +184,37 @@ fn parse_forward_list(list: &str, serial: &str, remote: &str) -> Option<u16> {
     })
 }
 
+/// Stop the ADB server when this process started it, so quitting leaves no
+/// `adb.exe` running (and the installer can replace the bundled copy). A
+/// server someone else started (Android Studio, scrcpy) is left alone.
+pub fn shutdown() {
+    if STARTED_SERVER.swap(false, Ordering::Relaxed) && adb_path().is_some() {
+        match adb(&["kill-server"]) {
+            Ok(_) => tracing::debug!("adb: stopped the ADB server this app started"),
+            Err(e) => tracing::debug!("adb: {e:#}"),
+        }
+    }
+}
+
 /// Dial the receiver on `serial` (or the first Android device that answers).
 /// Succeeds only once the receiver's first bytes arrive: a forward accepts
 /// the connection even when the app is closed, then drops it.
 pub fn connect(serial: Option<&str>) -> Result<TcpStream> {
+    let mut last = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((at, why)) = last.as_ref() {
+        if at.elapsed() < RETRY_AFTER {
+            bail!("{why}");
+        }
+    }
+    let r = connect_now(serial);
+    *last = match &r {
+        Ok(_) => None,
+        Err(e) => Some((Instant::now(), format!("{e:#}"))),
+    };
+    r
+}
+
+fn connect_now(serial: Option<&str>) -> Result<TcpStream> {
     let devices = list_devices()?;
     let candidates: Vec<&AdbDevice> = match serial {
         Some(s) => devices.iter().filter(|d| d.serial == s).collect(),

@@ -220,13 +220,22 @@ fn uninstall_elevated() -> Result<()> {
     Ok(())
 }
 
+static NO_PAUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Installers run us hidden: an error must not wait for an Enter nobody can press.
+pub fn set_no_pause(on: bool) {
+    NO_PAUSE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
     if is_admin() {
         let r = f();
         if let Err(e) = &r {
             // The elevated window closes on exit: keep the error readable.
             eprintln!("error: {e:#}");
-            pause();
+            if !NO_PAUSE.load(std::sync::atomic::Ordering::Relaxed) {
+                pause();
+            }
         }
         return r;
     }
