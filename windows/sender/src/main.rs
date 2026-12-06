@@ -113,9 +113,20 @@ enum Command {
         scale: f64,
     },
     /// Install the bundled virtual display driver (asks for admin rights).
-    InstallDriver,
+    InstallDriver {
+        /// Never wait for Enter on an error (for installers running it hidden).
+        #[arg(long, hide = true)]
+        no_pause: bool,
+    },
     /// Remove the virtual display driver (asks for admin rights).
-    UninstallDriver,
+    UninstallDriver {
+        #[arg(long, hide = true)]
+        no_pause: bool,
+    },
+    /// Exit code 0 when the virtual display driver is installed, else 1
+    /// (for installers).
+    #[command(hide = true)]
+    DriverInstalled,
     /// Save a monitor as a lossless PNG (pointer not included), e.g. for docs.
     #[command(hide = true)]
     Screenshot {
@@ -318,8 +329,15 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::InstallDriver => driver::install()?,
-        Command::UninstallDriver => driver::uninstall()?,
+        Command::InstallDriver { no_pause } => {
+            driver::set_no_pause(no_pause);
+            driver::install()?
+        }
+        Command::UninstallDriver { no_pause } => {
+            driver::set_no_pause(no_pause);
+            driver::uninstall()?
+        }
+        Command::DriverInstalled => std::process::exit(if driver::installed() { 0 } else { 1 }),
         Command::Screenshot { display, out } => screenshot(&display, &out)?,
         Command::Probe { display, width, height, frames, out, software_encoder } => {
             probe(&display, width, height, frames, &out, software_encoder)?;

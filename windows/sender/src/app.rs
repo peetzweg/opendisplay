@@ -124,6 +124,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
         },
         stop,
     );
+    crate::adb::shutdown();
     report(Status::Stopped);
     r
 }
