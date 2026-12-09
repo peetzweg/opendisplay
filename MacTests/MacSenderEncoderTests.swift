@@ -230,8 +230,10 @@ final class MacSenderEncoderTests: XCTestCase {
         XCTAssertEqual(logged.lines(withPrefix: "HEVC encoder failed").count, 1)
     }
 
-    /// There is nothing below H.264 to switch to.
-    func testAnH264EncoderFailingThirtyFramesInARowChangesNothing() throws {
+    /// There is nothing below H.264 to switch to, so a session that rejects
+    /// every frame is rebuilt instead: an encoder VideoToolbox cannot use does
+    /// not come back by itself (-12915/-12907).
+    func testAnH264EncoderFailingThirtyFramesInARowRebuildsTheEncoder() throws {
         let encoder = try sender.setupEncoderForTesting(configuration())
         let frame = try buffer()
         VTCompressionSessionInvalidate(encoder.sessionForTesting)
@@ -239,8 +241,40 @@ final class MacSenderEncoderTests: XCTestCase {
         submit(frame, times: VideoEncoder.persistentFailureThreshold)
 
         XCTAssertFalse(sender.hevcEncoderFailedForTesting)
-        XCTAssertTrue(sender.encoderForTesting === encoder)
-        XCTAssertEqual(logged.lines(withPrefix: "HEVC encoder failed"), [])
+        XCTAssertEqual(logged.lines(withPrefix: "encoder failed"),
+                       ["encoder failed 30 frames in a row; rebuilding it (1/3)"])
+    }
+
+    /// Rebuilding an encoder that stays unavailable is bounded: after three
+    /// attempts the sender stops hammering VideoToolbox and asks the user to
+    /// reconnect, instead of a black receiver that only a relaunch clears.
+    func testRepeatedEncoderFailuresStopRebuildingAndAskTheUserToReconnect() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+
+        sender.onQueueForTesting {
+            for _ in 0..<5 { sender.handlePersistentFailureForTesting(of: encoder) }
+        }
+
+        XCTAssertEqual(logged.lines(withPrefix: "encoder failed").count, 3)
+        XCTAssertEqual(logged.lines(withPrefix: "video encoder unavailable"),
+                       ["video encoder unavailable after 3 rebuilds; asking to reconnect"])
+        XCTAssertFalse(sender.hevcEncoderFailedForTesting)
+    }
+
+    /// A frame VideoToolbox refuses never reached the receiver. If it carried
+    /// the forced IDR, the request has to survive, or the receiver waits for a
+    /// keyframe that never comes and stays black.
+    func testAFailedSubmissionKeepsTheKeyframeRequest() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+        VTCompressionSessionInvalidate(encoder.sessionForTesting)
+
+        sender.onQueueForTesting {
+            XCTAssertTrue(sender.needsKeyframeForTesting)
+            sender.encodeForTesting(frame, pts: time(0))
+            XCTAssertTrue(sender.needsKeyframeForTesting,
+                          "a keyframe the encoder refused must stay requested")
+        }
     }
 
     /// The report of an encoder the stream has since replaced says nothing
