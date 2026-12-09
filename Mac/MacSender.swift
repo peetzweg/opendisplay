@@ -458,7 +458,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // (a 2x refusal or an HEVC failure during setup).
             if let latest = lastHello,
                streamSelectionInputsChanged(from: info, to: latest) || canvasNeedsRebuild {
-                canvasNeedsRebuild = false
                 await reconfigure(latest)
             }
 
@@ -635,12 +634,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func handlePersistentFailure(of failing: VideoEncoder) {
         // A stream that has moved on to another encoder starts its own count.
         guard failing === encoder else { return }
-        pipelineLock.lock()
-        let switchedToH264 = failing.configuration.codec == VideoStreamConfiguration.hevcCodec
-            && !hevcEncoderFailedStorage
-        if switchedToH264 { hevcEncoderFailedStorage = true }
-        pipelineLock.unlock()
-        if switchedToH264 {
+        if failing.configuration.codec == VideoStreamConfiguration.hevcCodec, !hevcEncoderFailed {
+            hevcEncoderFailed = true
             Log.info("HEVC encoder failed \(VideoEncoder.persistentFailureThreshold) frames in a row; switching to H.264")
         } else if failing.lastFailureStatus == noErr {
             // Frames the encoder skipped without an error (rate control, the
@@ -648,21 +643,30 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // so this stream is left as it is, as before.
             return
         } else if encoderRebuildAttempts >= maxEncoderRebuilds {
-            // Fresh sessions failed too. Say so once: only a relaunch (or the
-            // user reconnecting) clears an encoder VideoToolbox refuses.
-            guard !encoderUnavailableReported else { return }
+            // Fresh sessions failed too: only a relaunch (or the user
+            // reconnecting) clears an encoder VideoToolbox refuses. Logged
+            // once, said again after a capture start put its own status over it.
+            if !encoderUnavailableReported {
+                Log.info("video encoder unavailable after \(encoderRebuildAttempts) rebuilds; asking to reconnect")
+            }
             encoderUnavailableReported = true
-            Log.info("video encoder unavailable after \(encoderRebuildAttempts) rebuilds; asking to reconnect")
             Task { await status("Video encoder unavailable — reconnect") }
             return
         } else {
             encoderRebuildAttempts += 1
             framesDeliveredInARow = 0
-            let threshold = VideoEncoder.persistentFailureThreshold
-            let progress = "\(encoderRebuildAttempts)/\(maxEncoderRebuilds)"
-            Log.info("encoder failed \(threshold) frames in a row; rebuilding it (\(progress))")
+            Log.info("encoder failed \(VideoEncoder.persistentFailureThreshold) frames in a row; "
+                + "rebuilding it (\(encoderRebuildAttempts)/\(maxEncoderRebuilds))")
         }
-        guard let info = lastHello else { return }
+        rebuildStream()
+    }
+
+    /// On `queue`. Rebuild the stream from the latest hello, one rebuild at a
+    /// time: what is building the stream already (setup, a reconfigure, a
+    /// capture recovery round) ends with this rebuild, for the flag.
+    private func rebuildStream() {
+        canvasNeedsRebuild = true
+        guard stream != nil, !captureRecoveryInFlight, let info = lastHello else { return }
         Task { await self.reconfigure(info) }
     }
 
@@ -937,6 +941,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         defer { reconfiguring = false }
         var target = info
         while !stopped {
+            // This pass serves every rebuild asked for up to here.
+            canvasNeedsRebuild = false
             let facts = target.facts
             Log.info("reconfiguring stream for a \(facts.pixelsWide)x\(facts.pixelsHigh) panel")
             // A cached frame is valid for a network reconnect to the same
@@ -987,7 +993,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             await waitForSelectionToSettle()
             guard let latest = lastHello,
                   streamSelectionInputsChanged(from: target, to: latest) || canvasNeedsRebuild else { return }
-            canvasNeedsRebuild = false
             target = latest
         }
     }
@@ -1002,8 +1007,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
-    /// Set when the HEVC encoder failed after the canvas was sized for HEVC:
-    /// the next reconfigure resizes it for H.264 so capture is 1:1 again.
+    /// Set when the stream has to be rebuilt although no hello changed (a
+    /// canvas sized for a mode macOS refused or for HEVC that failed, a dead
+    /// encoder). A reconfigure pass clears it and checks it again at its end.
     private var canvasNeedsRebuild = false
     private func scheduleCanvasRebuild() {
         canvasNeedsRebuild = true
@@ -1013,8 +1019,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Still in setup: `start()` picks the flag up once setupExtend
             // returns, so a second capture path never starts beside it.
             guard self.stream != nil else { return }
-            // A running reconfigure picks the flag up at the end of its pass.
-            if !self.reconfiguring { self.canvasNeedsRebuild = false }
             await self.reconfigure(info)
         }
     }
@@ -1413,8 +1417,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.waitingForConsole = false
         }
         Log.info("capture started: \(pixelsWide)x\(pixelsHigh) display \(display.displayID) generation \(generation) mode \(mode.rawValue) localCursor=\(localCursor)")
-        let kind = lastHello?.kind ?? "device"
-        await status("\(mode == .extend ? "Extending to" : "Mirroring to") \(kind) (\(pixelsWide)×\(pixelsHigh))")
+        await status(streamingStatus(chosen.encodedSize))
+    }
+
+    /// What the window says while a stream of this size is up.
+    private func streamingStatus(_ size: PixelSize) -> String {
+        "\(mode == .extend ? "Extending to" : "Mirroring to") \(lastHello?.kind ?? "device") (\(size.width)×\(size.height))"
     }
 
     /// What a start that was cancelled after its capture began takes down
@@ -1687,6 +1695,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         captureRecoveryInFlight = false
         guard stream == nil else {
             captureRecoveryFailures = 0
+            // A rebuild asked for during the round waited for its end.
+            if canvasNeedsRebuild { rebuildStream() }
             return
         }
         captureRecoveryFailures += 1
@@ -2983,13 +2993,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // order. Frames encoded for a retired capture or connection are
             // dropped; `becomeReady` forces the next admitted frame to be an IDR.
             guard let self else { return }
-            // A refused frame never reached the receiver: keep its IDR request.
-            if case .failure = result {
-                // Not once the encoder is given up: the watchdog would
-                // replay the last frame for it every two seconds, for ever.
-                if forceKeyframe, !self.encoderUnavailableReported { self.needsKeyframe = true }
-                self.framesDeliveredInARow = 0
-            }
+            if case .failure = result { self.noteFrameFailed(forcedKeyframe: forceKeyframe) }
             guard case .success(let frame) = result,
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
@@ -3015,19 +3019,29 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Replaced since the guard above: as if there had been no encoder.
             if forceKeyframe { needsKeyframe = true }
         case .failed:
-            // Counted and logged by the encoder; the frame never reached the
-            // receiver, so a forced IDR has to be asked for again.
-            if forceKeyframe, !encoderUnavailableReported { needsKeyframe = true }
-            framesDeliveredInARow = 0
+            // Counted and logged by the encoder.
+            noteFrameFailed(forcedKeyframe: forceKeyframe)
         }
     }
 
+    /// On `queue`. A failed frame never reached the receiver, so a forced IDR
+    /// has to be asked for again. Not once the encoder is given up: the
+    /// watchdog would replay the last frame for it every two seconds, for ever.
+    private func noteFrameFailed(forcedKeyframe: Bool) {
+        if forcedKeyframe, !encoderUnavailableReported { needsKeyframe = true }
+        framesDeliveredInARow = 0
+    }
+
     /// On `queue`. Gives the rebuild budget back once the encoder has proved
-    /// itself with a run of delivered frames.
+    /// itself with a run of delivered frames, and takes the give-up message
+    /// down with it.
     private func noteFrameDelivered() {
-        guard encoderRebuildAttempts > 0 || encoderUnavailableReported else { return }
+        guard encoderRebuildAttempts > 0 else { return }
         framesDeliveredInARow += 1
         guard framesDeliveredInARow >= Self.healthyFramesAfterRebuild else { return }
+        if encoderUnavailableReported, let size = encoder?.configuration.encodedSize {
+            Task { await status(streamingStatus(size)) }
+        }
         encoderRebuildAttempts = 0
         encoderUnavailableReported = false
         framesDeliveredInARow = 0
@@ -3261,6 +3275,9 @@ extension MacSender {
     }
 
     var hevcEncoderFailedForTesting: Bool { hevcEncoderFailed }
+
+    /// On `queue`.
+    var canvasNeedsRebuildForTesting: Bool { canvasNeedsRebuild }
 
     func discardPipelineForTesting(ofCancelledStartWith ownEncoder: VideoEncoder) {
         discardPipeline(ofCancelledStartWith: ownEncoder)
