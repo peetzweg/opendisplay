@@ -187,6 +187,32 @@ final class MacSenderEncoderTests: XCTestCase {
                        ["HEVC encoder failed 30 frames in a row; switching to H.264"])
     }
 
+    /// The same when the error only comes through the output handler, which
+    /// is how macOS 27.2 reports a dead session. Runs on any macOS: every
+    /// submit is a real one that VideoToolbox takes, and the test answers it
+    /// the way the output handler does, inside the turn that submitted it.
+    func testAnHEVCEncoderWhoseOutputFailsThirtyFramesInARowIsGivenUp() throws {
+        let hevc = configuration(VideoStreamConfiguration.hevcCodec)
+        try EncoderTestMachine.requireHardwareEncoder(for: hevc)
+        let encoder = try sender.setupEncoderForTesting(hevc)
+        let frame = try buffer()
+
+        for index in 0..<VideoEncoder.persistentFailureThreshold {
+            XCTAssertFalse(sender.hevcEncoderFailedForTesting, "frame \(index)")
+            sender.onQueueForTesting {
+                sender.encodeForTesting(frame, pts: time(index))
+                XCTAssertEqual(encoder.inFlight, 1)
+                encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
+                XCTAssertEqual(encoder.inFlight, 0, "a rejected frame frees its slot")
+            }
+            sender.onQueueForTesting {}
+        }
+
+        XCTAssertTrue(sender.hevcEncoderFailedForTesting)
+        XCTAssertEqual(logged.lines(withPrefix: "HEVC encoder failed"),
+                       ["HEVC encoder failed 30 frames in a row; switching to H.264"])
+    }
+
     /// HEVC is given up once per sender. A second report (an HEVC encoder
     /// made while the switch to H.264 was still under way) must not start
     /// the switch again.
@@ -292,13 +318,26 @@ final class MacSenderEncoderTests: XCTestCase {
         CMTime(value: Int64(frame), timescale: 60)
     }
 
-    /// Submit `times` frames, each in its own turn of the sender's queue,
-    /// and return once everything they queued there has run.
+    /// Submit `times` frames to a session that was ended behind the
+    /// encoder, each in its own turn of the sender's queue, and return once
+    /// everything their answers queued there has run.
+    ///
+    /// Up to macOS 27.0 VideoToolbox refuses such a submit by its return
+    /// value. From macOS 27.2 it takes the frame and reports the error
+    /// through the output handler, so the answer comes a moment later, in a
+    /// turn of its own. Each frame is waited for: the next one would
+    /// otherwise find the slot taken and not count.
     private func submit(_ frame: CVPixelBuffer, times: Int, from first: Int = 0) {
+        let encoder = sender.onQueueForTesting { sender.encoderForTesting }
         for index in first..<(first + times) {
             sender.onQueueForTesting { sender.encodeForTesting(frame, pts: time(index)) }
+            let deadline = Date().addingTimeInterval(5)
+            while let encoder, encoder.inFlight > 0, Date() < deadline { usleep(200) }
+            // The answer's own turn, then what that turn queued (the report
+            // of a persistent failure).
+            sender.onQueueForTesting {}
+            sender.onQueueForTesting {}
         }
-        sender.onQueueForTesting {}
     }
 
     /// A frame the way ScreenCaptureKit delivers it: IOSurface-backed NV12.

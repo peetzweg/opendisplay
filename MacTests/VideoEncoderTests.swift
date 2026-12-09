@@ -505,21 +505,21 @@ final class VideoEncoderTests: XCTestCase {
 
     // MARK: - Failures
 
-    /// A dead session refuses every submit. The frame is answered by the
-    /// return value alone and takes no slot with it.
-    func testASubmitVideoToolboxRefusesIsAnsweredByItsReturnValue() throws {
+    /// A dead session fails every frame: the frame is answered once, with
+    /// the error, and takes no slot with it. Which way the error comes
+    /// depends on the macOS (`DeadSessionRoute`).
+    func testAFrameForADeadSessionIsAnsweredOnceAndTakesNoSlot() throws {
         let encoder = try makeEncoder()
         defer { encoder.invalidate() }
         let answers = Box(0)
         killSession(of: encoder)
 
-        let submission = encoder.encode(try buffer(), pts: time(0)) { _ in answers.update { $0 += 1 } }
+        let route = try encodeOnDeadSession(encoder, at: 0, answers: answers)
 
-        XCTAssertEqual(submission, .failed(kVTInvalidSessionErr))
         XCTAssertEqual(encoder.inFlight, 0)
         drainOutput()
-        XCTAssertEqual(answers.value, 0)
-        XCTAssertEqual(logged.encodeFailures, ["VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)"])
+        XCTAssertEqual(answers.value, route == .returnValue ? 0 : 1)
+        XCTAssertEqual(logged.encodeFailures, [route.logLine(count: 1)])
     }
 
     /// What switches a failing HEVC stream to H.264 in the sender.
@@ -533,17 +533,17 @@ final class VideoEncoderTests: XCTestCase {
         XCTAssertEqual(VideoEncoder.persistentFailureThreshold, 30)
 
         for index in 0..<29 {
-            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+            try encodeOnDeadSession(encoder, at: Int64(index))
         }
         drainOutput()
         XCTAssertEqual(reports.value, [])
 
-        _ = encoder.encode(try buffer(), pts: time(29)) { _ in }
+        try encodeOnDeadSession(encoder, at: 29)
         drainOutput()
         XCTAssertEqual(reports.value, [ObjectIdentifier(encoder)])
 
         for index in 30..<90 {
-            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+            try encodeOnDeadSession(encoder, at: Int64(index))
         }
         drainOutput()
         XCTAssertEqual(reports.value.count, 1, "once per run, not once per frame")
@@ -643,24 +643,25 @@ final class VideoEncoderTests: XCTestCase {
         let encoder = try makeEncoder()
         killSession(of: encoder)
 
-        for index in 0..<5 {
-            _ = encoder.encode(try buffer(), pts: time(Int64(index))) { _ in }
+        let route = try encodeOnDeadSession(encoder, at: 0)
+        for index in 1..<5 {
+            XCTAssertEqual(try encodeOnDeadSession(encoder, at: Int64(index)), route)
         }
-        XCTAssertEqual(logged.encodeFailures, ["VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)"])
+        XCTAssertEqual(logged.encodeFailures, [route.logLine(count: 1)])
 
         encoder.invalidate()
 
-        XCTAssertEqual(logged.encodeFailures, [
-            "VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (1 since last report)",
-            "VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (4 since last report)",
-        ])
+        XCTAssertEqual(logged.encodeFailures, [route.logLine(count: 1), route.logLine(count: 4)])
     }
 
     /// An encoder that was replaced has nothing left to say about the
     /// stream: the sender must not switch codecs on its account.
     func testAnInvalidatedEncoderReportsNoPersistentFailure() throws {
         let reports = Box(0)
-        let encoder = try makeEncoder(onPersistentFailure: { _ in reports.update { $0 += 1 } })
+        // Room for all 30: where the error comes through the output handler
+        // (`DeadSessionRoute`) each frame holds its slot until the parked
+        // output queue runs.
+        let encoder = try makeEncoder(maxInFlight: 30, onPersistentFailure: { _ in reports.update { $0 += 1 } })
         let release = holdOutput()
         defer { release() }
         killSession(of: encoder)
@@ -791,13 +792,58 @@ final class VideoEncoderTests: XCTestCase {
     }
 
     /// End the session behind the encoder's back: from then on VideoToolbox
-    /// refuses every submit, like a session that died under a sender.
+    /// fails every frame, like a session that died under a sender.
     ///
     /// The way to make frames fail here. Feeding the encoder a pixel format
     /// it cannot convert fails them too, but that error path inside
     /// VideoToolbox reads garbage and crashes under Thread Sanitizer.
     private func killSession(of encoder: VideoEncoder) {
         VTCompressionSessionInvalidate(encoder.sessionForTesting)
+    }
+
+    /// How VideoToolbox answers a frame for a dead session. Up to macOS
+    /// 27.0 the submit itself is refused. From macOS 27.2 the submit is
+    /// taken and the same error comes through the output handler. The
+    /// encoder counts and reports both alike; only the log line differs.
+    private enum DeadSessionRoute: Equatable {
+        case returnValue, outputHandler
+
+        func logLine(count: Int) -> String {
+            switch self {
+            case .returnValue:
+                return "VTCompressionSessionEncodeFrame failed: \(kVTInvalidSessionErr) (\(count) since last report)"
+            case .outputHandler:
+                return "encoder output rejected: status \(kVTInvalidSessionErr) (\(count) since last report)"
+            }
+        }
+    }
+
+    /// Submit one frame to a session `killSession` ended, and return once
+    /// it is answered, whichever way the answer comes. Not with the output
+    /// queue parked: an answer through the output handler needs it.
+    @discardableResult
+    private func encodeOnDeadSession(_ encoder: VideoEncoder, at frame: Int64, answers: Box<Int>? = nil,
+                                     line: UInt = #line) throws -> DeadSessionRoute {
+        let answer = Box<VideoEncoder.EncodeError?>(nil)
+        let answered = DispatchSemaphore(value: 0)
+        let submission = encoder.encode(try buffer(), pts: time(frame)) { result in
+            answers?.update { $0 += 1 }
+            answer.update { $0 = result.failure }
+            answered.signal()
+        }
+        switch submission {
+        case .failed(let status):
+            XCTAssertEqual(status, kVTInvalidSessionErr, line: line)
+            return .returnValue
+        case .submitted:
+            XCTAssertEqual(answered.wait(timeout: .now() + 5), .success,
+                           "a frame the dead session took was never answered", line: line)
+            XCTAssertEqual(answer.value, .rejected(kVTInvalidSessionErr), line: line)
+            return .outputHandler
+        case .busy, .invalidated:
+            XCTFail("a dead session answered \(submission)", line: line)
+            return .returnValue
+        }
     }
 
     private func isLive(_ session: VTCompressionSession) -> Bool {
