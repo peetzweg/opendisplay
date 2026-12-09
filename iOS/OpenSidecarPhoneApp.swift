@@ -131,7 +131,7 @@ struct ReceiverScreen: View {
         .onChange(of: scenePhase) { phase in
             Log.info("scenePhase -> \(String(describing: phase))")
             switch phase {
-            case .active: model.sceneDidActivate()
+            case .active: model.sceneDidActivate(fromScenePhase: true)
             case .background: model.sceneDidBackground()
             default: break
             }
@@ -658,7 +658,39 @@ final class ReceiverModel: ObservableObject {
         receiver.setRenderingPaused(true)
     }
 
-    func sceneDidActivate() {
+    // Locking bounces the scene through .active (iOS 27); see LockBounce.
+    private var lockBounce = LockBounce()
+    private var lockBounceRecheck: DispatchWorkItem?
+
+    func sceneDidActivate(fromScenePhase: Bool = false) {
+        // Only scenePhase activations are filtered: the unlock notification
+        // is a real unlock, however quick.
+        // A scene activation while the device is locked (protected data
+        // gone) is never a return either, whatever order iOS delivers the
+        // lock signal and the bounce in; the unlock notification wakes us.
+        if fromScenePhase, !UIApplication.shared.isProtectedDataAvailable {
+            Log.info("scene active while locked — ignored")
+            return
+        }
+        if fromScenePhase, lockBounce.isBounce() {
+            Log.info("scene active right after locking — ignored (lock bounce)")
+            // A very quick real unlock that sends no unlock notification is
+            // still active when the window ends: wake then.
+            lockBounceRecheck?.cancel()
+            let recheck = DispatchWorkItem { [weak self] in
+                guard let self, UIApplication.shared.applicationState == .active,
+                      UIApplication.shared.isProtectedDataAvailable else { return }
+                Log.info("still active after the lock window — a real unlock")
+                self.sceneDidActivate()
+            }
+            lockBounceRecheck = recheck
+            DispatchQueue.main.asyncAfter(deadline: .now() + lockBounce.recheckAfter() + 0.05,
+                                          execute: recheck)
+            return
+        }
+        lockBounce.didReturn()
+        lockBounceRecheck?.cancel()
+        lockBounceRecheck = nil
         endBackgroundAssertion()
         receiver.setRenderingPaused(false)
         // A fold while the app was in the background: announce the screen it
@@ -668,6 +700,9 @@ final class ReceiverModel: ObservableObject {
     }
 
     func deviceWillLock() {
+        lockBounce.deviceWillLock()
+        lockBounceRecheck?.cancel()
+        lockBounceRecheck = nil
         Log.info("device locking — sleeping now")
         goToSleep()
     }
@@ -677,6 +712,10 @@ final class ReceiverModel: ObservableObject {
     /// — don't re-arm the listener or unpause rendering off-screen there;
     /// the real return still comes through scenePhase.
     func deviceDidUnlock() {
+        // A real unlock ends the lock even when it lands in another app.
+        lockBounce.didReturn()
+        lockBounceRecheck?.cancel()
+        lockBounceRecheck = nil
         guard UIApplication.shared.applicationState == .active else {
             Log.info("unlocked while backgrounded — staying dormant")
             return
