@@ -49,10 +49,21 @@ struct ReceiverScreen: View {
     // Shown until either the user dismisses it or the device connects once.
     @AppStorage("hasConnectedBefore") private var hasConnectedBefore = false
     @AppStorage("onboardingDismissed") private var onboardingDismissed = false
+    // Opt-in: keep the screen on only while a computer is connected. Off by
+    // default so existing users keep the always-on behavior.
+    @AppStorage("sleepWhenDisconnected") private var sleepWhenDisconnected = false
 
     // Streaming = connected and the video format is known.
     private var isStreaming: Bool {
         model.receiver.connected && model.receiver.videoSize != .zero
+    }
+
+    // The screen stays on while streaming. When disconnected the opt-in
+    // setting hands the screen back to Auto-Lock; the default keeps the old
+    // always-awake behavior.
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled =
+            model.receiver.connected || !sleepWhenDisconnected
     }
 
     // Below the force floor → present the blocking gate (issue #135). The
@@ -164,9 +175,13 @@ struct ReceiverScreen: View {
                 hasConnectedBefore = true
                 showOnboarding = false
             }
+            updateIdleTimer()
+        }
+        .onChange(of: sleepWhenDisconnected) { _ in
+            updateIdleTimer()
         }
         .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
+            updateIdleTimer()
             model.start()
             // Show the first-run hint unless the device has connected before
             // or the user already dismissed it.
@@ -338,6 +353,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage("metalRenderer") private var metalRenderer = false
+    @AppStorage("sleepWhenDisconnected") private var sleepWhenDisconnected = false
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
     @AppStorage("rateAppTapped") private var rateAppTapped = false
@@ -372,6 +388,14 @@ struct SettingsView: View {
                         LabeledRow("Stream",
                                    value: "\(Int(receiver.videoSize.width))×\(Int(receiver.videoSize.height)) @ \(receiver.fps) fps")
                     }
+                }
+
+                Section {
+                    Toggle("Sleep when disconnected", isOn: $sleepWhenDisconnected)
+                } header: {
+                    Text("Display")
+                } footer: {
+                    Text("While a stream is connected the screen always stays on. With this on, a disconnected \(deviceKind) follows its Auto-Lock setting instead of staying awake — so it can sleep after your computer locks. Off by default: the screen stays on until you leave the app.")
                 }
 
                 Section {
