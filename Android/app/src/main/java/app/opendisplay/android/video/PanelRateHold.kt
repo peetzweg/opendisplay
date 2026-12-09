@@ -7,9 +7,14 @@ package app.opendisplay.android.video
  * The sender sends only frames that changed, so a still desktop sends none,
  * and a standing vote would pin the panel at its fast rate where Android
  * otherwise lets it idle. Frames that follow each other closely are motion;
- * half a second without such a pair is a still picture. A lone frame (a
- * blinking caret, the menu bar clock, a keystroke) is not motion: it neither
- * starts the vote nor keeps it once the motion before it is over.
+ * half a second without such a pair is a still picture. A lone frame (the
+ * menu bar clock, a keystroke, a caret that blinks without fading) is not
+ * motion: it neither starts the vote nor keeps it once the motion before it
+ * is over.
+ *
+ * macOS fades its own text caret, so a focused text field sends about 47
+ * small frames a second (measured). That is motion by this rule, and Android
+ * runs the panel at 120 Hz for such a stream with or without the vote.
  *
  * Same rule and the same numbers as the iOS receiver's `PanelRateHold`.
  * Pure Kotlin, so it is unit tested with a stand-in clock. Any thread.
@@ -45,7 +50,7 @@ class PanelRateHold(private val nowMs: () -> Long = android.os.SystemClock::elap
      */
     @Synchronized
     fun isStillNow(): Boolean {
-        // Motion, not any frame: a caret that blinks every half second must
+        // Motion, not any frame: one changed frame every half second must
         // not hold the vote.
         val last = lastMotionAt
         if (isMoving && (last == null || nowMs() - last >= IDLE_AFTER_MS)) isMoving = false
