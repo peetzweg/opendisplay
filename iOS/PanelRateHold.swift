@@ -38,10 +38,14 @@ protocol PanelRateTimer: AnyObject {
 /// only sends frames that changed, so a still desktop sends none, and a
 /// running link would pin the panel at 120 Hz where iOS otherwise lets it
 /// idle. Frames that follow each other closely are motion: they unpause it,
-/// and half a second without any pauses it again. Lone frames (a blinking
-/// caret, the menu bar clock, a keystroke) neither unpause it nor keep it
-/// running. Paused, the app asks for nothing, exactly as before this class
-/// existed.
+/// and half a second without any pauses it again. Lone frames (the menu bar
+/// clock, a keystroke, a caret that blinks without fading) neither unpause
+/// it nor keep it running. Paused, the app asks for nothing, exactly as
+/// before this class existed.
+///
+/// macOS fades its own text caret, so a focused text field sends about 46
+/// small frames a second (measured). That is motion by this rule: the link
+/// runs for as long as the caret is there.
 ///
 /// The background gate is app-level (`UIApplication` notifications): the app
 /// has one scene. With several scenes each would need its own gate.
@@ -196,7 +200,7 @@ final class PanelRateHold {
     private func pauseIfStill() {
         guard let link else { return }
         frameLock.lock()
-        // Motion, not any frame: a caret that blinks every half second must
+        // Motion, not any frame: one changed frame every half second must
         // not hold a running link awake.
         let still = now() - lastMotionAt >= Self.idleAfter
         if still { waitingForMotion = true }
