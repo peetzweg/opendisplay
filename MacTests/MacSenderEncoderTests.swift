@@ -261,19 +261,35 @@ final class MacSenderEncoderTests: XCTestCase {
         XCTAssertFalse(sender.hevcEncoderFailedForTesting)
     }
 
-    /// A frame VideoToolbox refuses never reached the receiver. If it carried
+    /// A frame VideoToolbox fails never reached the receiver. If it carried
     /// the forced IDR, the request has to survive, or the receiver waits for a
-    /// keyframe that never comes and stays black.
-    func testAFailedSubmissionKeepsTheKeyframeRequest() throws {
+    /// keyframe that never comes and stays black. Whichever way the failure
+    /// is reported: by the submit's return value, or through the output
+    /// handler a turn later (macOS 27.2, see `submit`).
+    func testAFailedFrameKeepsTheKeyframeRequest() throws {
         let encoder = try sender.setupEncoderForTesting(configuration())
         let frame = try buffer()
         VTCompressionSessionInvalidate(encoder.sessionForTesting)
+        XCTAssertTrue(sender.onQueueForTesting { sender.needsKeyframeForTesting })
+
+        submit(frame, times: 1)
+
+        XCTAssertTrue(sender.onQueueForTesting { sender.needsKeyframeForTesting },
+                      "a keyframe the encoder refused must stay requested")
+    }
+
+    /// The output-handler route on any macOS: the submit is taken, so the
+    /// request is spent, and the failed answer has to bring it back.
+    func testAFrameWhoseOutputFailsKeepsTheKeyframeRequest() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
 
         sender.onQueueForTesting {
-            XCTAssertTrue(sender.needsKeyframeForTesting)
             sender.encodeForTesting(frame, pts: time(0))
+            XCTAssertFalse(sender.needsKeyframeForTesting, "spent on the submitted frame")
+            encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
             XCTAssertTrue(sender.needsKeyframeForTesting,
-                          "a keyframe the encoder refused must stay requested")
+                          "a keyframe the encoder rejected must be asked for again")
         }
     }
 
