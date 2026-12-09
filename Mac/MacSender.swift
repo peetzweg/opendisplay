@@ -200,12 +200,18 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var captureRecoveryFailures = 0
     private let maxCaptureRecoveryFailures = 5
     // H.264 has nothing below it to switch to, so an encoder that rejects every
-    // frame is rebuilt instead. Bounded: after this many rebuilds without a
-    // frame going out, the user is told rather than VideoToolbox hammered. On
+    // frame is rebuilt instead. Bounded: after this many rebuilds the user is
+    // told rather than VideoToolbox hammered. The count starts again only
+    // after `healthyFramesAfterRebuild` frames went out in a row: a session
+    // that gets a few frames out between its failures (H.264 at 4096x2304
+    // under noise: 46 rebuilds in 75 s before this rule) is not healthy. On
     // `queue`.
     private var encoderRebuildAttempts = 0
     private let maxEncoderRebuilds = 3
     private var encoderUnavailableReported = false
+    private var framesDeliveredInARow = 0
+    /// Two seconds of a 60 fps stream.
+    static let healthyFramesAfterRebuild = 120
     // Display sleep and screen lock make every recovery attempt fail until
     // the user is back, so rounds are deferred instead of spent on them —
     // otherwise any sleep longer than the budget ends the session. Set while
@@ -646,6 +652,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         } else {
             encoderRebuildAttempts += 1
+            framesDeliveredInARow = 0
             let threshold = VideoEncoder.persistentFailureThreshold
             let progress = "\(encoderRebuildAttempts)/\(maxEncoderRebuilds)"
             Log.info("encoder failed \(threshold) frames in a row; rebuilding it (\(progress))")
@@ -2972,12 +2979,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // dropped; `becomeReady` forces the next admitted frame to be an IDR.
             guard let self else { return }
             // A refused frame never reached the receiver: keep its IDR request.
-            if case .failure = result, forceKeyframe { self.needsKeyframe = true }
+            if case .failure = result {
+                if forceKeyframe { self.needsKeyframe = true }
+                self.framesDeliveredInARow = 0
+            }
             guard case .success(let frame) = result,
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
-            self.encoderRebuildAttempts = 0
-            self.encoderUnavailableReported = false
+            self.noteFrameDelivered()
             let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
@@ -3002,7 +3011,19 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Counted and logged by the encoder; the frame never reached the
             // receiver, so a forced IDR has to be asked for again.
             if forceKeyframe { needsKeyframe = true }
+            framesDeliveredInARow = 0
         }
+    }
+
+    /// On `queue`. Gives the rebuild budget back once the encoder has proved
+    /// itself with a run of delivered frames.
+    private func noteFrameDelivered() {
+        guard encoderRebuildAttempts > 0 || encoderUnavailableReported else { return }
+        framesDeliveredInARow += 1
+        guard framesDeliveredInARow >= Self.healthyFramesAfterRebuild else { return }
+        encoderRebuildAttempts = 0
+        encoderUnavailableReported = false
+        framesDeliveredInARow = 0
     }
 
     // Runs on `queue`, where the policy and the control connection both live.
