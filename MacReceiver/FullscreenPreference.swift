@@ -17,3 +17,22 @@ struct FullscreenPreference {
         nonmutating set { defaults.set(newValue, forKey: Self.key) }
     }
 }
+
+/// Whether the receiver uses the whole panel, including the menu-bar strip
+/// beside a notch. Off by default: native fullscreen cannot cover that strip,
+/// so this mode presents the video in a normal-level borderless window with
+/// the menu bar hidden, and announces the full panel height to the sender.
+struct NotchAreaPreference {
+    static let key = "receiverUseNotchArea"
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var enabled: Bool {
+        get { defaults.bool(forKey: Self.key) }
+        nonmutating set { defaults.set(newValue, forKey: Self.key) }
+    }
+}
