@@ -147,6 +147,9 @@ final class VideoEncoder {
         /// The pending frames that count against `maxInFlight`.
         var inFlight = 0
         var failureRun = FailureRun()
+        /// What the most recent failed frame was answered with. `noErr` for
+        /// a frame VideoToolbox skipped without an error.
+        var lastFailureStatus: OSStatus = noErr
         // Encode failures repeat every frame once the session goes bad;
         // throttle the log to one line a second and carry the count.
         var submitFailureLog = ThrottledLogPolicy<OSStatus>()
@@ -165,6 +168,7 @@ final class VideoEncoder {
         mutating func noteFailure(_ status: OSStatus, kind: FailureKind) -> FollowUps {
             let now = ProcessInfo.processInfo.systemUptime
             var followUps = FollowUps()
+            lastFailureStatus = status
             followUps.persistentFailure = failureRun.record(succeeded: false)
             switch kind {
             case .submit:
@@ -287,6 +291,12 @@ final class VideoEncoder {
     var inFlight: Int { withState { $0.inFlight } }
 
     var isInvalidated: Bool { withState { $0.isInvalidated } }
+
+    /// The status of the most recent failed frame; `noErr` when VideoToolbox
+    /// skipped it without an error (rate control, the H.264 level's pixel
+    /// rate) or when no frame has failed. Tells a dead session from a
+    /// session that is only skipping.
+    var lastFailureStatus: OSStatus { withState { $0.lastFailureStatus } }
 
     /// Submit one frame. `completion` runs on `outputQueue`, exactly once,
     /// if and only if this returns `.submitted`; the frame counts as in

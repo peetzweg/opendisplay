@@ -642,6 +642,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         pipelineLock.unlock()
         if switchedToH264 {
             Log.info("HEVC encoder failed \(VideoEncoder.persistentFailureThreshold) frames in a row; switching to H.264")
+        } else if failing.lastFailureStatus == noErr {
+            // Frames the encoder skipped without an error (rate control, the
+            // H.264 level's pixel rate). A new session would skip them too,
+            // so this stream is left as it is, as before.
+            return
         } else if encoderRebuildAttempts >= maxEncoderRebuilds {
             // Fresh sessions failed too. Say so once: only a relaunch (or the
             // user reconnecting) clears an encoder VideoToolbox refuses.
@@ -2980,7 +2985,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self else { return }
             // A refused frame never reached the receiver: keep its IDR request.
             if case .failure = result {
-                if forceKeyframe { self.needsKeyframe = true }
+                // Not once the encoder is given up: the watchdog would
+                // replay the last frame for it every two seconds, for ever.
+                if forceKeyframe, !self.encoderUnavailableReported { self.needsKeyframe = true }
                 self.framesDeliveredInARow = 0
             }
             guard case .success(let frame) = result,
@@ -3010,7 +3017,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         case .failed:
             // Counted and logged by the encoder; the frame never reached the
             // receiver, so a forced IDR has to be asked for again.
-            if forceKeyframe { needsKeyframe = true }
+            if forceKeyframe, !encoderUnavailableReported { needsKeyframe = true }
             framesDeliveredInARow = 0
         }
     }
