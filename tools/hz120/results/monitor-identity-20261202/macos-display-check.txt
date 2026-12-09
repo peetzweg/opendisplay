@@ -1,0 +1,4 @@
+Built-in Retina Display: 301x196 mm, space 'Color LCD'
+   P3 red -> (1.000, 0.000, 0.000)  P3 green -> (0.000, 1.000, 0.000)  sRGB red -> (0.917, 0.200, 0.139)
+OpenDisplay — iPad: 233x160 mm, space 'OpenDisplay — iPad'
+   P3 red -> (1.000, 0.000, 0.000)  P3 green -> (0.000, 1.000, 0.000)  sRGB red -> (0.917, 0.200, 0.139)

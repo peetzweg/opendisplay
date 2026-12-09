@@ -1,0 +1,47 @@
+label: current-defaults-120   settings: defaults   sampled: 40s   at: Wed Dec  2 11:05:07 IST 2026
+fork: df65202 + working tree
+
+== session
+[11:04:22.354] encoder ready: 1668x2420 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[11:04:22.429] capture started: 1668x2420 display 29 generation 1 mode extend localCursor=true
+[11:04:28.928] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[11:04:28.933] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[11:04:28.948] capture started: 2420x1668 display 29 generation 3 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+     USB       109        92        12        14        26         9        11         3       3.7         9
+     USB       107        99        21        23        28         9        11         2       4.5        29
+     USB        94       102        10        13        24        10        19        25         4         1
+     USB        99       101        12        14        27         9        18        21       4.1         2
+     USB        99       100        13        15        26         9        18        22       4.3         3
+     USB       108       105        19        21        28         9        14         6       4.3        18
+     USB       105       112        19        21        28        10        12         2       4.4        28
+     USB       110       111        18        21        28         9        15         7       4.6        22
+
+transport: USB
+median      fps: 106.0
+median   capFps: 101.5
+median    enc50: 15.5
+median    e2e50: 18.0
+median    int50: 9.0
+median encDrops: 13.5
+
+== iPad panel (receiver log, sample window only)
+[11:04:27.475] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:28.532] stream configuration: HEVC 1668x2420 @120fps
+[11:04:28.941] stream configuration: HEVC 2420x1668 @120fps
+[11:04:32.475] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:37.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:42.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:47.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:52.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:04:57.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:05:02.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:05:07.474] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

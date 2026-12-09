@@ -19,6 +19,9 @@ import CoreMedia
 import VideoToolbox
 import QuartzCore
 import ImageIO
+#if os(iOS)
+import UIKit
+#endif
 
 /// One-second window of pipeline health, plus per-frame timing samples for
 /// the performance overlay graph.
@@ -77,8 +80,61 @@ final class StreamReceiver: ObservableObject {
     /// Mac protocol version from the most recent `welcome` message.
     @Published private(set) var macProtocolVersion = WireProtocol.assumedWhenAbsent
 
+    /// Input features from the most recent `welcome.input` (see InputFeature).
+    @Published private(set) var macInputFeatures: Set<String> = []
+    /// System actions from the most recent `welcome.actions`, in the Mac's order.
+    @Published private(set) var macActions: [String] = []
+
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
+
+    /// True when the connected Mac takes `touch.button` (right click by touch).
+    var macSupportsTouchButtons: Bool { macInputFeatures.contains(InputFeature.button) }
+
+    /// True when the connected Mac takes `scroll.phase` (trackpad-like scrolling).
+    var macSupportsScrollPhase: Bool { macInputFeatures.contains(InputFeature.scrollPhase) }
+
+    /// True when the connected Mac takes `magnify` (pinch to zoom).
+    var macSupportsMagnify: Bool { macInputFeatures.contains(InputFeature.magnify) }
+
+    /// True when the connected Mac takes `rotate` (two-finger rotation).
+    var macSupportsRotate: Bool { macInputFeatures.contains(InputFeature.rotate) }
+
+    /// True when the connected Mac takes `tool: "eraser"` on pencil messages.
+    var macSupportsEraser: Bool { macInputFeatures.contains(InputFeature.eraser) }
+
+    /// True when the connected Mac takes raw `touches` frames (passthrough).
+    var macSupportsTouches: Bool { macInputFeatures.contains(InputFeature.touches) }
+
+    /// Features this receiver asks the Mac for in its hello (ReceiverFeature).
+    /// The iPad app sets `touchRegions`; the Mac receiver asks for nothing.
+    var helloFeatures: [String] = []
+
+    /// Change what the hello asks for. The Mac builds its display from the
+    /// first hello of a session, so a change during one ends the session; the
+    /// Mac redials within seconds and builds the display for the new hello.
+    func setHelloFeatures(_ features: [String]) {
+        guard features != helloFeatures else { return }
+        helloFeatures = features
+        guard let connection else { return }
+        Log.info("hello features now \(features): reconnecting so the Mac rebuilds the display")
+        connection.cancel()
+    }
+
+    /// The panel's colour gamut for the hello (`"p3"` / `"srgb"`), so the Mac
+    /// can make the display P3 like a real P3 monitor. Nil: not announced.
+    var displayGamut: String?
+    /// The panel's physical size in the current orientation, for the hello,
+    /// so the Mac's display reports its true size. Nil: not announced.
+    var panelMillimeters: CGSize?
+
+    /// Where a touch goes to a debug-Chrome tab on the Mac as a real touch,
+    /// from the latest `touchRegions` (normalized to this display).
+    @Published private(set) var touchRegions = TouchRegions()
+
+    /// The current stream is Display P3 (`streamConfig.colorSpace`), not sRGB.
+    /// Read by the Metal renderer for every frame; written on the network queue.
+    private(set) var streamIsDisplayP3 = false
 
     private var listener: NWListener?
     private var listenerHealthy = false
@@ -122,6 +178,26 @@ final class StreamReceiver: ObservableObject {
     private var cursorUpdatesThisWindow = 0
     private var cursorLostThisWindow = 0
     private var cursorPort: UInt16 { port &+ 1 }
+
+    // Mac sound (MediaControls): TCP listener on port+2, offered in hello
+    // once ready. A stub on macOS.
+    private let audio = AudioPlayback()
+    private var audioPort: UInt16 { MediaControls.audioPort(forMainPort: port) }
+
+    #if os(iOS)
+    // iPad brightness (MediaControls): hello carries it, the Mac can set it,
+    // and device-side changes go back. UIScreen is main-thread only while
+    // hello is built on the network queue, so hello reads a cached copy.
+    private let brightnessLock = NSLock()
+    private var cachedBrightness = 0.5
+    private var brightnessObserver: NSObjectProtocol?
+    private var lastMacBrightness: (value: Double, at: Date)?   // main thread
+    private var lastBrightnessSent = Date.distantPast           // main thread
+    private var pendingBrightnessSend: DispatchWorkItem?        // main thread
+    private static let brightnessEchoWindow: TimeInterval = 0.5
+    private var lastBrightnessLog = Date.distantPast
+    private static let brightnessSendInterval: TimeInterval = 0.1
+    #endif
     private let queue = DispatchQueue(label: "receiver.video")
     private var buffer = Data()
     private var formatDesc: CMVideoFormatDescription?
@@ -161,6 +237,10 @@ final class StreamReceiver: ObservableObject {
     private var encodeWindow: [Double] = []     // capture→socket on the Mac, ms
     private var e2eRing: [Double] = []          // per-frame, for the overlay graph
     private var statsReportCounter = 0
+    /// A ProRes frame was handled since the 1 s / 5 s stats windows last reset,
+    /// so `codec` names what the frames really were.
+    private var proresInSecond = false
+    private var proresInReport = false
     private var transport = "—"
     private var macDrops = 0
     private var macEncDrops = 0
@@ -171,6 +251,8 @@ final class StreamReceiver: ObservableObject {
     private var macCapFps = 0
 
     private var nowMs: Double { Date().timeIntervalSince1970 * 1000 }
+    /// Decodes the link test's real frames (Shared/LinkTestDecoder.swift); used on `queue` only.
+    private let linkTestDecoder = LinkTestDecoder()
 
     // Local cursor echo (both called on the main thread): position is
     // normalized [0,1] in video space; the sprite arrives as a PNG with its
@@ -189,15 +271,27 @@ final class StreamReceiver: ObservableObject {
     // Metal renderer path (experimental, "metalRenderer" setting): we decode
     // explicitly and hand BGRA buffers out; called on the receiver queue.
     var onDecodedFrame: ((_ pixelBuffer: CVPixelBuffer, _ captureMs: Double?) -> Void)?
+    // AVSampleBufferDisplayLayer path: called on the receiver queue each time
+    // a frame is handed to the layer. The iOS video view uses it to tell a
+    // moving picture from a still one (iOS/PanelRateHold.swift).
+    var onFrameEnqueued: (() -> Void)?
     private var decompressionSession: VTDecompressionSession?
     private var decodeWindow: [Double] = []
     private var photonWindow: [Double] = []
     private var loggedDisplayPath = false
     private var decodeErrorCount = 0
+    private var loggedProResFirst = false
+    private var loggedProResNoMetal = false
+    /// The size `handleProRes` last published to `videoSize` (reset with the stream).
+    private var proresAnnouncedSize = CGSize.zero
+    private var proresDecodeErrors = 0
     // Default OFF: A/B measurement showed the system video layer reaches
     // glass faster than our CAMetalLayer path (iOS gives AVSBDL a dedicated
     // compositor plane). Kept as an experimental toggle + for its metrics.
     private var useMetalPath: Bool { UserDefaults.standard.bool(forKey: "metalRenderer") }
+
+    /// Pencil-to-glass latency probe (debug only, `-pencilProbe`). Off = inert.
+    let pencilProbe = PencilProbeTracker()
 
     /// Called by the renderer's presented handler: maps the CACurrentMediaTime-
     /// based glass timestamp into wall-clock ms and computes true photon e2e.
@@ -205,6 +299,11 @@ final class StreamReceiver: ObservableObject {
         guard let captureMs, presentedTime > 0 else { return }
         let presentedWallMs = nowMs - (CACurrentMediaTime() - presentedTime) * 1000
         queue.async {
+            if self.pencilProbe.isOn {
+                self.pencilProbe.notePresented(presentedTime: presentedTime, captureMs: captureMs,
+                                               presentedWallMs: presentedWallMs,
+                                               clockOffsetMs: self.clockOffsetMs)
+            }
             guard let offset = self.clockOffsetMs else { return }
             let photon = (presentedWallMs + offset) - captureMs
             if photon > -50, photon < 5000 {
@@ -362,10 +461,27 @@ final class StreamReceiver: ObservableObject {
         self.maxEncodeWide = maxEncodeWide
         self.maxEncodeHigh = maxEncodeHigh
         displayLayer.videoGravity = .resizeAspect
+        if pencilProbe.isOn {
+            Log.info("pencil probe: mode \(pencilProbe.mode.rawValue)")
+            Self.logProResDecodeSupport()
+        }
+    }
+
+    /// Read-only capability check for the probe log: no decoding.
+    private static func logProResDecodeSupport() {
+        let codecs: [(String, CMVideoCodecType)] = [
+            ("422", kCMVideoCodecType_AppleProRes422),
+            ("422LT", kCMVideoCodecType_AppleProRes422LT),
+            ("422Proxy", kCMVideoCodecType_AppleProRes422Proxy),
+            ("422HQ", kCMVideoCodecType_AppleProRes422HQ),
+        ]
+        let text = codecs.map { "\($0.0)=\(VTIsHardwareDecodeSupported($0.1))" }.joined(separator: " ")
+        Log.info("pencil probe: ProRes hardware decode \(text)")
     }
 
     func start(port: UInt16 = 9000) {
         self.port = port
+        startBrightnessSync()
         queue.async {
             self.startListener()
             self.armLivenessTimers()
@@ -385,6 +501,7 @@ final class StreamReceiver: ObservableObject {
             self.pendingConnections.forEach { $0.cancel() }
             self.pendingConnections.removeAll()
         }
+        stopBrightnessSync()
         closeSession(announcing: WireMessage.closing, status: "Stopped",
                      completion: completion)
     }
@@ -394,6 +511,7 @@ final class StreamReceiver: ObservableObject {
     /// or enterSleep deliberately took it down on lock).
     func ensureListening() {
         queue.async {
+            self.startAudio()   // no-op while it is already listening
             guard !self.listenerHealthy else { return }
             Log.info("listener not healthy — restarting")
             self.restartListener()
@@ -412,6 +530,7 @@ final class StreamReceiver: ObservableObject {
         queue.async {
             guard paused != self.renderingPaused else { return }
             self.renderingPaused = paused
+            self.audio.setPaused(paused)
             Log.info(paused ? "rendering paused (backgrounded)" : "rendering resumed")
             if !paused {
                 self.displayLayer.flush()
@@ -455,6 +574,7 @@ final class StreamReceiver: ObservableObject {
                 self.listener = nil
                 self.listenerHealthy = false
                 self.stopCursorListener()
+                self.audio.stop()
                 self.setConnected(false)
                 self.setStatus(status)
                 completion?()
@@ -679,6 +799,23 @@ final class StreamReceiver: ObservableObject {
         }
         listener?.start(queue: queue)
         startCursorListener()
+        startAudio()
+    }
+
+    /// The audio listener follows the TCP listener's lifecycle. Losing it
+    /// is never fatal: hello simply carries no audioPort.
+    private func startAudio() {
+        audio.onAvailabilityChange = { [weak self] in
+            guard let self else { return }
+            self.queue.async {
+                // hello may already be out without the port (or with a
+                // withdrawn one); re-send so the sender can follow.
+                if let connection = self.connection, connection.state == .ready {
+                    self.sendHello(on: connection)
+                }
+            }
+        }
+        audio.start(port: audioPort)
     }
 
     /// Make `conn` the session: replace any existing connection and reset
@@ -719,6 +856,7 @@ final class StreamReceiver: ObservableObject {
             if self.transport != "USB", let path = conn.currentPath {
                 self.transport = path.usesInterfaceType(.wifi) ? "WiFi" : "Cable"
             }
+            self.audio.setNetworkProfile(wifi: self.transport == "WiFi")
             self.setConnected(true)
             self.sendHello(on: conn)
         }
@@ -828,6 +966,10 @@ final class StreamReceiver: ObservableObject {
             macCapFps = obj["capFps"] as? Int ?? macCapFps
         case "cursor":
             applyCursor(obj)
+        case MediaControls.brightnessType:
+            #if os(iOS)
+            if let value = (obj["value"] as? NSNumber)?.doubleValue { applyMacBrightness(value) }
+            #endif
         case "cursorImg":
             guard let b64 = obj["png"] as? String,
                   let png = Data(base64Encoded: b64),
@@ -845,17 +987,37 @@ final class StreamReceiver: ObservableObject {
             // older than we support, it's the Mac that needs updating — and an
             // old Mac can't diagnose that itself, so we surface it here.
             let macPV = obj["pv"] as? Int ?? WireProtocol.assumedWhenAbsent
+            let input = Set(obj["input"] as? [String] ?? [])
+            let actions = input.contains(InputFeature.gesture) ? obj["actions"] as? [String] ?? [] : []
             DispatchQueue.main.async {
                 self.macProtocolVersion = macPV
+                self.macInputFeatures = input
+                if self.macActions != actions { self.macActions = actions }
+                // A new session: the previous Mac's regions mean nothing here.
+                self.touchRegions = TouchRegions()
             }
             if macPV < WireProtocol.minSupportedPeer {
                 let msg = "OpenDisplay on the connecting computer is too old for this \(deviceKind) app. Update it there to reconnect."
                 DispatchQueue.main.async { self.peerSignal = .updateMac(message: msg) }
             }
+        case "touchRegions":
+            let rects: (Any?) -> [CGRect] = { value in
+                (value as? [[NSNumber]] ?? []).compactMap { v in
+                    v.count == 4 ? CGRect(x: v[0].doubleValue, y: v[1].doubleValue,
+                                          width: v[2].doubleValue, height: v[3].doubleValue) : nil
+                }
+            }
+            let regions = TouchRegions(include: rects(obj["include"]), exclude: rects(obj["exclude"]))
+            DispatchQueue.main.async { if self.touchRegions != regions { self.touchRegions = regions } }
         case WireMessage.streamConfig:
             // H.264 remains implicit for old senders. New senders announce the
             // codec before the first binary frame.
             let codec = (obj["codec"] as? String)?.lowercased() ?? "h264"
+            let p3 = (obj["colorSpace"] as? String) == "displayP3"
+            if p3 != streamIsDisplayP3 {
+                streamIsDisplayP3 = p3
+                Log.info("stream colour: \(p3 ? "Display P3" : "sRGB")")
+            }
             guard codec == "h264" || (codec == "hevc" && hevcCapability != nil) else {
                 Log.info("unsupported stream codec selected: \(codec)")
                 return
@@ -915,6 +1077,7 @@ final class StreamReceiver: ObservableObject {
 
     private func resetStreamState() {
         buffer.removeAll(keepingCapacity: true)
+        proresAnnouncedSize = .zero
         formatDesc = nil
         streamCodec = "h264"
         vps = nil
@@ -936,6 +1099,88 @@ final class StreamReceiver: ObservableObject {
         photonWindow.removeAll(keepingCapacity: true)
     }
 
+    // MARK: - Brightness (iPad panel <-> Mac)
+
+    #if os(iOS)
+    private var currentBrightness: Double {
+        brightnessLock.lock(); defer { brightnessLock.unlock() }
+        return cachedBrightness
+    }
+
+    private func setCachedBrightness(_ value: Double) {
+        brightnessLock.lock(); cachedBrightness = value; brightnessLock.unlock()
+    }
+
+    private func startBrightnessSync() {
+        let begin = { [self] in
+            guard brightnessObserver == nil else { return }
+            setCachedBrightness(Double(UIScreen.main.brightness))
+            brightnessObserver = NotificationCenter.default.addObserver(
+                forName: UIScreen.brightnessDidChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.brightnessDidChange() }
+        }
+        if Thread.isMainThread { begin() } else { DispatchQueue.main.sync(execute: begin) }
+    }
+
+    private func stopBrightnessSync() {
+        DispatchQueue.main.async { [self] in
+            if let brightnessObserver { NotificationCenter.default.removeObserver(brightnessObserver) }
+            brightnessObserver = nil
+            pendingBrightnessSend?.cancel(); pendingBrightnessSend = nil
+        }
+    }
+
+    /// The Mac set the brightness (any thread in, main thread out).
+    private func applyMacBrightness(_ raw: Double) {
+        guard raw.isFinite else { return }
+        let value = min(max(raw, 0), 1)
+        DispatchQueue.main.async { [self] in
+            // Recorded first so the notification our own set triggers reads
+            // as an echo, not as a change made on the device.
+            lastMacBrightness = (value, Date())
+            setCachedBrightness(value)
+            UIScreen.main.brightness = CGFloat(value)
+            // Diagnostics: at most one line a second while the Mac adjusts.
+            if Date().timeIntervalSince(lastBrightnessLog) > 1 {
+                lastBrightnessLog = Date()
+                Log.info("brightness: set \(String(format: "%.2f", value)) from the Mac (screen now \(String(format: "%.2f", Double(UIScreen.main.brightness))))")
+            }
+        }
+    }
+
+    /// Brightness changed (Control Center, auto-brightness, or our own set).
+    private func brightnessDidChange() {
+        let value = Double(UIScreen.main.brightness)
+        setCachedBrightness(value)
+        if let mac = lastMacBrightness,
+           Date().timeIntervalSince(mac.at) < Self.brightnessEchoWindow,
+           abs(mac.value - value) < 0.01 { return }
+        // At most ~10 per second while sliding: send now if the last one is
+        // old enough, else one trailing send of the latest value.
+        let wait = Self.brightnessSendInterval - Date().timeIntervalSince(lastBrightnessSent)
+        pendingBrightnessSend?.cancel()
+        if wait <= 0 {
+            sendBrightnessNow()
+        } else {
+            let item = DispatchWorkItem { [weak self] in self?.sendBrightnessNow() }
+            pendingBrightnessSend = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
+        }
+    }
+
+    private func sendBrightnessNow() {
+        pendingBrightnessSend = nil
+        lastBrightnessSent = Date()
+        let value = Double(UIScreen.main.brightness)
+        queue.async { [self] in
+            sendControl(["type": MediaControls.brightnessType, "value": (value * 1000).rounded() / 1000])
+        }
+    }
+    #else
+    private func startBrightnessSync() {}
+    private func stopBrightnessSync() {}
+    #endif
+
     // MARK: - Control messages (phone -> Mac)
 
     private func sendHello(on conn: NWConnection, includeCursorPort: Bool = true) {
@@ -949,6 +1194,11 @@ final class StreamReceiver: ObservableObject {
             "pv": WireProtocol.version,   // issue #132 — absent on old receivers
             "displayMaxFrameRate": displayMaxFrameRate,
         ]
+        if !helloFeatures.isEmpty { hello["features"] = helloFeatures }
+        if let displayGamut { hello["gamut"] = displayGamut }
+        if let mm = panelMillimeters {
+            hello["panelMillimeters"] = [(mm.width * 10).rounded() / 10, (mm.height * 10).rounded() / 10]
+        }
         let panel = panelOverride ?? PanelAnnouncement(
             pixelsWide: devicePixelsWide, pixelsHigh: devicePixelsHigh, scale: deviceScale)
         hello["panel"] = panel.json
@@ -975,6 +1225,15 @@ final class StreamReceiver: ObservableObject {
         // so a sender never dials a port nobody answers on.
         let announcesCursorPort = includeCursorPort && cursorListenerReady
         if announcesCursorPort { hello["cursorPort"] = Int(cursorPort) }
+        // Additive: Mac sound (audioPort only once its listener is bound) and
+        // the panel brightness (iOS) that also says "brightness messages OK".
+        if let offer = audio.announcement {
+            hello[MediaControls.helloAudioPortKey] = Int(offer.port)
+            hello[MediaControls.helloAudioTokenKey] = offer.token
+        }
+        #if os(iOS)
+        hello[MediaControls.helloBrightnessKey] = currentBrightness
+        #endif
         // Additive: decode ceiling (PROTOCOL.md 6.5) — ask for the full
         // desktop but a stream no larger than this machine can decode.
         if let maxEncodeWide, let maxEncodeHigh {
@@ -1055,21 +1314,61 @@ final class StreamReceiver: ObservableObject {
     /// Touch events: x/y normalized [0,1] in video space, origin top-left.
     /// Stamped in *Mac* clock time (our clock + sync offset) so the Mac can
     /// measure touch→injection latency without doing its own clock sync.
-    func sendTouch(phase: String, x: Double, y: Double) {
+    /// `button` is `"right"` for a secondary press; only send it when
+    /// `macSupportsTouchButtons`, since older Macs would treat it as left.
+    func sendTouch(phase: String, x: Double, y: Double, button: String? = nil) {
         var msg: [String: Any] = ["type": "touch", "phase": phase, "x": x, "y": y]
+        if let button { msg["button"] = button }
         if let offset = clockOffsetMs { msg["t"] = nowMs + offset }
         sendControl(msg)
     }
 
     /// Two-finger scroll: dx/dy in video pixels (natural-scrolling sign).
-    func sendScroll(dx: Double, dy: Double) {
-        sendControl(["type": "scroll", "dx": dx, "dy": dy])
+    /// `phase` (PROTOCOL.md 6.1) only when `macSupportsScrollPhase`.
+    func sendScroll(dx: Double, dy: Double, phase: String? = nil) {
+        var msg: [String: Any] = ["type": "scroll", "dx": dx, "dy": dy]
+        if let phase { msg["phase"] = phase }
+        sendControl(msg)
     }
 
-    /// Apple Pencil stroke/hover. azimuth and altitude are radians.
-    /// rotation is always 0 until Apple Pencil Pro barrel roll is wired up.
+    /// Pinch: `magnification` is the relative scale change since the last
+    /// message. Only when `macSupportsMagnify`.
+    func sendMagnify(phase: String, magnification: Double) {
+        sendControl(["type": "magnify", "phase": phase, "m": magnification])
+    }
+
+    /// Ask the Mac to perform a system action named in `macActions`.
+    func sendGesture(action: String) {
+        sendControl(["type": "gesture", "action": action])
+    }
+
+    /// One passthrough frame: every finger still down after this change
+    /// (normalized, radius in points, force 0...1), empty after the last
+    /// lift. Only when `macSupportsTouches`.
+    func sendTouches(phase: String, points: [(id: Int, x: Double, y: Double, r: Double, f: Double)]) {
+        sendControl([
+            "type": InputFeature.touches,
+            "phase": phase,
+            "points": points.map { ["id": $0.id, "x": $0.x, "y": $0.y, "r": $0.r, "f": $0.f] },
+        ])
+    }
+
+    /// Two-finger rotation: `rotation` is degrees since the previous message,
+    /// counterclockwise positive (NSEvent.rotation). Only when `macSupportsRotate`.
+    func sendRotate(phase: String, rotation: Double) {
+        sendControl(["type": "rotate", "phase": phase, "rotation": rotation])
+    }
+
+    /// Apple Pencil stroke/hover. azimuth, altitude and rotation (barrel roll,
+    /// Apple Pencil Pro on iPadOS 17.5+, else 0) are radians. `tool` goes on
+    /// the wire only when the Mac announced `eraser`.
     func sendPencil(phase: String, x: Double, y: Double,
-                    pressure: Double, azimuth: Double, altitude: Double) {
+                    pressure: Double, azimuth: Double, altitude: Double,
+                    rotation: Double = 0, tool: PencilTool = .pen,
+                    synthetic: Bool = false,
+                    touchTime: TimeInterval? = nil, predicted: Bool = false,
+                    strokePredicts: Bool = false) {
+        if dropRealPencilInSyntheticRun(synthetic: synthetic) { return }
         var msg: [String: Any] = [
             "type": "pencil",
             "phase": phase,
@@ -1077,14 +1376,47 @@ final class StreamReceiver: ObservableObject {
             "pressure": pressure,
             "azimuth": azimuth,
             "altitude": altitude,
-            "rotation": 0,   // TODO: UIKit rollAngle once Pencil Pro is available
+            "rotation": rotation,
         ]
+        if macSupportsEraser { msg["tool"] = tool.rawValue }
         if let offset = clockOffsetMs { msg["t"] = nowMs + offset }
+        if predicted { msg[PencilWire.predictedKey] = true }
+        // Real mode tags pen-down samples only: the canvas ignores mouse-moved
+        // events, so a tagged hover sample would be credited a stroke later.
+        if pencilProbe.isOn, synthetic || phase != "hover" {
+            var pen: PencilProbeTracker.PenSample?
+            if pencilProbe.mode == .real, !synthetic, let touchTime {
+                pen = PencilProbeTracker.PenSample(phase: phase, x: x, y: y, touchTime: touchTime,
+                                                   predicted: predicted, strokePredicts: strokePredicts)
+            }
+            msg[PencilProbe.idKey] = Int(pencilProbe.register(sentAt: CACurrentMediaTime(),
+                                                              sentWallMs: nowMs, pen: pen))
+            if synthetic { msg[PencilProbe.syntheticKey] = true }
+        }
         sendControl(msg)
     }
 
-    func sendProximity(entering: Bool, x: Double, y: Double) {
-        sendControl(["type": "proximity", "entering": entering, "x": x, "y": y])
+    /// In a synthetic probe run the real Pencil stays off the wire: a hovering
+    /// pen would post a mouse-up on the Mac mid-stroke and skew the numbers.
+    /// Counted per window (`penRealDropped`); logged once per run.
+    private var loggedRealDropped = false
+    private func dropRealPencilInSyntheticRun(synthetic: Bool) -> Bool {
+        guard pencilProbe.mode == .synthetic, !synthetic else { return false }
+        pencilProbe.noteRealDropped()
+        if !loggedRealDropped {
+            loggedRealDropped = true
+            Log.info("pencil probe: real Pencil input ignored during a synthetic run")
+        }
+        return true
+    }
+
+    func sendProximity(entering: Bool, x: Double, y: Double, tool: PencilTool = .pen,
+                       synthetic: Bool = false) {
+        if dropRealPencilInSyntheticRun(synthetic: synthetic) { return }
+        var msg: [String: Any] = ["type": "proximity", "entering": entering, "x": x, "y": y]
+        if macSupportsEraser { msg["tool"] = tool.rawValue }
+        if pencilProbe.isOn, synthetic { msg[PencilProbe.syntheticKey] = true }
+        sendControl(msg)
     }
 
     private func sendControl(_ message: [String: Any], on conn: NWConnection? = nil,
@@ -1105,8 +1437,17 @@ final class StreamReceiver: ObservableObject {
 
     // MARK: - Socket read + length-prefixed deframing
 
+    /// Largest read per receive callback: `recvChunkKB` (debug knob for the
+    /// USB link test; default 256 KB, clamped 64...8192).
+    private static let recvChunkBytes: Int = {
+        guard UserDefaults.standard.object(forKey: "recvChunkKB") != nil else { return 1 << 18 }
+        let kb = min(8192, max(64, UserDefaults.standard.integer(forKey: "recvChunkKB")))
+        Log.info("recvChunkKB \(kb)")
+        return kb << 10
+    }()
+
     private func receive(on conn: NWConnection) {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 18) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: Self.recvChunkBytes) {
             [weak self] data, _, isComplete, error in
             // A replaced connection's last callback must not touch the
             // session (its EOF used to flip `connected` off for the new one).
@@ -1148,6 +1489,30 @@ final class StreamReceiver: ObservableObject {
     // MARK: - Annex B -> CMSampleBuffer
 
     private func handleAnnexB(_ data: Data) {
+        // USB link test frame (Mac/LinkTestRunner.swift): filler, never video.
+        // Answered once whole (this runs on `queue`, where the offset lives).
+        if LinkTest.isTestFrame(data) {
+            if let header = LinkTest.header(of: data) {
+                var ack: [String: Any] = ["type": LinkTest.ackType, "seq": header.seq]
+                // `rcv` is stamped first: it is the arrival time, not the decode's end.
+                if let offset = clockOffsetMs { ack["rcv"] = nowMs + offset }
+                if let codec = header.codec, let w = header.width, let h = header.height {
+                    let r = linkTestDecoder.decode(codec: codec, width: w, height: h,
+                                                   frame: data.dropFirst(header.bodyOffset))
+                    if let ms = r.dec420 { ack["dec"] = (ms * 100).rounded() / 100 }
+                    if let ms = r.decNative { ack["decNative"] = (ms * 100).rounded() / 100 }
+                    if let e = r.error { ack["decErr"] = Int(e) }
+                }
+                sendControl(ack)
+            }
+            return
+        }
+        // Experimental ProRes frame (Shared/ProResStream.swift): decoded here,
+        // never touches the HEVC parameter-set state or `streamCodec`.
+        if let h = ProResStream.header(of: data) {
+            handleProRes(data, header: h)
+            return
+        }
         // Pure JSON payload = control message (pong, cursor sprite etc.).
         // Video frames also begin with '{' (telemetry prefix) but always
         // contain start codes — the null bytes make them unambiguous even
@@ -1234,6 +1599,54 @@ final class StreamReceiver: ObservableObject {
         enqueueFrame(vclNALUs, captureMs: captureMs, sendMs: sendMs)
     }
 
+    /// ProRes frame (debug path): decode synchronously on the receiver queue
+    /// into the Metal-compatible 420v session, then the same decode-time /
+    /// probe / sink calls as `decodeAndRender`, then the same per-frame stats
+    /// as an HEVC frame. Without the Metal sink the frame is dropped.
+    private func handleProRes(_ data: Data, header h: ProResStream.Header) {
+        // ProRes has no parameter sets, so no HEVC "format description built"
+        // ever tells the UI the stream's size; without `videoSize` the video
+        // view (and with it the Metal renderer and `onDecodedFrame`) never
+        // appears and every frame is dropped (seen 2026-12-02). Announce it
+        // here instead, once per size per connection.
+        if proresAnnouncedSize != CGSize(width: h.width, height: h.height) {
+            let size = CGSize(width: h.width, height: h.height)
+            proresAnnouncedSize = size
+            DispatchQueue.main.async { self.videoSize = size }
+            setStatus("Receiving \(h.width)×\(h.height) (ProRes)")
+        }
+        guard let sink = onDecodedFrame else {
+            if !loggedProResNoMetal {
+                loggedProResNoMetal = true
+                Log.info("prores: frame dropped, Metal renderer not active")
+            }
+            return
+        }
+        // Same door as enqueueFrame: no decoding while backgrounded.
+        if renderingPaused { return }
+        let r = linkTestDecoder.decodeToImage(codec: h.fourCC, width: h.width, height: h.height,
+                                              frame: data.dropFirst(h.bodyOffset))
+        if let imageBuffer = r.imageBuffer {
+            if !loggedProResFirst {
+                loggedProResFirst = true
+                Log.info("prores: first frame \(h.fourCC) \(h.width)x\(h.height), decode \(String(format: "%.1f", r.ms)) ms")
+            }
+            decodeWindow.append(r.ms)
+            if pencilProbe.isOn {
+                pencilProbe.noteDecoded(id: PencilProbe.readID(from: imageBuffer), captureMs: h.captureMs)
+            }
+            sink(imageBuffer, h.captureMs)
+        } else {
+            if proresDecodeErrors % 60 == 0 {
+                Log.info("prores: decode error \(r.error ?? kVTParameterErr) (\(proresDecodeErrors + 1) total)")
+            }
+            proresDecodeErrors += 1
+        }
+        proresInSecond = true
+        proresInReport = true
+        recordFrameStats(captureMs: h.captureMs, sendMs: h.sendMs)
+    }
+
     private func buildFormatDescription(sps: Data, pps: Data) {
         sps.withUnsafeBytes { spsBuf in
             pps.withUnsafeBytes { ppsBuf in
@@ -1296,7 +1709,13 @@ final class StreamReceiver: ObservableObject {
         }
         if let formatDesc {
             let dims = CMVideoFormatDescriptionGetDimensions(formatDesc)
-            Log.info("HEVC format description built: \(dims.width)x\(dims.height)")
+            let tag: (CFString) -> String = {
+                (CMFormatDescriptionGetExtension(formatDesc, extensionKey: $0) as? String) ?? "-"
+            }
+            Log.info("HEVC format description built: \(dims.width)x\(dims.height) "
+                + "primaries=\(tag(kCMFormatDescriptionExtension_ColorPrimaries)) "
+                + "transfer=\(tag(kCMFormatDescriptionExtension_TransferFunction)) "
+                + "matrix=\(tag(kCMFormatDescriptionExtension_YCbCrMatrix))")
             DispatchQueue.main.async {
                 self.videoSize = CGSize(width: Int(dims.width), height: Int(dims.height))
             }
@@ -1375,9 +1794,16 @@ final class StreamReceiver: ObservableObject {
                 decodeFlushes += 1
                 displayLayer.flush()
             }
+            onFrameEnqueued?()
             displayLayer.enqueue(sample)
         }
 
+        recordFrameStats(captureMs: captureMs, sendMs: sendMs)
+    }
+
+    /// Per-frame bookkeeping shared by HEVC/H.264 (`enqueueFrame`) and ProRes
+    /// (`handleProRes`) frames, so PHONE-STATS stays comparable between them.
+    private func recordFrameStats(captureMs: Double?, sendMs: Double?) {
         // Per-frame timing for the performance overlay.
         let now = Date()
         if let last = lastFrameAt {
@@ -1424,7 +1850,8 @@ final class StreamReceiver: ObservableObject {
             stats.rttMs = lastRttMs
             stats.e2eSamples = e2eRing
             stats.transport = transport
-            stats.codec = streamCodec == "hevc" ? "HEVC" : "H.264"
+            stats.codec = proresInSecond ? "ProRes" : (streamCodec == "hevc" ? "HEVC" : "H.264")
+            proresInSecond = false
             let medianInterval = percentile(frameIntervals, 0.5)
             stats.hitches = frameIntervals.filter { $0 > medianInterval * 1.5 }.count
             stats.macDrops = macDrops
@@ -1449,7 +1876,7 @@ final class StreamReceiver: ObservableObject {
             statsReportCounter += 1
             if statsReportCounter >= 5 {
                 statsReportCounter = 0
-                sendControl([
+                var statsMessage: [String: Any] = [
                     "type": "stats",
                     "transport": transport,
                     "fps": fps,
@@ -1473,8 +1900,12 @@ final class StreamReceiver: ObservableObject {
                     "int50": percentile(frameIntervals, 0.5).rounded(),
                     "int95": percentile(frameIntervals, 0.95).rounded(),
                     "hitch": stats.hitches,
-                    "codec": stats.codec,
-                ])
+                    "codec": proresInReport ? "ProRes" : stats.codec,
+                ]
+                proresInReport = false
+                if pencilProbe.isOn { statsMessage.merge(pencilProbe.statsAndReset()) { _, new in new } }
+                if let audioStats = audio.statsFields() { statsMessage.merge(audioStats) { _, new in new } }
+                sendControl(statsMessage)
                 e2eWindow.removeAll(keepingCapacity: true)
                 encodeWindow.removeAll(keepingCapacity: true)
                 decodeWindow.removeAll(keepingCapacity: true)
@@ -1527,6 +1958,10 @@ final class StreamReceiver: ObservableObject {
             guard let self else { return }
             if status == noErr, let imageBuffer {
                 self.decodeWindow.append(self.nowMs - t0)
+                if self.pencilProbe.isOn {
+                    self.pencilProbe.noteDecoded(id: PencilProbe.readID(from: imageBuffer),
+                                                 captureMs: captureMs)
+                }
                 self.onDecodedFrame?(imageBuffer, captureMs)
             } else {
                 if self.decodeErrorCount % 60 == 0 {
@@ -1576,6 +2011,8 @@ final class StreamReceiver: ObservableObject {
             self.connected = value
             if !value {
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
+                self.macInputFeatures = []
+                self.macActions = []
             }
         }
         if !value { setStatus("Ready to connect") }
@@ -1615,5 +2052,19 @@ struct PanelAnnouncement: Equatable, CustomStringConvertible {
     var description: String {
         "\(pixelsWide)x\(pixelsHigh) @\(scale)"
             + (pointsWide.map { " points \($0)x\(pointsHigh ?? 0)" } ?? "")
+    }
+}
+
+/// Where a touch goes to a debug-Chrome tab on the Mac as a real touch
+/// (`touchRegions`, tools/hz120/touch-passthrough/PLAN.md): inside an include
+/// rect and outside every exclude rect (a window in front of the tab).
+/// Normalized to the receiver's display, top-left origin.
+struct TouchRegions: Equatable {
+    var include: [CGRect] = []
+    var exclude: [CGRect] = []
+
+    func contains(x: Double, y: Double) -> Bool {
+        let p = CGPoint(x: x, y: y)
+        return include.contains { $0.contains(p) } && !exclude.contains { $0.contains(p) }
     }
 }

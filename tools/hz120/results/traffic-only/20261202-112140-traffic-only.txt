@@ -1,0 +1,36 @@
+label: traffic-only   settings: defaults   sampled: 20s   at: Wed Dec  2 11:22:09 IST 2026
+fork: df65202 + working tree
+
+== session
+[11:21:43.187] phone hello: panel 2420x1668 @2.0
+[11:21:43.588] virtual display created: id=44 1210x834pt @2x 120Hz
+[11:21:43.696] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[11:21:43.701] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[11:21:43.753] capture started: 2420x1668 display 44 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+    WiFi        98       110        21        32       236         9        14         6         4        37
+    WiFi        92        97        21        29        95        10        20        17       3.8        26
+    WiFi       101       104        21        28        90         9        16         9       4.3        21
+    WiFi        95        98        20        28        94        10        17        10       3.8        30
+
+transport: WiFi
+median      fps: 96.5
+median   capFps: 101.0
+median    enc50: 21.0
+median    e2e50: 28.5
+median    int50: 9.5
+median encDrops: 28.0
+
+== iPad panel (receiver log, sample window only)
+[11:21:53.825] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:21:58.825] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:22:03.825] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[11:22:08.825] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

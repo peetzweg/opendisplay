@@ -1,0 +1,14 @@
+link test (-prores)   iPad: defaults   frames: /private/tmp/opendisplay-link-frames   at: Wed Dec  2 20:19:04 IST 2026
+fork: df1759c + working tree
+
+== session
+[20:18:50.583] phone hello: panel 2420x1668 @2.0
+[20:18:51.065] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[20:18:51.122] capture started: 2420x1668 display 40 generation 1 mode extend localCursor=true
+
+== link test
+[20:18:54.142] link test: starting real frames from /tmp/opendisplay-link-frames: proxy 8 frames, lt 8 frames, 422 8 frames; 240 per profile, paced 120/s (backlog cap 24)
+[20:18:56.146] link test: prores proxy (apco) mean 381 KB max 381 KB paced 120/s: sent 240 skipped 0 acked 240, send→ack p50 7.2 p95 14.2 max 38.4 ms; iPad decode→420v p50 2.4 p95 2.7 ms, native p50 1.0 p95 1.4 ms; decode errors 0
+[20:18:59.157] link test: prores lt (apcs) mean 819 KB max 819 KB paced 120/s: sent 240 skipped 0 acked 240, send→ack p50 9.1 p95 11.2 max 27.3 ms; iPad decode→420v p50 2.0 p95 2.2 ms, native p50 0.7 p95 0.8 ms; decode errors 0
+[20:19:02.169] link test: prores 422 (apcn) mean 1081 KB max 1081 KB paced 120/s: sent 240 skipped 0 acked 240, send→ack p50 7.6 p95 16.0 max 25.2 ms; iPad decode→420v p50 1.6 p95 2.2 ms, native p50 0.6 p95 1.0 ms; decode errors 0
+[20:19:03.170] link test: done

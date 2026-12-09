@@ -38,6 +38,56 @@ enum WireMessage {
     static let power = "power"                      // Mac -> receiver: shut down (PROTOCOL.md 6.6)
 }
 
+/// Input features a sender announces in `welcome.input` (PROTOCOL.md 6.2).
+/// Additive at pv 3, no bump: a receiver uses a feature only when the sender
+/// lists it, so an older sender keeps getting the touch stream it understands.
+enum InputFeature {
+    /// `touch` may carry `button: "right"` (long press, two-finger tap).
+    static let button = "button"
+    /// `scroll` may carry `phase` (trackpad scroll and momentum phases).
+    static let scrollPhase = "scrollPhase"
+    /// `magnify` messages (two-finger pinch → trackpad magnify gesture).
+    static let magnify = "magnify"
+    /// `gesture` messages: system actions (Mission Control, Spaces, …) named
+    /// in `welcome.actions`.
+    static let gesture = "gesture"
+    /// `rotate` messages (two-finger rotation → trackpad rotate gesture).
+    static let rotate = "rotate"
+    /// `pencil` and `proximity` may carry `tool: "eraser"` (Pencil double-tap
+    /// toggles it); absent means the pen tip.
+    static let eraser = "eraser"
+    /// `touches` frames: raw multi-touch for touch passthrough, injected as
+    /// trusted touch events into a debug-Chrome tab (touch-passthrough/PLAN.md).
+    static let touches = "touches"
+
+    /// Everything this build's sender handles, as announced in `welcome`.
+    static let sender = [button, scrollPhase, magnify, gesture, rotate, eraser, touches]
+}
+
+/// Features a receiver announces in `hello.features`, so the sender only
+/// sends what that receiver asked for.
+enum ReceiverFeature {
+    /// Send `touchRegions`: where a touch goes to a debug-Chrome tab.
+    static let touchRegions = "touchRegions"
+    /// The receiver presents a Display P3 stream exactly (a P3 Metal layer),
+    /// so the sender may make its display, capture and stream P3.
+    static let p3Video = "p3Video"
+}
+
+/// The end of the stylus a `pencil` or `proximity` message is for.
+enum PencilTool: String {
+    case pen, eraser
+}
+
+/// Extra `pencil` message keys. A Mac that doesn't know them ignores them.
+enum PencilWire {
+    /// true on a sample UIKit *predicted* (`UIEvent.predictedTouches(for:)`)
+    /// rather than measured. Sent only when the iPad's "Predict Pencil
+    /// strokes" setting is on. The Mac injects it like any move (an app can't
+    /// take ink back), but leaves it out of its input-latency stats.
+    static let predictedKey = "pred"
+}
+
 /// What a `power` message asks the receiver to do (PROTOCOL.md 6.6). The
 /// wire says what, each receiver platform decides how.
 enum PowerAction: String, CaseIterable {

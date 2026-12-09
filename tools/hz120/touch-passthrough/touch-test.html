@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>touch passthrough test</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #101418; color: #9fb3c8;
+    font: 14px ui-monospace, Menlo, monospace; touch-action: none; overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none; }
+  #grid { position: fixed; inset: 0; touch-action: none;
+    background-image:
+      linear-gradient(#2a3441 1px, transparent 1px), linear-gradient(90deg, #2a3441 1px, transparent 1px),
+      linear-gradient(#3d4b5c 1px, transparent 1px), linear-gradient(90deg, #3d4b5c 1px, transparent 1px);
+    background-size: 50px 50px, 50px 50px, 250px 250px, 250px 250px; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; pointer-events: none; }
+  #hud { position: fixed; left: 12px; top: 10px; white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="grid"></div>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<script>
+(() => {
+  const log = window.__odlog = [];
+  const counts = {};
+  const MAX = 100000;
+  const TYPES = ["touchstart", "touchmove", "touchend", "touchcancel", "pointerdown", "pointermove",
+                 "pointerup", "click", "dblclick", "contextmenu", "mousedown"];
+  const pt = (p) => [p.clientX, p.clientY];
+  const ids = (l) => Array.from(l, (t) => t.identifier);
+  const dots = new Map(); // key -> {x, y, touch}
+  let dirty = true;
+
+  function record(e) {
+    const r = { t: performance.now(), w: Date.now(), type: e.type, trusted: e.isTrusted };
+    if (e.touches) {
+      r.n = e.touches.length;
+      r.changed = e.changedTouches.length;
+      r.ids = ids(e.touches);
+      r.cids = ids(e.changedTouches);
+      r.pts = Array.from(e.touches, pt);
+      r.cpts = Array.from(e.changedTouches, pt);
+    } else {
+      r.pts = pt(e);
+      r.pointerType = e.pointerType === undefined ? null : e.pointerType;
+      r.pointerId = e.pointerId === undefined ? null : e.pointerId;
+    }
+    if (log.length < MAX) log.push(r);
+    counts[e.type] = (counts[e.type] || 0) + 1;
+
+    if (e.touches) {
+      for (const k of [...dots.keys()]) if (k.startsWith("t")) dots.delete(k);
+      for (const t of e.touches) dots.set("t" + t.identifier, { x: t.clientX, y: t.clientY, touch: true });
+    } else if (e.type.startsWith("pointer") && e.pointerType === "mouse" || e.type === "mousedown") {
+      dots.set("m", { x: e.clientX, y: e.clientY, touch: false });
+    }
+    dirty = true;
+  }
+  for (const t of TYPES) window.addEventListener(t, record, { capture: true, passive: true });
+
+  window.__odinfo = () => ({ iw: innerWidth, ih: innerHeight, dpr: devicePixelRatio,
+                             maxTouchPoints: navigator.maxTouchPoints });
+
+  const cv = document.getElementById("c"), cx = cv.getContext("2d"), hud = document.getElementById("hud");
+  function draw() {
+    requestAnimationFrame(draw);
+    if (!dirty) return;
+    dirty = false;
+    const d = devicePixelRatio || 1;
+    if (cv.width !== Math.round(innerWidth * d) || cv.height !== Math.round(innerHeight * d)) {
+      cv.width = Math.round(innerWidth * d); cv.height = Math.round(innerHeight * d);
+    }
+    cx.setTransform(d, 0, 0, d, 0, 0);
+    cx.clearRect(0, 0, innerWidth, innerHeight);
+    for (const p of dots.values()) {
+      cx.beginPath(); cx.arc(p.x, p.y, 18, 0, 7);
+      cx.fillStyle = p.touch ? "rgba(255, 90, 90, .55)" : "rgba(90, 160, 255, .55)"; cx.fill();
+      cx.strokeStyle = "#fff"; cx.stroke();
+    }
+    const i = window.__odinfo();
+    hud.textContent = `viewport ${i.iw}x${i.ih} dpr ${i.dpr} maxTouchPoints ${i.maxTouchPoints}\n` +
+      Object.entries(counts).map(([k, v]) => `${k}:${v}`).join("  ");
+  }
+  draw();
+  addEventListener("resize", () => { dirty = true; });
+})();
+</script>
+</body>
+</html>

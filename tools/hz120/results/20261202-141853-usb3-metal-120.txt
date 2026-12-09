@@ -1,0 +1,45 @@
+label: usb3-metal-120   settings: defaults   sampled: 40s   at: Wed Dec  2 14:19:40 IST 2026
+fork: df1759c + working tree
+
+== session
+[14:18:54.911] phone hello: panel 2420x1668 @2.0
+[14:18:55.328] virtual display created: id=121 1210x834pt @2x 120Hz
+[14:18:55.523] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[14:18:55.529] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[14:18:55.608] capture started: 2420x1668 display 121 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+transport       fps    capFps     enc50     e2e50     e2e95     int50     int95     hitch      mbps  encDrops
+     USB       114       107         9        13        16         8        12         6       4.8         2
+     USB       105       110         9        13        16         9        19        21       4.4         3
+     USB       100       100        11        14        19         9        19        24       4.1         0
+     USB        91        90         9        12        14        10        20        17       3.9         0
+     USB        82        87         9        12        15        11        20        15       3.6         0
+     USB       106       115         9        12        15         9        17        12       4.6         0
+     USB       110        99         9        12        14         8        15        13       4.7         0
+     USB       112       112         9        13        16         8        17         9       4.6         0
+
+transport: USB
+median      fps: 105.5
+median   capFps: 103.5
+median    enc50: 9.0
+median    e2e50: 12.5
+median    int50: 9.0
+median encDrops: 0.0
+
+== iPad panel (receiver log, sample window only)
+[14:19:00.972] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:05.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:10.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:15.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:20.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:25.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:30.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:35.971] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms
+[14:19:40.980] panel rate: 120.0 Hz over 5.0 s of motion, granted 8.33 ms

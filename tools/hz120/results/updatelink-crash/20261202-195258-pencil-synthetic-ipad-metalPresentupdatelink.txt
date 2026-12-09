@@ -1,0 +1,24 @@
+label: pencil-synthetic-ipad-metalPresentupdatelink   settings: pencilProbe=YES testPattern=NO   sampled: 60s   at: Wed Dec  2 19:54:13 IST 2026
+fork: df1759c + working tree
+
+== session
+[19:53:06.341] phone hello: panel 2420x1668 @2.0
+[19:53:06.753] virtual display created: id=32 1210x834pt @2x 120Hz
+[19:53:07.139] stream selected: HEVC 2420x1668 @120fps from 2420x1668 quality=best
+[19:53:07.145] encoder ready: 2420x1668 HEVC 18Mbps @120fps quality=best lowLatencyRC=false
+[19:53:07.192] capture started: 2420x1668 display 32 generation 1 mode extend localCursor=true
+
+== macOS display list
+OpenDisplay — iPad:
+Resolution: 2420 x 1668
+UI Looks like: 1210 x 834 @ 120.00Hz
+Mirror: Off
+
+== stats (one row per ~5 s report from the iPad)
+no PHONE-STATS rows in the sample window
+
+== iPad panel (receiver log, sample window only)
+[19:53:16.685] present timing (bgr10_xr drawables 3): frames 91, queue hop p50 0.1 ms, drawable wait p50 0.0 p95 4.0 ms, commit→glass p50 15.6 p95 16.6 ms, arrival→glass p50 15.7 p95 20.9 ms, replaced 0, not shown 3
+
+== Pencil probe, Mac side (sample window): tagged events injected vs. seen by the canvas
+[19:53:16.633] pencil probe canvas: first event, eventSourceUserData tag did NOT arrive
