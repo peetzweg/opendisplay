@@ -8,6 +8,7 @@ mod discover;
 mod doctor;
 mod encoder;
 mod latest;
+mod pen;
 #[cfg(feature = "pipewire")]
 mod pipewire;
 mod session;

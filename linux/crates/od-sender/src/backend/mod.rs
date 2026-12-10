@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use anyhow::{Result, bail};
 use clap::ValueEnum;
-use opendisplay_proto::control::{Pencil, Scroll, Touch};
+use opendisplay_proto::control::{Pencil, Proximity, Scroll, Touch};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum BackendId {
@@ -426,8 +426,10 @@ pub type DriftProbe = Box<dyn FnOnce() -> Option<String> + Send>;
 pub trait InputSink: Send {
     fn touch(&mut self, t: &Touch);
     fn scroll(&mut self, s: &Scroll);
-    /// Pencil events are not mapped to the pointer yet; dropped.
+    /// Apple Pencil pressure, tilt, hover and tip state (§6.1 pv 3).
     fn pencil(&mut self, _p: &Pencil) {}
+    /// The pen entered or left the tablet's range (§6.1 pv 3).
+    fn proximity(&mut self, _p: &Proximity) {}
 }
 
 #[cfg(test)]

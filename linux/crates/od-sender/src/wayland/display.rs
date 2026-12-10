@@ -157,7 +157,13 @@ impl<O: OutputControl> VirtualDisplay for CapturedDisplay<O> {
 
     fn input(&mut self) -> Result<Box<dyn InputSink>> {
         let info = self.output.info();
-        Ok(Box::new(InputInjector::start(&info.name, info.scale)?))
+        let aspect = info.width as f64 / info.height.max(1) as f64;
+        Ok(Box::new(InputInjector::start(
+            &info.name,
+            info.scale,
+            super::input::pen_map(info),
+            aspect,
+        )?))
     }
 
     fn close(mut self: Box<Self>, keep_output: bool) -> Result<()> {
