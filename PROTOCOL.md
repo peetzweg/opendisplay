@@ -799,10 +799,10 @@ it. Moved back into the video, it is the sender's again.
   the numbers of the sender's own gesture event, passed on unchanged: with
   natural scrolling on, a swipe up counts down (measured on macOS 27, and
   the Dock of macOS 13 reads it the same way). The receiver follows a
-  gesture only from its
-  `began`, drops one whose `g` or `ph` it does not know or whose `v` or
-  `vel` is beyond 1000, and cancels a gesture still under way when the
-  visit ends. Touches that are no such gesture (taps, plain finger
+  gesture only from its `began`, drops one whose `g` or `ph` it does not
+  know or whose `v` or `vel` is beyond 1000 (the sender keeps both within
+  that), and cancels a gesture still under way when the visit ends.
+  Touches that are no such gesture (taps, plain finger
   contact) are not sent and not delivered on the sender either.
   The official receiver builds the gesture events macOS has no public
   interface for. Measured: Mission Control opens and closes on macOS 13
@@ -830,9 +830,8 @@ it. Moved back into the video, it is the sender's again.
   ends the visit on its own when its session is replaced or lost.
 
 Receivers that are not a computer of their own (phones, tablets) never offer
-a portal. The official Mac sender does not forward media keys or trackpad
-gestures, and takes the pointer back if secure input turns on while it is
-away.
+a portal. The official Mac sender does not forward media keys, and takes
+the pointer back if secure input turns on while it is away.
 
 ## 7. Coordinate spaces and units
 

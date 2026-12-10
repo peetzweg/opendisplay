@@ -199,12 +199,13 @@ final class ReceiverController: ObservableObject {
 
     /// The switch is being turned off with the very pointer it would send
     /// home. A Mac used as a display often has no mouse of its own, so
-    /// nobody could turn it on again: the panel asks first. A hand on this
-    /// Mac's own mouse or keyboard is not asked.
+    /// nobody could turn it on again: the panel asks first. Only what is
+    /// plainly a hand on this Mac's own mouse or keyboard is not asked.
     var sharedInputOffNeedsConfirmation: Bool {
         guard portal?.visiting == true else { return false }
         guard let event = NSApp.currentEvent else { return true }
-        return PortalInjector.posted(event)
+        let ownHardware: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp]
+        return !(ownHardware.contains(event.type) && event.cgEvent != nil && !PortalInjector.posted(event))
     }
 
     /// Re-published name from the panel's text field. Empty falls back to the

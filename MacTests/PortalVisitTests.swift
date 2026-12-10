@@ -209,6 +209,16 @@ final class PortalVisitTests: XCTestCase {
         XCTAssertEqual(visit.releaseAll(), [])
     }
 
+    func testAZoomLeftHalfDoneEndsWithoutAnotherStep() {
+        var visit = visit()!
+        _ = apply(&visit, .gesture(.zoom, phase: .began, value: 0.01, velocity: 0, inverted: false))
+        _ = apply(&visit, .gesture(.zoom, phase: .changed, value: 0.05, velocity: 0, inverted: false))
+
+        XCTAssertEqual(visit.releaseAll(), [
+            .gesture(.zoom, phase: .cancelled, value: 0, velocity: 0, inverted: false),
+        ])
+    }
+
     // MARK: Going back
 
     func testReentersWhenBackOverTheVideo() {

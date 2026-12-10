@@ -182,7 +182,7 @@ enum PortalWire {
     private static let travelLimit: CGFloat = 1_000_000
     private static let scrollLimit = 100_000
     /// A swipe runs to about 1, a rotation step is a few degrees.
-    private static let gestureLimit = 1000.0
+    static let gestureLimit = 1000.0
 
     /// `x`, `y` as a point of the video, 0...1 each.
     private static func unitPoint(_ obj: [String: Any]) -> CGPoint? {

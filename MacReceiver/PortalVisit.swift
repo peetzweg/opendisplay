@@ -156,10 +156,13 @@ struct PortalVisit {
         injections += (keysDown.sorted() + modifiersDown.sorted()).map {
             Injection.key(code: $0, down: false, repeated: false)
         }
-        // A swipe left half done would keep Mission Control half open.
+        // A swipe left half done would keep Mission Control half open. It
+        // ends where it last was; a zoom or rotation says steps, and its
+        // end adds none.
         injections += gesturesOpen.sorted { $0.key.rawValue < $1.key.rawValue }.map {
-            Injection.gesture($0.key, phase: .cancelled, value: $0.value.value, velocity: 0,
-                              inverted: $0.value.inverted)
+            let step = $0.key == .zoom || $0.key == .rotate
+            return Injection.gesture($0.key, phase: .cancelled, value: step ? 0 : $0.value.value,
+                                     velocity: 0, inverted: $0.value.inverted)
         }
         buttonsDown = []
         keysDown = []

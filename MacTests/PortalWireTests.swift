@@ -38,6 +38,15 @@ final class PortalWireTests: XCTestCase {
         (#"{"type":"portalGesture","s":9,"cx":4,"cy":5,"f":0,"g":"z","ph":2,"v":-0.125,"vel":0,"inv":false}"#,
          .init(input: .gesture(.zoom, phase: .changed, value: -0.125, velocity: 0, inverted: false),
                sequence: 9, travel: CGPoint(x: 4, y: 5))),
+        (#"{"type":"portalGesture","s":10,"cx":4,"cy":5,"f":0,"g":"h","ph":1,"v":0.5,"vel":0,"inv":false}"#,
+         .init(input: .gesture(.swipeHorizontal, phase: .began, value: 0.5, velocity: 0, inverted: false),
+               sequence: 10, travel: CGPoint(x: 4, y: 5))),
+        (#"{"type":"portalGesture","s":11,"cx":4,"cy":5,"f":0,"g":"p","ph":8,"v":0.5,"vel":0,"inv":true}"#,
+         .init(input: .gesture(.swipePinch, phase: .cancelled, value: 0.5, velocity: 0, inverted: true),
+               sequence: 11, travel: CGPoint(x: 4, y: 5))),
+        (#"{"type":"portalGesture","s":12,"cx":4,"cy":5,"f":0,"g":"r","ph":2,"v":1.5,"vel":0,"inv":false}"#,
+         .init(input: .gesture(.rotate, phase: .changed, value: 1.5, velocity: 0, inverted: false),
+               sequence: 12, travel: CGPoint(x: 4, y: 5))),
     ]
 
     func testInputReadsFromTheWire() throws {
@@ -95,6 +104,13 @@ final class PortalWireTests: XCTestCase {
         let clicks = PortalWire.decodeInput(
             try object(#"{"type":"portalButton","s":1,"b":0,"down":true,"clicks":900}"#))
         XCTAssertEqual(clicks?.input, .button(number: 0, down: true, clicks: 255))
+    }
+
+    /// The letters and numbers of PROTOCOL.md 6.8, all of them.
+    func testGestureNamesAndPhasesAreTheSpecs() {
+        XCTAssertEqual(PortalWire.Gesture.allCases.map(\.rawValue), ["h", "v", "p", "z", "r"])
+        XCTAssertEqual([PortalWire.GesturePhase.began, .changed, .ended, .cancelled].map(\.rawValue),
+                       [1, 2, 4, 8])
     }
 
     func testAGestureThatIsNotANumberIsNotSent() {
