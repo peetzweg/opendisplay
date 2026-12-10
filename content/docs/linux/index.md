@@ -23,8 +23,12 @@ no server and no telemetry: one connection between the two devices.
 
 > **The stream is not encrypted**, so use it on a network you trust.
 
-Video is encoded on the CPU for now (x264); hardware encoding (VA-API) is
-planned.
+By default video is encoded on the CPU with x264, or by a V4L2 hardware
+encoder where the machine has one. `--encoder vaapi` encodes on an Intel or
+AMD GPU instead. It needs an FFmpeg with VA-API (AUR package and source
+builds, not the release tarballs) and the GPU's VA-API driver (Mesa for AMD,
+`intel-media-driver` for recent Intel). It is opt-in while it is verified on
+AMD only.
 
 The other direction, a Linux machine as the display, is the
 [Linux receiver](/docs/linux/receiver/).
@@ -71,8 +75,9 @@ use and about 60 ms of latency, against ~20 ms for a phone.
   display changes. Hyprland's cursor-capture interface cannot deliver the
   cursor image yet, so the separate cursor channel stays off there. Use
   `--cursor off` to leave it out.
-- **CPU encoding.** Hardware encoding (VA-API, V4L2) is not used yet, so
-  encoding runs on the CPU with x264. A 5K iMac streamed at 4096x2304 costs
+- **CPU encoding by default.** VA-API hardware encoding is opt-in
+  (`--encoder vaapi`) and missing from the release tarballs, whose bundled
+  FFmpeg has no VA-API. A 5K iMac streamed at 4096x2304 costs
   noticeably more CPU and shows about 55-70 ms end to end, against ~20 ms for
   an iPhone.
 - **Sway, KDE Plasma and GNOME are untested on real desktops.**

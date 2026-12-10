@@ -146,6 +146,7 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
 
     println!("\nencoders:");
     for b in [
+        encoder::Backend::Vaapi,
         encoder::Backend::V4l2m2m,
         encoder::Backend::X264,
         encoder::Backend::Openh264,
@@ -153,6 +154,10 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
         if b == encoder::Backend::V4l2m2m && !encoder::v4l2m2m_present() {
             // Only some ARM SoCs have one; its absence is not a fault (#409).
             println!("  {b:?}: not present (no V4L2 H.264 encoder device)");
+            continue;
+        }
+        if b == encoder::Backend::Vaapi && !encoder::vaapi_present() {
+            println!("  {b:?}: not present (no DRM render node)");
             continue;
         }
         let s = encoder::EncoderSettings {
@@ -166,7 +171,9 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
             Err(e) => println!("  {b:?}: unavailable ({e:#})"),
         }
     }
-    println!("  (x264 and OpenH264 encode on the CPU; VA-API is not supported yet)");
+    println!(
+        "  (auto picks the first ok of V4L2 M2M, x264, OpenH264; VA-API is opt-in: --encoder vaapi)"
+    );
 
     println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
     // udev starts usbmuxd when a device is plugged in and it exits after the
