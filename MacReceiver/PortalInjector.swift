@@ -110,6 +110,8 @@ final class PortalInjector {
             onNeedsPermission(false)
             return
         }
+        trusted = AXIsProcessTrusted()
+        onNeedsPermission(!trusted)
         // The window moves, goes fullscreen and closes; permission is
         // granted in System Settings. All of it is cheap to look at twice a
         // second, and only while the switch is on.

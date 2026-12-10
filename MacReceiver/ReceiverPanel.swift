@@ -27,20 +27,32 @@ struct ReceiverSections: View {
         Section {
             Toggle("Shared mouse and keyboard", isOn: $sharedInput)
                 .onChange(of: sharedInput) { controller.sharedInputChanged($0) }
-            if sharedInput, controller.sharedInputNeedsPermission {
-                HStack {
-                    Label("Needs Accessibility permission", systemImage: "exclamationmark.triangle")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                    Spacer()
-                    Button("Grant…") { controller.requestSharedInputPermission() }
-                        .controlSize(.small)
-                    Button("Open Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                            NSWorkspace.shared.open(url)
+            if sharedInput {
+                // The same row the sending Mac shows for its permissions.
+                let granted = !controller.sharedInputNeedsPermission
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: granted ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundStyle(granted ? .green : .red)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Accessibility")
+                        if !granted {
+                            Text("Required for the other Mac's mouse and keyboard to work here.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .controlSize(.small)
+                    Spacer()
+                    if !granted {
+                        Button("Grant…") { controller.requestSharedInputPermission() }
+                            .controlSize(.small)
+                            .help("Ask macOS for this permission. If the system dialog was already dismissed once, this registers the app under Accessibility in System Settings; flip the toggle there.")
+                        Button("Open Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
                 }
             }
         } footer: {
