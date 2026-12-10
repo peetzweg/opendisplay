@@ -55,8 +55,9 @@ Nothing needs a restart.
   keyboard to the sending Mac at once.
 
 The keyboard follows the pointer: while the pointer is on the spare Mac, so
-are your keystrokes and shortcuts. Trackpad gestures follow it too: a swipe
-up opens Mission Control on the spare Mac, not on yours.
+are your keystrokes and shortcuts. Trackpad gestures follow it too: Mission
+Control, the swipe between desktops, Launchpad, and pinching to zoom or
+rotate act on the spare Mac, not on yours.
 
 ## Good to know
 
@@ -70,7 +71,12 @@ up opens Mission Control on the spare Mac, not on yours.
   keyboard on the sending Mac, or Terminal's *Secure Keyboard Entry* is on
   and Terminal is in front, the pointer stays on the sending Mac. Click into
   another app first.
-- **Media keys and trackpad gestures** always act on the sending Mac.
+- **Media keys** always act on the sending Mac.
+- **Trackpad gestures** are confirmed with a spare Mac on macOS 13. On newer
+  macOS the spare Mac may not react to them yet. Smart zoom, the swipe
+  between pages and Look Up are not carried over.
+- **Turning the switch off from the other Mac** asks first. With it off, the
+  spare Mac needs a mouse or keyboard of its own to turn it on again.
 - **The edge towards your own screens** still leads to your own screens.
   Only edges of the extended display with nothing of yours beyond them lead
   to the spare Mac.
@@ -85,6 +91,7 @@ up opens Mission Control on the spare Mac, not on yours.
 | The pointer will not leave while Terminal is in front | Secure Keyboard Entry holds the keyboard. Click another app, or turn it off in Terminal's menu. |
 | The mouse and keyboard seem stuck on the spare Mac | Control-Option-Command-Escape. They also come back by themselves when the spare Mac stops answering, the cable is pulled or the switch is turned off. |
 | The spare Mac's cursor is gone after you came back | Move that Mac's own mouse; its cursor returns. |
+| A swipe does nothing while the pointer is on the spare Mac | Gestures are kept from your own Mac while you are over there. If the spare Mac does not act on them either, it is on a macOS they are not confirmed on yet. |
 
 ## How it works
 
