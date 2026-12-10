@@ -1,9 +1,12 @@
 # Input portal on Linux: handoff
 
-Notes for whoever adds the input portal to the Linux sender. Written right
-after the Mac implementation shipped (PR 565), while what it took was still
-fresh. `PROTOCOL.md` section 6.8 is the specification; where this note and
-the spec disagree, the spec wins.
+Notes for whoever adds the input portal to the Linux sender or the Linux
+receiver. Written right after the Mac implementation shipped (PR 565),
+while what it took was still fresh. `PROTOCOL.md` section 6.8 is the
+specification; where this note and the spec disagree, the spec wins.
+
+Most of this note is about the sender. The receiver has its own section
+near the end, [Linux as the receiving side](#linux-as-the-receiving-side).
 
 ## What it is
 
@@ -238,11 +241,114 @@ cursor position for this.
   proves the gate, the offer, the counter, liveness and the return. Buttons
   and keys are small after that.
 
+## Linux as the receiving side
+
+The other direction: a Linux machine shows the stream with `od-receiver`,
+and the sender's pointer (a Mac's, today) visits the Linux desktop. Lower
+priority than the sender, and nothing of it exists: `od-receiver` injects
+no input into its own machine and has no keyboard path at all.
+
+### What is different from the Mac receiver
+
+- **The window is always fullscreen** (`od-receiver/src/gtk_ui.rs`), so
+  there is no desktop around the picture. That is the Mac receiver's
+  fullscreen case: offer `"t"` alone and land the pointer on the top row.
+  On a Mac that row brings up the menu bar. On Linux nothing appears
+  there, but the keyboard has followed the pointer, so Super, Alt-Tab and
+  workspace shortcuts now act on the Linux machine, and once another
+  window is in front the pointer has a desktop to move on.
+- **Several monitors are the natural case**: the picture fullscreen on
+  one, the Linux desktop on the others. Offer the edges of the picture's
+  monitor that border another monitor. This needs the monitor layout,
+  which GDK gives.
+- **A Wayland client does not know where the pointer is** outside its own
+  window, so it cannot ask "is the pointer over the video again". It does
+  not have to: GTK delivers enter and motion events to the picture exactly
+  when the pointer is over it with the window on top
+  (`attach_input` in `gtk_ui.rs`). During a visit those events are the
+  return signal. Two things follow:
+  - Today those same events are sent to the sender as `touch`
+    (`od-receiver/src/lib.rs`, the `recv_input` arm). During a visit they
+    must not be: the pointer that causes them is the sender's own.
+  - Right after `portalLeave` the pointer sits on the top row of our own
+    fullscreen window and events arrive at once. Keep the Mac's rule: the
+    pointer is not back while it is within a few points of the top edge
+    (`PortalVisit.fullscreenStrip`, 12 pt).
+- **The local cursor is hidden over the picture** already
+  (`set_cursor_from_name("none")`), because the stream carries the
+  sender's cursor. While the pointer is out on the top row it has to be
+  visible: it is this machine's cursor then.
+
+### What to build
+
+1. **The logic.** `MacReceiver/PortalVisit.swift` is pure and
+   `MacTests/PortalVisitTests.swift` covers it: where the pointer starts,
+   what each message turns into, which keys and buttons are held, what is
+   released when the visit ends, when the pointer counts as back. Port it
+   into `opendisplay-session` next to `ReceiverSession`.
+2. **The rules of 6.8 for a receiver**, all normative:
+   - offer only on a direct cable, judged from this side (the same test as
+     in the sender section, on the accepted socket), and ignore every
+     `portal*` message on any other session;
+   - ignore a message whose `s` is not above the last one taken on this
+     connection, `portalLeave` included;
+   - drop a message with a field out of range instead of acting on it
+     (the ranges are in 6.8 and in the doc comments of `portal.rs`);
+   - answer `portalLeave` with `portalAlive` at once and then every 0.5 s,
+     from the code path that injects, so a stuck injector stops the beat;
+   - a `portalLeave` over an edge that was not offered is answered with
+     `portalEnter` at once and no `portalAlive`;
+   - when the visit ends for any reason, release every key and button the
+     sender still holds.
+3. **Injection, with keys.** The sender crate already injects pointer
+   input on every desktop it supports, through APIs that need no
+   screen-sharing dialog: Mutter's RemoteDesktop D-Bus API on GNOME, KDE's
+   fake-input protocol, `zwlr_virtual_pointer_v1` on Sway and Hyprland,
+   XTest on X11 (`od-sender/src/backend/*/input.rs`,
+   `od-sender/src/wayland/input.rs`). Moving those into a crate both
+   binaries use is most of the pointer work. Keys are new everywhere:
+   KDE's protocol has `keyboard_key` (unused so far), Mutter's API has a
+   keycode call, XTest takes keycodes, and wlroots needs the virtual
+   keyboard protocol with a keymap. None of the key paths was tried.
+4. **Key codes, the other way round.** `k` arrives as a macOS virtual key
+   code and has to become an evdev code: the same table as in the sender
+   section, read backwards. One decision to make on purpose: whether the
+   Mac's Command becomes Super (same position) or Control (same meaning
+   for copy and paste). The Mac sender forwards what was pressed and has
+   no opinion.
+5. **A setting that is off by default.** These messages are full control
+   of the machine. The Mac receiver has a switch plus the system's
+   Accessibility permission; here a command-line flag is the least there
+   should be, and on GNOME and KDE the compositor's own consent for
+   injected input comes on top.
+
+### Testing it without Linux hardware
+
+None of this needs a Linux machine on the desk to get most of the way:
+
+- **The logic** is pure and runs under `cargo test` anywhere, macOS
+  included, like the wire tests on this branch.
+- **Injection** can run in CI. `.github/workflows/linux.yml` already
+  starts a headless Sway, a headless KWin, a headless Mutter, an Xorg with
+  the dummy driver and an Xvfb, and runs sender and receiver against each
+  other in them (`linux/testbench/*.sh`), input included. A portal test
+  fits that pattern: `od-fake-sender` plays a scripted visit (leave, a few
+  moves, a click, a key, wait for `portalEnter`), and a small client in the
+  same session records what arrived. X11 is the easiest to assert on,
+  because the pointer position can be read back.
+- **The gate** fails on loopback by design, so a test needs either a real
+  link-local link or a way round the gate that cannot ship. A veth pair
+  between two network namespaces with 169.254 addresses is a real
+  link-local, non-wireless link and would exercise the gate itself. Not
+  tried.
+- **By hand, with a Mac as the sender:** a Linux virtual machine on the
+  Mac would do, except that the Mac sender's own gate refuses the virtual
+  network (it is not a bare cable). That needs a switch in Debug builds of
+  the Mac sender to waive the gate, which does not exist yet.
+- **On real hardware:** the people who brought the Linux sender this far
+  have the machines. A branch that passes the headless tests is something
+  they can try in minutes.
+
 ## Not covered here
 
-- **Linux as the receiving side** (a Linux machine whose own desktop is
-  visited). `od-receiver` injects nothing into its own machine today and
-  has no keyboard path. It would need the offer, the gate from its side, a
-  setting that is off by default, and injection including keys. A separate
-  piece of work.
 - **WiFi.** Waits for paired sessions on every platform.
