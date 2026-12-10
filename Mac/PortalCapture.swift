@@ -1,0 +1,381 @@
+// The sender's half of the input portal (PROTOCOL.md 6.8), the part that
+// touches the system. PortalSender decides; this file feeds it events from
+// two event taps and carries out its decisions.
+//
+// A Mac receiver's video window is a portal. While the pointer is on the
+// virtual display nothing changes: this Mac owns the cursor. Push it past
+// an outer edge of the virtual display and this Mac's mouse and keyboard
+// are forwarded instead, so the receiving Mac's own cursor carries on from
+// the window's edge across its desktop. When that cursor comes back into
+// the video, the receiver hands control back.
+//
+// Taps sit in the system's input path, so they are kept as small as the
+// job allows: none without an offer from a receiver on the direct cable,
+// one that sees only pointer moves while the pointer is home, and the one
+// that sees buttons, scrolling and keys only while it is away.
+
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import CoreGraphics
+import Foundation
+import Network
+
+final class PortalCapture {
+    private let lock = NSLock()
+    private var session = PortalSender()
+    private var displayID: CGDirectDisplayID = 0
+    private var connection: NWConnection?
+    private var ready = false
+    private var stopped = false
+
+    /// Sees pointer moves: finds the push out, and the travel while away.
+    private var moveTap: CFMachPort?
+    /// Sees everything else, only while away.
+    private var inputTap: CFMachPort?
+    // What each tap was last switched to. A tap is only ever switched when
+    // that changes: macOS answers every switch-off with a "disabled"
+    // notice to the callback, and switching in reply would never end.
+    private var moveTapOn = false
+    private var inputTapOn = false
+    private var runLoop: CFRunLoop?
+    private var tapThreadRunning = false
+    /// Not before this: a refused tap is not asked for twice a second.
+    private var tapRetryAt: TimeInterval = 0
+    private var watchdog: DispatchSourceTimer?
+    private let watchdogQueue = DispatchQueue(label: "sender.portal", qos: .userInteractive)
+
+    private var leftAt: TimeInterval = 0
+    private var secureInputLogged = false
+    private var tapsRefusedLogged = false
+
+    // MARK: - Session state, from MacSender
+
+    /// The virtual display the portal belongs to; 0 while there is none.
+    func setDisplay(_ id: CGDirectDisplayID) {
+        lock.lock(); defer { lock.unlock() }
+        displayID = id
+        if id == 0 { applyLocked(session.close("virtual display gone")) }
+        syncTapsLocked()
+    }
+
+    /// The session's connection and whether it carries traffic. An offer
+    /// belongs to the connection it arrived on: a new one starts closed.
+    func setLink(_ connection: NWConnection?, ready: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let replaced = connection !== self.connection
+        if replaced || !ready { applyLocked(session.close("connection lost")) }
+        self.connection = connection
+        self.ready = ready
+        if replaced { setEdgesLocked([]) }
+        syncTapsLocked()
+    }
+
+    /// The receiver's offer. Honored only on the direct cable, judged from
+    /// this side: forwarded keystrokes must not cross a network in the clear.
+    func setEdges(_ offered: Set<PortalWire.Edge>) {
+        lock.lock(); defer { lock.unlock() }
+        let direct = connection.map(DirectCable.carries) ?? false
+        if !offered.isEmpty, !direct {
+            Log.info("portal: offer ignored, the session is not on the direct cable")
+        }
+        setEdgesLocked(direct ? offered : [])
+    }
+
+    private func setEdgesLocked(_ edges: Set<PortalWire.Edge>) {
+        guard edges != session.edges else { return }
+        let wasOpen = !session.edges.isEmpty
+        applyLocked(session.setEdges(edges))
+        Log.info(edges.isEmpty ? "portal: closed"
+                 : "portal: open over edges \(edges.map(\.rawValue).sorted().joined())")
+        syncTapsLocked()
+        if wasOpen, edges.isEmpty {
+            // No offer, nothing of ours in the input path.
+            watchdog?.cancel()
+            watchdog = nil
+            removeTapsLocked()
+        } else if !wasOpen, !stopped {
+            // While an offer is open, look twice a second: for Accessibility
+            // (taps cannot exist without it, and one that outlives it stalls
+            // the whole system's input) and for a receiver that went quiet.
+            // The first look creates the taps.
+            let timer = DispatchSource.makeTimerSource(queue: watchdogQueue)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(500))
+            timer.setEventHandler { [weak self] in self?.watch() }
+            timer.resume()
+            watchdog = timer
+        }
+    }
+
+    /// The receiver's cursor came back into the video.
+    func enter(at normalized: CGPoint) {
+        lock.lock(); defer { lock.unlock() }
+        applyLocked(session.enter(at: normalized, bounds: CGDisplayBounds(displayID),
+                                  now: ProcessInfo.processInfo.systemUptime))
+    }
+
+    func alive() {
+        lock.lock(); defer { lock.unlock() }
+        session.alive(now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func stop() {
+        lock.lock(); defer { lock.unlock() }
+        stopped = true
+        applyLocked(session.close("session stopped"))
+        watchdog?.cancel()
+        watchdog = nil
+        removeTapsLocked()
+    }
+
+    // MARK: - Taps
+
+    private func watch() {
+        // Asked before taking the lock the tap callback waits on: neither
+        // call promises to be quick.
+        let trusted = AXIsProcessTrusted()
+        let secureInput = IsSecureEventInputEnabled()
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        guard !stopped, !session.edges.isEmpty else { return }
+        guard trusted else {
+            applyLocked(session.close("Accessibility was revoked"))
+            removeTapsLocked()
+            logTapsRefusedLocked()
+            return
+        }
+        if !tapThreadRunning, now >= tapRetryAt {
+            tapThreadRunning = true
+            let thread = Thread { self.runTaps() }
+            thread.name = "portal.tap"
+            thread.qualityOfService = .userInteractive
+            thread.start()
+        }
+        reconcileTapsLocked()
+        applyLocked(session.tick(now: now, secureInput: secureInput))
+    }
+
+    /// A tap that should be on but is off was switched off by the system,
+    /// not by this file. Events it should swallow reach this Mac again, so
+    /// switch it back on and bring the pointer home.
+    private func reconcileTapsLocked() {
+        var lost = false
+        if let moveTap, moveTapOn, !CGEvent.tapIsEnabled(tap: moveTap) {
+            CGEvent.tapEnable(tap: moveTap, enable: true)
+            lost = true
+        }
+        if let inputTap, inputTapOn, !CGEvent.tapIsEnabled(tap: inputTap) {
+            CGEvent.tapEnable(tap: inputTap, enable: true)
+            lost = true
+        }
+        if lost { applyLocked(session.close("the system disabled a tap")) }
+    }
+
+    private func logTapsRefusedLocked() {
+        guard !tapsRefusedLogged else { return }
+        tapsRefusedLogged = true
+        Log.info("portal: no event tap without this Mac's Accessibility permission, the pointer stays here")
+    }
+
+    /// On its own thread: a tap must never wait behind the video or main
+    /// queues.
+    private func runTaps() {
+        func tap(_ types: [CGEventType]) -> CFMachPort? {
+            CGEvent.tapCreate(
+                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                eventsOfInterest: types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) },
+                callback: portalTapCallback, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        }
+        let moves = tap([.mouseMoved])
+        let input = tap([.leftMouseDown, .leftMouseUp, .leftMouseDragged,
+                         .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+                         .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+                         .scrollWheel, .keyDown, .keyUp, .flagsChanged])
+        lock.lock()
+        // The offer may have closed, or the session stopped, meanwhile.
+        guard let moves, let input, !stopped, !session.edges.isEmpty else {
+            if moves == nil || input == nil {
+                logTapsRefusedLocked()
+                tapRetryAt = ProcessInfo.processInfo.systemUptime + 5
+            }
+            tapThreadRunning = false
+            lock.unlock()
+            [moves, input].compactMap { $0 }.forEach(CFMachPortInvalidate)
+            return
+        }
+        tapsRefusedLogged = false
+        for port in [moves, input] {
+            CGEvent.tapEnable(tap: port, enable: false)
+            CFRunLoopAddSource(CFRunLoopGetCurrent(),
+                               CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
+        }
+        moveTap = moves
+        inputTap = input
+        moveTapOn = false
+        inputTapOn = false
+        let current = CFRunLoopGetCurrent()
+        runLoop = current
+        syncTapsLocked()
+        lock.unlock()
+        // Until removeTapsLocked drops the run loop. Looked at twice a
+        // second as well, so a stop that arrives before the loop runs
+        // cannot leave this thread parked.
+        var mine = true
+        while mine {
+            CFRunLoopRunInMode(.defaultMode, 0.5, false)
+            lock.lock()
+            mine = runLoop === current
+            lock.unlock()
+        }
+        lock.lock()
+        tapThreadRunning = false
+        lock.unlock()
+    }
+
+    /// The move tap while there is somewhere to go, the input tap only
+    /// while the pointer is away.
+    private func syncTapsLocked() {
+        let open = !session.edges.isEmpty && displayID != 0 && ready && !stopped
+        let wantMoves = open || session.away
+        if let moveTap, moveTapOn != wantMoves {
+            moveTapOn = wantMoves
+            CGEvent.tapEnable(tap: moveTap, enable: wantMoves)
+        }
+        if let inputTap, inputTapOn != session.away {
+            inputTapOn = session.away
+            CGEvent.tapEnable(tap: inputTap, enable: session.away)
+        }
+    }
+
+    private func removeTapsLocked() {
+        for tap in [moveTap, inputTap].compactMap({ $0 }) {
+            CGEvent.tapEnable(tap: tap, enable: false)
+            CFMachPortInvalidate(tap)
+        }
+        moveTap = nil
+        inputTap = nil
+        moveTapOn = false
+        inputTapOn = false
+        if let runLoop { CFRunLoopStop(runLoop) }
+        runLoop = nil
+    }
+
+    fileprivate func handle(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+        let pass = Unmanaged.passUnretained(event)
+        lock.lock(); defer { lock.unlock() }
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            // Usually the notice for one of our own switch-offs, and then
+            // there is nothing to do. If a tap that should be on is off,
+            // the system did it and events reach this Mac again: come home
+            // rather than leave it with a frozen, hidden cursor.
+            reconcileTapsLocked()
+            return pass
+        }
+        // What this app injects itself (touch from an iPad, InputInjector)
+        // is meant for this Mac.
+        guard !stopped, event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
+              let portalEvent = Self.portalEvent(type, event) else { return pass }
+        let outcome = session.handle(
+            portalEvent, flags: event.flags, now: ProcessInfo.processInfo.systemUptime,
+            bounds: displayID == 0 || !ready ? .zero : CGDisplayBounds(displayID),
+            secureInput: { IsSecureEventInputEnabled() }, isDesktop: Self.isDesktop)
+        applyLocked(outcome)
+        return outcome.deliver ? pass : nil
+    }
+
+    private static func portalEvent(_ type: CGEventType, _ event: CGEvent) -> PortalSender.Event? {
+        func delta() -> (Double, Double) {
+            (Double(event.getIntegerValueField(.mouseEventDeltaX)),
+             Double(event.getIntegerValueField(.mouseEventDeltaY)))
+        }
+        switch type {
+        case .mouseMoved:
+            let (dx, dy) = delta()
+            return .move(location: event.location, dx: dx, dy: dy)
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            let (dx, dy) = delta()
+            return .drag(dx: dx, dy: dy)
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown,
+             .leftMouseUp, .rightMouseUp, .otherMouseUp:
+            let down = type == .leftMouseDown || type == .rightMouseDown || type == .otherMouseDown
+            return .button(number: Int(event.getIntegerValueField(.mouseEventButtonNumber)),
+                           down: down,
+                           clicks: Int(event.getIntegerValueField(.mouseEventClickState)))
+        case .scrollWheel:
+            let pixels = event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0
+            return .scroll(
+                dx: Int(event.getIntegerValueField(
+                    pixels ? .scrollWheelEventPointDeltaAxis2 : .scrollWheelEventDeltaAxis2)),
+                dy: Int(event.getIntegerValueField(
+                    pixels ? .scrollWheelEventPointDeltaAxis1 : .scrollWheelEventDeltaAxis1)),
+                pixels: pixels)
+        case .keyDown, .keyUp:
+            return .key(code: Int(event.getIntegerValueField(.keyboardEventKeycode)),
+                        down: type == .keyDown,
+                        repeated: event.getIntegerValueField(.keyboardEventAutorepeat) != 0)
+        case .flagsChanged:
+            return .modifier(code: Int(event.getIntegerValueField(.keyboardEventKeycode)))
+        default:
+            return nil
+        }
+    }
+
+    private static func isDesktop(_ point: CGPoint) -> Bool {
+        var count: UInt32 = 0
+        CGGetDisplaysWithPoint(point, 0, nil, &count)
+        return count > 0
+    }
+
+    // MARK: - Carrying out what the session decided
+
+    private func applyLocked(_ outcome: PortalSender.Outcome) {
+        outcome.messages.forEach(send)
+        switch outcome.change {
+        case let .left(edge):
+            leftAt = ProcessInfo.processInfo.systemUptime
+            secureInputLogged = false
+            // Freeze this Mac's cursor where it left; the mouse keeps
+            // reporting its travel, which is all that is forwarded.
+            CGAssociateMouseAndMouseCursorPosition(0)
+            BackgroundCursor.hide()
+            syncTapsLocked()
+            Log.info("portal: pointer left over edge \(edge.rawValue)")
+        case let .home(reason, landing):
+            if let landing { CGWarpMouseCursorPosition(landing) }
+            // Re-associating right after a warp also cancels the 250 ms the
+            // system otherwise ignores the mouse for.
+            CGAssociateMouseAndMouseCursorPosition(1)
+            BackgroundCursor.show()
+            syncTapsLocked()
+            let seconds = ProcessInfo.processInfo.systemUptime - leftAt
+            Log.info("portal: pointer back on this Mac after \(String(format: "%.1f", seconds)) s (\(reason))")
+        case .heldBySecureInput:
+            // Once per stay at home: the push repeats at the mouse's rate.
+            if !secureInputLogged {
+                secureInputLogged = true
+                Log.info("portal: the pointer stays here, secure input holds the keyboard on this Mac")
+            }
+        case nil:
+            break
+        }
+    }
+
+    /// Straight onto the socket from the calling thread. The session's own
+    /// queue is where frames are encoded (27 ms each at 5K), and input that
+    /// waited its turn there arrived up to a frame late. NWConnection orders
+    /// whole sends, so a frame written here cannot split a video frame.
+    private func send(_ message: PortalWire.InputMessage) {
+        guard ready, let connection, let payload = PortalWire.encode(message) else { return }
+        var header = UInt32(payload.count).bigEndian
+        var frame = Data(bytes: &header, count: 4)
+        frame.append(payload)
+        connection.send(content: frame, completion: .contentProcessed { _ in })
+    }
+}
+
+private func portalTapCallback(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent,
+                               userInfo: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+    guard let userInfo else { return Unmanaged.passUnretained(event) }
+    return Unmanaged<PortalCapture>.fromOpaque(userInfo).takeUnretainedValue()
+        .handle(type: type, event: event)
+}

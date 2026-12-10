@@ -28,6 +28,8 @@ final class ReceiverController: ObservableObject {
     // icon, status bar): a sender is connected / frames are on screen.
     @Published private(set) var connected = false
     @Published private(set) var streaming = false
+    /// "Shared mouse and keyboard" is on but this app lacks Accessibility.
+    @Published private(set) var sharedInputNeedsPermission = false
 
     var active: Bool { receiver != nil }
 
@@ -39,6 +41,8 @@ final class ReceiverController: ObservableObject {
     private let fullscreenPreference = FullscreenPreference()
     private var windowObservers: [NSObjectProtocol] = []
     private var windowCloseTimer: DispatchWorkItem?
+    private var portal: PortalInjector?
+    private var videoView: ReceiverVideoView? { window?.contentView as? ReceiverVideoView }
 
     private var fallbackName: String { Host.current().localizedName ?? "Mac" }
 
@@ -72,6 +76,16 @@ final class ReceiverController: ObservableObject {
         receiver.powerActions = PowerControl.supported
         receiver.onPowerAction = { [weak self] action in self?.perform(action) }
         self.receiver = receiver
+        portal = PortalInjector(
+            receiver: receiver,
+            geometry: { [weak self] in self?.videoView?.portalGeometry() },
+            windowNumber: { [weak self] in self?.window?.windowNumber },
+            onAway: { [weak self] away in self?.videoView?.setPointerAway(away) },
+            onNeedsPermission: { [weak self] missing in
+                if self?.sharedInputNeedsPermission != missing {
+                    self?.sharedInputNeedsPermission = missing
+                }
+            })
         receiver.start(port: 9000)
 
         receiver.$connected
@@ -140,6 +154,8 @@ final class ReceiverController: ObservableObject {
         let workspace = NSWorkspace.shared.notificationCenter
         screenSleepObservers.forEach { workspace.removeObserver($0) }
         screenSleepObservers = []
+        portal?.stop()
+        portal = nil
         receiver.stop(completion: completion)
         self.receiver = nil
         connected = false
@@ -168,6 +184,17 @@ final class ReceiverController: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The panel's "Shared mouse and keyboard" switch changed (PROTOCOL.md
+    /// 6.8). Turning it on is the moment to ask for Accessibility.
+    func sharedInputChanged(_ on: Bool) {
+        if on { portal?.requestPermission() }
+        portal?.applySetting()
+    }
+
+    func requestSharedInputPermission() {
+        portal?.requestPermission()
     }
 
     /// Re-published name from the panel's text field. Empty falls back to the
@@ -411,6 +438,9 @@ final class ReceiverVideoView: NSView {
     private var cursorNormSize = CGSize.zero
     private var cursorNorm = CGPoint(x: 0.5, y: 0.5)
     private var cursorVisible = false
+    // The sender's pointer is out on this Mac's own desktop (PROTOCOL.md
+    // 6.8): the real cursor shows it there, the sprite must not.
+    private var pointerAway = false
 
     init(receiver: StreamReceiver) {
         self.receiver = receiver
@@ -469,6 +499,28 @@ final class ReceiverVideoView: NSView {
         CATransaction.commit()
     }
 
+    /// Where the input portal sits: the video and its screen in global
+    /// display coordinates (y down, as CGEvent uses). Nil while the window
+    /// shows nothing.
+    func portalGeometry() -> PortalVisit.Geometry? {
+        guard let window, window.isVisible, !window.isMiniaturized,
+              let screen = window.screen?.frame, let rect = videoRect(),
+              let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+        func flipped(_ cocoa: CGRect) -> CGRect {
+            CGRect(x: cocoa.minX, y: primaryHeight - cocoa.maxY,
+                   width: cocoa.width, height: cocoa.height)
+        }
+        return PortalVisit.Geometry(
+            video: flipped(window.convertToScreen(convert(rect, to: nil))),
+            screen: flipped(screen),
+            fullscreen: window.styleMask.contains(.fullScreen))
+    }
+
+    func setPointerAway(_ away: Bool) {
+        pointerAway = away
+        moveCursor(x: cursorNorm.x, y: cursorNorm.y, visible: cursorVisible)
+    }
+
     /// Aspect-fit rect of the video inside the view (same math as iOS).
     private func videoRect() -> CGRect? {
         guard let video = receiver?.videoSize, video != .zero,
@@ -485,7 +537,7 @@ final class ReceiverVideoView: NSView {
         cursorVisible = visible
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        cursorLayer.isHidden = !visible || cursorLayer.contents == nil
+        cursorLayer.isHidden = !visible || cursorLayer.contents == nil || pointerAway
         updateCursorLayout()
         CATransaction.commit()
     }
@@ -498,7 +550,7 @@ final class ReceiverVideoView: NSView {
         // layer unit coords run bottom-up — flip y once here.
         cursorLayer.anchorPoint = CGPoint(x: anchor.x, y: 1 - anchor.y)
         cursorNormSize = normSize
-        cursorLayer.isHidden = !cursorVisible
+        cursorLayer.isHidden = !cursorVisible || pointerAway
         updateCursorLayout()
         CATransaction.commit()
     }

@@ -36,6 +36,18 @@ enum WireMessage {
     static let closing = "closing"                  // phone -> Mac: app quit, end the session for good
     static let streamConfig = "streamConfig"        // Mac -> receiver: selected video operating point
     static let power = "power"                      // Mac -> receiver: shut down (PROTOCOL.md 6.6)
+
+    // Input portal (PROTOCOL.md 6.8): the sender's mouse and keyboard on
+    // the receiving computer's own desktop.
+    static let portal = "portal"                    // receiver -> Mac: edges with desktop beyond
+    static let portalEnter = "portalEnter"          // receiver -> Mac: pointer back in the video
+    static let portalAlive = "portalAlive"          // receiver -> Mac: heartbeat while driven
+    static let portalLeave = "portalLeave"          // Mac -> receiver: pointer left the video
+    static let portalMove = "portalMove"            // Mac -> receiver: pointer travel
+    static let portalButton = "portalButton"        // Mac -> receiver: mouse button
+    static let portalScroll = "portalScroll"        // Mac -> receiver: scroll wheel
+    static let portalKey = "portalKey"              // Mac -> receiver: key or modifier
+    static let portalCancel = "portalCancel"        // Mac -> receiver: sender took its input back
 }
 
 /// What a `power` message asks the receiver to do (PROTOCOL.md 6.6). The

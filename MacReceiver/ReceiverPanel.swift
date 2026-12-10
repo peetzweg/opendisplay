@@ -7,6 +7,7 @@ import SwiftUI
 struct ReceiverSections: View {
     @ObservedObject var controller: ReceiverController
     @AppStorage("showAnalytics") private var showAnalytics = false
+    @AppStorage(PortalInjector.enabledKey) private var sharedInput = false
 
     var body: some View {
         // The receiver exists only while receiver mode is on; observed in a
@@ -21,6 +22,29 @@ struct ReceiverSections: View {
             Text("Name")
         } footer: {
             Text("How this Mac appears in the other Mac's Devices list.")
+        }
+
+        Section {
+            Toggle("Shared mouse and keyboard", isOn: $sharedInput)
+                .onChange(of: sharedInput) { controller.sharedInputChanged($0) }
+            if sharedInput, controller.sharedInputNeedsPermission {
+                HStack {
+                    Label("Needs Accessibility permission", systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Grant…") { controller.requestSharedInputPermission() }
+                        .controlSize(.small)
+                    Button("Open Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+        } footer: {
+            Text("Use this Mac with the other Mac's mouse and keyboard: push the pointer against an edge of the OpenDisplay window for a moment, the top edge in full screen. Works over a direct cable between the two Macs. Control-Option-Command-Escape on the other Mac takes them back.")
         }
 
         Section {

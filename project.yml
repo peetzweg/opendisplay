@@ -110,6 +110,8 @@ targets:
       - Shared
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/PortalWire.swift
+      - Mac/BackgroundCursor.swift
       - Mac/CheckForUpdatesView.swift
     dependencies:
       - package: Sparkle
@@ -168,6 +170,12 @@ targets:
       - Mac/InputInjector.swift
       - Mac/Usbmux.swift
       - Mac/TestPatternWindow.swift
+      - Mac/PortalWire.swift
+      - Mac/PortalEdge.swift
+      - Mac/PortalSender.swift
+      - Mac/PortalCapture.swift
+      - Mac/BackgroundCursor.swift
+      - MacReceiver/PortalVisit.swift
       - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/DirectCable.swift

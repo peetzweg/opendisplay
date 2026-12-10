@@ -1142,7 +1142,7 @@ struct ContentView: View {
                     permissionRow(
                         "Accessibility",
                         granted: permissions.accessibility,
-                        help: "Required for touch input from the device.",
+                        help: "Required for touch input from the device, and to share this Mac's mouse and keyboard with a receiving Mac.",
                         anchor: "Privacy_Accessibility",
                         request: { permissions.requestAccessibility() }
                     )
