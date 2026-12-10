@@ -25,6 +25,8 @@ struct PortalVisit {
         case button(number: Int, down: Bool, clicks: Int, at: CGPoint)
         case scroll(dx: Int, dy: Int, pixels: Bool)
         case key(code: Int, down: Bool, repeated: Bool)
+        case gesture(PortalWire.Gesture, phase: PortalWire.GesturePhase,
+                     value: Double, velocity: Double, inverted: Bool)
     }
 
     /// Fullscreen, the pointer lands on the top row of the screen, where
@@ -39,6 +41,8 @@ struct PortalVisit {
     private var buttonsDown: Set<Int> = []
     private var keysDown: Set<Int> = []
     private var modifiersDown: Set<Int> = []
+    /// Gestures under way, with what each last said, to end them with.
+    private var gesturesOpen: [PortalWire.Gesture: (value: Double, inverted: Bool)] = [:]
 
     var dragging: Bool { !buttonsDown.isEmpty }
 
@@ -112,6 +116,19 @@ struct PortalVisit {
                 if down { keysDown.insert(code) } else { keysDown.remove(code) }
                 injections.append(.key(code: code, down: down, repeated: repeated))
             }
+        case let .gesture(gesture, phase, value, velocity, inverted):
+            switch phase {
+            case .began:
+                gesturesOpen[gesture] = (value, inverted)
+            case .changed:
+                // Without its beginning it is nothing this Mac can follow.
+                guard gesturesOpen[gesture] != nil else { return injections }
+                gesturesOpen[gesture] = (value, inverted)
+            case .ended, .cancelled:
+                guard gesturesOpen.removeValue(forKey: gesture) != nil else { return injections }
+            }
+            injections.append(.gesture(gesture, phase: phase, value: value, velocity: velocity,
+                                       inverted: inverted))
         }
         return injections
     }
@@ -139,9 +156,15 @@ struct PortalVisit {
         injections += (keysDown.sorted() + modifiersDown.sorted()).map {
             Injection.key(code: $0, down: false, repeated: false)
         }
+        // A swipe left half done would keep Mission Control half open.
+        injections += gesturesOpen.sorted { $0.key.rawValue < $1.key.rawValue }.map {
+            Injection.gesture($0.key, phase: .cancelled, value: $0.value.value, velocity: 0,
+                              inverted: $0.value.inverted)
+        }
         buttonsDown = []
         keysDown = []
         modifiersDown = []
+        gesturesOpen = [:]
         flags = []
         return injections
     }

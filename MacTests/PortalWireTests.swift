@@ -32,6 +32,12 @@ final class PortalWireTests: XCTestCase {
                travel: CGPoint(x: 4, y: 5), flags: 1_048_576)),
         (#"{"type":"portalCancel","s":7,"cx":4,"cy":5,"f":0}"#,
          .init(input: .cancel, sequence: 7, travel: CGPoint(x: 4, y: 5))),
+        (#"{"type":"portalGesture","s":8,"cx":4,"cy":5,"f":0,"g":"v","ph":4,"v":0.25,"vel":3.5,"inv":true}"#,
+         .init(input: .gesture(.swipeVertical, phase: .ended, value: 0.25, velocity: 3.5, inverted: true),
+               sequence: 8, travel: CGPoint(x: 4, y: 5))),
+        (#"{"type":"portalGesture","s":9,"cx":4,"cy":5,"f":0,"g":"z","ph":2,"v":-0.125,"vel":0,"inv":false}"#,
+         .init(input: .gesture(.zoom, phase: .changed, value: -0.125, velocity: 0, inverted: false),
+               sequence: 9, travel: CGPoint(x: 4, y: 5))),
     ]
 
     func testInputReadsFromTheWire() throws {
@@ -54,6 +60,11 @@ final class PortalWireTests: XCTestCase {
         let key = PortalWire.decodeInput(try object(#"{"type":"portalKey","s":1,"k":4,"down":true}"#))
         XCTAssertEqual(key, .init(input: .key(code: 4, down: true, modifier: false, repeated: false),
                                   sequence: 1))
+
+        let swipe = PortalWire.decodeInput(
+            try object(#"{"type":"portalGesture","s":1,"g":"h","ph":1,"v":0}"#))
+        XCTAssertEqual(swipe, .init(input: .gesture(.swipeHorizontal, phase: .began, value: 0,
+                                                    velocity: 0, inverted: false), sequence: 1))
     }
 
     /// These values end up in input events on the receiving Mac.
@@ -72,6 +83,11 @@ final class PortalWireTests: XCTestCase {
             #"{"type":"portalLeave","s":1,"x":0.5,"y":0,"edge":"q"}"#,
             #"{"type":"portalLeave","s":1,"x":1.5,"y":0,"edge":"t"}"#,
             #"{"type":"touch","s":1}"#,
+            #"{"type":"portalGesture","s":1,"g":"x","ph":1,"v":0}"#,                  // no such gesture
+            #"{"type":"portalGesture","s":1,"g":"v","ph":3,"v":0}"#,                  // no such phase
+            #"{"type":"portalGesture","s":1,"g":"v","ph":2}"#,
+            #"{"type":"portalGesture","s":1,"g":"v","ph":2,"v":5000}"#,
+            #"{"type":"portalGesture","s":1,"g":"v","ph":4,"v":0.2,"vel":-1e9}"#,
         ]
         for json in rejected {
             XCTAssertNil(PortalWire.decodeInput(try object(json)), json)
@@ -79,6 +95,12 @@ final class PortalWireTests: XCTestCase {
         let clicks = PortalWire.decodeInput(
             try object(#"{"type":"portalButton","s":1,"b":0,"down":true,"clicks":900}"#))
         XCTAssertEqual(clicks?.input, .button(number: 0, down: true, clicks: 255))
+    }
+
+    func testAGestureThatIsNotANumberIsNotSent() {
+        let message = PortalWire.InputMessage(
+            input: .gesture(.zoom, phase: .changed, value: .nan, velocity: 0, inverted: false), sequence: 1)
+        XCTAssertNil(PortalWire.encode(message))
     }
 
     func testOfferEnterAndAlive() throws {

@@ -919,7 +919,8 @@ final class StreamReceiver: ObservableObject {
             let store = (obj["store"] as? String).flatMap { URL(string: $0) } ?? AppStore.updateURL
             DispatchQueue.main.async { self.peerSignal = .updateReceiver(message: message, storeURL: store) }
         case WireMessage.portalLeave, WireMessage.portalMove, WireMessage.portalButton,
-             WireMessage.portalScroll, WireMessage.portalKey, WireMessage.portalCancel:
+             WireMessage.portalScroll, WireMessage.portalKey, WireMessage.portalGesture,
+             WireMessage.portalCancel:
             guard let conn = connection, acceptsPortal(on: conn) else {
                 // Once per session: input arrives at hundreds per second.
                 if !portalRefusalLogged {

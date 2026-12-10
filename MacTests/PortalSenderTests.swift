@@ -103,6 +103,25 @@ final class PortalSenderTests: XCTestCase {
         XCTAssertEqual(key.messages.first?.flags, CGEventFlags.maskShift.rawValue)
     }
 
+    func testAwayGesturesAreForwardedAndOtherTouchesSwallowed() {
+        var sender = sender()
+        let swipe = PortalSender.Event.gesture(.swipeVertical, phase: .began, value: 0.01,
+                                               velocity: 0, inverted: true)
+
+        // At home the Dock and the apps of this Mac get them.
+        XCTAssertEqual(handle(&sender, swipe), PortalSender.Outcome())
+        XCTAssertEqual(handle(&sender, .touch), PortalSender.Outcome())
+
+        _ = leave(&sender)
+        let forwarded = handle(&sender, swipe)
+        XCTAssertFalse(forwarded.deliver)
+        XCTAssertEqual(inputs(forwarded), [.gesture(.swipeVertical, phase: .began, value: 0.01,
+                                                    velocity: 0, inverted: true)])
+        let touch = handle(&sender, .touch)
+        XCTAssertFalse(touch.deliver)
+        XCTAssertEqual(touch.messages, [])
+    }
+
     func testTheCounterOnlyGrowsAcrossVisits() {
         var sender = sender()
         var sequences: [UInt64] = leave(&sender).messages.map(\.sequence)

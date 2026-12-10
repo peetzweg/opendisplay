@@ -47,6 +47,7 @@ enum WireMessage {
     static let portalButton = "portalButton"        // Mac -> receiver: mouse button
     static let portalScroll = "portalScroll"        // Mac -> receiver: scroll wheel
     static let portalKey = "portalKey"              // Mac -> receiver: key or modifier
+    static let portalGesture = "portalGesture"      // Mac -> receiver: trackpad gesture
     static let portalCancel = "portalCancel"        // Mac -> receiver: sender took its input back
 }
 

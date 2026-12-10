@@ -40,6 +40,24 @@ enum PortalWire {
 
     // MARK: Sender -> receiver
 
+    /// A trackpad gesture the sender's macOS has already recognized.
+    enum Gesture: String, CaseIterable {
+        /// Three or four fingers sideways: between desktops.
+        case swipeHorizontal = "h"
+        /// Up and down: Mission Control and App Exposé.
+        case swipeVertical = "v"
+        /// Thumb and three fingers: Launchpad and Show Desktop.
+        case swipePinch = "p"
+        /// Two fingers apart or together.
+        case zoom = "z"
+        case rotate = "r"
+    }
+
+    /// Where a gesture is in its life. The numbers are macOS's own.
+    enum GesturePhase: Int {
+        case began = 1, changed = 2, ended = 4, cancelled = 8
+    }
+
     enum Input: Equatable {
         /// The pointer left the virtual display at a normalized position.
         case leave(at: CGPoint, edge: Edge)
@@ -49,6 +67,10 @@ enum PortalWire {
         case scroll(dx: Int, dy: Int, pixels: Bool)
         /// With `modifier`, a modifier key changed; the flags say which way.
         case key(code: Int, down: Bool, modifier: Bool, repeated: Bool)
+        /// `value` is how far a swipe has come (about 1 for a full one), or
+        /// the step of a zoom or a rotation. `velocity` is the speed a swipe
+        /// ended with; `inverted` whether natural scrolling turned it round.
+        case gesture(Gesture, phase: GesturePhase, value: Double, velocity: Double, inverted: Bool)
         /// The sender took its input back on its own.
         case cancel
     }
@@ -94,6 +116,14 @@ enum PortalWire {
             obj["down"] = down
             obj["mod"] = modifier
             obj["rep"] = repeated
+        case let .gesture(gesture, phase, value, velocity, inverted):
+            guard value.isFinite, velocity.isFinite else { return nil }
+            obj["type"] = WireMessage.portalGesture
+            obj["g"] = gesture.rawValue
+            obj["ph"] = phase.rawValue
+            obj["v"] = value
+            obj["vel"] = velocity
+            obj["inv"] = inverted
         case .cancel:
             obj["type"] = WireMessage.portalCancel
         }
@@ -130,6 +160,15 @@ enum PortalWire {
                   let down = obj["down"] as? Bool else { return nil }
             input = .key(code: code, down: down, modifier: obj["mod"] as? Bool ?? false,
                          repeated: obj["rep"] as? Bool ?? false)
+        case WireMessage.portalGesture:
+            guard let gesture = (obj["g"] as? String).flatMap(Gesture.init(rawValue:)),
+                  let phase = (obj["ph"] as? Int).flatMap(GesturePhase.init(rawValue:)),
+                  let value = (obj["v"] as? NSNumber)?.doubleValue, abs(value) <= gestureLimit
+            else { return nil }
+            let velocity = (obj["vel"] as? NSNumber)?.doubleValue ?? 0
+            guard abs(velocity) <= gestureLimit else { return nil }
+            input = .gesture(gesture, phase: phase, value: value, velocity: velocity,
+                             inverted: obj["inv"] as? Bool ?? false)
         case WireMessage.portalCancel:
             input = .cancel
         default:
@@ -142,6 +181,8 @@ enum PortalWire {
     /// Far beyond any desktop, and safely inside what converts to an integer.
     private static let travelLimit: CGFloat = 1_000_000
     private static let scrollLimit = 100_000
+    /// A swipe runs to about 1, a rotation step is a few degrees.
+    private static let gestureLimit = 1000.0
 
     /// `x`, `y` as a point of the video, 0...1 each.
     private static func unitPoint(_ obj: [String: Any]) -> CGPoint? {

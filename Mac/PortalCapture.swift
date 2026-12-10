@@ -33,6 +33,10 @@ final class PortalCapture {
     private var moveTap: CFMachPort?
     /// Sees everything else, only while away.
     private var inputTap: CFMachPort?
+    /// Sees trackpad gestures, on and off with the input tap. Its own tap
+    /// because it sits earlier: measured, the Dock still acts on a swipe
+    /// that only a session tap swallowed.
+    private var gestureTap: CFMachPort?
     // What each tap was last switched to. A tap is only ever switched when
     // that changes: macOS answers every switch-off with a "disabled"
     // notice to the callback, and switching in reply would never end.
@@ -190,9 +194,11 @@ final class PortalCapture {
             CGEvent.tapEnable(tap: moveTap, enable: true)
             lost = true
         }
-        if let inputTap, inputTapOn, !CGEvent.tapIsEnabled(tap: inputTap) {
-            CGEvent.tapEnable(tap: inputTap, enable: true)
-            lost = true
+        for tap in [inputTap, gestureTap] {
+            if let tap, inputTapOn, !CGEvent.tapIsEnabled(tap: tap) {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                lost = true
+            }
         }
         if lost { applyLocked(session.close("the system disabled a tap")) }
     }
@@ -206,38 +212,42 @@ final class PortalCapture {
     /// On its own thread: a tap must never wait behind the video or main
     /// queues.
     private func runTaps() {
-        func tap(_ types: [CGEventType]) -> CFMachPort? {
+        func tap(_ types: [UInt32], at location: CGEventTapLocation = .cgSessionEventTap) -> CFMachPort? {
             CGEvent.tapCreate(
-                tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
-                eventsOfInterest: types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) },
+                tap: location, place: .headInsertEventTap, options: .defaultTap,
+                eventsOfInterest: types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1) },
                 callback: portalTapCallback, userInfo: Unmanaged.passUnretained(self).toOpaque())
         }
-        let moves = tap([.mouseMoved])
-        let input = tap([.leftMouseDown, .leftMouseUp, .leftMouseDragged,
-                         .rightMouseDown, .rightMouseUp, .rightMouseDragged,
-                         .otherMouseDown, .otherMouseUp, .otherMouseDragged,
-                         .scrollWheel, .keyDown, .keyUp, .flagsChanged])
+        let moves = tap([CGEventType.mouseMoved.rawValue])
+        let inputTypes: [CGEventType] = [
+            .leftMouseDown, .leftMouseUp, .leftMouseDragged,
+            .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+            .otherMouseDown, .otherMouseUp, .otherMouseDragged,
+            .scrollWheel, .keyDown, .keyUp, .flagsChanged]
+        let input = tap(inputTypes.map(\.rawValue))
+        let gestures = tap([Self.gestureType, Self.dockGestureType], at: .cghidEventTap)
         lock.lock()
         // The offer may have closed, or the session stopped, meanwhile.
-        guard let moves, let input, !stopped, !session.edges.isEmpty else {
-            if moves == nil || input == nil {
+        guard let moves, let input, let gestures, !stopped, !session.edges.isEmpty else {
+            if moves == nil || input == nil || gestures == nil {
                 logTapsRefusedLocked()
                 tapRetryAt = ProcessInfo.processInfo.systemUptime + 5
             }
             tapThreadRunning = false
             lock.unlock()
-            [moves, input].compactMap { $0 }.forEach(CFMachPortInvalidate)
+            [moves, input, gestures].compactMap { $0 }.forEach(CFMachPortInvalidate)
             return
         }
         if tapsRefusedLogged { Log.info("portal: Accessibility is back, event taps ready") }
         tapsRefusedLogged = false
-        for port in [moves, input] {
+        for port in [moves, input, gestures] {
             CGEvent.tapEnable(tap: port, enable: false)
             CFRunLoopAddSource(CFRunLoopGetCurrent(),
                                CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
         }
         moveTap = moves
         inputTap = input
+        gestureTap = gestures
         moveTapOn = false
         inputTapOn = false
         let current = CFRunLoopGetCurrent()
@@ -271,19 +281,21 @@ final class PortalCapture {
             moveTapOn = wantMoves
             CGEvent.tapEnable(tap: moveTap, enable: wantMoves)
         }
-        if let inputTap, inputTapOn != session.away {
+        if let inputTap, let gestureTap, inputTapOn != session.away {
             inputTapOn = session.away
             CGEvent.tapEnable(tap: inputTap, enable: session.away)
+            CGEvent.tapEnable(tap: gestureTap, enable: session.away)
         }
     }
 
     private func removeTapsLocked() {
-        for tap in [moveTap, inputTap].compactMap({ $0 }) {
+        for tap in [moveTap, inputTap, gestureTap].compactMap({ $0 }) {
             CGEvent.tapEnable(tap: tap, enable: false)
             CFMachPortInvalidate(tap)
         }
         moveTap = nil
         inputTap = nil
+        gestureTap = nil
         moveTapOn = false
         inputTapOn = false
         if let runLoop { CFRunLoopStop(runLoop) }
@@ -349,7 +361,34 @@ final class PortalCapture {
         case .flagsChanged:
             return .modifier(code: Int(event.getIntegerValueField(.keyboardEventKeycode)))
         default:
-            return nil
+            guard type.rawValue == gestureType || type.rawValue == dockGestureType else { return nil }
+            return gestureEvent(event)
+        }
+    }
+
+    // Trackpad gestures have no public CGEvent types or fields. These are
+    // the numbers macOS uses, read from real events on macOS 27; the
+    // receiver builds its events from the same ones (PortalInjector).
+    static let gestureType: UInt32 = 29
+    static let dockGestureType: UInt32 = 30
+
+    private static func gestureEvent(_ event: CGEvent) -> PortalSender.Event {
+        func field(_ number: UInt32) -> Double {
+            CGEventField(rawValue: number).map(event.getDoubleValueField) ?? 0
+        }
+        guard let phase = PortalWire.GesturePhase(rawValue: Int(field(132))) else { return .touch }
+        switch Int(field(110)) {
+        case 23:    // a swipe the Dock acts on
+            let swipes: [Int: PortalWire.Gesture] = [1: .swipeHorizontal, 2: .swipeVertical, 3: .swipePinch]
+            guard let swipe = swipes[Int(field(123))] else { return .touch }
+            return .gesture(swipe, phase: phase, value: field(124), velocity: field(129),
+                            inverted: field(136) != 0)
+        case 8:
+            return .gesture(.zoom, phase: phase, value: field(113), velocity: 0, inverted: false)
+        case 5:
+            return .gesture(.rotate, phase: phase, value: field(114), velocity: 0, inverted: false)
+        default:
+            return .touch
         }
     }
 

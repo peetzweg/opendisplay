@@ -18,6 +18,10 @@ struct PortalSender {
         case key(code: Int, down: Bool, repeated: Bool)
         /// A modifier key went down or up; the flags say which way.
         case modifier(code: Int)
+        case gesture(PortalWire.Gesture, phase: PortalWire.GesturePhase,
+                     value: Double, velocity: Double, inverted: Bool)
+        /// Fingers on the trackpad that are no gesture the portal carries.
+        case touch
     }
 
     enum Change: Equatable {
@@ -132,6 +136,13 @@ struct PortalSender {
                 return Outcome()
             }
             return forward(.key(code: code, down: true, modifier: true, repeated: false), flags)
+        case let .gesture(gesture, phase, value, velocity, inverted):
+            return forward(.gesture(gesture, phase: phase, value: value, velocity: velocity,
+                                    inverted: inverted), flags)
+        case .touch:
+            // The fingers are busy on the other Mac: this Mac's Dock and
+            // apps must not act on them as well.
+            return Outcome(deliver: false)
         }
     }
 

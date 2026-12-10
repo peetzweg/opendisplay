@@ -179,6 +179,36 @@ final class PortalVisitTests: XCTestCase {
         XCTAssertEqual(visit.releaseAll(), [])
     }
 
+    func testAGestureIsFollowedFromItsBeginningToItsEnd() {
+        var visit = visit()!
+        func swipe(_ phase: PortalWire.GesturePhase, _ value: Double, velocity: Double = 0) -> PortalWire.Input {
+            .gesture(.swipeVertical, phase: phase, value: value, velocity: velocity, inverted: true)
+        }
+
+        // Without its beginning there is nothing to follow.
+        XCTAssertEqual(apply(&visit, swipe(.changed, 0.1)), [])
+        XCTAssertEqual(apply(&visit, swipe(.ended, 0.1)), [])
+
+        XCTAssertEqual(apply(&visit, swipe(.began, 0.01)),
+                       [.gesture(.swipeVertical, phase: .began, value: 0.01, velocity: 0, inverted: true)])
+        XCTAssertEqual(apply(&visit, swipe(.changed, 0.2)),
+                       [.gesture(.swipeVertical, phase: .changed, value: 0.2, velocity: 0, inverted: true)])
+        XCTAssertEqual(apply(&visit, swipe(.ended, 0.3, velocity: 3)),
+                       [.gesture(.swipeVertical, phase: .ended, value: 0.3, velocity: 3, inverted: true)])
+        XCTAssertEqual(visit.releaseAll(), [])
+    }
+
+    func testAGestureLeftHalfDoneIsCancelledAtTheEnd() {
+        var visit = visit()!
+        _ = apply(&visit, .gesture(.swipeVertical, phase: .began, value: 0.01, velocity: 0, inverted: true))
+        _ = apply(&visit, .gesture(.swipeVertical, phase: .changed, value: 0.2, velocity: 0, inverted: true))
+
+        XCTAssertEqual(visit.releaseAll(), [
+            .gesture(.swipeVertical, phase: .cancelled, value: 0.2, velocity: 0, inverted: true),
+        ])
+        XCTAssertEqual(visit.releaseAll(), [])
+    }
+
     // MARK: Going back
 
     func testReentersWhenBackOverTheVideo() {

@@ -287,10 +287,64 @@ final class PortalInjector {
                 event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code),
                                 keyDown: down)
                 if repeated { event?.setIntegerValueField(.keyboardEventAutorepeat, value: 1) }
+            case let .gesture(gesture, phase, value, velocity, inverted):
+                Self.gestureEvents(gesture, phase: phase, value: value, velocity: velocity,
+                                   inverted: inverted).forEach { $0.post(tap: .cgSessionEventTap) }
+                continue
             }
             event?.flags = flags
             event?.post(tap: .cghidEventTap)
         }
+    }
+
+    /// A trackpad gesture as the events macOS itself makes for one. There
+    /// is no public way to build them: the type and field numbers are the
+    /// ones read from real events on the sender (PortalCapture), and a
+    /// swipe goes out the way the Dock takes it from a trackpad, as a
+    /// pair.
+    private static func gestureEvents(_ gesture: PortalWire.Gesture, phase: PortalWire.GesturePhase,
+                                      value: Double, velocity: Double, inverted: Bool) -> [CGEvent] {
+        func event(type: Double, _ fields: [(UInt32, Double)]) -> CGEvent? {
+            guard let event = CGEvent(source: nil) else { return nil }
+            for (number, value) in [(55, type)] + fields {
+                if let field = CGEventField(rawValue: number) {
+                    event.setDoubleValueField(field, value: value)
+                }
+            }
+            return event
+        }
+        let phaseValue = Double(phase.rawValue)
+        let swipeKind: Double
+        switch gesture {
+        case .zoom:
+            return [event(type: 29, [(110, 8), (132, phaseValue), (113, value)])].compactMap { $0 }
+        case .rotate:
+            return [event(type: 29, [(110, 5), (132, phaseValue), (114, value)])].compactMap { $0 }
+        case .swipeHorizontal: swipeKind = 1
+        case .swipeVertical: swipeKind = 2
+        case .swipePinch: swipeKind = 3
+        }
+        // The sender's numbers are macOS 27's, where a swipe up counts up.
+        // The Dock of macOS 13 opens Mission Control on the opposite sign
+        // (measured on both), so a swipe is turned round here. See
+        // PROTOCOL.md 6.8 for what is not measured yet.
+        let value = -value, velocity = -velocity
+        // The kind and the offset each travel twice: once as a number and
+        // once as the bits of a 32-bit one.
+        let kindBits = Double(Float(bitPattern: UInt32(swipeKind)))
+        var fields: [(UInt32, Double)] = [
+            (110, 23), (132, phaseValue), (134, phaseValue), (124, value),
+            (119, kindBits), (139, kindBits), (123, swipeKind), (165, swipeKind),
+            (136, inverted ? 1 : 0),
+        ]
+        if phase == .ended || phase == .cancelled {
+            fields += [(129, velocity), (130, velocity)]
+        }
+        let swipe = event(type: 30, fields)
+        if let field = CGEventField(rawValue: 135) {
+            swipe?.setIntegerValueField(field, value: Int64(Float(value).bitPattern))
+        }
+        return [swipe, event(type: 29, [])].compactMap { $0 }
     }
 
     private static func moveType(_ dragging: Int?) -> (CGEventType, CGMouseButton) {
