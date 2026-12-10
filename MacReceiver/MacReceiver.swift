@@ -197,6 +197,16 @@ final class ReceiverController: ObservableObject {
         portal?.requestPermission()
     }
 
+    /// The switch is being turned off with the very pointer it would send
+    /// home. A Mac used as a display often has no mouse of its own, so
+    /// nobody could turn it on again: the panel asks first. A hand on this
+    /// Mac's own mouse or keyboard is not asked.
+    var sharedInputOffNeedsConfirmation: Bool {
+        guard portal?.visiting == true else { return false }
+        guard let event = NSApp.currentEvent else { return true }
+        return PortalInjector.posted(event)
+    }
+
     /// Re-published name from the panel's text field. Empty falls back to the
     /// computer name (mirrors the iOS Settings behavior).
     func setAdvertisedName(_ name: String) {

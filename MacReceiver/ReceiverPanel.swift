@@ -8,6 +8,7 @@ struct ReceiverSections: View {
     @ObservedObject var controller: ReceiverController
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage(PortalInjector.enabledKey) private var sharedInput = false
+    @State private var confirmingSharedInputOff = false
 
     var body: some View {
         // The receiver exists only while receiver mode is on; observed in a
@@ -25,8 +26,22 @@ struct ReceiverSections: View {
         }
 
         Section {
-            Toggle("Shared mouse and keyboard", isOn: $sharedInput)
+            Toggle("Shared mouse and keyboard", isOn: Binding(
+                get: { sharedInput },
+                set: { on in
+                    if !on, controller.sharedInputOffNeedsConfirmation {
+                        confirmingSharedInputOff = true
+                    } else {
+                        sharedInput = on
+                    }
+                }))
                 .onChange(of: sharedInput) { controller.sharedInputChanged($0) }
+                .alert("Turn off Shared mouse and keyboard?", isPresented: $confirmingSharedInputOff) {
+                    Button("Turn Off", role: .destructive) { sharedInput = false }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("You are using the other Mac's mouse and keyboard right now. With this off they stop working here, and turning it on again takes a mouse or keyboard connected to this Mac.")
+                }
             if sharedInput {
                 // The same row the sending Mac shows for its permissions.
                 let granted = !controller.sharedInputNeedsPermission

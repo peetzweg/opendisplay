@@ -92,6 +92,15 @@ final class PortalInjector {
 
     private var enabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
 
+    /// The sender's pointer is on this Mac's desktop right now.
+    var visiting: Bool { visit != nil }
+
+    /// Whether this app posted the event: the other Mac's mouse or keyboard,
+    /// not a hand on this Mac's own.
+    nonisolated static func posted(_ event: NSEvent) -> Bool {
+        event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+    }
+
     /// The switch changed. On: watch permission and the window, and keep
     /// the sender told. Off: close the portal and stop watching.
     func applySetting() {
@@ -208,8 +217,7 @@ final class PortalInjector {
             if let restAt { post([.move(to: restAt, step: .zero, dragging: nil)], flags: []) }
             let reveal: (NSEvent) -> Void = { [weak self] event in
                 // Not for the tail of what was just posted here.
-                let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID)
-                guard pid != Int64(getpid()) else { return }
+                guard !Self.posted(event) else { return }
                 MainActor.assumeIsolated { self?.revealLocalCursor() }
             }
             if let global = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved, handler: reveal) {
