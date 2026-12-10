@@ -75,7 +75,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // It may be read with `pipelineLock` held, never the other way around.
     private let encoderReference = VideoEncoder.Reference()
     private var encoder: VideoEncoder? { encoderReference.current }
-    private var connection: NWConnection?
+    private var connection: NWConnection? {
+        didSet { portal.setLink(connection, ready: connectionReady) }
+    }
     private var virtualDisplay: VirtualDisplay?
     private let queue = DispatchQueue(label: "sender.video")
 
@@ -148,7 +150,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropsEncTotal = 0
     private var dropsNetTotal = 0
     private var needsKeyframe = true
-    private var connectionReady = false
+    private var connectionReady = false {
+        didSet { portal.setLink(connection, ready: connectionReady) }
+    }
     // Queue-confined. A reconnect can land on a different receiver app at the
     // same address (e.g. an H.264-only release build): until this connection's
     // hello offers HEVC, an HEVC stream is neither announced nor sent to it.
@@ -310,7 +314,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // reconnect cannot adopt the fresh socket with its old, high sequence.
     // Only touched on `cursorQueue`.
     private var cursorSessionGeneration: UInt64 = 0
-    private var captureDisplayID: CGDirectDisplayID = 0
+    private var captureDisplayID: CGDirectDisplayID = 0 {
+        didSet { portal.setDisplay(mode == .extend ? captureDisplayID : 0) }
+    }
+    /// The receiving Mac's desktop, reached by pushing the pointer out of
+    /// the virtual display (PROTOCOL.md 6.8). Idle until a receiver offers it.
+    private let portal = PortalCapture()
     /// Only touched on `queue` (the SCK sample queue).
     private var captureSourceCheck = CaptureSourceCheck()
     /// #391 re-attaches this session. If a fresh stream is misbound too,
@@ -1427,6 +1436,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stop() {
         stopped = true
+        portal.stop()
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
         cursorImageTimer?.cancel()
@@ -2625,6 +2635,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     if stream != nil { scheduleReconfigure() } else { _ = noteSelectionChange() }
                 }
             }
+        case WireMessage.portal:
+            if let edges = PortalWire.decodeOffer(obj) { portal.setEdges(edges) }
+        case WireMessage.portalEnter:
+            if let point = PortalWire.decodeEnter(obj) { portal.enter(at: point) }
+        case WireMessage.portalAlive:
+            portal.alive()
         case "touch":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,

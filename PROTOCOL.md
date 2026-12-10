@@ -312,6 +312,9 @@ Coordinates use the conventions of section 7.
 | `stats` | pv 1 | free-form | Receiver-side telemetry for the sender's log |
 | `sleeping` | pv 2 | none | Device locked; session ends, reconnect on wake expected |
 | `closing` | pv 2 | none | App quit; session ends for good |
+| `portal` | pv 3 (additive) | `edges` | Offer the receiver's own desktop to the sender's pointer (6.8) |
+| `portalEnter` | pv 3 (additive) | `x`, `y` | The pointer came back into the video (6.8) |
+| `portalAlive` | pv 3 (additive) | none | Heartbeat while the receiver's desktop is being driven (6.8) |
 
 **`hello`** MUST be the first message a receiver sends on every new
 connection, because the sender sizes its virtual display from it and can do
@@ -426,6 +429,13 @@ section 4.
 | `updateRequired` | pv 2 | `target`, `store`, `message` | Peer must update to continue |
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
+| `portalLeave` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `x`, `y`, `edge` | The pointer left the video over an edge (6.8) |
+| `portalMove` | pv 3 (additive) | `s`, `cx`, `cy`, `f` | Pointer travel on the receiver's desktop (6.8) |
+| `portalButton` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `b`, `down`, `clicks` | Mouse button (6.8) |
+| `portalScroll` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `dx`, `dy`, `px` | Scroll wheel (6.8) |
+| `portalKey` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `k`, `down`, `mod`, `rep` | Key or modifier (6.8) |
+| `portalGesture` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `g`, `ph`, `v`, `vel`, `inv` | Trackpad gesture (6.8) |
+| `portalCancel` | pv 3 (additive) | `s`, `cx`, `cy`, `f` | The sender took its input back (6.8) |
 
 **`pong`** echoes the `t` from the receiver's `ping` unchanged and adds
 `mt`: milliseconds since the Unix epoch on the sender's clock at the moment
@@ -715,6 +725,114 @@ change for any of this: `streamConfig` announces the stream.
 In mirror sessions `panel` only bounds the stream; the desktop is the
 sender's own display.
 
+### 6.8 Input portal (`portal`)
+
+A receiver that is a computer in its own right (a Mac showing the stream in
+a window) can let the sender's mouse and keyboard drive its own desktop. The
+video is a portal: while the pointer is on the virtual display nothing
+changes, the sender owns it. Pushed past an edge of the virtual display, the
+pointer carries on across the receiver's desktop from the matching edge of
+the video, as the receiver's own cursor, and the sender's keyboard follows
+it. Moved back into the video, it is the sender's again.
+
+* **Offer.** The receiver sends `{"type":"portal","edges":[...]}` with the
+  edges of the video that have its own desktop beyond them: any of `"l"`,
+  `"r"`, `"t"`, `"b"`. It sends the offer again whenever that changes (the
+  window moved, went fullscreen, closed) and after every new connection. An
+  empty list closes the portal. A sender that never got an offer on the
+  current connection MUST NOT send any `portal*` message, and MUST forget an
+  offer when the connection is replaced. Unknown edge names are skipped. A
+  receiver whose video fills the screen can offer `"t"` alone and land the
+  pointer on the top row of the screen, where its own menu bar appears.
+* **Gate (normative).** Until the stream is authenticated, both ends keep
+  the portal on the direct host-to-host cable, each judged from its own side
+  of the connection exactly as for `power` (6.6). The receiver MUST NOT
+  offer it on, and MUST ignore every `portal*` message from, any other
+  session: these messages are full control of the receiving computer. The
+  sender MUST ignore an offer on any other session: its keystrokes would
+  cross a network in the clear. The known gap of 6.6 applies here with more
+  at stake: a wired segment with no DHCP server and no IPv6 router looks the
+  same as the cable, and every host on it could then drive the receiver. For
+  that reason the official receiver keeps the portal behind a setting that
+  is off by default, and behind the system's permission to post input
+  events.
+* **Leaving.** When the pointer is pushed out over an offered edge that does
+  not border another of the sender's displays, the sender sends
+  `portalLeave` with the normalized point (section 7) where it left and the
+  `edge`, stops delivering its mouse and keyboard to its own apps and
+  forwards them instead. The sender decides what counts as a push. The
+  official one asks for a push that lasts, about 0.1 s at the left and right
+  and 0.25 s at the top and bottom where its own menu bar and Dock are, so
+  that a pointer thrown at a screen edge stays. A pointer with a button held
+  does not leave. Nor does it leave while the sender's system holds the
+  keyboard for a password field (secure input): the keyboard could not
+  follow.
+* **Input.** Every sender message carries `s`, a counter that only grows for
+  as long as the connection lasts, and the pointer's travel since
+  `portalLeave` as a running total `cx`, `cy` in points (y down), plus `f`,
+  the sender's modifier flags (the `CGEventFlags` bit layout). The receiver
+  moves the pointer by the change in the total, stopping at the edges of its
+  screens, and MUST ignore a message, `portalLeave` included, whose `s` is
+  not above the last one it took on this connection: totals and one counter
+  mean a lost or late message costs nothing if a later transport carries
+  these unreliably. `portalButton`: `b` is the button number (0 left, 1
+  right), `clicks` the click count (2 for a double click). `portalScroll`:
+  `dx`, `dy` in pixels, or in lines when `px` is false. `portalKey`: `k` is
+  the macOS virtual key code; with `mod` true a modifier key changed and `f`
+  says which way, `down` is then meaningless; `rep` marks auto-repeat. Keys
+  and modifiers already held when the pointer left stay the sender's: such
+  modifiers are left out of `f`, and the auto-repeat and release of such
+  keys are not forwarded. These values become input events, so the receiver
+  MUST drop a message with a field out of range (the official one: `b` 0 to
+  31, `k` 0 to 65535, `x`/`y` 0 to 1, totals within a million points, scroll
+  deltas within 100000) rather than act on it; it caps `clicks` at 255.
+* **Gestures.** While the pointer is away, a trackpad gesture the sender's
+  system has recognized goes to the receiver as `portalGesture` and is kept
+  from the sender's own Dock and apps, like every other input. `g` names
+  it: `h`, `v` and `p` are the swipes the Dock acts on (sideways between
+  desktops, up and down for Mission Control and App Exposé, the pinch for
+  Launchpad and Show Desktop), `z` a zoom and `r` a rotation. `ph` is the
+  phase, with macOS's numbers: 1 began, 2 changed, 4 ended, 8 cancelled.
+  `v` is how far a swipe has come (about 1 for a full one) or the step of
+  a zoom or rotation; `vel` the speed a swipe ended with; `inv` whether
+  the sender's natural scrolling turned it round. For a swipe these are
+  the numbers of the sender's own gesture event, passed on unchanged: with
+  natural scrolling on, a swipe up counts down (measured on macOS 27, and
+  the Dock of macOS 13 reads it the same way). The receiver follows a
+  gesture only from its `began`, drops one whose `g` or `ph` it does not
+  know or whose `v` or `vel` is beyond 1000 (the sender keeps both within
+  that), and cancels a gesture still under way when the visit ends.
+  Touches that are no such gesture (taps, plain finger
+  contact) are not sent and not delivered on the sender either.
+  The official receiver builds the gesture events macOS has no public
+  interface for. Measured: Mission Control opens and closes on macOS 13
+  from a macOS 27 sender. Not measured: senders on other macOS versions,
+  natural scrolling switched off on either Mac, and receivers newer than
+  macOS 13; on macOS 27 the Dock ignored events built this way.
+* **Coming back.** When the pointer is over the video again, with the video
+  the topmost thing there and no button held, the receiver sends
+  `portalEnter` with the normalized point and releases every key and button
+  the sender still holds. The sender puts its pointer there and delivers
+  input to its own apps again. A receiver that gets `portalLeave` over an
+  edge it did not offer, or with nothing beyond the edge at that point,
+  answers with `portalEnter` at once and no `portalAlive`; the sender SHOULD
+  then wait before trying that again.
+* **Liveness (normative).** A sender that forwards its input must always get
+  it back. While its desktop is being driven the receiver sends
+  `portalAlive` at once and then every 0.5 s, from the thread that injects
+  the input. The sender MUST take its input back when no `portalAlive` has
+  arrived 0.5 s after `portalLeave`, or none for 1.5 s after that (looking
+  at least twice a second, with or without input to forward), when the
+  connection is lost or replaced, and when the offer closes, and SHOULD
+  offer the user a key combination that does the same without the receiver
+  (the official sender: Control-Option-Command-Escape). On its own return it
+  sends `portalCancel`, and the receiver releases what is held. A receiver
+  ends the visit on its own when its session is replaced or lost.
+
+Receivers that are not a computer of their own (phones, tablets) never offer
+a portal. The official Mac sender does not forward media keys, and takes
+the pointer back if secure input turns on while it is away.
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
@@ -731,7 +849,10 @@ sender).
 | `hello.panel.pixelsWide/High` | physical panel | pixels | current orientation |
 | `hello.panel.pointsWide/High` | receiver's own desktop | points | current orientation |
 | `hello.panel.scale` | none | real backing scale, may be fractional | n/a |
-| `touch.x/y`, `pencil.x/y`, `proximity.x/y` | video | normalized 0..1 | top-left, x right, y down |
+| `touch.x/y`, `pencil.x/y`, `proximity.x/y`, `portalLeave.x/y`, `portalEnter.x/y` | video | normalized 0..1 | top-left, x right, y down |
+| `portal*.cx/cy` | receiver's own desktop | points, running total since `portalLeave` | x right, y down |
+| `portalScroll.dx/dy` | receiver's own desktop | pixels, or lines when `px` is false | sender's scrolling sign |
+| `portalGesture.v/vel` | none | fraction of a full swipe, or a zoom or rotation step | the sender's gesture event: a swipe up counts down |
 | `scroll.dx/dy` | video | **pixels** (not normalized) | natural-scrolling sign |
 | `cursor.x/y` | video | normalized 0..1 | top-left |
 | `cursorImg.nw/nh` | display | normalized to display width/height | n/a |
@@ -859,6 +980,7 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.videoCaps`, `displayMaxFrameRate`, and `streamConfig` (6.5); legacy peers remain implicit H.264 |
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
+| 3 (additive) | `portal` and the `portal*` messages (6.8); direct cable only |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -918,3 +1040,4 @@ This file is versioned by git; the authoritative change log is
 | 2026-08-26 | Additive: `hello.cursorPort` and the UDP cursor side channel (section 6.3) |
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
+| 2026-12-10 | Additive: the input portal, `portal` and the `portal*` messages, direct cable only (section 6.8) |

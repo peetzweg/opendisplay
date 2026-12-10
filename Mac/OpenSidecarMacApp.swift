@@ -29,8 +29,10 @@ struct OpenSidecarMacApp: App {
         )) {
             ContentView(controller: controller, updater: appDelegate.updater)
         } label: {
-            Image(systemName: controller.running
-                  ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle")
+            // OpenDisplay's own mark, the two devices of the app icon,
+            // filled while a session runs. Template images: the menu bar
+            // tints them.
+            Image(controller.running ? "OpenDisplaySymbolFilled" : "OpenDisplaySymbol")
         }
         .menuBarExtraStyle(.window)
     }
@@ -1142,7 +1144,7 @@ struct ContentView: View {
                     permissionRow(
                         "Accessibility",
                         granted: permissions.accessibility,
-                        help: "Required for touch input from the device.",
+                        help: "Required for touch input from the device, and to share this Mac's mouse and keyboard with a receiving Mac.",
                         anchor: "Privacy_Accessibility",
                         request: { permissions.requestAccessibility() }
                     )
