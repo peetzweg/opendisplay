@@ -131,9 +131,9 @@ final class PortalCapture {
     // MARK: - Taps
 
     private func watch() {
-        // Asked before taking the lock the tap callback waits on: neither
-        // call promises to be quick.
-        let trusted = AXIsProcessTrusted()
+        // Asked before taking the lock the tap callback waits on: none of
+        // these calls promises to be quick.
+        let trusted = Self.mayTap()
         let secureInput = IsSecureEventInputEnabled()
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); defer { lock.unlock() }
@@ -153,6 +153,26 @@ final class PortalCapture {
         }
         reconcileTapsLocked()
         applyLocked(session.tick(now: now, secureInput: secureInput))
+    }
+
+    /// Whether the system would give this process an active tap right now.
+    ///
+    /// `AXIsProcessTrusted()` alone is not the answer: a running process
+    /// keeps reading true after the permission is taken away (measured with
+    /// `tccutil reset` on macOS 27.2.1; `CGEvent.tapIsEnabled` stays true as
+    /// well), and a tap that outlives the permission stalls pointer moves
+    /// for every app. Asking for a throwaway tap goes to the window server,
+    /// which knows: it refuses within the same half second. The cheap check
+    /// comes first so a Mac that never granted it is not asked.
+    private static func mayTap() -> Bool {
+        guard AXIsProcessTrusted(), let probe = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
+            eventsOfInterest: CGEventMask(1) << CGEventType.mouseMoved.rawValue,
+            callback: { _, _, event, _ in Unmanaged.passUnretained(event) },
+            userInfo: nil) else { return false }
+        CGEvent.tapEnable(tap: probe, enable: false)
+        CFMachPortInvalidate(probe)
+        return true
     }
 
     /// A tap that should be on but is off was switched off by the system,
@@ -203,6 +223,7 @@ final class PortalCapture {
             [moves, input].compactMap { $0 }.forEach(CFMachPortInvalidate)
             return
         }
+        if tapsRefusedLogged { Log.info("portal: Accessibility is back, event taps ready") }
         tapsRefusedLogged = false
         for port in [moves, input] {
             CGEvent.tapEnable(tap: port, enable: false)
