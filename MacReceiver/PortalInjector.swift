@@ -31,7 +31,7 @@ final class PortalInjector {
 
     private let source = CGEventSource(stateID: .hidSystemState)
     private var visit: PortalVisit?
-    /// The sender's counter only grows within a session (PROTOCOL.md 6.8).
+    /// The sender's counter only grows while a connection lasts (PROTOCOL.md 6.8).
     private var lastSequence: UInt64 = 0
 
     private var offered: Set<PortalWire.Edge>?

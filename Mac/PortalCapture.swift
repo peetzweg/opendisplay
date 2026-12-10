@@ -42,6 +42,8 @@ final class PortalCapture {
     private var tapThreadRunning = false
     /// Not before this: a refused tap is not asked for twice a second.
     private var tapRetryAt: TimeInterval = 0
+    /// The watchdog's next look. Read and written on its queue only.
+    private var probeAt: TimeInterval = 0
     private var watchdog: DispatchSourceTimer?
     private let watchdogQueue = DispatchQueue(label: "sender.portal", qos: .userInteractive)
 
@@ -133,12 +135,16 @@ final class PortalCapture {
     private func watch() {
         // Asked before taking the lock the tap callback waits on: none of
         // these calls promises to be quick.
+        let now = ProcessInfo.processInfo.systemUptime
+        // Once refused there are no taps left to protect: look again every
+        // five seconds, which is only about noticing a new grant.
+        guard now >= probeAt else { return }
         let trusted = Self.mayTap()
         let secureInput = IsSecureEventInputEnabled()
-        let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); defer { lock.unlock() }
         guard !stopped, !session.edges.isEmpty else { return }
         guard trusted else {
+            probeAt = now + 5
             applyLocked(session.close("Accessibility was revoked"))
             removeTapsLocked()
             logTapsRefusedLocked()
@@ -243,8 +249,11 @@ final class PortalCapture {
         // cannot leave this thread parked.
         var mine = true
         while mine {
-            CFRunLoopRunInMode(.defaultMode, 0.5, false)
+            let result = CFRunLoopRunInMode(.defaultMode, 0.5, false)
             lock.lock()
+            // A loop with nothing left to wait on returns at once: the taps
+            // are gone, whoever took them. Never spin on that.
+            if result == .finished, runLoop === current { removeTapsLocked() }
             mine = runLoop === current
             lock.unlock()
         }
@@ -294,7 +303,10 @@ final class PortalCapture {
         }
         // What this app injects itself (touch from an iPad, InputInjector)
         // is meant for this Mac.
-        guard !stopped, event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
+        // An event that was already waiting when the taps were taken out is
+        // this Mac's too.
+        guard !stopped, moveTap != nil,
+              event.getIntegerValueField(.eventSourceUnixProcessID) != Int64(getpid()),
               let portalEvent = Self.portalEvent(type, event) else { return pass }
         let outcome = session.handle(
             portalEvent, flags: event.flags, now: ProcessInfo.processInfo.systemUptime,
