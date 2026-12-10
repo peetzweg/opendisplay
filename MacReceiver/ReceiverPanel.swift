@@ -81,10 +81,15 @@ struct ReceiverSections: View {
         }
 
         Section("How to connect") {
-            // Not "macbook.and.macbook": that symbol is missing on macOS 13
-            // and the row stood there without an icon.
-            Label("Install and open OpenDisplay on the device whose screen you want to extend.",
-                  systemImage: "laptopcomputer")
+            // OpenDisplay's own mark. (The symbol that was here,
+            // "macbook.and.macbook", is missing on macOS 13: no icon.)
+            Label {
+                Text("Install and open OpenDisplay on the device whose screen you want to extend.")
+            } icon: {
+                Image("OpenDisplaySymbol")
+                    .resizable()
+                    .frame(width: 16, height: 16)
+            }
             Label("With both on the same network, this Mac appears in its Devices list — click Connect there.",
                   systemImage: "wifi")
             Label("The stream opens in a window here — use the green traffic light for full screen.",
