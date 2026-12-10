@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19 15" width="19" height="15">
   <!-- Drawn in points at the size of the SF Symbol it stands beside
-       (rectangle.on.rectangle): 1 pt strokes, 1.45 pt outer corners. -->
+       (rectangle.on.rectangle): 1 pt strokes, 1.45 pt outer corners, and
+       1 pt between screen and keyboard and between the two devices. -->
   <g fill="none" stroke="#000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M2 1.5H7.05a0.95 0.95 0 0 1 0.95 0.95V10.55a0.95 0.95 0 0 1 -0.95 0.95H2"/>
-    <path d="M2 13.5H8"/>
-    <path d="M17 5H11.45a0.95 0.95 0 0 0 -0.95 0.95V12.55a0.95 0.95 0 0 0 0.95 0.95H17"/>
+    <path d="M2 1.5H7.3a0.95 0.95 0 0 1 0.95 0.95V10.55a0.95 0.95 0 0 1 -0.95 0.95H2"/>
+    <path d="M2 13.5H8.25"/>
+    <path d="M17 5H11.2a0.95 0.95 0 0 0 -0.95 0.95V12.55a0.95 0.95 0 0 0 0.95 0.95H17"/>
   </g>
 </svg>
