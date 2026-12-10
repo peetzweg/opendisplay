@@ -66,6 +66,9 @@ package() {
   install -Dm755 linux/target/release/od-sender "${pkgdir}/usr/bin/od-sender"
   install -Dm644 "${_pkg}/od-sender.desktop" "${pkgdir}/usr/share/applications/od-sender.desktop"
   install -Dm644 "${_pkg}/od-sender@.service" "${pkgdir}/usr/lib/systemd/user/od-sender@.service"
+  # Apple Pencil: the uinput virtual pen needs /dev/uinput (root:input 0660).
+  install -Dm644 "${_pkg}/70-opendisplay-uinput.rules" \
+    "${pkgdir}/usr/lib/udev/rules.d/70-opendisplay-uinput.rules"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 PROTOCOL.md "${pkgdir}/usr/share/doc/${pkgname}/PROTOCOL.md"
 }
