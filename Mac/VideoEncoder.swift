@@ -478,14 +478,14 @@ final class VideoEncoder {
     /// else goes through the methods above, under the lock.
     var sessionForTesting: VTCompressionSession { withState { $0.session } }
 
-    /// Test seam: answer the oldest frame in flight the way VideoToolbox
-    /// does when it rejects one (`status`, no frame), on the caller's
-    /// thread. For machines whose encoder cannot be made to reject output.
+    /// Test seam: answer the oldest frame in flight in VideoToolbox's place,
+    /// on the caller's thread. For a rejection the encoder cannot be made to
+    /// give, and for any answer where it holds output back (software, on CI).
     /// The test parks the output queue first, so VideoToolbox's own answer
     /// cannot get there before this one; it is dropped when it comes.
-    func rejectOldestFrameInFlightForTesting(status: OSStatus) {
+    func answerOldestFrameInFlightForTesting(_ result: Result<EncodedFrame, EncodeError>) {
         guard let id = withState({ $0.pending.keys.min() }) else { return }
-        deliver(.failure(.rejected(status)), forFrame: id)
+        deliver(result, forFrame: id)
     }
     #endif
 

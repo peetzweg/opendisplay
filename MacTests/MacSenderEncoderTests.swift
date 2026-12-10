@@ -202,7 +202,7 @@ final class MacSenderEncoderTests: XCTestCase {
             sender.onQueueForTesting {
                 sender.encodeForTesting(frame, pts: time(index))
                 XCTAssertEqual(encoder.inFlight, 1)
-                encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
+                encoder.answerOldestFrameInFlightForTesting(.failure(.rejected(kVTInvalidSessionErr)))
                 XCTAssertEqual(encoder.inFlight, 0, "a rejected frame frees its slot")
             }
             sender.onQueueForTesting {}
@@ -252,9 +252,7 @@ final class MacSenderEncoderTests: XCTestCase {
         let encoder = try sender.setupEncoderForTesting(configuration())
         try failOneFrame(of: encoder)
 
-        sender.onQueueForTesting {
-            for _ in 0..<5 { sender.handlePersistentFailureForTesting(of: encoder) }
-        }
+        reportPersistentFailure(of: encoder, times: 5)
 
         XCTAssertEqual(logged.lines(withPrefix: "encoder failed").count, 3)
         XCTAssertEqual(logged.lines(withPrefix: "video encoder unavailable"),
@@ -273,7 +271,7 @@ final class MacSenderEncoderTests: XCTestCase {
         for index in 0..<(2 * VideoEncoder.persistentFailureThreshold) {
             sender.onQueueForTesting {
                 sender.encodeForTesting(frame, pts: time(index))
-                encoder.rejectOldestFrameInFlightForTesting(status: noErr)
+                encoder.answerOldestFrameInFlightForTesting(.failure(.rejected(noErr)))
             }
             sender.onQueueForTesting {}
         }
@@ -287,19 +285,13 @@ final class MacSenderEncoderTests: XCTestCase {
     /// few frames out between its failures (H.264 above its level under
     /// noise, on a real Mac: 46 rebuilds in 75 s) would otherwise rebuild
     /// for ever.
-    func testAFewDeliveredFramesDoNotRestoreTheRebuildBudget() throws {
-        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+    func testAShortRunOfDeliveredFramesDoesNotRestoreTheRebuildBudget() throws {
         let encoder = try sender.setupEncoderForTesting(configuration())
-        let frame = try buffer()
         try failOneFrame(of: encoder)
-        sender.onQueueForTesting {
-            for _ in 0..<2 { sender.handlePersistentFailureForTesting(of: encoder) }
-        }
+        reportPersistentFailure(of: encoder, times: 2)
 
-        submit(frame, times: 10, from: 1)
-        sender.onQueueForTesting {
-            for _ in 0..<2 { sender.handlePersistentFailureForTesting(of: encoder) }
-        }
+        try deliver(MacSender.healthyFramesAfterRebuild - 1, from: encoder, startingAt: 1)
+        reportPersistentFailure(of: encoder, times: 2)
 
         XCTAssertEqual(logged.lines(withPrefix: "encoder failed").map { String($0.suffix(5)) },
                        ["(1/3)", "(2/3)", "(3/3)"])
@@ -307,17 +299,12 @@ final class MacSenderEncoderTests: XCTestCase {
     }
 
     func testAHealthyRunRestoresTheRebuildBudget() throws {
-        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
         let encoder = try sender.setupEncoderForTesting(configuration())
-        let frame = try buffer()
         try failOneFrame(of: encoder)
-        sender.onQueueForTesting {
-            for _ in 0..<2 { sender.handlePersistentFailureForTesting(of: encoder) }
-        }
+        reportPersistentFailure(of: encoder, times: 2)
 
-        // Room for a frame or two the encoder may skip on a loaded machine.
-        submit(frame, times: MacSender.healthyFramesAfterRebuild + 40, from: 1)
-        sender.onQueueForTesting { sender.handlePersistentFailureForTesting(of: encoder) }
+        try deliver(MacSender.healthyFramesAfterRebuild, from: encoder, startingAt: 1)
+        reportPersistentFailure(of: encoder, times: 1)
 
         XCTAssertEqual(logged.lines(withPrefix: "encoder failed").map { String($0.suffix(5)) },
                        ["(1/3)", "(2/3)", "(1/3)"])
@@ -326,25 +313,67 @@ final class MacSenderEncoderTests: XCTestCase {
 
     /// The run has to be unbroken: one failed frame starts it again.
     func testAFailedFrameStartsTheHealthyRunAgain() throws {
-        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
         let encoder = try sender.setupEncoderForTesting(configuration())
-        let frame = try buffer()
         try failOneFrame(of: encoder)
-        let most = MacSender.healthyFramesAfterRebuild - 20
-        sender.onQueueForTesting {
-            for _ in 0..<2 { sender.handlePersistentFailureForTesting(of: encoder) }
-        }
+        let most = MacSender.healthyFramesAfterRebuild - 1
+        reportPersistentFailure(of: encoder, times: 2)
 
-        submit(frame, times: most, from: 1)
-        sender.onQueueForTesting {
-            sender.encodeForTesting(frame, pts: time(most + 1))
-            encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
-        }
-        submit(frame, times: most, from: most + 2)
-        sender.onQueueForTesting { sender.handlePersistentFailureForTesting(of: encoder) }
+        try deliver(most, from: encoder, startingAt: 1)
+        try failOneFrame(of: encoder, at: most + 1)
+        try deliver(most, from: encoder, startingAt: most + 2)
+        reportPersistentFailure(of: encoder, times: 1)
 
         XCTAssertEqual(logged.lines(withPrefix: "encoder failed").map { String($0.suffix(5)) },
                        ["(1/3)", "(2/3)", "(3/3)"])
+    }
+
+    // MARK: - One rebuild at a time
+
+    /// The sender here has no stream, like one still in setup or one whose
+    /// capture is being recovered. A rebuild must not start beside what is
+    /// building the stream: it is left as a request, which setup, a running
+    /// reconfigure and a capture recovery round all end with.
+    func testARebuildAskedForWhileTheStreamIsBeingBuiltIsLeftAsARequest() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        try failOneFrame(of: encoder)
+        XCTAssertFalse(sender.onQueueForTesting { sender.canvasNeedsRebuildForTesting })
+
+        reportPersistentFailure(of: encoder, times: 1)
+
+        XCTAssertTrue(sender.onQueueForTesting { sender.canvasNeedsRebuildForTesting })
+    }
+
+    // MARK: - What the window says about a given-up encoder
+
+    /// The stream can come back after the sender gave up (VideoToolbox takes
+    /// frames again, or a rotation made a new encoder that works). The
+    /// window must not go on asking for a reconnect then.
+    @MainActor
+    func testAHealthyRunTakesTheGiveUpMessageDown() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        try failOneFrame(of: encoder)
+        XCTAssertEqual(status { reportPersistentFailure(of: encoder, times: 4) },
+                       "Video encoder unavailable — reconnect")
+
+        let said = try status {
+            try deliver(MacSender.healthyFramesAfterRebuild, from: encoder, startingAt: 1)
+        }
+
+        XCTAssertEqual(said, "Extending to device (640×360)")
+    }
+
+    /// A capture start (a rotation, a capture recovery) puts its own status
+    /// over the message. When its encoder fails as well, the message is back.
+    @MainActor
+    func testTheGiveUpMessageIsSaidAgainWhileTheEncoderKeepsFailing() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        try failOneFrame(of: encoder)
+        _ = status { reportPersistentFailure(of: encoder, times: 4) }
+
+        let said = status { reportPersistentFailure(of: encoder, times: 1) }
+
+        XCTAssertEqual(said, "Video encoder unavailable — reconnect")
+        XCTAssertEqual(logged.lines(withPrefix: "video encoder unavailable").count, 1, "logged once")
     }
 
     /// A frame VideoToolbox fails never reached the receiver. If it carried
@@ -373,7 +402,7 @@ final class MacSenderEncoderTests: XCTestCase {
         sender.onQueueForTesting {
             sender.encodeForTesting(frame, pts: time(0))
             XCTAssertFalse(sender.needsKeyframeForTesting, "spent on the submitted frame")
-            encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
+            encoder.answerOldestFrameInFlightForTesting(.failure(.rejected(kVTInvalidSessionErr)))
             XCTAssertTrue(sender.needsKeyframeForTesting,
                           "a keyframe the encoder rejected must be asked for again")
         }
@@ -457,13 +486,50 @@ final class MacSenderEncoderTests: XCTestCase {
     /// One frame of `encoder` answered with a real error, the way the output
     /// handler reports a dead session: from then on the sender takes a
     /// persistent failure of this encoder for one worth a rebuild.
-    private func failOneFrame(of encoder: VideoEncoder) throws {
+    private func failOneFrame(of encoder: VideoEncoder, at index: Int = 0) throws {
         let frame = try buffer()
         sender.onQueueForTesting {
-            sender.encodeForTesting(frame, pts: time(0))
-            encoder.rejectOldestFrameInFlightForTesting(status: kVTInvalidSessionErr)
+            sender.encodeForTesting(frame, pts: time(index))
+            encoder.answerOldestFrameInFlightForTesting(.failure(.rejected(kVTInvalidSessionErr)))
         }
         sender.onQueueForTesting {}
+    }
+
+    /// `count` frames in a row that come back encoded, on any machine: each
+    /// is submitted for real and answered in VideoToolbox's place inside the
+    /// turn that submitted it. (The software encoder of a CI machine holds
+    /// its output back, so its own answers cannot be waited for.)
+    private func deliver(_ count: Int, from encoder: VideoEncoder, startingAt first: Int) throws {
+        let frame = try buffer()
+        let encoded = VideoEncoder.EncodedFrame(data: Data(), submittedAt: Date(), emittedAt: Date(),
+                                                encodeDuration: 0)
+        for index in first..<(first + count) {
+            sender.onQueueForTesting {
+                sender.encodeForTesting(frame, pts: time(index))
+                encoder.answerOldestFrameInFlightForTesting(.success(encoded))
+            }
+        }
+    }
+
+    /// What the encoder tells the sender each time thirty of its frames in a
+    /// row have failed.
+    private func reportPersistentFailure(of encoder: VideoEncoder, times: Int) {
+        sender.onQueueForTesting {
+            for _ in 0..<times { sender.handlePersistentFailureForTesting(of: encoder) }
+        }
+    }
+
+    /// The status text `action` makes the sender show, nil when it shows none.
+    @MainActor
+    private func status(_ action: () throws -> Void) rethrows -> String? {
+        let shown = expectation(description: "a status text")
+        shown.assertForOverFulfill = false
+        var text: String?
+        sender.onStatus = { text = $0; shown.fulfill() }
+        try action()
+        wait(for: [shown], timeout: 5)
+        sender.onStatus = nil
+        return text
     }
 
     /// Submit `times` frames, each in its own turn of the sender's queue, and
