@@ -3,7 +3,7 @@ title: OpenDisplay documentation
 nav: Docs
 description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device or Linux machine into a second monitor.
 order: 0
-updated: 2026-12-02
+updated: 2026-12-10
 ---
 
 ## What OpenDisplay is
@@ -43,6 +43,9 @@ and in Homebrew:
 brew install --cask opendisplay           # the sender
 brew install --cask opendisplay-receiver  # a Mac that should be the display
 ```
+
+With a spare Mac as the display, one mouse and keyboard can drive both Macs:
+see [One mouse and keyboard for two Macs](/docs/mac/).
 
 ## Linux
 

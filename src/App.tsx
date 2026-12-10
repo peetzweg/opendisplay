@@ -458,7 +458,7 @@ export default function App() {
             <div className="fcell" data-reveal><span className="n">007</span><h3>Touch &amp; scroll</h3><p>Tap to click, drag to drag, two-finger pan to scroll. A tiny touchscreen for your Mac.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">008</span><h3>Portrait mode</h3><p>Rotate the phone and the virtual display rebuilds as a vertical monitor — perfect for chat, logs, or docs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">009</span><h3>Private by design</h3><p>One direct TCP connection between your devices. No servers, no accounts, no telemetry. Read the code.</p></div>
-            <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor.</p></div>
+            <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor. Over a cable, one mouse and keyboard work on both Macs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling.</p></div>
           </div>
         </section>
@@ -540,6 +540,7 @@ export default function App() {
                 <tr><th scope="row">Keyboard &amp; mouse at the receiver</th><No os>Planned</No><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>?</td><td>?</td></tr>
                 <tr><th scope="row">Audio</th><No os /><td className="mark-yes">✓</td><td>?</td><td>?</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
                 <tr><th scope="row">Shut down the receiver from the sender</th><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
+                <tr><th scope="row">Use the receiver itself with the sender&rsquo;s mouse &amp; keyboard</th><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
                 <tr><th scope="row">iPhone &amp; iPad too</th><td className="mark-yes os">✓</td><No /><td>iPad only</td><td className="mark-yes">✓</td><No /><No /><No /></tr>
                 <tr><th scope="row">Open source</th><td className="mark-yes os">✓</td><No /><No /><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /></tr>
               </tbody>
@@ -646,6 +647,19 @@ export default function App() {
               the "allow accessory" prompt on each Mac). The sender moves the session onto the cable
               automatically, even one plugged in mid-session. Keyboard and mouse
               input from the receiving Mac is a follow-up.</p>
+            </details>
+            <details>
+              <summary>Can I use the spare Mac itself with the same mouse and keyboard?</summary>
+              <p>Yes, over a direct cable between the two Macs. In OpenDisplay Receiver turn on{" "}
+              <em>Shared mouse and keyboard</em> and allow it under Privacy &amp; Security, Accessibility;
+              the sending Mac needs the same permission. Then push the pointer against an edge of the
+              OpenDisplay window for a moment: the spare Mac's own cursor carries on from there, and your
+              mouse and keyboard work on that Mac until you move back into the window. In full screen,
+              push against the top edge. Control-Option-Command-Escape takes them back at any time. No
+              Apple ID is involved.</p>
+              <p>It is off by default and waits for pairing before it works over WiFi: forwarded
+              keystrokes are full control of the other Mac. <a href="docs/mac/">The guide</a> has the
+              setup, the limits and what to check when it does not work.</p>
             </details>
             <details>
               <summary>Which settings give the best picture?</summary>
