@@ -51,6 +51,10 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
             wlroots_report();
             true
         }
+        Decision::Niri { socket } => {
+            println!("  => niri ({})", socket.display());
+            true
+        }
         Decision::Kde => {
             println!("  => kde");
             true
