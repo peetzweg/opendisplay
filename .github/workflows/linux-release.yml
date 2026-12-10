@@ -187,6 +187,7 @@ jobs:
           install -m755 target/release/od-sender packaging/tarball/install.sh "$stage/"
           install -m644 packaging/arch/opendisplay-sender/od-sender.desktop \
                         packaging/arch/opendisplay-sender/od-sender@.service \
+                        packaging/arch/opendisplay-sender/70-opendisplay-uinput.rules \
                         ../LICENSE ../PROTOCOL.md "$stage/"
           # FFmpeg and x264 (from the static prefix), OpenH264, and every
           # Rust crate linked in, with their licence texts.
