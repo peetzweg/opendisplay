@@ -55,7 +55,8 @@ Nothing needs a restart.
   keyboard to the sending Mac at once.
 
 The keyboard follows the pointer: while the pointer is on the spare Mac, so
-are your keystrokes and shortcuts.
+are your keystrokes and shortcuts. Trackpad gestures follow it too: a swipe
+up opens Mission Control on the spare Mac, not on yours.
 
 ## Good to know
 
