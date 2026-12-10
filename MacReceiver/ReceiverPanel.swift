@@ -22,7 +22,7 @@ struct ReceiverSections: View {
         } header: {
             Text("Name")
         } footer: {
-            Text("How this Mac appears in the other Mac's Devices list.")
+            SectionFooter("How this Mac appears in the other Mac's Devices list.")
         }
 
         Section {
@@ -71,24 +71,41 @@ struct ReceiverSections: View {
                 }
             }
         } footer: {
-            Text("Use this Mac with the other Mac's mouse and keyboard: push the pointer against an edge of the OpenDisplay window for a moment, the top edge in full screen. Works over a direct cable between the two Macs. Control-Option-Command-Escape on the other Mac takes them back.")
+            SectionFooter("Use this Mac with the other Mac's mouse and keyboard: push the pointer against an edge of the OpenDisplay window for a moment, the top edge in full screen. Works over a direct cable between the two Macs. Control-Option-Command-Escape on the other Mac takes them back.")
         }
 
         Section {
             Toggle("Performance overlay", isOn: $showAnalytics)
         } footer: {
-            Text("FPS, bitrate, frame timing, and latency graphs at the bottom of the video window while streaming — the same HUD the iPhone app has.")
+            SectionFooter("FPS, bitrate, frame timing, and latency graphs at the bottom of the video window while streaming — the same HUD the iPhone app has.")
         }
 
         Section("How to connect") {
-            Label("Install and open OpenDisplay on the Mac whose screen you want to extend.",
-                  systemImage: "macbook.and.macbook")
-            Label("With both Macs on the same network, this Mac appears in its Devices list — click Connect there.",
+            // Not "macbook.and.macbook": that symbol is missing on macOS 13
+            // and the row stood there without an icon.
+            Label("Install and open OpenDisplay on the device whose screen you want to extend.",
+                  systemImage: "laptopcomputer")
+            Label("With both on the same network, this Mac appears in its Devices list — click Connect there.",
                   systemImage: "wifi")
             Label("The stream opens in a window here — use the green traffic light for full screen.",
                   systemImage: "arrow.up.left.and.arrow.down.right")
         }
         .font(.subheadline)
+    }
+}
+
+/// A section's explanatory text, starting where the rows' own text starts.
+/// Left alone, the grouped form centers a footer by its width, so a long
+/// one began at the section's edge and a shorter one somewhere inside it.
+private struct SectionFooter: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 10)
     }
 }
 
