@@ -324,11 +324,6 @@ final class PortalInjector {
         case .swipeVertical: swipeKind = 2
         case .swipePinch: swipeKind = 3
         }
-        // The sender's numbers are macOS 27's, where a swipe up counts up.
-        // The Dock of macOS 13 opens Mission Control on the opposite sign
-        // (measured on both), so a swipe is turned round here. See
-        // PROTOCOL.md 6.8 for what is not measured yet.
-        let value = -value, velocity = -velocity
         // The kind and the offset each travel twice: once as a number and
         // once as the bits of a 32-bit one.
         let kindBits = Double(Float(bitPattern: UInt32(swipeKind)))

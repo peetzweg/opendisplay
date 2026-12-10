@@ -796,18 +796,19 @@ it. Moved back into the video, it is the sender's again.
   `v` is how far a swipe has come (about 1 for a full one) or the step of
   a zoom or rotation; `vel` the speed a swipe ended with; `inv` whether
   the sender's natural scrolling turned it round. For a swipe these are
-  the numbers of the sender's own gesture event, as macOS 27 writes them:
-  a swipe up counts up. The receiver follows a gesture only from its
+  the numbers of the sender's own gesture event, passed on unchanged: with
+  natural scrolling on, a swipe up counts down (measured on macOS 27, and
+  the Dock of macOS 13 reads it the same way). The receiver follows a
+  gesture only from its
   `began`, drops one whose `g` or `ph` it does not know or whose `v` or
   `vel` is beyond 1000, and cancels a gesture still under way when the
   visit ends. Touches that are no such gesture (taps, plain finger
   contact) are not sent and not delivered on the sender either.
   The official receiver builds the gesture events macOS has no public
   interface for. Measured: Mission Control opens and closes on macOS 13
-  from a macOS 27 sender, where the Dock wants the opposite sign, so that
-  receiver turns swipes round. Not measured: senders on other macOS
-  versions, natural scrolling switched off on either Mac, and receivers
-  newer than macOS 13; on macOS 27 the Dock ignored events built this way.
+  from a macOS 27 sender. Not measured: senders on other macOS versions,
+  natural scrolling switched off on either Mac, and receivers newer than
+  macOS 13; on macOS 27 the Dock ignored events built this way.
 * **Coming back.** When the pointer is over the video again, with the video
   the topmost thing there and no button held, the receiver sends
   `portalEnter` with the normalized point and releases every key and button
@@ -852,7 +853,7 @@ sender).
 | `touch.x/y`, `pencil.x/y`, `proximity.x/y`, `portalLeave.x/y`, `portalEnter.x/y` | video | normalized 0..1 | top-left, x right, y down |
 | `portal*.cx/cy` | receiver's own desktop | points, running total since `portalLeave` | x right, y down |
 | `portalScroll.dx/dy` | receiver's own desktop | pixels, or lines when `px` is false | sender's scrolling sign |
-| `portalGesture.v/vel` | none | fraction of a full swipe, or a zoom or rotation step | the sender's gesture event (macOS 27) |
+| `portalGesture.v/vel` | none | fraction of a full swipe, or a zoom or rotation step | the sender's gesture event: a swipe up counts down |
 | `scroll.dx/dy` | video | **pixels** (not normalized) | natural-scrolling sign |
 | `cursor.x/y` | video | normalized 0..1 | top-left |
 | `cursorImg.nw/nh` | display | normalized to display width/height | n/a |
