@@ -83,19 +83,42 @@ struct ReceiverSections: View {
         Section("How to connect") {
             // OpenDisplay's own mark. (The symbol that was here,
             // "macbook.and.macbook", is missing on macOS 13: no icon.)
-            Label {
-                Text("Install and open OpenDisplay on the device whose screen you want to extend.")
-            } icon: {
+            ConnectStep("Install and open OpenDisplay on the device whose screen you want to extend.") {
+                // Drawn at 19 x 15 pt for the menu bar; here at the size
+                // its neighbors have in this smaller text.
                 Image("OpenDisplaySymbol")
                     .resizable()
-                    .frame(width: 16, height: 16)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 16)
             }
-            Label("With both on the same network, this Mac appears in its Devices list — click Connect there.",
-                  systemImage: "wifi")
-            Label("The stream opens in a window here — use the green traffic light for full screen.",
-                  systemImage: "arrow.up.left.and.arrow.down.right")
+            ConnectStep("With both on the same network, this Mac appears in its Devices list — click Connect there.") {
+                Image(systemName: "wifi")
+            }
+            ConnectStep("The stream opens in a window here — use the green traffic light for full screen.") {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+            }
         }
         .font(.subheadline)
+    }
+}
+
+/// One "How to connect" row. The icons share one column width, so the
+/// texts start at the same place whatever each icon measures.
+private struct ConnectStep<Icon: View>: View {
+    let text: String
+    let icon: Icon
+
+    init(_ text: String, @ViewBuilder icon: () -> Icon) {
+        self.text = text
+        self.icon = icon()
+    }
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            icon.frame(width: 18)
+        }
     }
 }
 
