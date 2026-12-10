@@ -1284,11 +1284,20 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                         }
                     }
                     SenderAction::Pencil(p) => {
+                        debug!(
+                            "pencil {:?} {:.3},{:.3} pressure {:.3} azimuth {:.3} altitude {:.3}",
+                            p.phase, p.x, p.y, p.pressure, p.azimuth, p.altitude
+                        );
                         if let Some(i) = active.as_mut().and_then(|a| a.input.as_mut()) {
                             i.pencil(&p);
                         }
                     }
-                    SenderAction::Proximity(_) => {}
+                    SenderAction::Proximity(p) => {
+                        debug!("proximity entering={} {:.3},{:.3}", p.entering, p.x, p.y);
+                        if let Some(i) = active.as_mut().and_then(|a| a.input.as_mut()) {
+                            i.proximity(&p);
+                        }
+                    }
                     SenderAction::Stats(v) => info!("PHONE-STATS {v}"),
                     SenderAction::ReceiverSleeping => info!("receiver sleeping"),
                     SenderAction::ReceiverClosing => return Ok(SessionEnd::ReceiverClosed),

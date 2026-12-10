@@ -41,6 +41,13 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
     for s in &walk.steps {
         println!("  {s}");
     }
+    let maps_pencil = matches!(
+        &walk.decision,
+        Decision::Hyprland { .. }
+            | Decision::Wlroots { .. }
+            | Decision::Adopt { .. }
+            | Decision::X11 { .. }
+    );
     let mut supported = match &walk.decision {
         Decision::Hyprland { socket } => {
             println!("  => hyprland ({})", socket.display());
@@ -141,6 +148,18 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
                     );
                 }
             }
+        }
+    }
+
+    println!("\npen (Apple Pencil pressure, tilt and hover):");
+    if !maps_pencil {
+        println!("  not mapped by this backend; touch and scroll are unaffected");
+    } else {
+        match crate::pen::uinput_writable() {
+            Ok(()) => println!("  /dev/uinput: writable (the display opens \"OpenDisplay Pen\")"),
+            Err(e) => println!(
+                "  /dev/uinput: {e}: pen events are dropped. Install the udev rule from the README, or join the input group, then log in again"
+            ),
         }
     }
 

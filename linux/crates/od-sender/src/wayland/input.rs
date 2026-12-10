@@ -8,11 +8,13 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
-use opendisplay_proto::control::{Scroll, Touch, TouchPhase};
+use opendisplay_proto::control::{Pencil, Proximity, Scroll, Touch, TouchPhase};
 use tracing::{debug, warn};
 
-use crate::backend::InputSink;
+use crate::backend::{DisplayInfo, InputSink, LayoutRect};
 use crate::bounded::{BoundedThread, DROP_JOIN};
+use crate::pen;
+use crate::wayland::registry;
 use wayland_client::protocol::{wl_output, wl_pointer, wl_registry, wl_seat};
 use wayland_client::{Connection, Dispatch, QueueHandle};
 use wayland_protocols_wlr::virtual_pointer::v1::client::{
@@ -25,6 +27,8 @@ const BTN_LEFT: u32 = 0x110;
 enum InputCmd {
     Touch(Touch),
     Scroll(Scroll),
+    Pencil(Pencil),
+    Proximity(Proximity),
     /// Move without pressing (used by the self-test).
     Move {
         x: f64,
@@ -125,13 +129,20 @@ pub struct InputInjector {
 impl InputInjector {
     /// Start the injector thread for the output named `output_name`;
     /// `scale` is the output scale, used to turn video pixels into logical pixels
-    /// for scroll deltas.
-    pub fn start(output_name: &str, scale: f64) -> Result<InputInjector> {
+    /// for scroll deltas. `pen_map` aims the virtual pen at the output's share
+    /// of the compositor's layout; `pen_aspect` is its width/height, for the
+    /// physical size libinput reports.
+    pub fn start(
+        output_name: &str,
+        scale: f64,
+        pen_map: Option<pen::Map>,
+        pen_aspect: f64,
+    ) -> Result<InputInjector> {
         let (tx, rx) = mpsc::channel::<InputCmd>();
         let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
         let name = output_name.to_string();
         let thread = BoundedThread::spawn("input", move || {
-            let r = injector_thread(&name, scale, rx, &ready_tx);
+            let r = injector_thread(&name, scale, pen_map, pen_aspect, rx, &ready_tx);
             if let Err(e) = r {
                 let _ = ready_tx.send(Err(e));
             }
@@ -158,6 +169,14 @@ impl InputSink for InputInjector {
     fn scroll(&mut self, s: &Scroll) {
         self.send(InputCmd::Scroll(s.clone()));
     }
+
+    fn pencil(&mut self, p: &Pencil) {
+        self.send(InputCmd::Pencil(p.clone()));
+    }
+
+    fn proximity(&mut self, p: &Proximity) {
+        self.send(InputCmd::Proximity(p.clone()));
+    }
 }
 
 impl Drop for InputInjector {
@@ -173,6 +192,8 @@ impl Drop for InputInjector {
 fn injector_thread(
     output_name: &str,
     scale: f64,
+    pen_map: Option<pen::Map>,
+    pen_aspect: f64,
     rx: mpsc::Receiver<InputCmd>,
     ready: &mpsc::Sender<Result<()>>,
 ) -> Result<()> {
@@ -209,7 +230,25 @@ fn injector_thread(
         );
         manager.create_virtual_pointer(st.seat.as_ref(), &qh, ())
     };
+    // Pointer input is ready now; the pen is optional and is created after,
+    // so a slow /dev/uinput add cannot delay touch and scroll.
     let _ = ready.send(Ok(()));
+    let mut pen = match pen_map {
+        Some(map) => match pen::Pen::open(map, pen_aspect) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                warn!(
+                    "pen injection unavailable ({e}); touch and scroll still work. \
+                     Make /dev/uinput writable: install the udev rule from the README, or join the input group"
+                );
+                None
+            }
+        },
+        None => {
+            debug!("pen: no output layout; pen injection disabled");
+            None
+        }
+    };
     let start = Instant::now();
     let time = |start: Instant| start.elapsed().as_millis() as u32;
     // Extents are the output's physical size; x/y are normalised (§7).
@@ -228,6 +267,22 @@ fn injector_thread(
                 let (ax, ay) = to_abs(x, y);
                 pointer.motion_absolute(time(start), ax, ay, xe, ye);
                 pointer.frame();
+            }
+            InputCmd::Pencil(p) => {
+                if let Some(pn) = pen.as_mut() {
+                    if let Err(e) = pn.pencil(&p) {
+                        warn!("pen: {e}; dropping the virtual pen");
+                        pen = None;
+                    }
+                }
+            }
+            InputCmd::Proximity(p) => {
+                if let Some(pn) = pen.as_mut() {
+                    if let Err(e) = pn.proximity(&p) {
+                        warn!("pen: {e}; dropping the virtual pen");
+                        pen = None;
+                    }
+                }
             }
             InputCmd::Touch(t) => {
                 let (ax, ay) = to_abs(t.x, t.y);
@@ -280,8 +335,107 @@ fn injector_thread(
         pointer.button(time(start), BTN_LEFT, wl_pointer::ButtonState::Released);
         pointer.frame();
     }
+    // Remove the pen before the final roundtrip, which can stall.
+    drop(pen);
     pointer.destroy();
     let _ = queue.roundtrip(&mut st);
     debug!("input thread done");
     Ok(())
+}
+
+/// The pen's device rectangle: the output inside the bounding box of every
+/// output. niri maps an absolute tablet over that box unless its config pins
+/// tablets to one output (`input { tablet { map-to-output } }`), so this lands
+/// the pen on the virtual display without any desktop config. Hyprland and
+/// Sway are expected to do the same; their pen mapping is not tested.
+///
+/// `None` when the output or the layout is not in the snapshot: the pen then
+/// stays off instead of guessing a rectangle. Read once per display; a moved
+/// output is picked up when the session reopens or reconfigures the display.
+pub fn pen_map(info: &DisplayInfo) -> Option<pen::Map> {
+    for attempt in 0..3 {
+        let snap = match registry::snapshot() {
+            Ok(s) => s,
+            Err(e) => {
+                debug!("pen: no layout ({e:#}); not mapping the pen");
+                return None;
+            }
+        };
+        // One output is the whole device range, with or without xdg-output.
+        if snap.outputs.len() == 1 && snap.outputs[0].name == info.name {
+            return Some(pen::Map::full());
+        }
+        // With several outputs, every one needs xdg-output geometry; the
+        // fallback (wl_output geometry) is 0,0 on wlroots and would put a
+        // stroke on the wrong monitor.
+        let target = match snap.output(&info.name).and_then(|o| o.xdg_logical_rect()) {
+            Some(target) => target,
+            None => {
+                if attempt < 2 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    continue;
+                }
+                debug!(
+                    "pen: no xdg-output rect for {}; not mapping the pen",
+                    info.name
+                );
+                return None;
+            }
+        };
+        let rects: Vec<LayoutRect> = snap
+            .outputs
+            .iter()
+            .map(|o| o.xdg_logical_rect())
+            .collect::<Option<_>>()?;
+        let layout = union(rects.into_iter())?;
+        if target.width <= 0 || target.height <= 0 {
+            return None;
+        }
+        let map = pen::Map::within(target, layout);
+        debug!("pen: {target:?} inside {layout:?} -> {map:?}");
+        return Some(map);
+    }
+    None
+}
+
+/// The smallest rectangle containing every output, in logical pixels.
+fn union(rects: impl Iterator<Item = LayoutRect>) -> Option<LayoutRect> {
+    let mut rects = rects.filter(|r| r.width > 0 && r.height > 0);
+    let first = rects.next()?;
+    let (mut x0, mut y0) = (first.x, first.y);
+    let (mut x1, mut y1) = (first.x + first.width, first.y + first.height);
+    for r in rects {
+        x0 = x0.min(r.x);
+        y0 = y0.min(r.y);
+        x1 = x1.max(r.x + r.width);
+        y1 = y1.max(r.y + r.height);
+    }
+    Some(LayoutRect {
+        x: x0,
+        y: y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LayoutRect, union};
+
+    fn r(x: i32, y: i32, width: i32, height: i32) -> LayoutRect {
+        LayoutRect {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn the_layout_box_contains_every_output() {
+        let both = union([r(0, 0, 1512, 982), r(-1920, -100, 1920, 1080)].into_iter()).unwrap();
+        assert_eq!(both, r(-1920, -100, 3432, 1082));
+        assert_eq!(union([r(0, 0, 0, 0)].into_iter()), None);
+        assert_eq!(union(std::iter::empty()), None);
+    }
 }
