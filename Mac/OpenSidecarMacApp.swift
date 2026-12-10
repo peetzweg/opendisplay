@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor
 enum MainWindow {
     private static var window: NSWindow?
+    private static let closeDelegate = CloseDelegate()
     // Set once at launch by AppDelegate so the control window can share the
     // app's single Sparkle updater.
     static var updater: SPUStandardUpdaterController?
@@ -82,15 +83,26 @@ enum MainWindow {
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered, defer: false)
             w.title = "OpenDisplay"
-            w.contentView = NSHostingView(
-                rootView: ContentView(controller: SenderController.shared,
-                                      updater: updater))
             w.isReleasedWhenClosed = false
+            w.delegate = closeDelegate
             w.center()
             window = w
         }
+        if !(window?.contentView is NSHostingView<ContentView>) {
+            window?.contentView = NSHostingView(
+                rootView: ContentView(controller: SenderController.shared,
+                                      updater: updater))
+        }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private final class CloseDelegate: NSObject, NSWindowDelegate {
+        func windowWillClose(_ notification: Notification) {
+            // Keep the window's position, but detach its SwiftUI observers
+            // while the shared controller continues streaming in the background.
+            (notification.object as? NSWindow)?.contentView = nil
+        }
     }
 }
 
@@ -122,7 +134,6 @@ final class DeviceSession: ObservableObject, Identifiable {
     let sender: MacSender
 
     @Published var status = "Starting…"
-    @Published var framesSent = 0
     // The sender's start() threw: the pipeline is freed, only this row's
     // error text remains. A failed session must never swallow a fresh
     // connect for its device the way a live one does.
@@ -771,9 +782,6 @@ final class SenderController: ObservableObject {
             // is cabled — take the upgrade opportunity right away.
             self.autoConnect()
         }
-        sender.onStats = { [weak session] frames, _ in
-            session?.framesSent = frames
-        }
         sender.onDisconnected = { [weak self, weak session] in
             // Device unplugged / left the network and stayed gone: end this
             // session fully (virtual display + capture + indicator). No
@@ -988,18 +996,11 @@ final class SenderController: ObservableObject {
 final class PermissionMonitor: ObservableObject {
     @Published var screenRecording = false
     @Published var accessibility = false
-    private var timer: Timer?
-
-    init() {
-        refresh()
-        timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in
-            Task { @MainActor in self.refresh() }
-        }
-    }
-
     func refresh() {
-        screenRecording = CGPreflightScreenCaptureAccess()
-        accessibility = AXIsProcessTrusted()
+        let screenRecording = CGPreflightScreenCaptureAccess()
+        let accessibility = AXIsProcessTrusted()
+        if self.screenRecording != screenRecording { self.screenRecording = screenRecording }
+        if self.accessibility != accessibility { self.accessibility = accessibility }
     }
 
     /// Fire the system permission dialog on demand. macOS only shows each
@@ -1196,6 +1197,16 @@ struct ContentView: View {
             .padding(.vertical, 10)
         }
         .frame(width: 440, height: 540)
+        .task { @MainActor in
+            while !Task.isCancelled {
+                permissions.refresh()
+                do {
+                    try await Task.sleep(for: .seconds(3))
+                } catch {
+                    return
+                }
+            }
+        }
     }
 
     @ViewBuilder
