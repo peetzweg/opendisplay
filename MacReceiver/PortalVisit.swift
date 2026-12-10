@@ -158,6 +158,16 @@ struct PortalVisit {
                        y: (position.y - video.minY) / video.height)
     }
 
+    /// Where this Mac's own, now hidden, cursor should come to rest once
+    /// the pointer is back in the video, or nil to leave it where it is.
+    /// Fullscreen, it re-entered just below the menu bar, and resting there
+    /// it holds the menu bar and title bar open over the picture. A move
+    /// well into the screen is what lets them slide away again.
+    func resting(in geometry: Geometry) -> CGPoint? {
+        guard geometry.fullscreen else { return nil }
+        return CGPoint(x: position.x, y: geometry.screen.midY)
+    }
+
     /// Virtual key codes of the modifier keys and the flag each one sets.
     private static let modifierMasks: [Int: CGEventFlags] = [
         kVK_Command: .maskCommand, kVK_RightCommand: .maskCommand,

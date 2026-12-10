@@ -201,6 +201,16 @@ final class PortalVisitTests: XCTestCase {
         XCTAssertNil(visit.reentry(into: windowed) { _ in true })
     }
 
+    /// Left just below the menu bar, this Mac's hidden cursor keeps the
+    /// menu bar open over a fullscreen picture.
+    func testBackInAFullscreenVideoTheCursorRestsWellBelowTheMenuBar() {
+        var visit = visit(at: CGPoint(x: 0.25, y: 0), geometry: fullscreen)!
+        _ = apply(&visit, .move, travel: CGPoint(x: 0, y: 64))
+
+        XCTAssertEqual(visit.resting(in: fullscreen), CGPoint(x: 102.4 + 460.8, y: 576))
+        XCTAssertNil(self.visit()!.resting(in: windowed), "a window has no menu bar to hold open")
+    }
+
     func testFullscreenHoldsThePointerInTheTopStrip() {
         var visit = visit(geometry: fullscreen)!
         XCTAssertNil(visit.reentry(into: fullscreen) { _ in true })

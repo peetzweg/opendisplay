@@ -194,7 +194,7 @@ final class PortalInjector {
         Log.info("portal: sender pointer on this desktop, over edge \(edge.rawValue)")
     }
 
-    private func end(reason: String, backInVideo: Bool = false) {
+    private func end(reason: String, backInVideo: Bool = false, restAt: CGPoint? = nil) {
         guard var visit else { return }
         self.visit = nil
         heartbeat?.cancel()
@@ -205,6 +205,7 @@ final class PortalInjector {
             // this Mac's own cursor would sit there as a dead second one.
             // Hide it until someone touches this Mac's own mouse.
             BackgroundCursor.hide()
+            if let restAt { post([.move(to: restAt, step: .zero, dragging: nil)], flags: []) }
             let reveal: (NSEvent) -> Void = { [weak self] event in
                 // Not for the tail of what was just posted here.
                 let pid = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID)
@@ -245,7 +246,7 @@ final class PortalInjector {
         }
         guard let back else { return }
         receiver.sendPortal(PortalWire.enter(at: back))
-        end(reason: "re-entered the video", backInVideo: true)
+        end(reason: "re-entered the video", backInVideo: true, restAt: visit.resting(in: geometry))
     }
 
     // MARK: - Injection
