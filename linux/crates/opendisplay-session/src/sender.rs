@@ -344,6 +344,17 @@ impl SenderSession {
             ControlMessage::Sleeping => out.push(SenderAction::ReceiverSleeping),
             ControlMessage::Closing => out.push(SenderAction::ReceiverClosing),
             ControlMessage::CursorAck => self.udp_acked = true,
+            // The input portal (§6.8) is not implemented in this sender. A
+            // sender that does not take an offer up sends nothing back.
+            ControlMessage::Portal(_)
+            | ControlMessage::PortalEnter(_)
+            | ControlMessage::PortalAlive => {
+                self.counters.control_ignored += 1;
+                self.warn_once(
+                    "the receiver offers its desktop to this pointer (`portal`); not supported by this sender yet".into(),
+                    out,
+                );
+            }
             ControlMessage::Unknown { kind, .. } => {
                 self.counters.control_ignored += 1;
                 self.warn_once(format!("unknown control type `{kind}`"), out);

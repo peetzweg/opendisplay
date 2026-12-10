@@ -9,6 +9,7 @@
 pub mod control;
 pub mod demux;
 pub mod framing;
+pub mod portal;
 pub mod version;
 pub mod video;
 

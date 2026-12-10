@@ -8,6 +8,10 @@ use serde_json::Value;
 use thiserror::Error;
 
 use crate::demux::is_valid_control_payload;
+use crate::portal::{
+    PortalButton, PortalCancel, PortalEnter, PortalGesture, PortalKey, PortalLeave, PortalMove,
+    PortalOffer, PortalScroll,
+};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ControlError {
@@ -470,6 +474,12 @@ pub enum ControlMessage {
     Closing,
     #[serde(rename = "cursorAck")]
     CursorAck,
+    #[serde(rename = "portal")]
+    Portal(PortalOffer),
+    #[serde(rename = "portalEnter")]
+    PortalEnter(PortalEnter),
+    #[serde(rename = "portalAlive")]
+    PortalAlive,
     // Sender -> receiver (§6.2)
     #[serde(rename = "pong")]
     Pong(Pong),
@@ -483,6 +493,20 @@ pub enum ControlMessage {
     UpdateRequired(UpdateRequired),
     #[serde(rename = "streamConfig")]
     StreamConfig(StreamConfig),
+    #[serde(rename = "portalLeave")]
+    PortalLeave(PortalLeave),
+    #[serde(rename = "portalMove")]
+    PortalMove(PortalMove),
+    #[serde(rename = "portalButton")]
+    PortalButton(PortalButton),
+    #[serde(rename = "portalScroll")]
+    PortalScroll(PortalScroll),
+    #[serde(rename = "portalKey")]
+    PortalKey(PortalKey),
+    #[serde(rename = "portalGesture")]
+    PortalGesture(PortalGesture),
+    #[serde(rename = "portalCancel")]
+    PortalCancel(PortalCancel),
     /// A `type` this implementation does not know. Never serialised.
     #[serde(skip)]
     Unknown { kind: String, raw: Value },
@@ -531,6 +555,16 @@ impl ControlMessage {
             ControlMessage::Welcome(_) => "welcome",
             ControlMessage::UpdateRequired(_) => "updateRequired",
             ControlMessage::StreamConfig(_) => "streamConfig",
+            ControlMessage::Portal(_) => "portal",
+            ControlMessage::PortalEnter(_) => "portalEnter",
+            ControlMessage::PortalAlive => "portalAlive",
+            ControlMessage::PortalLeave(_) => "portalLeave",
+            ControlMessage::PortalMove(_) => "portalMove",
+            ControlMessage::PortalButton(_) => "portalButton",
+            ControlMessage::PortalScroll(_) => "portalScroll",
+            ControlMessage::PortalKey(_) => "portalKey",
+            ControlMessage::PortalGesture(_) => "portalGesture",
+            ControlMessage::PortalCancel(_) => "portalCancel",
             ControlMessage::Unknown { kind, .. } => kind,
         }
     }
@@ -575,6 +609,16 @@ fn is_known_type(kind: &str) -> bool {
             | "welcome"
             | "updateRequired"
             | "streamConfig"
+            | "portal"
+            | "portalEnter"
+            | "portalAlive"
+            | "portalLeave"
+            | "portalMove"
+            | "portalButton"
+            | "portalScroll"
+            | "portalKey"
+            | "portalGesture"
+            | "portalCancel"
     )
 }
 
