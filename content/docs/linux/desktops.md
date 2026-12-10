@@ -1,9 +1,9 @@
 ---
 title: Linux desktop notes
 nav: Desktops
-description: How the OpenDisplay Linux sender works on Hyprland, Sway, KDE Plasma, GNOME and X11, what each desktop needs, and how to stream an existing output on other compositors.
+description: How the OpenDisplay Linux sender works on Hyprland, Sway, KDE Plasma, GNOME and X11, what each desktop needs, how Apple Pencil pressure and tilt work, and how to stream an existing output on other compositors.
 order: 4
-updated: 2026-10-22
+updated: 2026-12-11
 ---
 
 `od-sender` detects your desktop and creates the virtual display with that
@@ -168,6 +168,51 @@ to spare.
   DUMMY connector reports itself connected once it has been lit, and stays
   so, so `od-sender` will not take it again. Each placement uses up one of
   DUMMY1..15: about 15 per Xorg start.
+
+## Apple Pencil
+
+The iPad app sends pressure, tilt, hover and palm rejection: fingers are
+ignored while the pen is down. The sender creates a uinput tablet named
+**OpenDisplay Pen**, so drawing apps receive real tablet-tool events. Touch
+and scroll keep using the virtual pointer protocol.
+
+`/dev/uinput` must be writable. The Arch package and `sudo ./install.sh
+--system` install the rule; for a user install:
+
+```sh
+sudo install -Dm644 70-opendisplay-uinput.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+```
+
+or `sudo usermod -aG input "$USER"` and log in again. `od-sender doctor`
+reports the permission. The pen is aimed at the streamed display through your
+desktop layout automatically; this is tested on niri, while Hyprland and Sway
+are expected to map absolute tablets the same way but were not run with a
+Pencil. The map is fixed when the session starts, so reconnect after moving
+displays. If niri's config pins tablets globally
+(`input { tablet { map-to-output "od-xxxxxx" } }`), remove or redirect that
+rule.
+
+Under Wayland the drawing app must be a Wayland client. On this setup Krita
+started under XWayland and the pen acted like a mouse; starting it with
+`QT_QPA_PLATFORM=wayland`, e.g. `QT_QPA_PLATFORM=wayland krita`, fixed it.
+Check `libqxcb.so` in `/proc/<pid>/maps` for any app that ignores pressure or
+tilt, and use Krita's Tablet Tester to check for `Stylus
+press`/`move`/`release`, pressure and tilt.
+
+On X11 the same device is delivered through XInput2 and should appear in
+`xinput list`; `od-sender doctor` checks `/dev/uinput`. The X11 mapping has
+unit tests; a real Xorg session test is still needed.
+
+KDE Plasma and GNOME backends do not map pencil events yet.
+
+**Pencil buttons and pinch-to-zoom are not supported yet.** The app has no
+`UIPencilInteraction`, so the Pencil 2 double-tap and Pencil Pro squeeze
+never reach the host (the first Pencil has neither), and barrel roll is
+always sent as `rotation: 0`. Pinch is not in the app or the protocol:
+two fingers are a scroll pan and `touch` is single-point. Both need an iPad
+app and protocol change.
 
 ## Other compositors: stream an existing output
 
