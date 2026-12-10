@@ -40,7 +40,8 @@ Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/
 | **Expected to work** | Arch / Omarchy on x86_64. Any distro with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session (Pixel 10a, 53 fps, 33 ms), but touch, scroll, rotation, lock and quit are not checked yet |
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
 | **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](#x11) |
-| **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
+| **Experimental, patched niri** | **niri with virtual outputs** ([niri PR #3800](https://github.com/niri-wm/niri/pull/3800), not merged): the sender creates and removes the virtual display itself at the receiver's planned output size. Verified headless; see [niri](#niri-virtual-outputs) |
+| **Existing outputs only** | COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
 | **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
 
 On an unsupported desktop `od-sender` exits with a message that names what is
@@ -166,14 +167,15 @@ a second, only when Bonjour found nothing; `tailscale = false` in the config
 file turns it off. `run --wait` does not try Tailscale: give it the address
 (`--to <tailscale-ip>:9000`).
 
-`od-sender` detects your desktop (Hyprland, Sway, KDE Plasma, GNOME or an X11
-session) and
-creates the virtual display there, by default to the right of your current
-monitors; `--backend` overrides the choice. Once it is up, `run` prints one
-line such as `Extending onto iPhone: 852x393 logical at 3x (od-3f9a1c, right
-of your other displays). Ctrl+C to stop.` On Omarchy, move a window there
-with Super+Shift+Right (or drag it); `--workspace 8` shows workspace 8 on the
-receiver instead.
+`od-sender` detects your desktop (Hyprland, niri with virtual outputs, Sway,
+KDE Plasma, GNOME or an X11 session) and creates the virtual display there,
+by default to the right of your current monitors; `--backend` overrides the
+choice. Once it is up, `run` prints one line such as `Extending onto iPhone:
+852x393 logical at 3x (od-3f9a1c, right of your other displays). Ctrl+C to
+stop.` On Omarchy, move a window there with Super+Shift+Right (or drag it);
+`--workspace 8` shows workspace 8 on the receiver instead. On niri, move a
+window to the `od-` output with your normal `move-column-to-monitor` binding,
+or use `niri msg action move-window-to-monitor`.
 
 If the Wi-Fi drops, the sender reconnects, waiting a little longer after each
 failed attempt (up to 10 seconds). If the virtual display is removed or
@@ -202,9 +204,9 @@ Useful `run` options:
 | `--max-fps` | 60 | Frame-rate cap; above 60 only when the receiver's decoder advertises it, and never above its panel rate |
 | `--encoder` | `auto` | `auto`, `v4l2m2m`, `x264` or `openh264` |
 | `--cursor` | `auto` | `auto`, `video` (always paint the cursor into the video) or `off`; `--no-cursor` is `off`. `auto` sends the cursor separately when the receiver and desktop support it, which today means never on Hyprland |
-| `--capture` | `auto` | Screen-capture protocol on Hyprland and Sway: `auto`, `ext` or `wlr`. `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when a display disappears |
-| `--workspace` | next free one | Show this workspace (name or number) on the virtual display, keeping your focus where it is. Hyprland and Sway; ignored with a warning on KDE Plasma, GNOME and X11 |
-| `--backend` | detected | `hyprland`, `wlroots` (Sway), `kde`, `gnome`, `x11`, or `adopt` with `--output <name>` |
+| `--capture` | `auto` | Screen-capture protocol on Hyprland, Sway and niri: `auto`, `ext` or `wlr`. `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when a display disappears |
+| `--workspace` | next free one | Show this workspace (name or number) on the virtual display, keeping your focus where it is. Hyprland and Sway; ignored with a warning on niri, KDE Plasma, GNOME and X11 |
+| `--backend` | detected | `hyprland`, `niri`, `wlroots` (Sway), `kde`, `gnome`, `x11`, or `adopt` with `--output <name>` |
 
 `--instance <index|signature>` (any command) targets one of several running
 Hyprland instances, like `hyprctl -i`; `od-sender doctor` lists them.
@@ -274,7 +276,11 @@ The instance name is passed to `od-sender run --to … --wait`, so it can be a
 receiver name, id or address, and the unit waits quietly while the device is
 away. It starts with your graphical session (`graphical-session.target`, as on
 Omarchy); on a Hyprland started without that target, use
-`exec-once = od-sender run --to iPhone --wait` instead.
+`exec-once = od-sender run --to iPhone --wait` instead. On niri, a session
+started through `niri-session` has the target; if you start `niri --session`
+directly, add
+`spawn-at-startup "systemctl" "--user" "start" "od-sender@iPhone.service"` to
+the niri config instead.
 
 ## Desktop notes
 
@@ -374,6 +380,35 @@ to spare.
   DUMMY connector reports itself connected once it has been lit, and stays
   so, so `od-sender` will not take it again. Each placement uses up one of
   DUMMY1..15: about 15 per Xorg start.
+
+### niri (virtual outputs)
+
+niri 26.04 cannot create an output on its own. [niri PR
+#3800](https://github.com/niri-wm/niri/pull/3800) adds
+`create-virtual-output` and `remove-virtual-output` over the niri IPC socket,
+and `od-sender` uses them:
+
+```sh
+od-sender run --to iPad --backend niri
+```
+
+The sender creates an `od-xxxxxx` output at the display plan's output size
+and refresh rate (for example 2420x1668 @120 for an 11-inch iPad Pro in
+landscape, not a scaled 1920x1080), sets the scale and position like on the
+other desktops, captures it with ext-image-copy-capture and removes it on
+exit. It pins the other outputs where they are before placing the new one,
+so a placement does not reflow your layout. `od-sender clean` removes one
+left behind by `kill -9`. Auto-detection
+picks niri when `NIRI_SOCKET` is set and its socket answers; a stock niri is
+refused with a message that names the PR, and `--output <name>` still works
+for an output you create yourself.
+
+The patched niri must be the **running session compositor**. A nested niri
+uses the winit backend, which returns `virtual outputs are not supported on
+the Winit backend`; log out and start the patched build as your session (or
+run it on a spare TTY) so the sender can create outputs. The backend is
+tested headless with `linux/testbench/niri-smoke.sh <od-sender>`; see
+[Development](#development).
 
 ### Hyprland permissions
 
@@ -515,4 +550,11 @@ The Rust workspace in this directory also holds the protocol crates
 and `od-fake-sender`, which replays a clip into a receiver. Test sender
 changes that create or remove outputs on a nested Hyprland
 (`testbench/nested.sh`), never on your own session; `testbench/` also holds
-the headless Sway, KDE Plasma, GNOME and receiver smoke tests that CI runs.
+the headless Sway, KDE Plasma, GNOME, X11 and receiver smoke tests that CI
+runs. The niri backend has a headless smoke test; it needs a niri built with
+[PR #3800](https://github.com/niri-wm/niri/pull/3800):
+
+```sh
+NIRI_BIN=/path/to/patched/niri OD_RECEIVER=target/release/od-receiver \
+  linux/testbench/niri-smoke.sh target/release/od-sender
+```
