@@ -65,8 +65,6 @@ pipeline, USB transport, input injection) are already working.
 - 💻 **A spare Mac as a display** — install the small *OpenDisplay
   Receiver* app (macOS 12+) on an old Mac and any other Mac extends onto it
   over WiFi or a Thunderbolt/Ethernet cable, at native Retina resolution.
-  Over a cable, one mouse and keyboard work on both: push the pointer out of
-  the OpenDisplay window to use the spare Mac itself.
 - 🔒 **Self-hosted & private** — your screen never touches anyone's server.
   Two small apps, one TCP connection, that's it.
 
@@ -104,7 +102,6 @@ use case, mostly a 5K iMac next to an Apple silicon laptop.
 | Keyboard and mouse at the receiving Mac | ❌ ([planned](https://github.com/peetzweg/opendisplay/issues/16)) | ❌ | ✅ | ✅ | ✅ | ? | ? |
 | Audio | ❌ | ✅ | ? | ? | ✅ | ✅ | ✅ |
 | Shut down the receiving Mac from the sender | ✅ over a cable | ? | ? | ? | ? | ? | ? |
-| Use the receiving Mac itself with the sender's mouse and keyboard | ✅ over a cable | ? | ? | ? | ? | ? | ? |
 | iPhone and iPad as displays too | ✅ | ❌ | iPad only | ✅ | ❌ | ❌ | ❌ |
 
 ? means the project does not document it. Figures come from each project's own site or README
@@ -168,28 +165,6 @@ Thunderbolt 1 or 2 port work with a Thunderbolt 3 to 2 adapter and a
 Thunderbolt 2 cable.
 Input from the receiving Mac's keyboard and mouse is a follow-up
 ([#147](https://github.com/peetzweg/opendisplay/issues/147)).
-
-**Can I use the spare Mac itself with the same mouse and keyboard?** Yes,
-over a direct cable between the two Macs. In OpenDisplay Receiver, turn on
-**Shared mouse and keyboard** and allow it under *Privacy & Security >
-Accessibility*; OpenDisplay on the sending Mac needs the same permission. Then
-push the pointer against an edge of the OpenDisplay window for a moment: the
-spare Mac's own cursor carries on from there, and your mouse and keyboard work
-on that Mac until you move back into the window. In full screen, push against
-the top edge and its menu bar slides in. The push is short at the sides and
-a little longer at the top and bottom, where your own menu bar and Dock are,
-so the pointer does not slip over when you only aim at the edge.
-**Control-Option-Command-Escape** takes the mouse and keyboard back at any
-time. No Apple ID is involved.
-
-It is off by default and does not work over WiFi yet: forwarded keystrokes are
-full control of the other Mac and sessions are not authenticated until pairing
-([#16](https://github.com/peetzweg/opendisplay/issues/16)) exists. "Direct
-cable" is judged by the link having no router on it, so leave the switch off
-on a Mac that is plugged into a network you do not control. While a password
-field (or Terminal's *Secure Keyboard Entry*) has the keyboard on your Mac, the
-pointer stays on your Mac. Media keys and trackpad gestures always act on your
-Mac.
 
 **Which settings give the best picture?** Out of the box OpenDisplay already
 picks the sharpest setup it can, so you rarely need to change anything. The

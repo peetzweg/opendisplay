@@ -540,7 +540,6 @@ export default function App() {
                 <tr><th scope="row">Keyboard &amp; mouse at the receiver</th><No os>Planned</No><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td>?</td><td>?</td></tr>
                 <tr><th scope="row">Audio</th><No os /><td className="mark-yes">✓</td><td>?</td><td>?</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td><td className="mark-yes">✓</td></tr>
                 <tr><th scope="row">Shut down the receiver from the sender</th><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
-                <tr><th scope="row">Use the receiver itself with the sender&rsquo;s mouse &amp; keyboard</th><td className="mark-yes os">✓ over a cable</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td><td>?</td></tr>
                 <tr><th scope="row">iPhone &amp; iPad too</th><td className="mark-yes os">✓</td><No /><td>iPad only</td><td className="mark-yes">✓</td><No /><No /><No /></tr>
                 <tr><th scope="row">Open source</th><td className="mark-yes os">✓</td><No /><No /><No /><td className="mark-yes">✓</td><td className="mark-yes">✓</td><No /></tr>
               </tbody>
