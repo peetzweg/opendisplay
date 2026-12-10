@@ -3,7 +3,7 @@ title: Use the Linux sender
 nav: Usage
 description: First run of od-sender, picking a receiver, using several devices, putting a workspace on the receiver, and starting the OpenDisplay Linux sender on login.
 order: 2
-updated: 2026-12-02
+updated: 2026-12-11
 ---
 
 ## First run
@@ -48,7 +48,10 @@ Move a window onto the new display by dragging it there. On Omarchy,
 Super+Shift+Right moves the focused window to the display on the right.
 
 Taps on the receiver click, and two-finger scrolls scroll. Rotate the device
-and the virtual display is rebuilt in portrait.
+and the virtual display is rebuilt in portrait. On an iPad, Apple Pencil
+strokes arrive with pressure, tilt and hover, and fingers are ignored while
+the pen is down; see [Apple Pencil](/docs/linux/desktops/#apple-pencil) for
+the `/dev/uinput` rule.
 
 ## Picking a receiver
 

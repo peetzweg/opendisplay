@@ -3,7 +3,7 @@ title: Install the Linux sender
 nav: Install
 description: Install od-sender, the OpenDisplay Linux sender, from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
 order: 1
-updated: 2026-10-22
+updated: 2026-12-11
 ---
 
 There are three ways to install `od-sender`. The tarball and the Arch package
@@ -38,6 +38,11 @@ which KDE Plasma 6.7 and older need (see
 [KDE Plasma](/docs/linux/desktops/#kde-plasma)). If `~/.local/bin` did not
 exist before, log out and in so it is on your `PATH`.
 
+`sudo ./install.sh --system` also installs the udev rule for Apple Pencil
+pressure and tilt (`/etc/udev/rules.d/70-opendisplay-uinput.rules`). A user
+install cannot write udev rules; it checks `/dev/uinput` and prints the one
+command to run. See [Apple Pencil](/docs/linux/desktops/#apple-pencil).
+
 To **update**, install the next release's tarball the same way. To
 **uninstall**, run `./install.sh --uninstall` (add `--system` for
 `/usr/local`); see [Uninstall](/docs/linux/troubleshooting/#uninstall).
@@ -49,8 +54,9 @@ Licence texts for the bundled FFmpeg, x264, OpenH264 and Rust crates are in
 
 The repository carries the Arch package's `PKGBUILD`. It builds the release
 tag against your system FFmpeg and installs `/usr/bin/od-sender`, a desktop
-entry (it shows up in the Omarchy menu and opens in a terminal) and a
-`systemd --user` unit, `od-sender@.service`, for starting it on login:
+entry (it shows up in the Omarchy menu and opens in a terminal), a
+`systemd --user` unit, `od-sender@.service`, for starting it on login, and
+the udev rule for Apple Pencil input:
 
 ```sh
 sudo pacman -S --needed base-devel git
