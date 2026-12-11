@@ -166,7 +166,8 @@ final class PortalInjector {
             end(reason: "sender took control back")
         default:
             guard let injections = visit?.apply(
-                message, bounds: { Self.display(at: $0).map(CGDisplayBounds) }) else { return }
+                message, now: ProcessInfo.processInfo.systemUptime,
+                bounds: { Self.display(at: $0).map(CGDisplayBounds) }) else { return }
             post(injections)
             checkReentry()
         }
@@ -178,6 +179,7 @@ final class PortalInjector {
         end(reason: "new visit")
         guard offered?.contains(edge) == true, let geometry = geometry(),
               let visit = PortalVisit(leavingAt: normalized, over: edge, geometry: geometry,
+                                      now: ProcessInfo.processInfo.systemUptime,
                                       isDesktop: { Self.display(at: $0) != nil }) else {
             // Nothing beyond the edge at that spot: send the pointer back.
             receiver.sendPortal(PortalWire.enter(at: normalized))
