@@ -212,7 +212,12 @@ jobs:
     timeout-minutes: 60
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
+      # The volume takes Flatpak's installation off the image's overlay
+      # filesystem (Docker copies the preinstalled SDK into it). When
+      # Flathub has a newer SDK than the image, flatpak-builder updates it
+      # in place, and on the x86_64 runner that update failed on the
+      # overlay with "Invalid cross-device link" (v1.33.0).
+      options: --privileged -v /var/lib/flatpak
     steps:
       # Pinned by SHA: its bundles are release attachments.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
