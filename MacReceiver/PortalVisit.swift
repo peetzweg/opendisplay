@@ -33,11 +33,18 @@ struct PortalVisit {
     /// this Mac's menu bar and the window's title bar slide in, and stays
     /// out of the video while it is within this strip.
     static let fullscreenStrip: CGFloat = 12
+    /// And it holds still there for this long first. macOS slides the menu
+    /// bar in only once the pointer has rested on the top row for a moment
+    /// (about 40 ms on macOS 13), every move in between puts that off, and
+    /// a hand that has just pushed through the edge is still pushing.
+    static let fullscreenSettle: TimeInterval = 0.1
 
     private(set) var position: CGPoint
     /// The sender's modifier flags, for the events posted next.
     private(set) var flags = CGEventFlags()
     private var travel = CGPoint.zero
+    /// Until then the pointer stays where it landed.
+    private var settledAt: TimeInterval = 0
     private var buttonsDown: Set<Int> = []
     private var keysDown: Set<Int> = []
     private var modifiersDown: Set<Int> = []
@@ -62,13 +69,14 @@ struct PortalVisit {
     /// Starts where the pointer left the video: just outside the matching
     /// edge. Nil when there is no desktop at that spot.
     init?(leavingAt normalized: CGPoint, over edge: PortalWire.Edge, geometry: Geometry,
-          isDesktop: (CGPoint) -> Bool) {
+          now: TimeInterval, isDesktop: (CGPoint) -> Bool) {
         let video = geometry.video
         var point = CGPoint(x: video.minX + normalized.x * video.width,
                             y: video.minY + normalized.y * video.height)
         if geometry.fullscreen {
             guard edge == .top else { return nil }
             point.y = geometry.screen.minY
+            settledAt = now + Self.fullscreenSettle
         } else {
             switch edge {
             case .left: point.x = video.minX - 2
@@ -84,13 +92,13 @@ struct PortalVisit {
     /// The events a message from the sender turns into. `bounds` gives the
     /// display under a point; off every display, the pointer stops at the
     /// edge of the one it is on.
-    mutating func apply(_ message: PortalWire.InputMessage,
+    mutating func apply(_ message: PortalWire.InputMessage, now: TimeInterval,
                         bounds: (CGPoint) -> CGRect?) -> [Injection] {
         flags = CGEventFlags(rawValue: message.flags)
         var injections: [Injection] = []
         let step = CGPoint(x: message.travel.x - travel.x, y: message.travel.y - travel.y)
         travel = message.travel
-        if step != .zero {
+        if step != .zero, now >= settledAt {
             var next = CGPoint(x: position.x + step.x, y: position.y + step.y)
             if bounds(next) == nil, let home = bounds(position) {
                 next.x = min(max(next.x, home.minX), home.maxX - 1)

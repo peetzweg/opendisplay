@@ -14,6 +14,8 @@ final class PortalVisitTests: XCTestCase {
                              screen: screen, fullscreen: true)
     }
     private var sequence: UInt64 = 0
+    /// The clock the visits see; the tests move it.
+    private var now: TimeInterval = 100
 
     private func isDesktop(_ point: CGPoint) -> Bool { screen.contains(point) }
     private func bounds(_ point: CGPoint) -> CGRect? { screen.contains(point) ? screen : nil }
@@ -21,14 +23,14 @@ final class PortalVisitTests: XCTestCase {
     private func visit(at normalized: CGPoint = CGPoint(x: 0.5, y: 0), over edge: PortalWire.Edge = .top,
                        geometry: PortalVisit.Geometry? = nil) -> PortalVisit? {
         PortalVisit(leavingAt: normalized, over: edge, geometry: geometry ?? windowed,
-                    isDesktop: isDesktop)
+                    now: now, isDesktop: isDesktop)
     }
 
     private func apply(_ visit: inout PortalVisit, _ input: PortalWire.Input,
                        travel: CGPoint = .zero, flags: CGEventFlags = []) -> [PortalVisit.Injection] {
         sequence += 1
         return visit.apply(PortalWire.InputMessage(input: input, sequence: sequence, travel: travel,
-                                                   flags: flags.rawValue), bounds: bounds)
+                                                   flags: flags.rawValue), now: now, bounds: bounds)
     }
 
     // MARK: Where it starts
@@ -245,6 +247,7 @@ final class PortalVisitTests: XCTestCase {
     /// menu bar open over a fullscreen picture.
     func testBackInAFullscreenVideoTheCursorRestsWellBelowTheMenuBar() {
         var visit = visit(at: CGPoint(x: 0.25, y: 0), geometry: fullscreen)!
+        now += PortalVisit.fullscreenSettle
         _ = apply(&visit, .move, travel: CGPoint(x: 0, y: 64))
 
         XCTAssertEqual(visit.resting(in: fullscreen), CGPoint(x: 102.4 + 460.8, y: 576))
@@ -255,6 +258,7 @@ final class PortalVisitTests: XCTestCase {
         var visit = visit(geometry: fullscreen)!
         XCTAssertNil(visit.reentry(into: fullscreen) { _ in true })
 
+        now += PortalVisit.fullscreenSettle
         _ = apply(&visit, .move, travel: CGPoint(x: 0, y: PortalVisit.fullscreenStrip - 1))
         XCTAssertNil(visit.reentry(into: fullscreen) { _ in true })
 
@@ -262,5 +266,35 @@ final class PortalVisitTests: XCTestCase {
         // The menu bar is still on top there until the pointer clears it.
         XCTAssertNil(visit.reentry(into: fullscreen) { _ in false })
         XCTAssertNotNil(visit.reentry(into: fullscreen) { _ in true })
+    }
+
+    /// The menu bar slides in once the pointer rests on the top row, and a
+    /// hand that just pushed through the edge is still pushing.
+    func testFullscreenThePointerRestsWhereItLandedForAMoment() {
+        var visit = visit(geometry: fullscreen)!
+        let landed = visit.position
+
+        now += PortalVisit.fullscreenSettle - 0.01
+        XCTAssertEqual(apply(&visit, .move, travel: CGPoint(x: 3, y: -40)), [])
+        XCTAssertEqual(visit.position, landed)
+        XCTAssertEqual(apply(&visit, .button(number: 0, down: true, clicks: 1),
+                             travel: CGPoint(x: 3, y: -40)),
+                       [.button(number: 0, down: true, clicks: 1, at: landed)],
+                       "a click still goes through")
+        _ = apply(&visit, .button(number: 0, down: false, clicks: 1), travel: CGPoint(x: 3, y: -40))
+
+        // Afterwards it moves on from there: what the hand did meanwhile is gone.
+        now += 0.01
+        XCTAssertEqual(apply(&visit, .move, travel: CGPoint(x: 8, y: -30)),
+                       [.move(to: CGPoint(x: landed.x + 5, y: landed.y + 10),
+                              step: CGPoint(x: 5, y: 10), dragging: nil)])
+    }
+
+    func testAWindowedVisitMovesAtOnce() {
+        var visit = visit()!
+        let landed = visit.position
+        XCTAssertEqual(apply(&visit, .move, travel: CGPoint(x: 4, y: 0)),
+                       [.move(to: CGPoint(x: landed.x + 4, y: landed.y),
+                              step: CGPoint(x: 4, y: 0), dragging: nil)])
     }
 }

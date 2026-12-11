@@ -744,6 +744,10 @@ it. Moved back into the video, it is the sender's again.
   offer when the connection is replaced. Unknown edge names are skipped. A
   receiver whose video fills the screen can offer `"t"` alone and land the
   pointer on the top row of the screen, where its own menu bar appears.
+  macOS 13 slides the menu bar in only after the pointer has been still
+  there for about 40 ms, and a steady stream of moves holds it back for as
+  long as it lasts, so the Mac receiver keeps the pointer where it landed
+  for the first 0.1 s of such a visit.
 * **Gate (normative).** Until the stream is authenticated, both ends keep
   the portal on the direct host-to-host cable, each judged from its own side
   of the connection exactly as for `power` (6.6). The receiver MUST NOT
