@@ -114,6 +114,22 @@ final class StreamReceiver: ObservableObject {
     var powerActions: [PowerAction] = []
     /// Called on the main thread once a power action passed the gate.
     var onPowerAction: ((PowerAction) -> Void)?
+    /// Input portal (PROTOCOL.md 6.8): the sender's mouse and keyboard
+    /// driving this device's own desktop. The platform shell owns the
+    /// feature; this class only carries its messages and holds the gate,
+    /// the same one as for power: direct cable only until pairing exists.
+    /// Called on the main thread with the sender's messages that passed it.
+    var onPortalInput: (([String: Any]) -> Void)?
+    /// Called on the main thread when another connection becomes the
+    /// session: what the previous one was doing is over.
+    var onPortalSessionReplaced: (() -> Void)?
+    /// The shell's offer. Nil while it offers nothing, and then nothing is
+    /// sent or accepted.
+    private var portalOffer: [String: Any]?
+    private var portalRefusalLogged = false
+    /// The gate's verdict for the live connection, kept for a second: it
+    /// walks the interface list, and input arrives a thousand times a second.
+    private var portalGate: (direct: Bool, at: TimeInterval)?
     private var lastCursorSeq: UInt64 = 0
     // Cursor channel health for the HUD/stats: how many positions landed and
     // how many datagrams never did (sequence gaps + reordered drops). A
@@ -712,6 +728,9 @@ final class StreamReceiver: ObservableObject {
         cursorConnection?.cancel()
         cursorConnection = nil
         resetStreamState()
+        portalRefusalLogged = false
+        portalGate = nil
+        DispatchQueue.main.async { self.onPortalSessionReplaced?() }
         lastCursorSeq = 0   // the sender restarts its cursor sequence per session
         cursorPortAnnounced = false
         // Hide the previous sender's cursor: replayed into a fresh video view
@@ -732,6 +751,7 @@ final class StreamReceiver: ObservableObject {
             }
             self.setConnected(true)
             self.sendHello(on: conn)
+            self.sendPortalOffer(on: conn)
         }
         conn.stateUpdateHandler = { [weak self] state in
             guard let self, conn === self.connection else { return }   // replaced: stay quiet
@@ -898,6 +918,18 @@ final class StreamReceiver: ObservableObject {
                 ?? "Update OpenDisplay from the App Store to keep using your second display."
             let store = (obj["store"] as? String).flatMap { URL(string: $0) } ?? AppStore.updateURL
             DispatchQueue.main.async { self.peerSignal = .updateReceiver(message: message, storeURL: store) }
+        case WireMessage.portalLeave, WireMessage.portalMove, WireMessage.portalButton,
+             WireMessage.portalScroll, WireMessage.portalKey, WireMessage.portalGesture,
+             WireMessage.portalCancel:
+            guard let conn = connection, acceptsPortal(on: conn) else {
+                // Once per session: input arrives at hundreds per second.
+                if !portalRefusalLogged {
+                    portalRefusalLogged = true
+                    Log.info("ignored \(type): not offered on this session")
+                }
+                return
+            }
+            DispatchQueue.main.async { self.onPortalInput?(obj) }
         default:
             break
         }
@@ -1012,6 +1044,39 @@ final class StreamReceiver: ObservableObject {
         let power = hello["power"] as? [String] ?? []
         Log.info("hello sent\(announcesCursorPort ? " (cursorPort \(cursorPort))" : "")"
                  + (power.isEmpty ? "" : " power \(power.joined(separator: ","))"))
+    }
+
+    /// The shell's current offer (a `portal` message), sent now and again
+    /// to every session adopted later. Nil forgets it.
+    func setPortalOffer(_ offer: [String: Any]?) {
+        queue.async {
+            self.portalOffer = offer
+            if let conn = self.connection { self.sendPortalOffer(on: conn) }
+        }
+    }
+
+    /// A portal reply to the sender, dropped unless the session passes the gate.
+    func sendPortal(_ message: [String: Any]) {
+        queue.async {
+            guard let conn = self.connection, self.acceptsPortal(on: conn) else { return }
+            self.sendControl(message, on: conn)
+        }
+    }
+
+    private func sendPortalOffer(on conn: NWConnection) {
+        guard let offer = portalOffer, acceptsPortal(on: conn) else { return }
+        sendControl(offer, on: conn)
+    }
+
+    /// The portal gate (PROTOCOL.md 6.8), judged like the power gate, for
+    /// the live connection.
+    private func acceptsPortal(on conn: NWConnection) -> Bool {
+        guard portalOffer != nil, conn === connection else { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let gate = portalGate, now - gate.at < 1 { return gate.direct }
+        let direct = DirectCable.carries(conn)
+        portalGate = (direct, now)
+        return direct
     }
 
     /// The power gate (PROTOCOL.md 6.6): the session rides the direct
