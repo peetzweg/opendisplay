@@ -29,7 +29,7 @@ struct ReceiverSections: View {
             Toggle("Shared mouse and keyboard", isOn: Binding(
                 get: { sharedInput },
                 set: { on in
-                    if !on, controller.sharedInputOffNeedsConfirmation {
+                    if !on, controller.actingWithSharedInput {
                         confirmingSharedInputOff = true
                     } else {
                         sharedInput = on
