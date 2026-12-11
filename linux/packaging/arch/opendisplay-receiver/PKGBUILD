@@ -13,7 +13,7 @@
 # file, so the AUR repository only needs PKGBUILD and .SRCINFO.
 
 pkgname=opendisplay-receiver
-pkgver=1.32.0
+pkgver=1.33.0
 pkgrel=1
 pkgdesc="OpenDisplay receiver for Linux: use this screen as an extra display for a Mac or Linux desktop"
 arch=('x86_64' 'aarch64')
@@ -43,7 +43,7 @@ options=('!lto')  # cargo profile handles LTO
 # tag's leading v.
 _tag="v${pkgver}"
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/${_tag}.tar.gz")
-sha256sums=('7fed70094471cc88bf2f753fed392908d0da3388d869d5de5d2feda2424d604d')
+sha256sums=('dab75034eb0079326114a4e3cb02d2f61e14b0efc77b995a35bdb48d71186179')
 
 prepare() {
   cd "opendisplay-${pkgver}/linux"

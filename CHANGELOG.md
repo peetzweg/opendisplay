@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.33.0](https://github.com/peetzweg/opendisplay/compare/v1.32.0...v1.33.0) (2026-12-11)
+
+
+### Features
+
+* **mac:** share the sender's mouse and keyboard with a Mac receiver over the cable ([#565](https://github.com/peetzweg/opendisplay/issues/565)) ([f907a3f](https://github.com/peetzweg/opendisplay/commit/f907a3f6722eccda276a72e36e84b58e3da09c4c))
+
+
+### Bug Fixes
+
+* **mac:** the receiver's menu bar slides in as soon as the shared pointer arrives ([#574](https://github.com/peetzweg/opendisplay/issues/574)) ([028979b](https://github.com/peetzweg/opendisplay/commit/028979b2611d6550fb0b32cf87e83aba6e1840e4))
+
 ## [1.32.0](https://github.com/peetzweg/opendisplay/compare/v1.31.1...v1.32.0) (2026-12-09)
 
 

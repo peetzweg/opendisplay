@@ -45,6 +45,14 @@ from `main`) replaces the DMGs of a release that already shipped with a new
 build of the same version and rewrites the Sparkle feeds for it. Use it only
 for a release whose builds never finished.
 
+When only the Linux part failed and a re-run fails the same way because the
+fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
+was at the release commit): merge the fix, then run **Linux release** by
+hand from `main` with the tag. It builds the tag's sources with the fixed
+workflow and attaches the Linux files and notes; nothing else is rebuilt.
+`publish-latest` does not run then, so check that all twelve files are on
+the release and mark it latest with `gh release edit vX.Y.Z --latest`.
+
 ## One version for every platform
 
 Every app ships in lockstep under one version: the `vX.Y.Z` tag that
