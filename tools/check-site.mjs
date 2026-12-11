@@ -163,6 +163,7 @@ const REQUIRED = [
   "docs/",
   "docs/linux/",
   "docs/linux/receiver/",
+  "docs/mac/",
   "privacy.html",
 ]
 const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))
@@ -369,7 +370,7 @@ check("the viewport reaches under the notch (viewport-fit=cover) and the CSS kee
   const tables = [...index.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)].map((m) => m[1])
   const rows = tables.flatMap((t) => [...(t.match(/<tbody>([\s\S]*?)<\/tbody>/)?.[1] ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((r) => r[1]))
   const heads = tables.map((t) => t.match(/<thead>\s*<tr>([\s\S]*?)<\/tr>/)?.[1] ?? "")
-  check(`the comparison tables (${tables.length}) name every row (${rows.length}) and column with th scope`, tables.length === 2 && rows.length === 20 && rows.every((r) => /^<th scope="row">[^<]/.test(r)) && heads.every((h) => h.startsWith("<td></td>") && !/<th(?! scope="col")/.test(h)))
+  check(`the comparison tables (${tables.length}) name every row (${rows.length}) and column with th scope`, tables.length === 2 && rows.length === 21 && rows.every((r) => /^<th scope="row">[^<]/.test(r)) && heads.every((h) => h.startsWith("<td></td>") && !/<th(?! scope="col")/.test(h)))
 }
 check("the footer's small print is readable (--label-2, not --label-3)", /\.foot \.fine\{[^}]*color:\s*var\(--label-2\)/.test(css.replace(/\s*\{/g, "{")))
 {
