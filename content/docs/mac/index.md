@@ -3,7 +3,7 @@ title: One mouse and keyboard for two Macs
 nav: Mac to Mac
 description: With a spare Mac as your OpenDisplay display, use that Mac itself with the sending Mac's mouse and keyboard, over a direct cable and without an Apple ID. How to turn it on, how to cross over and back, and what to check when it does not work.
 order: 5
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 
 A spare Mac running **OpenDisplay Receiver** is a display for another Mac.
@@ -18,7 +18,7 @@ cable** between the two Macs and is **off by default**.
 ## What you need
 
 - OpenDisplay on the sending Mac and OpenDisplay Receiver on the spare Mac,
-  both from the release that introduced this feature or newer.
+  both version 1.33.0 or newer.
 - A direct cable between the two Macs: Thunderbolt, USB4, Ethernet, or on
   recent macOS a USB-C data cable. The sending Mac's device row says *Cable*
   when the session is on it. See *Can another Mac be the display?* in the
