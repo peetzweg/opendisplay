@@ -42,6 +42,13 @@ final class ReceiverController: ObservableObject {
     private var windowObservers: [NSObjectProtocol] = []
     private var windowCloseTimer: DispatchWorkItem?
     private var portal: PortalInjector?
+    private lazy var closeGuard = VideoWindowCloseGuard { [weak self] window in
+        guard let self, self.actingWithSharedInput else { return true }
+        self.confirm("Close the OpenDisplay window?",
+                     "You are using the other Mac's mouse and keyboard right now, and they work here only while this window is open. Opening it again takes a mouse or keyboard connected to this Mac, or connecting again from the other Mac.",
+                     button: "Close", on: window) { window.close() }
+        return false
+    }
     private var videoView: ReceiverVideoView? { window?.contentView as? ReceiverVideoView }
 
     private var fallbackName: String { Host.current().localizedName ?? "Mac" }
@@ -197,15 +204,45 @@ final class ReceiverController: ObservableObject {
         portal?.requestPermission()
     }
 
-    /// The switch is being turned off with the very pointer it would send
-    /// home. A Mac used as a display often has no mouse of its own, so
-    /// nobody could turn it on again: the panel asks first. Only what is
-    /// plainly a hand on this Mac's own mouse or keyboard is not asked.
-    var sharedInputOffNeedsConfirmation: Bool {
+    /// What is being handled right now was done with the other Mac's mouse
+    /// or keyboard, and it is about to take them away: the switch going
+    /// off, the video window closing, the app quitting. A Mac used as a
+    /// display often has no mouse of its own, so nobody could undo it from
+    /// there: each of them asks first. Only what is plainly a hand on this
+    /// Mac's own mouse or keyboard is not asked.
+    var actingWithSharedInput: Bool {
         guard portal?.visiting == true else { return false }
         guard let event = NSApp.currentEvent else { return true }
         let ownHardware: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp]
         return !(ownHardware.contains(event.type) && event.cgEvent != nil && !PortalInjector.posted(event))
+    }
+
+    /// Ask in a sheet on `host`; `then` runs on a yes.
+    private func confirm(_ title: String, _ message: String, button: String, on host: NSWindow?,
+                         then: @escaping @MainActor () -> Void) {
+        guard let host, host.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: button)
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: host) { response in
+            guard response == .alertFirstButtonReturn else { return }
+            // Once the sheet is gone: `then` closes the window under it.
+            // Not through the main queue: a quit runs the run loop inside
+            // this call until the sender has been told, and what it waits
+            // for arrives on that queue.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { then() } }
+        }
+    }
+
+    /// Quit was chosen with the other Mac's mouse or keyboard. Asked on the
+    /// window it was chosen in; the pointer is on this desktop, so there is
+    /// at least the video window.
+    func confirmQuit(then quit: @escaping @MainActor () -> Void) {
+        confirm("Quit OpenDisplay Receiver?",
+                "You are using the other Mac's mouse and keyboard right now. Quitting ends the session, and opening the app again takes a mouse or keyboard connected to this Mac.",
+                button: "Quit", on: NSApp.keyWindow ?? window, then: quit)
     }
 
     /// Re-published name from the panel's text field. Empty falls back to the
@@ -323,6 +360,7 @@ final class ReceiverController: ObservableObject {
             w.isReleasedWhenClosed = false
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.center()
+            w.delegate = closeGuard
             window = w
             observeFullscreenChoice(of: w)
             created = true
@@ -422,6 +460,19 @@ final class ReceiverController: ObservableObject {
             ProcessInfo.processInfo.endActivity(activity)
             sleepActivity = nil
         }
+    }
+}
+
+/// The video window's say in its own closing (the red button, Command-W).
+private final class VideoWindowCloseGuard: NSObject, NSWindowDelegate {
+    private let shouldClose: @MainActor (NSWindow) -> Bool
+
+    init(shouldClose: @escaping @MainActor (NSWindow) -> Bool) {
+        self.shouldClose = shouldClose
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        MainActor.assumeIsolated { shouldClose(sender) }
     }
 }
 
