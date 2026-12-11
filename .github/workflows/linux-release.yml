@@ -10,8 +10,8 @@ name: Linux release
 # The binaries link a minimal static FFmpeg and x264 built by
 # linux/packaging/ffmpeg/build-static.sh, so they run on any glibc distro
 # whatever its FFmpeg. Pull requests touching that script or this file, and
-# manual runs, build and smoke-test without releasing: only a workflow_call
-# with a `tag` uploads anything.
+# manual runs without a tag, build and smoke-test without releasing: only a
+# run with a `tag` uploads anything.
 on:
   workflow_call:
     inputs:
@@ -35,8 +35,17 @@ on:
       - "linux/crates/od-receiver/**"
       - "linux/crates/build-version.rs"
       - ".github/workflows/linux-release.yml"
-  # No inputs: a manual run is a smoke test and never touches a release.
+  # A manual run without a tag is a smoke test and never touches a release.
+  # With a tag (run it from `main`) it builds that tag and attaches the
+  # Linux files to its existing release: the way back when the Linux part
+  # of a release failed and re-running the failed jobs cannot fix it,
+  # because the fix is in this file. See RELEASING.md.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z) to attach the Linux files to; empty for a smoke test
+        required: false
+        type: string
 
 concurrency:
   group: linux-release-${{ inputs.tag || github.ref }}
