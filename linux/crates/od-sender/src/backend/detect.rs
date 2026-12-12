@@ -2,13 +2,14 @@
 //! message that names the gap. [`decide`] is pure over an [`Environment`] and
 //! a registry probe so the walk is unit-tested; `doctor` prints the same walk.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
 
 use super::adopt::AdoptBackend;
 use super::capture::{self, CaptureChoice, CapturePath, CaptureSelection, Offered};
 use super::hyprland::{HyprlandBackend, ipc};
+use super::niri::NiriBackend;
 use super::wlroots::WlrootsBackend;
 use super::{Backend, BackendId};
 use crate::wayland::registry::Snapshot;
@@ -25,6 +26,8 @@ pub struct Environment {
     pub runtime_dir: Option<PathBuf>,
     pub hyprland_signature: Option<String>,
     pub swaysock: Option<String>,
+    /// `NIRI_SOCKET`: niri's IPC socket, set by the compositor.
+    pub niri_socket: Option<PathBuf>,
     pub wayland_display: Option<String>,
     pub session_type: Option<String>,
     pub current_desktop: Option<String>,
@@ -40,6 +43,7 @@ impl Environment {
             runtime_dir: var("XDG_RUNTIME_DIR").map(PathBuf::from),
             hyprland_signature: var("HYPRLAND_INSTANCE_SIGNATURE"),
             swaysock: var("SWAYSOCK"),
+            niri_socket: var("NIRI_SOCKET").map(PathBuf::from),
             wayland_display: var("WAYLAND_DISPLAY"),
             session_type: var("XDG_SESSION_TYPE"),
             current_desktop: var("XDG_CURRENT_DESKTOP"),
@@ -65,6 +69,10 @@ pub enum Decision {
     },
     Wlroots {
         swaysock: PathBuf,
+    },
+    /// niri with virtual outputs (PR #3800).
+    Niri {
+        socket: PathBuf,
     },
     Kde,
     /// GNOME: Mutter's ScreenCast/RemoteDesktop D-Bus APIs (probed when the
@@ -331,6 +339,26 @@ pub fn decide(
             };
             return done(steps, d);
         }
+        (Some(BackendId::Niri), _) => {
+            if req.output.is_some() {
+                steps.push("--output is ignored with --backend niri".into());
+            }
+            let d = match &env.niri_socket {
+                Some(socket) => {
+                    steps.push(format!("NIRI_SOCKET={}", socket.display()));
+                    niri(
+                        socket,
+                        env.wayland_display.as_deref(),
+                        &mut steps,
+                        &mut registry,
+                    )
+                }
+                None => Decision::Unsupported(
+                    "--backend niri: NIRI_SOCKET is not set (run od-sender inside niri)".into(),
+                ),
+            };
+            return done(steps, d);
+        }
         (Some(BackendId::Kde), _) => {
             let d = match registry(&mut steps) {
                 Ok(s) => kde_decision(&s),
@@ -373,6 +401,25 @@ pub fn decide(
         steps.push(format!("SWAYSOCK={sock}"));
         let d = sway(sock, &mut steps, &mut registry);
         return done(steps, d);
+    }
+
+    // 3b. niri (virtual outputs need PR #3800; a stock niri is refused by
+    // `instantiate` with a message that names it).
+    if let Some(socket) = &env.niri_socket {
+        steps.push(format!("NIRI_SOCKET={}", socket.display()));
+        if socket.exists() {
+            let d = niri(
+                socket,
+                env.wayland_display.as_deref(),
+                &mut steps,
+                &mut registry,
+            );
+            return done(steps, d);
+        }
+        steps.push(format!(
+            "NIRI_SOCKET={} does not exist (stale?); ignoring it",
+            socket.display()
+        ));
     }
 
     // X11 before the desktop checks: GNOME and Plasma on Xorg set the same
@@ -480,6 +527,55 @@ fn sway(
     }
 }
 
+/// niri: its IPC socket must exist, belong to the live Wayland session, and
+/// the registry must offer what the backend uses. Whether that niri has
+/// virtual outputs is one IPC call, probed when the backend connects (not
+/// here, so `decide` stays pure).
+fn niri(
+    socket: &Path,
+    wayland_display: Option<&str>,
+    steps: &mut Vec<String>,
+    registry: &mut dyn FnMut(&mut Vec<String>) -> Result<Snapshot, String>,
+) -> Decision {
+    if !socket.exists() {
+        return Decision::Unsupported(format!(
+            "NIRI_SOCKET={} does not exist; run od-sender from a terminal inside niri",
+            socket.display()
+        ));
+    }
+    if let (Some(wl), Some(name)) = (wayland_display, socket.file_name().and_then(|n| n.to_str())) {
+        let wl = Path::new(wl)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(wl);
+        if !name.contains(wl) {
+            return Decision::Unsupported(format!(
+                "NIRI_SOCKET={} does not belong to WAYLAND_DISPLAY={wl}; start od-sender from the niri terminal",
+                socket.display()
+            ));
+        }
+    }
+    match registry(steps) {
+        Ok(s) if has_capture(&s) && has_input(&s) => Decision::Niri {
+            socket: socket.to_path_buf(),
+        },
+        Ok(s) => {
+            let mut missing = Vec::new();
+            if !has_capture(&s) {
+                missing.push("ext-image-copy-capture");
+            }
+            if !has_input(&s) {
+                missing.push("zwlr_virtual_pointer_manager_v1");
+            }
+            Decision::Unsupported(format!("this niri lacks {}", missing.join(" and ")))
+        }
+        Err(e) => Decision::Unsupported(format!(
+            "NIRI_SOCKET={} but no Wayland connection ({e})",
+            socket.display()
+        )),
+    }
+}
+
 fn yes(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
 }
@@ -505,6 +601,10 @@ pub fn instantiate(decision: Decision) -> Result<Box<dyn Backend>> {
     match decision {
         Decision::Hyprland { socket } => Ok(Box::new(HyprlandBackend::connect(socket)?)),
         Decision::Wlroots { swaysock } => Ok(Box::new(WlrootsBackend::connect(swaysock)?)),
+        Decision::Niri { socket } => match NiriBackend::connect(socket) {
+            Ok(b) => Ok(Box::new(b)),
+            Err(e) => Err(anyhow!(Unsupported(format!("{e:#}")))),
+        },
         #[cfg(feature = "kde")]
         Decision::Kde => Ok(Box::<super::kde::KdeBackend>::default()),
         #[cfg(not(feature = "kde"))]
@@ -799,6 +899,129 @@ mod tests {
         let (w, probes) = run(&env, &Request::default(), Some(full_globals()));
         assert!(unsupported(&w).contains("does not exist"));
         assert_eq!(probes, 0);
+    }
+
+    fn niri_socket(tag: &str) -> PathBuf {
+        // niri names its IPC socket after the Wayland socket.
+        let path =
+            std::env::temp_dir().join(format!("niri.wayland-1.{}.{tag}.sock", std::process::id()));
+        std::fs::write(&path, b"").unwrap();
+        path
+    }
+
+    #[test]
+    fn niri_selects_the_niri_backend() {
+        let socket = niri_socket("auto");
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            wayland_display: Some("wayland-1".into()),
+            current_desktop: Some("niri".into()),
+            ..Default::default()
+        };
+        let (w, probes) = run(&env, &Request::default(), Some(full_globals()));
+        assert_eq!(
+            w.decision,
+            Decision::Niri {
+                socket: socket.clone()
+            }
+        );
+        assert_eq!(probes, 1, "{:?}", w.steps);
+        std::fs::remove_file(&socket).unwrap();
+    }
+
+    #[test]
+    fn niri_without_capture_is_named() {
+        let socket = niri_socket("old");
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            wayland_display: Some("wayland-1".into()),
+            ..Default::default()
+        };
+        // wlroots Sway 1.9: neither capture protocol nor output manager.
+        let (w, _) = run(&env, &Request::default(), Some(Snapshot::default()));
+        let msg = unsupported(&w);
+        assert!(msg.contains("ext-image-copy-capture"), "{msg}");
+        std::fs::remove_file(&socket).unwrap();
+    }
+
+    #[test]
+    fn a_stale_niri_socket_falls_through() {
+        let env = Environment {
+            niri_socket: Some("/nonexistent/niri.sock".into()),
+            wayland_display: Some("wayland-0".into()),
+            current_desktop: Some("niri".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(full_globals()));
+        assert!(unsupported(&w).contains("--output <name>"), "{:?}", w.steps);
+        assert!(w.steps.iter().any(|s| s.contains("does not exist")));
+    }
+
+    #[test]
+    fn forced_niri_requires_the_socket() {
+        let env = Environment::default();
+        let req = Request {
+            backend: Some(BackendId::Niri),
+            ..Default::default()
+        };
+        let (w, calls) = run(&env, &req, None);
+        assert_eq!(calls, 0);
+        assert!(unsupported(&w).contains("NIRI_SOCKET is not set"));
+    }
+
+    #[test]
+    fn niri_socket_for_another_wayland_display_is_named() {
+        let socket = niri_socket("mismatch");
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            wayland_display: Some("wayland-2".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(full_globals()));
+        assert!(
+            unsupported(&w).contains("does not belong to WAYLAND_DISPLAY=wayland-2"),
+            "{:?}",
+            w.steps
+        );
+        std::fs::remove_file(&socket).unwrap();
+    }
+
+    #[test]
+    fn niri_without_wayland_is_named() {
+        let socket = niri_socket("nowl");
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), None);
+        assert!(
+            unsupported(&w).contains("but no Wayland connection"),
+            "{:?}",
+            w.steps
+        );
+        std::fs::remove_file(&socket).unwrap();
+    }
+
+    #[test]
+    fn output_beats_niri() {
+        let socket = niri_socket("adopt");
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            wayland_display: Some("wayland-1".into()),
+            ..Default::default()
+        };
+        let req = Request {
+            output: Some("eDP-1".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &req, Some(full_globals()));
+        assert_eq!(
+            w.decision,
+            Decision::Adopt {
+                output: "eDP-1".into()
+            }
+        );
+        std::fs::remove_file(&socket).unwrap();
     }
 
     #[test]

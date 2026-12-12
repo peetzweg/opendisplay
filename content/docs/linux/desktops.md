@@ -1,9 +1,9 @@
 ---
 title: Linux desktop notes
 nav: Desktops
-description: How the OpenDisplay Linux sender works on Hyprland, Sway, KDE Plasma, GNOME and X11, what each desktop needs, and how to stream an existing output on other compositors.
+description: How the OpenDisplay Linux sender works on Hyprland, niri, Sway, KDE Plasma, GNOME and X11, what each desktop needs, and how to stream an existing output on other compositors.
 order: 4
-updated: 2026-10-22
+updated: 2026-12-11
 ---
 
 `od-sender` detects your desktop and creates the virtual display with that
@@ -13,11 +13,12 @@ shows what it detected and which protocols it found.
 | Desktop | Status | Virtual display |
 |---|---|---|
 | Hyprland 0.55+ | Tested on 0.56 (Omarchy, Asahi) | Created and removed by the sender |
+| niri with virtual outputs | Experimental, needs [PR #3800](https://github.com/niri-wm/niri/pull/3800); verified headless | Created and removed by the sender |
 | Sway 1.10+ | Experimental, verified headless only | Created and removed by the sender |
 | KDE Plasma 6.8+ | Experimental, verified headless only | Created by the sender, removed by KWin |
 | GNOME 48+ | Experimental, verified headless only | Created by the sender, removed by Mutter |
 | X11 (any desktop on Xorg) | Experimental, tried on KDE Plasma 5.27 | A free video connector turned on by the sender |
-| niri, COSMIC, river, labwc, Wayfire… | Existing outputs only | You create it, `--output <name>` |
+| COSMIC, river, labwc, Wayfire and similar | Existing outputs only | You create it, `--output <name>` |
 
 ## Hyprland
 
@@ -169,10 +170,29 @@ to spare.
   so, so `od-sender` will not take it again. Each placement uses up one of
   DUMMY1..15: about 15 per Xorg start.
 
+## niri (virtual outputs)
+
+niri 26.04 has no virtual outputs; [PR
+#3800](https://github.com/niri-wm/niri/pull/3800) adds them. With a niri built
+from that branch, `od-sender run --backend niri` creates an `od-xxxxxx` output
+at the display plan's output size and refresh rate (for example 2420x1668
+@120 for an 11-inch iPad Pro in landscape, not a scaled 1920x1080), applies
+`--scale` and `--position`, captures it and removes it on exit. It pins the
+other outputs where they are before placing the new one, so a placement does
+not reflow your layout. `od-sender clean` removes one left by `kill -9`.
+Auto-detection picks niri when
+`NIRI_SOCKET` is set; a stock niri is refused with a message that names the
+PR, and `--output <name>` streams an output you create yourself.
+
+The patched build must be the **running session compositor**: a nested niri
+uses the winit backend, which cannot create virtual outputs. The backend is
+verified headless with `linux/testbench/niri-smoke.sh`; reports from real
+sessions are welcome.
+
 ## Other compositors: stream an existing output
 
-On niri, COSMIC, river, labwc, Wayfire and similar, `od-sender` cannot create
-the virtual display itself. Create an output with your compositor's own tools,
+On COSMIC, river, labwc, Wayfire and similar, `od-sender` cannot create the
+virtual display itself. Create an output with your compositor's own tools,
 then stream it:
 
 ```sh
