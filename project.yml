@@ -180,6 +180,7 @@ targets:
       - MacReceiver/PortalVisit.swift
       - MacReceiver/PointerForwarder.swift
       - MacReceiver/KeyForwarder.swift
+      - MacReceiver/KeyCapture.swift
       - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/ReceiverInput.swift

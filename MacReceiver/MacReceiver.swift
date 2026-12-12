@@ -481,6 +481,8 @@ final class ReceiverVideoView: NSView {
     }
     var forwardsKeys: @MainActor () -> Bool = { false }
     private var keyForwarder = KeyForwarder()
+    private var keyCapture = KeyCapture()
+    private let keyHint = KeyHintView()
     private var keyMonitor: Any?
     private var resignKeyObserver: NSObjectProtocol?
     private var pointerTracking: NSTrackingArea?
@@ -547,8 +549,10 @@ final class ReceiverVideoView: NSView {
         if pointerTracking == nil {
             // Hover reaches the sender whether or not this app is in front,
             // as it would on a monitor.
+            // Leaving it also gives the keyboard back to this Mac.
             let area = NSTrackingArea(rect: .zero,
-                                      options: [.mouseMoved, .activeAlways, .inVisibleRect],
+                                      options: [.mouseMoved, .mouseEnteredAndExited,
+                                                .activeAlways, .inVisibleRect],
                                       owner: self, userInfo: nil)
             addTrackingArea(area)
             pointerTracking = area
@@ -556,6 +560,9 @@ final class ReceiverVideoView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) { forward(.move, event) }
+    // Keys held through the window come up on the other Mac: from here on
+    // they are this Mac's (KeyCapture). Full screen has no outside.
+    override func mouseExited(with event: NSEvent) { releaseKeys() }
     override func mouseDown(with event: NSEvent) { forward(.down, event) }
     override func rightMouseDown(with event: NSEvent) { forward(.down, event) }
     override func otherMouseDown(with event: NSEvent) { forward(.down, event) }
@@ -606,17 +613,14 @@ final class ReceiverVideoView: NSView {
         }
     }
 
-    /// Sends a key of this window to the sender. False leaves it to this
-    /// Mac: another window, a sender that does not take keys, the setting,
-    /// or a session off the cable that may not carry them.
+    /// Sends a key of this window to the sender, or keeps it from both
+    /// Macs (Command-Shift-Escape). False leaves it to this Mac: another
+    /// window, the pointer outside a windowed video, paused, a sender that
+    /// does not take keys, the setting, or a session off the cable that may
+    /// not carry them.
     private func forwardKey(_ event: NSEvent) -> Bool {
-        guard event.window === window, window?.isKeyWindow == true,
+        guard event.window === window, let window,
               !PortalInjector.posted(event), let receiver else { return false }
-        guard forwardsKeys(), receiver.senderTakesKey,
-              receiver.sessionOnDirectCable || Self.keysOffCableAllowed else {
-            releaseKeys()
-            return false
-        }
         let kind: KeyForwarder.Event.Kind
         switch event.type {
         case .keyDown: kind = .down
@@ -627,10 +631,28 @@ final class ReceiverVideoView: NSView {
         let key = KeyForwarder.Event(kind: kind, keyCode: event.keyCode,
                                      isRepeat: kind == .down && event.isARepeat,
                                      flags: UInt64(event.modifierFlags.rawValue))
-        for message in keyForwarder.key(key) {
-            receiver.sendKey(message, allowOffCable: Self.keysOffCableAllowed)
+        let context = KeyCapture.Context(
+            allowed: forwardsKeys() && receiver.senderTakesKey
+                && (receiver.sessionOnDirectCable || Self.keysOffCableAllowed),
+            windowIsKey: window.isKeyWindow,
+            pointerOverVideo: bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)),
+            fullScreen: window.styleMask.contains(.fullScreen))
+        switch keyCapture.decide(key, context, now: ProcessInfo.processInfo.systemUptime) {
+        case .forward(let hint):
+            if let hint { keyHint.show(hint, in: self) }
+            for message in keyForwarder.key(key) {
+                receiver.sendKey(message, allowOffCable: Self.keysOffCableAllowed)
+            }
+            return true
+        case .swallow(let hint):
+            // Pausing lets go of the Command and Shift that went over.
+            releaseKeys()
+            if let hint { keyHint.show(hint, in: self) }
+            return true
+        case .local:
+            releaseKeys()
+            return false
         }
-        return true
     }
 
     private static var keysOffCableAllowed: Bool {
@@ -810,6 +832,53 @@ struct ReceiverPerfOverlay: View {
 
 /// Full-bleed, non-interactive layer above the video. Subclassed only so the
 /// blank-cursor rect covers the HUD area too.
+/// The short note over the video that says where typing goes (KeyCapture):
+/// shown when the keys start going to the other Mac and on Command-Shift-
+/// Escape, then fades. Never takes a click: those belong to the stream.
+private final class KeyHintView: NSView {
+    private let label = NSTextField(labelWithString: "")
+    private var fade: DispatchWorkItem?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
+        layer?.cornerRadius = 9
+        alphaValue = 0
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .white
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ hint: KeyCapture.Hint, in host: NSView) {
+        label.stringValue = switch hint {
+        case .typingThere: "Typing goes to the other Mac  ·  ⌘⇧⎋ to type on this Mac"
+        case .typingHere: "Typing stays on this Mac  ·  ⌘⇧⎋ to type on the other Mac"
+        }
+        if superview !== host { host.addSubview(self) }   // last: above the video and HUD
+        let text = label.fittingSize
+        let size = NSSize(width: text.width + 28, height: text.height + 14)
+        frame = NSRect(x: ((host.bounds.width - size.width) / 2).rounded(),
+                       y: (host.bounds.height - size.height - 28).rounded(),
+                       width: size.width, height: size.height)
+        label.frame = NSRect(x: 14, y: 7, width: text.width, height: text.height)
+        fade?.cancel()
+        alphaValue = 1
+        let work = DispatchWorkItem { [weak self] in
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.4
+                self?.animator().alphaValue = 0
+            }
+        }
+        fade = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+    }
+}
+
 private final class OverlayHostingView: NSHostingView<ReceiverPerfOverlay> {
     required init(rootView: ReceiverPerfOverlay) {
         super.init(rootView: rootView)

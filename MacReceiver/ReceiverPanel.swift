@@ -35,7 +35,7 @@ struct ReceiverSections: View {
                 Toggle("Also over WiFi (not encrypted)", isOn: $keysOffCable)
             }
         } footer: {
-            SectionFooter("Point, click, right-click, drag and scroll on the other Mac's display with this Mac's own trackpad or mouse. With an older OpenDisplay on the other Mac, only clicks, drags and scrolling work. While the video window is in front, this Mac's keys type on the other Mac, shortcuts included. Keystrokes are sent unencrypted, so they go over a direct cable only unless you allow WiFi; anyone on the same network could read what you type, passwords included.")
+            SectionFooter("Point, click, right-click, drag and scroll on the other Mac's display with this Mac's own trackpad or mouse. With an older OpenDisplay on the other Mac, only clicks, drags and scrolling work. While the video window is in front and the pointer is over it (anywhere in full screen), this Mac's keys type on the other Mac, shortcuts included; Command-Shift-Escape pauses and resumes that. Keystrokes are sent unencrypted, so they go over a direct cable only unless you allow WiFi; anyone on the same network could read what you type, passwords included.")
         }
 
         Section {

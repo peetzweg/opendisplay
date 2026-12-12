@@ -849,7 +849,10 @@ the pointer back if secure input turns on while it is away.
 A receiver with a mouse or trackpad of its own (a Mac showing the stream in
 a window) can use it on the virtual display, as it would on a monitor: the
 pointer over the video is the sender's pointer at that spot. Its keyboard
-types on the sender while the video has its keyboard focus. This is the
+types on the sender while the video has its keyboard focus (the official
+receiver: its video window is key and the pointer is over the video, or
+anywhere in full screen; Command-Shift-Escape there pauses and resumes it,
+and is sent to neither Mac). This is the
 opposite direction of 6.8. The pointer shapes are those proposed for an
 iPad's trackpad, so receivers of either kind can share them; `macKey`
 carries macOS virtual key codes and so has a name of its own, leaving `key`
