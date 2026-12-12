@@ -1904,12 +1904,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         probeOutcomes = []
 
         for host in candidates.prefix(16) {
-            let tcp = NWProtocolTCP.Options()
-            tcp.noDelay = true
-            let params = NWParameters(tls: nil, tcp: tcp)
-            params.prohibitedInterfaceTypes = [.wifi, .cellular]
-            params.preferNoProxies = true   // as in connectTCP
-            let probe = NWConnection(host: host, port: 9000, using: params)
+            let probe = NWConnection(host: host, port: 9000, using: Self.cableProbeParameters(for: host))
             upgradeProbes.append(probe)
             probe.stateUpdateHandler = { [weak self] state in
                 guard let self, self.upgradeProbes.contains(where: { $0 === probe }) else { return }
@@ -1954,13 +1949,32 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// One probe's parameters: WiFi and cellular forbidden, no proxy, and a
+    /// scoped link-local target pinned to its own interface. Network.framework
+    /// treats fe80::x%en1 and fe80::x%en9 as one endpoint: the scope a process
+    /// dials first decides the path of every later dial of that address, for
+    /// 30s and more. The WiFi scope sorts first, so the cable scope was
+    /// evaluated on WiFi and failed "Network is down" in every round, for the
+    /// life of the process. A required interface is not merged that way.
+    static func cableProbeParameters(for host: NWEndpoint.Host) -> NWParameters {
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let params = NWParameters(tls: nil, tcp: tcp)
+        params.prohibitedInterfaceTypes = [.wifi, .cellular]
+        params.preferNoProxies = true   // as in connectTCP
+        if case .ipv6(let address) = host, let scope = address.interface {
+            params.requiredInterface = scope
+        }
+        return params
+    }
+
     /// Swap the live session onto the probed connection. Same shape as a
     /// reconnect: the receiver parks the newcomer, adopts it on our first
     /// bytes, and the abandoned WiFi socket's EOF is ignored as stale.
     private func migrate(to conn: NWConnection) {
         let names = conn.currentPath?.availableInterfaces.map(\.name)
             .joined(separator: ",") ?? "?"
-        Log.info("cable path answered (\(names)) — migrating the session off WiFi")
+        Log.info("cable path answered (\(names), \(conn.endpoint)) — migrating the session off WiFi")
         upgradeProbes.removeAll { $0 === conn }
         stopUpgradeProbing()
         dialGeneration += 1   // a redial in flight must not clobber this
