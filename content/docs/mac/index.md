@@ -100,3 +100,29 @@ and keyboard over the connection that already carries the picture. The spare
 Mac replays them as its own input. The messages are part of the open
 [protocol](https://github.com/peetzweg/opendisplay/blob/main/PROTOCOL.md)
 (section 6.8), so other receivers can implement it.
+
+## The other way: the spare Mac's own trackpad and keyboard
+
+The spare Mac's own trackpad, mouse and keyboard also work on the picture,
+as if they were plugged into the sending Mac. Nothing to turn on beyond what
+is below; both switches are in OpenDisplay Receiver's panel.
+
+- **Pointer:** move, click, drag, right-click and scroll over the video.
+  Clicks land where you see them. Works over WiFi and the cable.
+- **Keyboard:** while the video window is in front and the pointer is over
+  the video (anywhere in full screen), keys type on the sending Mac,
+  shortcuts included. Move the pointer out of a windowed video and the
+  keyboard is the spare Mac's again. **Use this Mac's keyboard on the
+  stream** turns it off.
+- **Command-Shift-Escape** pauses typing on the other Mac and resumes it.
+  A short note at the top of the video says where typing goes.
+- **Cable only by default.** Keystrokes travel unencrypted. **Also over WiFi
+  (not encrypted)** allows them on WiFi too; leave it off on networks you do
+  not control.
+- In full screen, macOS keeps its own shortcuts such as the app switcher and
+  Spotlight on the spare Mac.
+
+The sending Mac needs Accessibility permission for this, the same as for
+touch input from a phone. The messages are in
+[protocol](https://github.com/peetzweg/opendisplay/blob/main/PROTOCOL.md)
+section 6.9.
