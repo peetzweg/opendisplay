@@ -179,6 +179,7 @@ targets:
       - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/DirectCable.swift
+      - Shared/AdvertisedAddresses.swift
       - Shared/LogSnapshot.swift
       - MacReceiver/FullscreenPreference.swift
       - iOS/ReceiverPanelGeometry.swift
