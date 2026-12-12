@@ -56,7 +56,8 @@ pipeline, USB transport, input injection) are already working.
   pixel-for-pixel (@2x), so text is sharp.
 - 👆 **Touch input built in** — your iPhone becomes a touchscreen for macOS:
   **tap to click**, **drag to drag**, and **two-finger scroll** that feels
-  like a trackpad. (Apple Pencil support is on the roadmap.)
+  like a trackpad. (Apple Pencil pressure and tilt work with the Mac and Linux
+  senders.)
 - 🔄 **Portrait or landscape** — rotate the device and the virtual display
   rebuilds itself as a vertical monitor at native resolution.
 - ⚡ **Low-latency pipeline** — hardware H.264 or HEVC encode (VideoToolbox,
@@ -149,8 +150,8 @@ reliability, use a known-good data/sync cable, unlock the device, accept the
 adapters.
 
 **Does it support iPad?** The receiver app is universal (iPhone + iPad);
-iPad is the same codebase. iPad-specific polish (Pencil, pressure) is on the
-roadmap.
+iPad is the same codebase. Apple Pencil pressure and tilt work with the Mac
+and Linux senders; hover needs a supported iPad and Pencil.
 
 **Can another Mac be the display?** Yes. Install **OpenDisplay Receiver**
 (a separate, small app from the same release) on the spare Mac. It only needs
@@ -552,7 +553,6 @@ Tracked as [roadmap issues](https://github.com/peetzweg/opendisplay/issues?q=is%
 - [ ] App Store release of the iOS app + notarized Mac downloads
 
 **Input**
-- [#4](https://github.com/peetzweg/opendisplay/issues/4) Apple Pencil with pressure and tilt
 - [#5](https://github.com/peetzweg/opendisplay/issues/5) Right-click and multi-touch gestures
 - [#6](https://github.com/peetzweg/opendisplay/issues/6) Hardware keyboard passthrough
 - [#7](https://github.com/peetzweg/opendisplay/issues/7) On-screen modifier key sidebar

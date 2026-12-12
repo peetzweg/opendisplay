@@ -1,0 +1,4 @@
+# OpenDisplay sender: the Apple Pencil is injected through a uinput virtual
+# pen ("OpenDisplay Pen") for pressure, tilt and hover. /dev/uinput is
+# root:input 0660 by default, so let the active seat's user open it.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

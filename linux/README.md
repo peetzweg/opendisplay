@@ -41,7 +41,7 @@ Reports are very welcome ([#299](https://github.com/peetzweg/opendisplay/issues/
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
 | **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](#x11) |
 | **Existing outputs only** | niri, COSMIC, river, labwc, Wayfire and similar: `od-sender run --output <name>` streams an output you created yourself, if the compositor offers the screen-capture and virtual-pointer protocols `od-sender doctor` lists |
-| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, Apple Pencil pressure (mapped to a plain pointer), audio, mirror mode |
+| **Not supported yet** | Hyprland older than 0.55, Flatpak, SteamOS Gaming Mode, USB cable to Android, HEVC, audio, mirror mode, Apple Pencil double-tap/squeeze/barrel roll, pinch-to-zoom |
 
 On an unsupported desktop `od-sender` exits with a message that names what is
 missing.
@@ -75,7 +75,10 @@ sudo ./install.sh --system   # or into /usr/local for every user
 `install.sh` points the desktop entry and the unit at the installed binary,
 which KDE Plasma 6.7 and older need (see [KDE Plasma](#kde-plasma)). If
 `~/.local/bin` did not exist before, log out and in so it is on your `PATH`.
-To update, install the next release's tarball the same way.
+`sudo ./install.sh --system` also installs the udev rule for Apple Pencil
+pressure and tilt (see [Apple Pencil](#apple-pencil)); a user install prints
+the one command if `/dev/uinput` is not writable. To update, install the next
+release's tarball the same way.
 
 ### Arch / Omarchy: build the package
 
@@ -93,7 +96,8 @@ makepkg -si
 
 `makepkg` pulls in Rust and clang as build dependencies; the build and its
 tests take about 2.5 minutes on an 8-core M1 Pro, longer on smaller
-machines. To update, run `git pull && makepkg -si` in the same directory.
+machines. The package also installs the udev rule for Apple Pencil pressure
+and tilt. To update, run `git pull && makepkg -si` in the same directory.
 (An AUR package follows once AUR registration reopens.)
 
 ### From source
@@ -374,6 +378,61 @@ to spare.
   DUMMY connector reports itself connected once it has been lit, and stays
   so, so `od-sender` will not take it again. Each placement uses up one of
   DUMMY1..15: about 15 per Xorg start.
+
+### Apple Pencil
+
+On iPadOS the OpenDisplay app sends Apple Pencil strokes with pressure, tilt
+(altitude and azimuth), hover on hover-capable iPads, and palm rejection:
+fingers are ignored while the pen is down. The Linux sender injects them
+through a real uinput device named **OpenDisplay Pen**, so drawing apps
+receive pressure and tilt. Touch and scroll keep using the virtual pointer
+protocol.
+
+`/dev/uinput` must be writable (it is `root:input 0660` by default).
+`od-sender doctor` says whether it is. The Arch package and `sudo
+./install.sh --system` install the rule; for a user install:
+
+```sh
+sudo install -Dm644 70-opendisplay-uinput.rules /etc/udev/rules.d/
+sudo udevadm control --reload
+sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+```
+
+or add yourself to the `input` group (`sudo usermod -aG input "$USER"`, then
+log out and in). Without it the sender still streams and injects touch and
+scroll; it logs that the pen is unavailable.
+
+The pen is aimed at the streamed display automatically: the iPad's surface is
+mapped into the output's share of your desktop layout. This is tested on
+niri; Hyprland and Sway are expected to map absolute tablets the same way
+but have not been run with a Pencil. The map is fixed when the session
+starts, so reconnect after moving displays. If your niri config pins tablets
+globally (`input { tablet { map-to-output "od-xxxxxx" } }`), the pen follows
+that rule; remove it, or point it at the `od-` output, for the pen to land on
+the iPad on its own.
+
+Under Wayland the drawing app must itself be a Wayland client. On this setup
+Krita started under XWayland and the pen acted like a mouse; starting it with
+`QT_QPA_PLATFORM=wayland` fixed it. `libqxcb.so` in `/proc/<pid>/maps` means
+XWayland, for any app that ignores pressure or tilt. Krita's Tablet Tester
+(Settings → Configure Krita → Tablet Settings) shows `Stylus
+press`/`move`/`release`, pressure and tilt when it works.
+
+On X11 the same `OpenDisplay Pen` device is picked up by Xorg's libinput
+driver and delivered through XInput2; `xinput list` should list it, and
+`od-sender doctor` checks `/dev/uinput` there too. The pen map uses the X
+screen's root rectangle. The mapping has unit tests; a real Xorg session
+test is still needed.
+
+KDE Plasma and GNOME backends do not map pencil events yet: their input APIs
+carry no pressure.
+
+**Pencil buttons and pinch-to-zoom are not supported yet.** The app has no
+`UIPencilInteraction`, so the Pencil 2 double-tap and Pencil Pro squeeze never
+reach the host (the original Pencil has neither), and it sends `rotation: 0`
+for Pencil Pro barrel roll. Pinch is not in the app or the protocol either:
+two fingers are a scroll pan and `touch` is single-point. Both need an iPad
+app and protocol change.
 
 ### Hyprland permissions
 

@@ -39,6 +39,18 @@ impl OutputSnapshot {
             self.scale.max(1) as f64
         }
     }
+
+    /// The output's place in the logical layout from xdg-output only. The
+    /// `wl_output` geometry fallback is 0,0 on wlroots, so a multi-output pen
+    /// map needs the real layout.
+    pub fn xdg_logical_rect(&self) -> Option<crate::backend::LayoutRect> {
+        (self.logical_width > 0 && self.logical_height > 0).then_some(crate::backend::LayoutRect {
+            x: self.x,
+            y: self.y,
+            width: self.logical_width,
+            height: self.logical_height,
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -208,4 +220,35 @@ pub fn snapshot() -> Result<Snapshot> {
         globals: st.globals,
         outputs,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OutputSnapshot;
+
+    fn output(width: i32, scale: i32, logical_width: i32, logical_height: i32) -> OutputSnapshot {
+        OutputSnapshot {
+            width,
+            height: width / 2,
+            scale,
+            logical_width,
+            logical_height,
+            x: 1920,
+            y: -100,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn xdg_logical_rect_needs_xdg_output() {
+        let xdg = output(2732, 2, 1366, 1024);
+        assert_eq!(
+            xdg.xdg_logical_rect()
+                .map(|r| (r.x, r.y, r.width, r.height)),
+            Some((1920, -100, 1366, 1024))
+        );
+        // wl_output geometry alone is not enough for a multi-output map.
+        assert!(output(2732, 2, 0, 0).xdg_logical_rect().is_none());
+        assert!(output(0, 1, 0, 0).xdg_logical_rect().is_none());
+    }
 }

@@ -599,8 +599,8 @@ export default function App() {
             <details>
               <summary>iPad support?</summary>
               <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone{" "}
-              <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
-              (Apple Pencil, pressure) are on the roadmap.</p>
+              <em>and</em> an iPad at once for a second and a third screen. Apple Pencil pressure
+              and tilt work with the Mac and Linux senders.</p>
             </details>
             <details>
               <summary>How do I get the Android app?</summary>
