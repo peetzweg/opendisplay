@@ -32,7 +32,7 @@ struct PointerInjection {
     /// The event for one `pointer` message on the display at `bounds`; nil
     /// when it would contradict what is held (a second down, an up of a
     /// button that is not down).
-    mutating func apply(_ input: PointerInput.Pointer, in bounds: CGRect) -> Mouse? {
+    mutating func apply(_ input: ReceiverInput.Pointer, in bounds: CGRect) -> Mouse? {
         // x = 1 would be the first column of whatever display lies beyond.
         let point = CGPoint(x: min(bounds.minX + input.x * bounds.width, bounds.maxX - 1),
                             y: min(bounds.minY + input.y * bounds.height, bounds.maxY - 1))
@@ -87,7 +87,7 @@ struct PointerInjection {
 
     /// Whole points to scroll now; the fraction waits for the next message
     /// of the same scroll. Nil when there is nothing to post yet.
-    mutating func apply(_ input: PointerInput.Scroll) -> Wheel? {
+    mutating func apply(_ input: ReceiverInput.Scroll) -> Wheel? {
         switch input.phase {
         case .ended, .cancelled:
             rest = .zero

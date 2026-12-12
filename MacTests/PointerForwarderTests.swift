@@ -15,9 +15,9 @@ final class PointerForwarderTests: XCTestCase {
                                                flags: flags), mode: mode)
     }
 
-    private func sent(_ phase: PointerInput.Phase, _ x: Double, _ y: Double, button: Int = 1,
+    private func sent(_ phase: ReceiverInput.Phase, _ x: Double, _ y: Double, button: Int = 1,
                       clicks: Int = 1, mod: UInt64 = 0) -> PointerForwarder.Outgoing {
-        .pointer(PointerInput.Pointer(phase: phase, x: x, y: y, button: button, clicks: clicks,
+        .pointer(ReceiverInput.Pointer(phase: phase, x: x, y: y, button: button, clicks: clicks,
                                       mod: mod, t: nil))
     }
 
@@ -117,9 +117,9 @@ final class PointerForwarderTests: XCTestCase {
                         mode: mode, pixelsPerLine: 10)
     }
 
-    private func scrolled(_ phase: PointerInput.Scroll.Phase, _ dx: Double, _ dy: Double,
+    private func scrolled(_ phase: ReceiverInput.Scroll.Phase, _ dx: Double, _ dy: Double,
                           mod: UInt64 = 0) -> PointerForwarder.Outgoing {
-        .scroll(PointerInput.Scroll(phase: phase, dx: dx, dy: dy, mod: mod))
+        .scroll(ReceiverInput.Scroll(phase: phase, dx: dx, dy: dy, mod: mod))
     }
 
     func testTrackpadScrollKeepsItsPhases() {

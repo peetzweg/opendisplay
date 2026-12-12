@@ -8,9 +8,9 @@ final class PointerInjectionTests: XCTestCase {
     private let bounds = CGRect(x: 1728, y: 0, width: 1512, height: 982)
     private var injection = PointerInjection()
 
-    private func pointer(_ phase: PointerInput.Phase, _ x: Double, _ y: Double,
+    private func pointer(_ phase: ReceiverInput.Phase, _ x: Double, _ y: Double,
                          button: Int = 1, clicks: Int = 1, mod: UInt64 = 0) -> PointerInjection.Mouse? {
-        injection.apply(PointerInput.Pointer(phase: phase, x: x, y: y, button: button,
+        injection.apply(ReceiverInput.Pointer(phase: phase, x: x, y: y, button: button,
                                              clicks: clicks, mod: mod, t: nil), in: bounds)
     }
 
@@ -116,9 +116,9 @@ final class PointerInjectionTests: XCTestCase {
 
     // MARK: Scrolling
 
-    private func scroll(_ phase: PointerInput.Scroll.Phase, _ dx: Double, _ dy: Double)
+    private func scroll(_ phase: ReceiverInput.Scroll.Phase, _ dx: Double, _ dy: Double)
         -> PointerInjection.Wheel? {
-        injection.apply(PointerInput.Scroll(phase: phase, dx: dx, dy: dy, mod: 0))
+        injection.apply(ReceiverInput.Scroll(phase: phase, dx: dx, dy: dy, mod: 0))
     }
 
     func testScrollPostsWholePointsAndKeepsTheRest() {
@@ -142,7 +142,7 @@ final class PointerInjectionTests: XCTestCase {
     }
 
     func testScrollCarriesItsModifiers() {
-        let wheel = injection.apply(PointerInput.Scroll(phase: .changed, dx: 0, dy: 5,
+        let wheel = injection.apply(ReceiverInput.Scroll(phase: .changed, dx: 0, dy: 5,
                                                         mod: CGEventFlags.maskShift.rawValue))
         XCTAssertEqual(wheel?.flags, CGEventFlags.maskShift.rawValue)
     }

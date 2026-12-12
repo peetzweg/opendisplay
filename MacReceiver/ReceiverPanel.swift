@@ -9,6 +9,8 @@ struct ReceiverSections: View {
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage(PortalInjector.enabledKey) private var sharedInput = false
     @AppStorage(ReceiverVideoView.ownMouseKey) private var ownMouse = true
+    @AppStorage(ReceiverVideoView.ownKeyboardKey) private var ownKeyboard = true
+    @AppStorage(ReceiverVideoView.keysOffCableKey) private var keysOffCable = false
     @State private var confirmingSharedInputOff = false
 
     var body: some View {
@@ -28,8 +30,12 @@ struct ReceiverSections: View {
 
         Section {
             Toggle("Use this Mac's mouse on the stream", isOn: $ownMouse)
+            Toggle("Use this Mac's keyboard on the stream", isOn: $ownKeyboard)
+            if ownKeyboard {
+                Toggle("Also over WiFi (not encrypted)", isOn: $keysOffCable)
+            }
         } footer: {
-            SectionFooter("Point, click, right-click, drag and scroll on the other Mac's display with this Mac's own trackpad or mouse. With an older OpenDisplay on the other Mac, only clicks, drags and scrolling work.")
+            SectionFooter("Point, click, right-click, drag and scroll on the other Mac's display with this Mac's own trackpad or mouse. With an older OpenDisplay on the other Mac, only clicks, drags and scrolling work. While the video window is in front, this Mac's keys type on the other Mac, shortcuts included. Keystrokes are sent unencrypted, so they go over a direct cable only unless you allow WiFi; anyone on the same network could read what you type, passwords included.")
         }
 
         Section {

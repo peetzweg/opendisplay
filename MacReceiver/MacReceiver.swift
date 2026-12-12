@@ -325,6 +325,9 @@ final class ReceiverController: ObservableObject {
             view.forwardsPointer = { [weak self] in
                 ReceiverVideoView.ownMouseEnabled && self?.portal?.visiting != true
             }
+            view.forwardsKeys = { [weak self] in
+                ReceiverVideoView.ownKeyboardEnabled && self?.portal?.visiting != true
+            }
             w.contentView = view
             w.isReleasedWhenClosed = false
             w.collectionBehavior.insert(.fullScreenPrimary)
@@ -468,6 +471,18 @@ final class ReceiverVideoView: NSView {
     /// is open the other way or the setting is off.
     var forwardsPointer: @MainActor () -> Bool = { false }
     private var forwarder = PointerForwarder()
+
+    // ... and its keyboard while this window is key. Keystrokes cross the
+    // connection in the clear: off the direct cable only when allowed.
+    static let ownKeyboardKey = "forwardOwnKeyboard"
+    static let keysOffCableKey = "forwardKeysOffCable"
+    static var ownKeyboardEnabled: Bool {
+        UserDefaults.standard.object(forKey: ownKeyboardKey) as? Bool ?? true
+    }
+    var forwardsKeys: @MainActor () -> Bool = { false }
+    private var keyForwarder = KeyForwarder()
+    private var keyMonitor: Any?
+    private var resignKeyObserver: NSObjectProtocol?
     private var pointerTracking: NSTrackingArea?
     private static let pixelsPerLine: Double = {
         let value = CGEventSource(stateID: .hidSystemState)?.pixelsPerLine ?? 10
@@ -564,7 +579,69 @@ final class ReceiverVideoView: NSView {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
+        releaseKeys()
+        if let monitor = keyMonitor { NSEvent.removeMonitor(monitor) }
+        keyMonitor = nil
+        if let observer = resignKeyObserver { NotificationCenter.default.removeObserver(observer) }
+        resignKeyObserver = nil
         if newWindow == nil { releasePointer() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        // A local monitor, not keyDown: it sees the keys before the menu's
+        // shortcuts and the input method, and the key-up of a Command
+        // shortcut, which AppKit never hands a view.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
+            [weak self] event in
+            guard let self else { return event }
+            return self.forwardKey(event) ? nil : event
+        }
+        // Whatever is held when the window loses the keyboard comes up on
+        // the other Mac too.
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseKeys() }
+        }
+    }
+
+    /// Sends a key of this window to the sender. False leaves it to this
+    /// Mac: another window, a sender that does not take keys, the setting,
+    /// or a session off the cable that may not carry them.
+    private func forwardKey(_ event: NSEvent) -> Bool {
+        guard event.window === window, window?.isKeyWindow == true,
+              !PortalInjector.posted(event), let receiver else { return false }
+        guard forwardsKeys(), receiver.senderTakesKey,
+              receiver.sessionOnDirectCable || Self.keysOffCableAllowed else {
+            releaseKeys()
+            return false
+        }
+        let kind: KeyForwarder.Event.Kind
+        switch event.type {
+        case .keyDown: kind = .down
+        case .keyUp: kind = .up
+        default: kind = .flags
+        }
+        // isARepeat raises for anything but a key event.
+        let key = KeyForwarder.Event(kind: kind, keyCode: event.keyCode,
+                                     isRepeat: kind == .down && event.isARepeat,
+                                     flags: UInt64(event.modifierFlags.rawValue))
+        for message in keyForwarder.key(key) {
+            receiver.sendKey(message, allowOffCable: Self.keysOffCableAllowed)
+        }
+        return true
+    }
+
+    private static var keysOffCableAllowed: Bool {
+        UserDefaults.standard.bool(forKey: keysOffCableKey)
+    }
+
+    private func releaseKeys() {
+        guard keyForwarder.holdsKeys else { return }
+        let released = keyForwarder.releaseAll()
+        // Ups go out even if forwarding just turned off: the presses did.
+        for message in released { receiver?.sendKey(message, allowOffCable: true) }
     }
 
     private func forward(_ kind: PointerForwarder.Mouse.Kind, _ event: NSEvent) {

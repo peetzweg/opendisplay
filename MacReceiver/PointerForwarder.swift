@@ -15,8 +15,8 @@ struct PointerForwarder {
     }
 
     enum Outgoing: Equatable {
-        case pointer(PointerInput.Pointer)
-        case scroll(PointerInput.Scroll)
+        case pointer(ReceiverInput.Pointer)
+        case scroll(ReceiverInput.Scroll)
         case touch(phase: String, x: Double, y: Double)
         /// Video pixels, as the legacy `scroll` carries them.
         case legacyScroll(dx: Double, dy: Double)
@@ -63,8 +63,8 @@ struct PointerForwarder {
     mutating func mouse(_ event: Mouse, mode: Mode) -> [Outgoing] {
         guard let button = Self.wireButton(event.buttonNumber) else { return [] }
         let point = CGPoint(x: min(max(event.at.x, 0), 1), y: min(max(event.at.y, 0), 1))
-        let mod = event.flags & PointerInput.modifierMask
-        let phase: PointerInput.Phase
+        let mod = event.flags & ReceiverInput.modifierMask
+        let phase: ReceiverInput.Phase
         var clicks = min(max(event.clicks, 1), 3)
         switch event.kind {
         case .down:
@@ -92,7 +92,7 @@ struct PointerForwarder {
         switch mode {
         case .pointer:
             let wireButton = phase == .moved ? (held.keys.min() ?? 1) : button
-            return [.pointer(PointerInput.Pointer(phase: phase, x: point.x, y: point.y,
+            return [.pointer(ReceiverInput.Pointer(phase: phase, x: point.x, y: point.y,
                                                   button: wireButton, clicks: clicks,
                                                   mod: mod, t: nil))]
         case .touch:
@@ -101,7 +101,7 @@ struct PointerForwarder {
     }
 
     mutating func wheel(_ event: Wheel, mode: Mode, pixelsPerLine: Double) -> [Outgoing] {
-        let phase: PointerInput.Scroll.Phase
+        let phase: ReceiverInput.Scroll.Phase
         switch (event.phase, event.momentum) {
         case (.began, _): phase = .began
         case (.changed, _): phase = .changed
@@ -115,19 +115,19 @@ struct PointerForwarder {
         // A wheel without phases: each notch on its own.
         case (.none, .none): phase = .changed
         }
-        let mod = event.flags & PointerInput.modifierMask
+        let mod = event.flags & ReceiverInput.modifierMask
         guard phase == .began || phase == .changed else {
             return mode == .pointer
-                ? [.scroll(PointerInput.Scroll(phase: phase, dx: 0, dy: 0, mod: mod))] : []
+                ? [.scroll(ReceiverInput.Scroll(phase: phase, dx: 0, dy: 0, mod: mod))] : []
         }
         let scale = event.precise ? 1 : pixelsPerLine
-        let limit = PointerInput.maxScroll
+        let limit = ReceiverInput.maxScroll
         let dx = min(max(event.dx * scale, -limit), limit)
         let dy = min(max(event.dy * scale, -limit), limit)
         guard dx != 0 || dy != 0 || phase == .began else { return [] }
         switch mode {
         case .pointer:
-            return [.scroll(PointerInput.Scroll(phase: phase, dx: dx, dy: dy, mod: mod))]
+            return [.scroll(ReceiverInput.Scroll(phase: phase, dx: dx, dy: dy, mod: mod))]
         case .touch:
             guard dx != 0 || dy != 0 else { return [] }
             return [.legacyScroll(dx: dx * Self.legacyPixelsPerPoint,
@@ -145,7 +145,7 @@ struct PointerForwarder {
         return buttons.compactMap { button in
             switch mode {
             case .pointer:
-                return .pointer(PointerInput.Pointer(phase: .cancelled, x: point.x, y: point.y,
+                return .pointer(ReceiverInput.Pointer(phase: .cancelled, x: point.x, y: point.y,
                                                      button: button, clicks: 1, mod: 0, t: nil))
             case .touch:
                 return button == 1 ? .touch(phase: "cancelled", x: point.x, y: point.y) : nil

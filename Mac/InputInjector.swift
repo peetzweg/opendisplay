@@ -58,15 +58,16 @@ final class InputInjector {
     private var penClickSession: PenClickSession?
     private var penLastClick: PenCompletedClick?
 
-    /// A receiving computer's own mouse (PROTOCOL.md 6.9).
+    /// A receiving computer's own mouse and keyboard (PROTOCOL.md 6.9).
     private var pointer = PointerInjection()
+    private var keyboard = KeyInjection()
 
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
     }
 
-    // A replaced injector must not leave a button down on the desktop.
-    deinit { releasePointer() }
+    // A replaced injector must not leave a key or button down.
+    deinit { releaseReceiverInput() }
 
     static func ensureAccessibilityPermission() -> Bool {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
@@ -134,13 +135,13 @@ final class InputInjector {
 
     /// A receiving computer's mouse over the video: hover, any of three
     /// buttons with its click count, drags (PROTOCOL.md 6.9).
-    func handlePointer(_ input: PointerInput.Pointer) {
+    func handlePointer(_ input: ReceiverInput.Pointer) {
         guard let mouse = pointer.apply(input, in: CGDisplayBounds(displayID)) else { return }
         post(mouse)
     }
 
     /// Its scroll: desktop points, posted as whole pixels where the pointer is.
-    func handlePointerScroll(_ input: PointerInput.Scroll) {
+    func handlePointerScroll(_ input: ReceiverInput.Scroll) {
         guard let wheel = pointer.apply(input),
               let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel,
                                   wheelCount: 2, wheel1: wheel.dy, wheel2: wheel.dx,
@@ -149,10 +150,26 @@ final class InputInjector {
         event.post(tap: .cghidEventTap)
     }
 
-    /// Lets go of every button the receiver's mouse still holds: the
-    /// connection went away mid-press.
-    func releasePointer() {
+    /// Its keyboard: macOS key codes, so this Mac's layout and input method
+    /// make the characters.
+    func handleKey(_ input: ReceiverInput.Key) {
+        guard let stroke = keyboard.apply(input) else { return }
+        post(stroke)
+    }
+
+    /// Lets go of every key and button the receiver still holds: the
+    /// connection went away mid-press. Keys first, then the mouse.
+    func releaseReceiverInput() {
+        keyboard.releaseAll().forEach(post)
         pointer.releaseAll().forEach(post)
+    }
+
+    private func post(_ stroke: KeyInjection.Stroke) {
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: stroke.keyCode,
+                                  keyDown: stroke.down) else { return }
+        event.flags = CGEventFlags(rawValue: stroke.flags)
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: stroke.isRepeat ? 1 : 0)
+        event.post(tap: .cghidEventTap)
     }
 
     private func post(_ mouse: PointerInjection.Mouse) {
