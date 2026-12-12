@@ -6,8 +6,8 @@
 // keeping the machine awake while it serves as a screen. It ships as its own
 // app (OpenSidecarMacReceiver target, macOS 12+) so old Macs can be displays.
 //
-// Display-only for now: the receiving Mac's keyboard/trackpad are not
-// forwarded to the sender (KVM-style input is a follow-up).
+// This Mac's own mouse over the video drives the sender's pointer there
+// (#147, PROTOCOL.md 6.9); its keyboard is not forwarded yet.
 
 import AppKit
 import AVFoundation
@@ -319,7 +319,16 @@ final class ReceiverController: ObservableObject {
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "OpenDisplay"
-            w.contentView = ReceiverVideoView(receiver: receiver)
+            let view = ReceiverVideoView(receiver: receiver)
+            // While the sender's pointer is out on this desktop (6.8) the
+            // cursor here is the sender's: nothing of it goes back.
+            view.forwardsPointer = { [weak self] in
+                ReceiverVideoView.ownMouseEnabled && self?.portal?.visiting != true
+            }
+            view.forwardsKeys = { [weak self] in
+                ReceiverVideoView.ownKeyboardEnabled && self?.portal?.visiting != true
+            }
+            w.contentView = view
             w.isReleasedWhenClosed = false
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.center()
@@ -453,6 +462,35 @@ final class ReceiverVideoView: NSView {
     // 6.8): the real cursor shows it there, the sprite must not.
     private var pointerAway = false
 
+    // This Mac's own mouse over the video (PROTOCOL.md 6.9).
+    static let ownMouseKey = "forwardOwnMouse"
+    static var ownMouseEnabled: Bool {
+        UserDefaults.standard.object(forKey: ownMouseKey) as? Bool ?? true
+    }
+    /// Asked before every event; the controller says no while the portal
+    /// is open the other way or the setting is off.
+    var forwardsPointer: @MainActor () -> Bool = { false }
+    private var forwarder = PointerForwarder()
+
+    // ... and its keyboard while this window is key. Keystrokes cross the
+    // connection in the clear: off the direct cable only when allowed.
+    static let ownKeyboardKey = "forwardOwnKeyboard"
+    static let keysOffCableKey = "forwardKeysOffCable"
+    static var ownKeyboardEnabled: Bool {
+        UserDefaults.standard.object(forKey: ownKeyboardKey) as? Bool ?? true
+    }
+    var forwardsKeys: @MainActor () -> Bool = { false }
+    private var keyForwarder = KeyForwarder()
+    private var keyCapture = KeyCapture()
+    private let keyHint = KeyHintView()
+    private var keyMonitor: Any?
+    private var resignKeyObserver: NSObjectProtocol?
+    private var pointerTracking: NSTrackingArea?
+    private static let pixelsPerLine: Double = {
+        let value = CGEventSource(stateID: .hidSystemState)?.pixelsPerLine ?? 10
+        return value > 0 ? value : 10
+    }()
+
     init(receiver: StreamReceiver) {
         self.receiver = receiver
         self.displayLayer = receiver.displayLayer
@@ -499,6 +537,187 @@ final class ReceiverVideoView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: blankCursor)
+    }
+
+    // MARK: This Mac's mouse on the stream
+
+    // A display takes the click that also brings its window forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if pointerTracking == nil {
+            // Hover reaches the sender whether or not this app is in front,
+            // as it would on a monitor.
+            // Leaving it also gives the keyboard back to this Mac.
+            let area = NSTrackingArea(rect: .zero,
+                                      options: [.mouseMoved, .mouseEnteredAndExited,
+                                                .activeAlways, .inVisibleRect],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            pointerTracking = area
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) { forward(.move, event) }
+    // Keys held through the window come up on the other Mac: from here on
+    // they are this Mac's (KeyCapture). Full screen has no outside.
+    override func mouseExited(with event: NSEvent) { releaseKeys() }
+    override func mouseDown(with event: NSEvent) { forward(.down, event) }
+    override func rightMouseDown(with event: NSEvent) { forward(.down, event) }
+    override func otherMouseDown(with event: NSEvent) { forward(.down, event) }
+    override func mouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func rightMouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func otherMouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func mouseUp(with event: NSEvent) { forward(.up, event) }
+    override func rightMouseUp(with event: NSEvent) { forward(.up, event) }
+    override func otherMouseUp(with event: NSEvent) { forward(.up, event) }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let receiver, mayForward(event) else { return }
+        let wheel = PointerForwarder.Wheel(
+            dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY),
+            precise: event.hasPreciseScrollingDeltas,
+            phase: Self.phase(event.phase), momentum: Self.phase(event.momentumPhase),
+            flags: UInt64(event.modifierFlags.rawValue))
+        send(forwarder.wheel(wheel, mode: mode(of: receiver), pixelsPerLine: Self.pixelsPerLine),
+             to: receiver)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        releaseKeys()
+        if let monitor = keyMonitor { NSEvent.removeMonitor(monitor) }
+        keyMonitor = nil
+        if let observer = resignKeyObserver { NotificationCenter.default.removeObserver(observer) }
+        resignKeyObserver = nil
+        if newWindow == nil { releasePointer() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        // A local monitor, not keyDown: it sees the keys before the menu's
+        // shortcuts and the input method, and the key-up of a Command
+        // shortcut, which AppKit never hands a view.
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) {
+            [weak self] event in
+            guard let self else { return event }
+            return self.forwardKey(event) ? nil : event
+        }
+        // Whatever is held when the window loses the keyboard comes up on
+        // the other Mac too.
+        resignKeyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.releaseKeys() }
+        }
+    }
+
+    /// Sends a key of this window to the sender, or keeps it from both
+    /// Macs (Command-Shift-Escape). False leaves it to this Mac: another
+    /// window, the pointer outside a windowed video, paused, a sender that
+    /// does not take keys, the setting, or a session off the cable that may
+    /// not carry them.
+    private func forwardKey(_ event: NSEvent) -> Bool {
+        guard event.window === window, let window,
+              !PortalInjector.posted(event), let receiver else { return false }
+        let kind: KeyForwarder.Event.Kind
+        switch event.type {
+        case .keyDown: kind = .down
+        case .keyUp: kind = .up
+        default: kind = .flags
+        }
+        // isARepeat raises for anything but a key event.
+        let key = KeyForwarder.Event(kind: kind, keyCode: event.keyCode,
+                                     isRepeat: kind == .down && event.isARepeat,
+                                     flags: UInt64(event.modifierFlags.rawValue))
+        let context = KeyCapture.Context(
+            allowed: forwardsKeys() && receiver.senderTakesKey
+                && (receiver.sessionOnDirectCable || Self.keysOffCableAllowed),
+            windowIsKey: window.isKeyWindow,
+            pointerOverVideo: bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)),
+            fullScreen: window.styleMask.contains(.fullScreen))
+        switch keyCapture.decide(key, context, now: ProcessInfo.processInfo.systemUptime) {
+        case .forward(let hint):
+            if let hint { keyHint.show(hint, in: self) }
+            for message in keyForwarder.key(key) {
+                receiver.sendKey(message, allowOffCable: Self.keysOffCableAllowed)
+            }
+            return true
+        case .swallow(let hint):
+            // Pausing lets go of the Command and Shift that went over.
+            releaseKeys()
+            if let hint { keyHint.show(hint, in: self) }
+            return true
+        case .local:
+            releaseKeys()
+            return false
+        }
+    }
+
+    private static var keysOffCableAllowed: Bool {
+        UserDefaults.standard.bool(forKey: keysOffCableKey)
+    }
+
+    private func releaseKeys() {
+        guard keyForwarder.holdsKeys else { return }
+        let released = keyForwarder.releaseAll()
+        // Ups go out even if forwarding just turned off: the presses did.
+        for message in released { receiver?.sendKey(message, allowOffCable: true) }
+    }
+
+    private func forward(_ kind: PointerForwarder.Mouse.Kind, _ event: NSEvent) {
+        guard let receiver, mayForward(event), let rect = videoRect() else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        // Video space is y down, the view y up.
+        let at = CGPoint(x: (point.x - rect.minX) / rect.width,
+                         y: (rect.maxY - point.y) / rect.height)
+        let mouse = PointerForwarder.Mouse(
+            kind: kind, buttonNumber: kind == .move ? 0 : event.buttonNumber, at: at,
+            clicks: kind == .down || kind == .up ? event.clickCount : 1,
+            flags: UInt64(event.modifierFlags.rawValue))
+        send(forwarder.mouse(mouse, mode: mode(of: receiver)), to: receiver)
+    }
+
+    /// Not what PortalInjector posted for the sender's own mouse (6.8), and
+    /// the controller agrees. Turned off mid-press, it lets go first.
+    private func mayForward(_ event: NSEvent) -> Bool {
+        guard !PortalInjector.posted(event) else { return false }
+        guard forwardsPointer() else {
+            releasePointer()
+            return false
+        }
+        return true
+    }
+
+    private func releasePointer() {
+        guard forwarder.holdsButtons, let receiver else { return }
+        send(forwarder.releaseAll(mode: mode(of: receiver)), to: receiver)
+    }
+
+    private func mode(of receiver: StreamReceiver) -> PointerForwarder.Mode {
+        receiver.senderTakesPointer ? .pointer : .touch
+    }
+
+    private func send(_ messages: [PointerForwarder.Outgoing], to receiver: StreamReceiver) {
+        for message in messages {
+            switch message {
+            case .pointer(let input): receiver.sendPointer(input)
+            case .scroll(let input): receiver.sendPointerScroll(input)
+            case .touch(let phase, let x, let y): receiver.sendTouch(phase: phase, x: x, y: y)
+            case .legacyScroll(let dx, let dy): receiver.sendScroll(dx: dx, dy: dy)
+            }
+        }
+    }
+
+    private static func phase(_ phase: NSEvent.Phase) -> PointerForwarder.Phase {
+        if phase.contains(.began) { return .began }
+        if phase.contains(.changed) { return .changed }
+        if phase.contains(.ended) { return .ended }
+        if phase.contains(.cancelled) { return .cancelled }
+        if phase.contains(.mayBegin) { return .mayBegin }
+        if phase.contains(.stationary) { return .stationary }
+        return .none
     }
 
     override func layout() {
@@ -613,6 +832,53 @@ struct ReceiverPerfOverlay: View {
 
 /// Full-bleed, non-interactive layer above the video. Subclassed only so the
 /// blank-cursor rect covers the HUD area too.
+/// The short note over the video that says where typing goes (KeyCapture):
+/// shown when the keys start going to the other Mac and on Command-Shift-
+/// Escape, then fades. Never takes a click: those belong to the stream.
+private final class KeyHintView: NSView {
+    private let label = NSTextField(labelWithString: "")
+    private var fade: DispatchWorkItem?
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
+        layer?.cornerRadius = 9
+        alphaValue = 0
+        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.textColor = .white
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ hint: KeyCapture.Hint, in host: NSView) {
+        label.stringValue = switch hint {
+        case .typingThere: "Typing goes to the other Mac  ·  ⌘⇧⎋ to type on this Mac"
+        case .typingHere: "Typing stays on this Mac  ·  ⌘⇧⎋ to type on the other Mac"
+        }
+        if superview !== host { host.addSubview(self) }   // last: above the video and HUD
+        let text = label.fittingSize
+        let size = NSSize(width: text.width + 28, height: text.height + 14)
+        frame = NSRect(x: ((host.bounds.width - size.width) / 2).rounded(),
+                       y: (host.bounds.height - size.height - 28).rounded(),
+                       width: size.width, height: size.height)
+        label.frame = NSRect(x: 14, y: 7, width: text.width, height: text.height)
+        fade?.cancel()
+        alphaValue = 1
+        let work = DispatchWorkItem { [weak self] in
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.4
+                self?.animator().alphaValue = 0
+            }
+        }
+        fade = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: work)
+    }
+}
+
 private final class OverlayHostingView: NSHostingView<ReceiverPerfOverlay> {
     required init(rootView: ReceiverPerfOverlay) {
         super.init(rootView: rootView)
@@ -625,6 +891,9 @@ private final class OverlayHostingView: NSHostingView<ReceiverPerfOverlay> {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: blankCursor)
     }
+
+    // Clicks and scrolls go through to the video beneath.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct PanelSize {

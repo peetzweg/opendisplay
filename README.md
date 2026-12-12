@@ -166,7 +166,12 @@ the session onto the cable automatically, even one plugged in mid-session, and
 the device row says *Cable*. Older Macs with a Mini DisplayPort-shaped
 Thunderbolt 1 or 2 port work with a Thunderbolt 3 to 2 adapter and a
 Thunderbolt 2 cable.
-Input from the receiving Mac's keyboard and mouse is a follow-up
+The receiving Mac's own trackpad, mouse and keyboard work on the stream:
+point, click, drag, right-click and scroll on the video, and type while the
+video window is in front and the pointer is over it (anywhere in full screen).
+Keys go over a direct cable by default; **Also over WiFi (not encrypted)** in
+the receiver's panel allows them on WiFi too. Command-Shift-Escape pauses and
+resumes typing on the other Mac. Both switches are in the receiver's panel
 ([#147](https://github.com/peetzweg/opendisplay/issues/147)).
 
 **Can I use the spare Mac itself with the same mouse and keyboard?** Yes,

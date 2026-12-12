@@ -1737,6 +1737,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Bookkeeping shared by both transports once a connection is live.
     private func becomeReady(_ conn: NWConnection) {
         Log.info("connection ready to \(endpointName)")
+        inputInjector?.releaseReceiverInput()
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
         // Per-session; the receiver rewound its floor with the connection.
@@ -2192,6 +2193,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func scheduleReconnect() {
         guard !stopped else { return }
+        inputInjector?.releaseReceiverInput()
         if everConnected {
             if let since = disconnectedSince {
                 if Date().timeIntervalSince(since) > disconnectGraceSeconds {
@@ -2658,6 +2660,23 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let dx = obj["dx"] as? Double, let dy = obj["dy"] as? Double {
                 inputInjector?.handleScroll(dx: dx, dy: dy)
             }
+        case ReceiverInput.pointerType:
+            // A receiving computer's own mouse (PROTOCOL.md 6.9). Invalid
+            // values never reach the injector.
+            if let input = ReceiverInput.Pointer(json: obj) {
+                inputInjector?.handlePointer(input)
+                if let t = input.t {
+                    let delta = Date().timeIntervalSince1970 * 1000 - t
+                    if delta > -50, delta < 1000 {
+                        inputLatencies.append(max(delta, 0))
+                        if inputLatencies.count > 240 { inputLatencies.removeFirst(120) }
+                    }
+                }
+            }
+        case ReceiverInput.scrollType:
+            if let input = ReceiverInput.Scroll(json: obj) { inputInjector?.handlePointerScroll(input) }
+        case ReceiverInput.keyType:
+            if let input = ReceiverInput.Key(json: obj) { inputInjector?.handleKey(input) }
         case "pencil":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,
@@ -3096,7 +3115,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Identify ourselves to the receiver: our protocol version and the oldest
     /// receiver version we still support.
     private func sendWelcome() {
-        sendJSONFrame("{\"type\":\"\(WireMessage.welcome)\",\"pv\":\(WireProtocol.version),\"min\":\(WireProtocol.minSupportedPeer)}")
+        // `input`: the receiver's own mouse and keyboard are welcome here
+        // (PROTOCOL.md 6.9).
+        sendJSONFrame("{\"type\":\"\(WireMessage.welcome)\",\"pv\":\(WireProtocol.version),\"min\":\(WireProtocol.minSupportedPeer),\"input\":[\"\(ReceiverInput.pointerCapability)\",\"\(ReceiverInput.keyCapability)\"]}")
     }
 
     /// Announce the operating point before video. Legacy receivers ignore the

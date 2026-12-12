@@ -315,6 +315,9 @@ Coordinates use the conventions of section 7.
 | `portal` | pv 3 (additive) | `edges` | Offer the receiver's own desktop to the sender's pointer (6.8) |
 | `portalEnter` | pv 3 (additive) | `x`, `y` | The pointer came back into the video (6.8) |
 | `portalAlive` | pv 3 (additive) | none | Heartbeat while the receiver's desktop is being driven (6.8) |
+| `pointer` | pv 3 (additive) | `phase`, `x`, `y`, `button`, `clicks`, `mod`, `t`? | The receiver's own mouse over the video (6.9) |
+| `trackpadScroll` | pv 3 (additive) | `phase`, `dx`, `dy`, `mod` | Its scroll, in the sender's desktop points (6.9) |
+| `macKey` | pv 3 (additive) | `k`, `down`, `mod`, `rep`, `f` | A key of the receiver's own keyboard (6.9) |
 
 **`hello`** MUST be the first message a receiver sends on every new
 connection, because the sender sizes its virtual display from it and can do
@@ -425,7 +428,7 @@ section 4.
 | `ping` | pv 1 | `drops`?, `encDrops`?, `netDrops`?, `pending`?, `inp50`?, `inp95`?, `capFps`? | Liveness + sender health |
 | `cursor` | pv 1 | `x`?, `y`?, `v` | Cursor position/visibility |
 | `cursorImg` | pv 1 | `nw`, `nh`, `ax`, `ay`, `png` | Cursor sprite |
-| `welcome` | pv 2 | `pv`, `min` | Sender's side of the version handshake |
+| `welcome` | pv 2 | `pv`, `min`, `input`? | Sender's side of the version handshake |
 | `updateRequired` | pv 2 | `target`, `store`, `message` | Peer must update to continue |
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
@@ -554,7 +557,11 @@ still supports). Sent in response to every `hello`. A receiver whose own
 `pv` policy is not met by the sender (`welcome.pv < ` its minimum) is the
 only party that can detect an outdated sender and SHOULD tell its user to
 update the sender. A receiver that never gets a `welcome` at all is talking
-to a pre-pv-2 sender and MUST assume sender `pv` 1.
+to a pre-pv-2 sender and MUST assume sender `pv` 1. `input` (array of
+strings, optional, additive at `pv` 3): kinds of receiver input the sender
+takes beyond `touch` and `scroll`. `"pointer"` means `pointer` and
+`trackpadScroll`, `"key"` means `macKey` (6.9). Absent means none; unknown
+entries are skipped.
 
 **`updateRequired`**: the sender declares the pairing unsupported until the
 receiver updates. `target` names the end that must act (`"ios"` today),
@@ -837,6 +844,88 @@ Receivers that are not a computer of their own (phones, tablets) never offer
 a portal. The official Mac sender does not forward media keys, and takes
 the pointer back if secure input turns on while it is away.
 
+### 6.9 The receiver's own mouse and keyboard (`pointer`, `macKey`)
+
+A receiver with a mouse or trackpad of its own (a Mac showing the stream in
+a window) can use it on the virtual display, as it would on a monitor: the
+pointer over the video is the sender's pointer at that spot. Its keyboard
+types on the sender while the video has its keyboard focus (the official
+receiver: its video window is key and the pointer is over the video, or
+anywhere in full screen; Command-Shift-Escape there pauses and resumes it,
+and is sent to neither Mac). This is the
+opposite direction of 6.8. The pointer shapes are those proposed for an
+iPad's trackpad, so receivers of either kind can share them; `macKey`
+carries macOS virtual key codes and so has a name of its own, leaving `key`
+to a receiver whose keyboard speaks something else.
+
+* **Gate.** A receiver MUST NOT send `pointer` or `trackpadScroll` unless
+  the sender's latest `welcome` on this connection lists `"pointer"` in
+  `input`. To any other sender the official Mac receiver sends the primary
+  button as `touch` and the scroll as `scroll` (twice the points, as video
+  pixels), with no hover and no other buttons. Unlike 6.8 the mouse is not
+  kept to the cable: `touch` from a phone already drives the sender's
+  pointer on any transport, and a pointer carries nothing typed.
+  A receiver MUST NOT send `macKey` unless that `welcome` lists `"key"`.
+  Keystrokes carry what the user types, passwords included, over a
+  connection that is not encrypted (until #16), so the official receiver
+  sends them only while the session rides the direct cable (6.6), judged
+  from its side, unless its user has allowed them on any transport. Keys
+  it does not send stay with its own apps.
+* **`pointer`.** `x`, `y`: normalized in the video (section 7), clamped to
+  0..1 by the receiver when its pointer is beside the video or dragged past
+  it. `phase`: `"began"` a button went down, `"ended"` it came up,
+  `"cancelled"` it was let go without a click, `"moved"` the pointer moved:
+  a hover with no button held, a drag with one. `button`: 1 primary,
+  2 secondary, 3 middle; on `"moved"` the lowest held button, else 1.
+  `clicks`: 1 to 3, the click count of the press (2 for a double click),
+  repeated on its `"ended"`. `mod`: the modifier flags in the `CGEventFlags`
+  bit layout, limited to bits 16 to 21 (Caps Lock, Shift, Control, Option,
+  Command, numeric pad), so a Control-click reaches apps as one. `t`: as in
+  `touch`. The receiver sends a hover only when the point changed.
+* **`trackpadScroll`.** `dx`, `dy`: points of the sender's desktop, with
+  the sign of the receiver's own scroll events (its natural-scrolling
+  setting already applied; content follows the fingers when it is on).
+  `phase`: `"began"` and `"changed"` carry travel, `"ended"` and
+  `"cancelled"` carry none (both deltas 0). Momentum after the fingers
+  lift is more `"changed"`, ended by `"ended"`. A wheel without phases
+  sends `"changed"` alone, its lines turned into points (10 per line on
+  macOS). `mod`: as in `pointer`.
+* **`macKey`.** `k`: the macOS virtual key code of the physical key, so the
+  sender's own keyboard layout and input method make the characters.
+  `down`: the key went down (true) or came up. `mod`: a modifier key
+  changed, `down` saying which way; Caps Lock
+  comes down as it turns on and up as it turns off. `rep`: an auto-repeat
+  of a key held down, at the receiver's own rate. `f`: the modifier flags
+  that hold for the event, in the `CGEventFlags` bit layout: bits 16 to 21
+  as in `pointer` plus bit 23 (Function). As in `portalKey` (6.8), keys and
+  modifiers already held when the video got the keyboard stay the
+  receiver's: such modifiers are left out of `f`, and the auto-repeat and
+  release of such keys are not sent. The receiver sends shortcuts too
+  (Command-Q quits an app on the sender); only what its own system takes
+  first, such as the app switcher, stays on the receiver.
+* **Validation (normative).** These become input events, so the sender
+  MUST drop a message with a missing or out-of-range field rather than act
+  on it: `x`, `y` outside 0..1, `button` or `clicks` outside 1..3 or not
+  whole, `mod` with any bit outside 16 to 21, a delta beyond 10000 or not
+  finite, an `"ended"` or `"cancelled"` scroll with travel, a `macKey` `k`
+  outside 0..127 or not whole, a `macKey` `f` with any bit outside 16 to 21
+  and 23, a `down`, `mod` or `rep` that is not a boolean. It ignores a
+  `"began"` for a button already held and an `"ended"` or `"cancelled"`
+  for one that is not, and the auto-repeat or release of a key or modifier
+  that is not held.
+* **Letting go (normative).** A sender MUST release every button a
+  receiver's `pointer` holds, and every key and modifier its `macKey`
+  holds, when that connection is lost or replaced: keys first, then
+  modifiers, then buttons. The receiver sends `"cancelled"` for every held
+  button when its video view goes away or the user turns the feature off
+  mid-press, and a release for every held key and modifier when the video
+  loses the keyboard. The official sender posts the button release where
+  the pointer last was, with click count 0.
+* **The other direction.** While the sender's pointer is on the receiver's
+  desktop (6.8), the receiver's cursor is the sender's: the official
+  receiver sends none of it back as `pointer` or `macKey`, and skips every
+  event it posted itself.
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
@@ -853,11 +942,12 @@ sender).
 | `hello.panel.pixelsWide/High` | physical panel | pixels | current orientation |
 | `hello.panel.pointsWide/High` | receiver's own desktop | points | current orientation |
 | `hello.panel.scale` | none | real backing scale, may be fractional | n/a |
-| `touch.x/y`, `pencil.x/y`, `proximity.x/y`, `portalLeave.x/y`, `portalEnter.x/y` | video | normalized 0..1 | top-left, x right, y down |
+| `touch.x/y`, `pencil.x/y`, `proximity.x/y`, `portalLeave.x/y`, `portalEnter.x/y`, `pointer.x/y` | video | normalized 0..1 | top-left, x right, y down |
 | `portal*.cx/cy` | receiver's own desktop | points, running total since `portalLeave` | x right, y down |
 | `portalScroll.dx/dy` | receiver's own desktop | pixels, or lines when `px` is false | sender's scrolling sign |
 | `portalGesture.v/vel` | none | fraction of a full swipe, or a zoom or rotation step | the sender's gesture event: a swipe up counts down |
 | `scroll.dx/dy` | video | **pixels** (not normalized) | natural-scrolling sign |
+| `trackpadScroll.dx/dy` | sender's desktop | points | the receiver's own scrolling sign |
 | `cursor.x/y` | video | normalized 0..1 | top-left |
 | `cursorImg.nw/nh` | display | normalized to display width/height | n/a |
 | `cursorImg.ax/ay` | sprite | normalized to sprite width/height | top-left of sprite |
@@ -985,6 +1075,8 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
 | 3 (additive) | `portal` and the `portal*` messages (6.8); direct cable only |
+| 3 (additive) | `welcome.input`, `pointer` and `trackpadScroll` (6.9); below it the receiver sends `touch` and `scroll` |
+| 3 (additive) | `macKey` (6.9), gated on `welcome.input` `"key"`; the official receiver keeps it to the direct cable unless its user allows otherwise |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -1045,3 +1137,5 @@ This file is versioned by git; the authoritative change log is
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
 | 2026-12-10 | Additive: the input portal, `portal` and the `portal*` messages, direct cable only (section 6.8) |
+| 2026-12-12 | Additive: the receiver's own mouse, `welcome.input`, `pointer` and `trackpadScroll` (section 6.9) |
+| 2026-12-12 | Additive: the receiver's own keyboard, `macKey`, `welcome.input` `"key"` (section 6.9) |
