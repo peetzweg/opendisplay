@@ -6,8 +6,8 @@
 // keeping the machine awake while it serves as a screen. It ships as its own
 // app (OpenSidecarMacReceiver target, macOS 12+) so old Macs can be displays.
 //
-// Display-only for now: the receiving Mac's keyboard/trackpad are not
-// forwarded to the sender (KVM-style input is a follow-up).
+// This Mac's own mouse over the video drives the sender's pointer there
+// (#147, PROTOCOL.md 6.9); its keyboard is not forwarded yet.
 
 import AppKit
 import AVFoundation
@@ -319,7 +319,13 @@ final class ReceiverController: ObservableObject {
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "OpenDisplay"
-            w.contentView = ReceiverVideoView(receiver: receiver)
+            let view = ReceiverVideoView(receiver: receiver)
+            // While the sender's pointer is out on this desktop (6.8) the
+            // cursor here is the sender's: nothing of it goes back.
+            view.forwardsPointer = { [weak self] in
+                ReceiverVideoView.ownMouseEnabled && self?.portal?.visiting != true
+            }
+            w.contentView = view
             w.isReleasedWhenClosed = false
             w.collectionBehavior.insert(.fullScreenPrimary)
             w.center()
@@ -453,6 +459,21 @@ final class ReceiverVideoView: NSView {
     // 6.8): the real cursor shows it there, the sprite must not.
     private var pointerAway = false
 
+    // This Mac's own mouse over the video (PROTOCOL.md 6.9).
+    static let ownMouseKey = "forwardOwnMouse"
+    static var ownMouseEnabled: Bool {
+        UserDefaults.standard.object(forKey: ownMouseKey) as? Bool ?? true
+    }
+    /// Asked before every event; the controller says no while the portal
+    /// is open the other way or the setting is off.
+    var forwardsPointer: @MainActor () -> Bool = { false }
+    private var forwarder = PointerForwarder()
+    private var pointerTracking: NSTrackingArea?
+    private static let pixelsPerLine: Double = {
+        let value = CGEventSource(stateID: .hidSystemState)?.pixelsPerLine ?? 10
+        return value > 0 ? value : 10
+    }()
+
     init(receiver: StreamReceiver) {
         self.receiver = receiver
         self.displayLayer = receiver.displayLayer
@@ -499,6 +520,105 @@ final class ReceiverVideoView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: blankCursor)
+    }
+
+    // MARK: This Mac's mouse on the stream
+
+    // A display takes the click that also brings its window forward.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if pointerTracking == nil {
+            // Hover reaches the sender whether or not this app is in front,
+            // as it would on a monitor.
+            let area = NSTrackingArea(rect: .zero,
+                                      options: [.mouseMoved, .activeAlways, .inVisibleRect],
+                                      owner: self, userInfo: nil)
+            addTrackingArea(area)
+            pointerTracking = area
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) { forward(.move, event) }
+    override func mouseDown(with event: NSEvent) { forward(.down, event) }
+    override func rightMouseDown(with event: NSEvent) { forward(.down, event) }
+    override func otherMouseDown(with event: NSEvent) { forward(.down, event) }
+    override func mouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func rightMouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func otherMouseDragged(with event: NSEvent) { forward(.drag, event) }
+    override func mouseUp(with event: NSEvent) { forward(.up, event) }
+    override func rightMouseUp(with event: NSEvent) { forward(.up, event) }
+    override func otherMouseUp(with event: NSEvent) { forward(.up, event) }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let receiver, mayForward(event) else { return }
+        let wheel = PointerForwarder.Wheel(
+            dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY),
+            precise: event.hasPreciseScrollingDeltas,
+            phase: Self.phase(event.phase), momentum: Self.phase(event.momentumPhase),
+            flags: UInt64(event.modifierFlags.rawValue))
+        send(forwarder.wheel(wheel, mode: mode(of: receiver), pixelsPerLine: Self.pixelsPerLine),
+             to: receiver)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { releasePointer() }
+    }
+
+    private func forward(_ kind: PointerForwarder.Mouse.Kind, _ event: NSEvent) {
+        guard let receiver, mayForward(event), let rect = videoRect() else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        // Video space is y down, the view y up.
+        let at = CGPoint(x: (point.x - rect.minX) / rect.width,
+                         y: (rect.maxY - point.y) / rect.height)
+        let mouse = PointerForwarder.Mouse(
+            kind: kind, buttonNumber: kind == .move ? 0 : event.buttonNumber, at: at,
+            clicks: kind == .down || kind == .up ? event.clickCount : 1,
+            flags: UInt64(event.modifierFlags.rawValue))
+        send(forwarder.mouse(mouse, mode: mode(of: receiver)), to: receiver)
+    }
+
+    /// Not what PortalInjector posted for the sender's own mouse (6.8), and
+    /// the controller agrees. Turned off mid-press, it lets go first.
+    private func mayForward(_ event: NSEvent) -> Bool {
+        guard !PortalInjector.posted(event) else { return false }
+        guard forwardsPointer() else {
+            releasePointer()
+            return false
+        }
+        return true
+    }
+
+    private func releasePointer() {
+        guard forwarder.holdsButtons, let receiver else { return }
+        send(forwarder.releaseAll(mode: mode(of: receiver)), to: receiver)
+    }
+
+    private func mode(of receiver: StreamReceiver) -> PointerForwarder.Mode {
+        receiver.senderTakesPointer ? .pointer : .touch
+    }
+
+    private func send(_ messages: [PointerForwarder.Outgoing], to receiver: StreamReceiver) {
+        for message in messages {
+            switch message {
+            case .pointer(let input): receiver.sendPointer(input)
+            case .scroll(let input): receiver.sendPointerScroll(input)
+            case .touch(let phase, let x, let y): receiver.sendTouch(phase: phase, x: x, y: y)
+            case .legacyScroll(let dx, let dy): receiver.sendScroll(dx: dx, dy: dy)
+            }
+        }
+    }
+
+    private static func phase(_ phase: NSEvent.Phase) -> PointerForwarder.Phase {
+        if phase.contains(.began) { return .began }
+        if phase.contains(.changed) { return .changed }
+        if phase.contains(.ended) { return .ended }
+        if phase.contains(.cancelled) { return .cancelled }
+        if phase.contains(.mayBegin) { return .mayBegin }
+        if phase.contains(.stationary) { return .stationary }
+        return .none
     }
 
     override func layout() {
@@ -625,6 +745,9 @@ private final class OverlayHostingView: NSHostingView<ReceiverPerfOverlay> {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: blankCursor)
     }
+
+    // Clicks and scrolls go through to the video beneath.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 private struct PanelSize {

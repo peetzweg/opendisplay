@@ -168,6 +168,7 @@ targets:
       - Mac/MacSender.swift
       - Mac/VirtualDisplay.swift
       - Mac/InputInjector.swift
+      - Mac/PointerInjection.swift
       - Mac/Usbmux.swift
       - Mac/TestPatternWindow.swift
       - Mac/PortalWire.swift
@@ -176,8 +177,10 @@ targets:
       - Mac/PortalCapture.swift
       - Mac/BackgroundCursor.swift
       - MacReceiver/PortalVisit.swift
+      - MacReceiver/PointerForwarder.swift
       - Shared/AppStore.swift
       - Shared/Protocol.swift
+      - Shared/PointerInput.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift
       - MacReceiver/FullscreenPreference.swift

@@ -8,6 +8,7 @@ struct ReceiverSections: View {
     @ObservedObject var controller: ReceiverController
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage(PortalInjector.enabledKey) private var sharedInput = false
+    @AppStorage(ReceiverVideoView.ownMouseKey) private var ownMouse = true
     @State private var confirmingSharedInputOff = false
 
     var body: some View {
@@ -23,6 +24,12 @@ struct ReceiverSections: View {
             Text("Name")
         } footer: {
             SectionFooter("How this Mac appears in the other Mac's Devices list.")
+        }
+
+        Section {
+            Toggle("Use this Mac's mouse on the stream", isOn: $ownMouse)
+        } footer: {
+            SectionFooter("Point, click, right-click, drag and scroll on the other Mac's display with this Mac's own trackpad or mouse. With an older OpenDisplay on the other Mac, only clicks, drags and scrolling work.")
         }
 
         Section {

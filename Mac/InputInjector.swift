@@ -58,9 +58,15 @@ final class InputInjector {
     private var penClickSession: PenClickSession?
     private var penLastClick: PenCompletedClick?
 
+    /// A receiving computer's own mouse (PROTOCOL.md 6.9).
+    private var pointer = PointerInjection()
+
     init(displayID: CGDirectDisplayID) {
         self.displayID = displayID
     }
+
+    // A replaced injector must not leave a button down on the desktop.
+    deinit { releasePointer() }
 
     static func ensureAccessibilityPermission() -> Bool {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
@@ -123,6 +129,40 @@ final class InputInjector {
                                   wheel1: Int32((dy / scale).rounded()),
                                   wheel2: Int32((dx / scale).rounded()),
                                   wheel3: 0) else { return }
+        event.post(tap: .cghidEventTap)
+    }
+
+    /// A receiving computer's mouse over the video: hover, any of three
+    /// buttons with its click count, drags (PROTOCOL.md 6.9).
+    func handlePointer(_ input: PointerInput.Pointer) {
+        guard let mouse = pointer.apply(input, in: CGDisplayBounds(displayID)) else { return }
+        post(mouse)
+    }
+
+    /// Its scroll: desktop points, posted as whole pixels where the pointer is.
+    func handlePointerScroll(_ input: PointerInput.Scroll) {
+        guard let wheel = pointer.apply(input),
+              let event = CGEvent(scrollWheelEvent2Source: source, units: .pixel,
+                                  wheelCount: 2, wheel1: wheel.dy, wheel2: wheel.dx,
+                                  wheel3: 0) else { return }
+        event.flags = CGEventFlags(rawValue: wheel.flags)
+        event.post(tap: .cghidEventTap)
+    }
+
+    /// Lets go of every button the receiver's mouse still holds: the
+    /// connection went away mid-press.
+    func releasePointer() {
+        pointer.releaseAll().forEach(post)
+    }
+
+    private func post(_ mouse: PointerInjection.Mouse) {
+        guard let event = CGEvent(mouseEventSource: source, mouseType: mouse.type,
+                                  mouseCursorPosition: mouse.point,
+                                  mouseButton: mouse.button) else { return }
+        event.flags = CGEventFlags(rawValue: mouse.flags)
+        event.setIntegerValueField(.mouseEventClickState, value: mouse.clickState)
+        event.setIntegerValueField(.mouseEventDeltaX, value: Int64(mouse.delta.x.rounded()))
+        event.setIntegerValueField(.mouseEventDeltaY, value: Int64(mouse.delta.y.rounded()))
         event.post(tap: .cghidEventTap)
     }
 

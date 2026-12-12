@@ -80,6 +80,10 @@ final class StreamReceiver: ObservableObject {
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
 
+    /// The sender's `welcome` lists `pointer`: it takes this computer's own
+    /// mouse (PROTOCOL.md 6.9). Main thread, like `macProtocolVersion`.
+    private(set) var senderTakesPointer = false
+
     private var listener: NWListener?
     private var listenerHealthy = false
     private var connection: NWConnection?
@@ -876,8 +880,10 @@ final class StreamReceiver: ObservableObject {
             // older than we support, it's the Mac that needs updating — and an
             // old Mac can't diagnose that itself, so we surface it here.
             let macPV = obj["pv"] as? Int ?? WireProtocol.assumedWhenAbsent
+            let takesPointer = PointerInput.senderAccepts(welcome: obj)
             DispatchQueue.main.async {
                 self.macProtocolVersion = macPV
+                self.senderTakesPointer = takesPointer
             }
             if macPV < WireProtocol.minSupportedPeer {
                 let msg = "OpenDisplay on the connecting computer is too old for this \(deviceKind) app. Update it there to reconnect."
@@ -1161,6 +1167,18 @@ final class StreamReceiver: ObservableObject {
 
     func sendProximity(entering: Bool, x: Double, y: Double) {
         sendControl(["type": "proximity", "entering": entering, "x": x, "y": y])
+    }
+
+    /// This computer's own mouse over the video (PROTOCOL.md 6.9), stamped
+    /// like `touch`. Only for a sender with `senderTakesPointer`.
+    func sendPointer(_ input: PointerInput.Pointer) {
+        var input = input
+        if let offset = clockOffsetMs { input.t = nowMs + offset }
+        sendControl(input.json)
+    }
+
+    func sendPointerScroll(_ input: PointerInput.Scroll) {
+        sendControl(input.json)
     }
 
     private func sendControl(_ message: [String: Any], on conn: NWConnection? = nil,
@@ -1653,6 +1671,7 @@ final class StreamReceiver: ObservableObject {
             self.connected = value
             if !value {
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
+                self.senderTakesPointer = false
             }
         }
         if !value { setStatus("Ready to connect") }
