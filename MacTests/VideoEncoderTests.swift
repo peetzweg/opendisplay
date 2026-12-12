@@ -64,6 +64,64 @@ final class VideoEncoderTests: XCTestCase {
                        PixelSize(width: 640, height: 360))
     }
 
+    func testH264KeyframeCarriesDisplayP3ColorMetadata() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
+        let format = try formatDescription(ofKeyframe: frame.data, hevc: false)
+
+        assertDisplayP3ColorExtensions(format)
+    }
+
+    func testHEVCKeyframeCarriesDisplayP3ColorMetadata() throws {
+        let hevc = VideoStreamConfiguration.hevcCodec
+        try requireHardwareEncoder(hevc)
+        let encoder = try makeEncoder(configuration(hevc))
+        defer { encoder.invalidate() }
+
+        let frame = try encodeAndWait(encoder, try buffer(), at: 0).get()
+        let format = try formatDescription(ofKeyframe: frame.data, hevc: true)
+
+        assertDisplayP3ColorExtensions(format)
+    }
+
+    /// ScreenCaptureKit on macOS 27.2.1 attaches BT.709 primaries and transfer
+    /// to 420v buffers even when Display P3 was requested. `VideoEncoder`
+    /// relabels the buffer to match the session before encoding, keeping
+    /// neutral mid-grey from lifting.
+    func testEncodeRelabelsInconsistentBufferAttachmentsAndPreservesNeutralGrey() throws {
+        try requireHardwareEncoder()
+        let encoder = try makeEncoder()
+        defer { encoder.invalidate() }
+
+        let greyY: UInt8 = 126   // mid-grey (~128 in 8-bit RGB) in video range 16...235
+        let pixelBuffer = try flatNV12Buffer(y: greyY, cb: 128, cr: 128)
+        CVBufferSetAttachment(pixelBuffer, kCVImageBufferColorPrimariesKey,
+                              kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey,
+                              kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+        CVBufferSetAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey,
+                              kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+
+        let frame = try encodeAndWait(encoder, pixelBuffer, at: 0).get()
+
+        XCTAssertEqual(attachmentString(pixelBuffer, kCVImageBufferColorPrimariesKey),
+                       kCVImageBufferColorPrimaries_P3_D65 as String)
+        XCTAssertEqual(attachmentString(pixelBuffer, kCVImageBufferTransferFunctionKey),
+                       kCVImageBufferTransferFunction_sRGB as String)
+        XCTAssertEqual(attachmentString(pixelBuffer, kCVImageBufferYCbCrMatrixKey),
+                       kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String)
+
+        let decoded = try decodeKeyframe(frame.data, hevc: false)
+        let sample = centerNV12Sample(decoded)
+        XCTAssertLessThanOrEqual(abs(Int(sample.y) - Int(greyY)), 3,
+                                 "expected neutral mid-grey near Y=\(greyY), got Y=\(sample.y)")
+        XCTAssertLessThanOrEqual(abs(Int(sample.cb) - 128), 3, "got Cb=\(sample.cb)")
+        XCTAssertLessThanOrEqual(abs(Int(sample.cr) - 128), 3, "got Cr=\(sample.cr)")
+    }
+
     /// No periodic keyframes: after the first, a frame is a keyframe only
     /// when the sender asks (reconnect, a receiver that lost sync, a blank).
     func testAfterTheFirstOnlyAForcedFrameIsAKeyframe() throws {
@@ -940,6 +998,12 @@ final class VideoEncoderTests: XCTestCase {
     /// The picture size a decoder gets from a keyframe's leading parameter
     /// sets, parsed by Core Media the way the receivers do it.
     private func encodedSize(ofKeyframe data: Data, hevc: Bool) throws -> PixelSize {
+        let format = try formatDescription(ofKeyframe: data, hevc: hevc)
+        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+        return PixelSize(width: Int(dimensions.width), height: Int(dimensions.height))
+    }
+
+    private func formatDescription(ofKeyframe data: Data, hevc: Bool) throws -> CMFormatDescription {
         let sets = Array(units(data).prefix(hevc ? 3 : 2))
         let pointers: [UnsafePointer<UInt8>] = sets.map { set in
             let copy = UnsafeMutablePointer<UInt8>.allocate(capacity: set.count)
@@ -959,8 +1023,127 @@ final class VideoEncoderTests: XCTestCase {
                 parameterSetPointers: pointers, parameterSetSizes: sizes,
                 nalUnitHeaderLength: 4, formatDescriptionOut: &format)
         XCTAssertEqual(status, noErr, "the parameter sets did not parse")
-        let dimensions = CMVideoFormatDescriptionGetDimensions(try XCTUnwrap(format))
-        return PixelSize(width: Int(dimensions.width), height: Int(dimensions.height))
+        return try XCTUnwrap(format)
+    }
+
+    private func assertDisplayP3ColorExtensions(_ format: CMFormatDescription, line: UInt = #line) {
+        func ext(_ key: CFString) -> String? {
+            CMFormatDescriptionGetExtension(format, extensionKey: key) as? String
+        }
+        XCTAssertEqual(ext(kCMFormatDescriptionExtension_ColorPrimaries),
+                       kCVImageBufferColorPrimaries_P3_D65 as String, line: line)
+        XCTAssertEqual(ext(kCMFormatDescriptionExtension_TransferFunction),
+                       kCVImageBufferTransferFunction_sRGB as String, line: line)
+        XCTAssertEqual(ext(kCMFormatDescriptionExtension_YCbCrMatrix),
+                       kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String, line: line)
+    }
+
+    private func flatNV12Buffer(y: UInt8, cb: UInt8, cr: UInt8,
+                                size: PixelSize? = nil) throws -> CVPixelBuffer {
+        let size = size ?? configuration().encodedSize
+        var created: CVPixelBuffer?
+        CVPixelBufferCreate(nil, size.width, size.height,
+                            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &created)
+        let pixelBuffer = try XCTUnwrap(created)
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        if let yBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) {
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)
+            let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
+            memset(yBase, Int32(y), stride * height)
+        }
+        if let uvBase = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 1)?.assumingMemoryBound(to: UInt8.self) {
+            let stride = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 1)
+            let width = CVPixelBufferGetWidthOfPlane(pixelBuffer, 1)
+            let height = CVPixelBufferGetHeightOfPlane(pixelBuffer, 1)
+            for row in 0..<height {
+                let rowPtr = uvBase + row * stride
+                for col in 0..<width {
+                    rowPtr[col * 2] = cb
+                    rowPtr[col * 2 + 1] = cr
+                }
+            }
+        }
+        return pixelBuffer
+    }
+
+    private func attachmentString(_ buffer: CVPixelBuffer, _ key: CFString) -> String? {
+        CVBufferCopyAttachment(buffer, key, nil) as? String
+    }
+
+    private func decodeKeyframe(_ data: Data, hevc: Bool) throws -> CVPixelBuffer {
+        let format = try formatDescription(ofKeyframe: data, hevc: hevc)
+        let vcl = units(data).dropFirst(hevc ? 3 : 2)
+        var avcc = Data()
+        for nalu in vcl {
+            var length = UInt32(nalu.count).bigEndian
+            withUnsafeBytes(of: &length) { avcc.append(contentsOf: $0) }
+            avcc.append(contentsOf: nalu)
+        }
+        var block: CMBlockBuffer?
+        let allocStatus = CMBlockBufferCreateWithMemoryBlock(
+            allocator: nil, memoryBlock: nil, blockLength: avcc.count,
+            blockAllocator: nil, customBlockSource: nil, offsetToData: 0,
+            dataLength: avcc.count, flags: 0, blockBufferOut: &block)
+        XCTAssertEqual(allocStatus, kCMBlockBufferNoErr)
+        let blockBuffer = try XCTUnwrap(block)
+        let copyStatus = avcc.withUnsafeBytes { bytes in
+            CMBlockBufferReplaceDataBytes(with: bytes.baseAddress!, blockBuffer: blockBuffer,
+                                          offsetIntoDestination: 0, dataLength: avcc.count)
+        }
+        XCTAssertEqual(copyStatus, kCMBlockBufferNoErr)
+
+        var sample: CMSampleBuffer?
+        var sampleSize = avcc.count
+        let sampleStatus = CMSampleBufferCreateReady(
+            allocator: nil, dataBuffer: blockBuffer, formatDescription: format,
+            sampleCount: 1, sampleTimingEntryCount: 0, sampleTimingArray: nil,
+            sampleSizeEntryCount: 1, sampleSizeArray: &sampleSize,
+            sampleBufferOut: &sample)
+        XCTAssertEqual(sampleStatus, noErr)
+        let sampleBuffer = try XCTUnwrap(sample)
+
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        ]
+        var session: VTDecompressionSession?
+        let sessionStatus = VTDecompressionSessionCreate(
+            allocator: nil, formatDescription: format, decoderSpecification: nil,
+            imageBufferAttributes: attrs as CFDictionary, outputCallback: nil,
+            decompressionSessionOut: &session)
+        XCTAssertEqual(sessionStatus, noErr)
+        let decoder = try XCTUnwrap(session)
+        defer { VTDecompressionSessionInvalidate(decoder) }
+
+        var decoded: CVPixelBuffer?
+        var decodeStatus = noErr
+        let submitStatus = VTDecompressionSessionDecodeFrame(
+            decoder, sampleBuffer: sampleBuffer, flags: [], infoFlagsOut: nil
+        ) { status, _, imageBuffer, _, _ in
+            decodeStatus = status
+            decoded = imageBuffer
+        }
+        XCTAssertEqual(submitStatus, noErr)
+        XCTAssertEqual(decodeStatus, noErr)
+        return try XCTUnwrap(decoded)
+    }
+
+    private func centerNV12Sample(_ buffer: CVPixelBuffer) -> (y: UInt8, cb: UInt8, cr: UInt8) {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!.assumingMemoryBound(to: UInt8.self)
+        let yStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let yW = CVPixelBufferGetWidthOfPlane(buffer, 0)
+        let yH = CVPixelBufferGetHeightOfPlane(buffer, 0)
+        let y = yBase[(yH / 2) * yStride + (yW / 2)]
+
+        let uvBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)!.assumingMemoryBound(to: UInt8.self)
+        let uvStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let uvW = CVPixelBufferGetWidthOfPlane(buffer, 1)
+        let uvH = CVPixelBufferGetHeightOfPlane(buffer, 1)
+        let uvOffset = (uvH / 2) * uvStride + (uvW / 2) * 2
+        return (y, uvBase[uvOffset], uvBase[uvOffset + 1])
     }
 
     private func hevcUnitTypes(_ data: Data) -> [UInt8] {

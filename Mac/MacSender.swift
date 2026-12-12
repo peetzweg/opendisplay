@@ -1351,6 +1351,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         config.pixelFormat = UserDefaults.standard.string(forKey: "pixfmt") == "bgra"
             ? kCVPixelFormatType_32BGRA
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        // Capture in Display P3 with the BT.709 YCbCr matrix, so the frames
+        // match the colour tags the encoder writes into the stream
+        // (`VideoEncoder.properties`). The virtual display is profiled as P3
+        // too (`VirtualDisplay`), preserving P3 content before capture; a
+        // mirrored panel is converted. Untagged, the receiver had to guess,
+        // and a P3 receiver showed every colour shifted.
+        config.colorSpaceName = CGColorSpace.displayP3
+        if config.pixelFormat != kCVPixelFormatType_32BGRA {
+            config.colorMatrix = CGDisplayStream.yCbCrMatrix_ITU_R_709_2
+        }
         // One buffer is held permanently (keyframe replay) and one sits in
         // the encoder for ~13ms — headroom prevents SCK starvation drops.
         config.queueDepth = 8

@@ -316,6 +316,7 @@ final class VideoEncoder {
             let queue = outputQueue
             let submittedAt = Date()
             let submittedUptime = ProcessInfo.processInfo.systemUptime
+            Self.applyColorAttachments(to: pixelBuffer)
             let status = VTCompressionSessionEncodeFrame(
                 state.session,
                 imageBuffer: pixelBuffer,
@@ -543,10 +544,38 @@ final class VideoEncoder {
             (kVTCompressionPropertyKey_MaxKeyFrameInterval, 3600 as CFNumber),
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 60 as CFNumber),
             (kVTCompressionPropertyKey_MaxFrameDelayCount, 0 as CFNumber),
+            // Tag the stream as Display P3 (P3 D65 primaries, sRGB transfer,
+            // BT.709 matrix) to match the capture. The tags land in the SPS VUI,
+            // so the receiver's format description carries them and its display
+            // layer colour-manages to the receiving panel. sRGB transfer, not
+            // BT.709: the BT.709 transfer tag lifts shadows on desktop content.
+            (kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_P3_D65),
+            (kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_sRGB),
+            (kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
             (kVTCompressionPropertyKey_AverageBitRate, bitrate as CFNumber),
             (kVTCompressionPropertyKey_ExpectedFrameRate, configuration.framesPerSecond as CFNumber),
             (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue),
         ]
+    }
+
+    /// Colour metadata attached to each pixel buffer before encoding, matching
+    /// the session's `ColorPrimaries`, `TransferFunction` and `YCbCrMatrix`.
+    ///
+    /// In the macOS 27.2.1 probe (`research/display-p3-validation`),
+    /// ScreenCaptureKit's 420v buffers carried BT.709 primaries and transfer
+    /// despite the Display P3 request (and BGRA buffers carried none); left
+    /// unchanged, VideoToolbox converts from those source labels to the
+    /// session's P3/sRGB tags and lifts mid-grey 128 to 140.
+    static let colorAttachments: [(key: CFString, value: CFTypeRef)] = [
+        (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_P3_D65),
+        (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB),
+        (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
+    ]
+
+    static func applyColorAttachments(to pixelBuffer: CVPixelBuffer) {
+        for attachment in colorAttachments {
+            CVBufferSetAttachment(pixelBuffer, attachment.key, attachment.value, .shouldPropagate)
+        }
     }
 
     // MARK: - Session creation
