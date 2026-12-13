@@ -83,8 +83,9 @@ pub enum Cmd {
     Quit(Option<mpsc::Sender<()>>),
     /// The decoder lost the picture and needs an IDR (§5.3).
     DecodeLost(u64),
-    /// A picture is on screen: stop asking for one.
-    Presented(u64),
+    /// A picture is on screen, decoded from a frame queued at that loss epoch
+    /// ([`Frame::epoch`]): stop asking for one, unless the picture was lost again since.
+    Presented(u64, u64),
     /// The render thread's measurements; the owner adds the link's and sends `stats`.
     Stats(u64, stats::Stats),
     /// Video cannot be shown for that generation (no decoder path works for its stream): the
@@ -123,6 +124,10 @@ pub struct Frame {
     /// Annex B, 4-byte start codes, owned: moved here from the session without a copy.
     pub annexb: Vec<u8>,
     pub is_idr: bool,
+    /// How many times the picture had been lost (or the decoder reset) when this frame was
+    /// queued. The render thread reports the first picture of each epoch, so an older picture
+    /// that shows up late cannot end the recovery from a newer loss.
+    pub epoch: u64,
     /// Sender capture time on our clock (ms), once the clock offset is known.
     pub cap: Option<f64>,
     /// Sender send to our socket read, ms, once the clock offset is known.
@@ -235,7 +240,7 @@ pub fn spawn(
         flows: Flows::default(),
         conn: None,
         deadline: None,
-        dropped: false,
+        epoch: 0,
         locked: cfg.locked,
         halted: false,
         down: false,
@@ -298,9 +303,9 @@ struct State {
     /// Ask for a keyframe at this point unless a picture shows up first. A queued frame moves it
     /// out: while frames flow, the decoder has work and the session paces its own requests.
     deadline: Option<Instant>,
-    /// Frames were dropped here, unseen by the render thread, so no [`Cmd::Presented`] ends the
-    /// retries; the next queued IDR does.
-    dropped: bool,
+    /// Losses so far: frames dropped here, the decoder losing the picture, a decoder reset.
+    /// Only a picture of the latest epoch ends the retries ([`Cmd::Presented`]).
+    epoch: u64,
     locked: bool,
     /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
     halted: bool,
@@ -571,7 +576,6 @@ impl State {
         self.flows.new_connection();
         self.next_generation(Some(peer.ip().to_canonical()));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
-        self.dropped = false;
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Connected);
         a.extend(self.sess.handle(now, ReceiverEvent::Bytes(first)));
@@ -618,7 +622,7 @@ impl State {
             }
             match a {
                 ReceiverAction::Send(b) => self.write(&b).await,
-                ReceiverAction::ResetDecoder => self.post(Work::ResetDecoder(self.generation)),
+                ReceiverAction::ResetDecoder => self.reset_decoder(),
                 ReceiverAction::Video(v) => gap = self.video(v, gap),
                 ReceiverAction::Cursor { x, y, visible } => {
                     if self.shared.cursor.set(x, y, visible) {
@@ -669,7 +673,6 @@ impl State {
             }
         }
         if gap {
-            self.dropped = true;
             self.lost().await;
         }
     }
@@ -683,9 +686,7 @@ impl State {
             self.drops += 1;
             return true;
         }
-        if v.is_idr && std::mem::take(&mut self.dropped) {
-            self.deadline = None;
-        } else if let Some(d) = &mut self.deadline {
+        if let Some(d) = &mut self.deadline {
             *d = Instant::now() + RETRY_EVERY;
         }
         let net_ms = v.sent_local_ms.map(|s| now_ms() - s);
@@ -694,6 +695,7 @@ impl State {
             generation: self.generation,
             annexb: v.annexb,
             is_idr: v.is_idr,
+            epoch: self.epoch,
             cap: v.captured_local_ms,
             net_ms,
         };
@@ -759,10 +761,21 @@ impl State {
         }
     }
 
+    /// The decoder starts over (new connection, new parameter sets, §5.2): what it shows next
+    /// is a new epoch, and a decoder that holds the IDR back on a quiet screen is asked again.
+    fn reset_decoder(&mut self) {
+        self.post(Work::ResetDecoder(self.generation));
+        self.epoch += 1;
+        if !self.halted {
+            self.deadline = Some(Instant::now() + PICTURE_WITHIN);
+        }
+    }
+
     /// The picture is lost: the session asks for an IDR, paced by its limiter, and the deadline
     /// asks again while none arrives (the limiter may have swallowed this one, or its IDR may be
-    /// dropped too).
+    /// dropped too) and no picture of this epoch is up.
     async fn lost(&mut self) {
+        self.epoch += 1;
         self.deadline = Some(Instant::now() + RETRY_EVERY);
         for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
             if let ReceiverAction::Send(b) = a {
@@ -857,8 +870,8 @@ impl State {
                     self.lost().await;
                 }
             }
-            Cmd::Presented(generation) => {
-                if generation == self.generation {
+            Cmd::Presented(generation, epoch) => {
+                if generation == self.generation && epoch == self.epoch {
                     self.deadline = None;
                 }
             }

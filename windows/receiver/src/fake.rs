@@ -298,12 +298,13 @@ impl Render {
         self.work.send(w).unwrap();
     }
 
-    /// An access unit of the live generation.
-    pub fn frame(&self, is_idr: bool) {
+    /// An access unit of the live generation, queued at the owner's loss `epoch`.
+    pub fn frame(&self, is_idr: bool, epoch: u64) {
         self.post(Work::Frame(owner::Frame {
             generation: self.shared.generation(),
             annexb: vec![0, 0, 0, 1, if is_idr { 0x65 } else { 0x41 }],
             is_idr,
+            epoch,
             cap: None,
             net_ms: None,
         }));
@@ -346,9 +347,9 @@ const LOCAL: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 fn shows_and_reports_the_first_picture() {
     let mut r = render(Script::default()).unwrap();
     let g = r.session(Some(LOCAL));
-    r.frame(true);
-    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
-    r.frame(false);
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
+    r.frame(false, 0);
     r.drawn_until(|d| d.iter().filter(|x| *x == "video").count() == 2);
     assert!(r.cmd(Duration::from_millis(100)).is_none(), "reported once");
     r.session(None);
@@ -367,8 +368,8 @@ fn last_is(what: &str) -> impl Fn(&[String]) -> bool + '_ {
 fn a_failed_present_is_tried_again() {
     let mut r = render(Script::default()).unwrap();
     let g = r.session(Some(LOCAL));
-    r.frame(true);
-    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
     r.script.failing.store(1, Ordering::Release);
     r.session(None);
     let d = r.drawn_until(last_is("waiting"));
@@ -376,10 +377,10 @@ fn a_failed_present_is_tried_again() {
 
     let g = r.session(Some(LOCAL));
     r.script.failing.store(1, Ordering::Release);
-    r.frame(true);
+    r.frame(true, 0);
     let d = r.drawn_until(last_is("video"));
     assert!(d.ends_with(&["error".into(), "video".into()]), "{d:?}");
-    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
 
     r.script.failing.store(1, Ordering::Release);
     r.post(Work::Halt(g, "no decoder".into()));
@@ -392,8 +393,8 @@ fn a_failed_present_is_tried_again() {
 fn a_present_that_keeps_failing_ends_video() {
     let mut r = render(Script::default()).unwrap();
     let g = r.session(Some(LOCAL));
-    r.frame(true);
-    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
     let t = Instant::now();
     r.script.failing.store(u32::MAX, Ordering::Release);
     r.session(None);
@@ -408,4 +409,24 @@ fn a_present_that_keeps_failing_ends_video() {
     );
     let errors = r.script.drawn().iter().filter(|d| *d == "error").count();
     assert_eq!(errors, 3);
+}
+
+/// The first picture of each loss epoch is reported, also after a decoder reset with no loss
+/// in between, so the owner can tell a picture of the current epoch from a late older one.
+#[test]
+fn reports_the_first_picture_of_each_epoch() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true, 3);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 3)) if p == g));
+    r.frame(false, 3);
+    r.post(Work::ResetDecoder(g));
+    r.frame(true, 4);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 4)) if p == g));
+    r.frame(false, 4);
+    r.drawn_until(|d| d.iter().filter(|x| *x == "video").count() == 4);
+    assert!(
+        r.cmd(Duration::from_millis(100)).is_none(),
+        "once per epoch"
+    );
 }

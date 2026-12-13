@@ -397,10 +397,11 @@ pub fn spawn(
     }
 }
 
-/// A decoded picture and its sender capture time on our clock (ms).
+/// A decoded picture, its sender capture time on our clock (ms) and its loss epoch.
 pub struct Decoded {
     pub frame: Frame,
     pub cap: Option<f64>,
+    pub epoch: u64,
 }
 
 /// What a decoder path is, for the log and the F2 overlay.
@@ -513,8 +514,9 @@ fn run(
     let mut peer: Option<IpAddr> = None;
     // The sender's cursor sprite, kept for a presenter on another path.
     let mut sprite: Option<CursorImg> = None;
-    // No picture since the session started or the decoder lost it; the owner hears when one is up.
-    let mut waiting = true;
+    // The loss epoch of the last picture reported to the owner: the first picture of each
+    // epoch is ([`Cmd::Presented`]).
+    let mut reported = None;
     let mut last_report = Instant::now();
     let mut builds = 0;
     // Decoded but not yet taken by the swap chain; a newer frame replaces it.
@@ -552,7 +554,7 @@ fn run(
             pl.reset();
             ui.set_video(presenter.video_rect, None, generation);
             peer = None;
-            waiting = true;
+            reported = None;
             (pending, shown, dirty) = (None, None, true);
             last_report = now;
         }
@@ -578,15 +580,16 @@ fn run(
                 }
                 match pl.frame(&f.annexb, f.is_idr) {
                     Outcome::Decoded(Some(frame)) => {
-                        let d = Decoded { frame, cap: f.cap };
+                        let d = Decoded {
+                            frame,
+                            cap: f.cap,
+                            epoch: f.epoch,
+                        };
                         pl.stats.stale += pending.replace(d).is_some() as u64;
                     }
                     Outcome::Decoded(None) => {}
                     _ if pl.gpu.removed().is_some() => return Err(fatal(&pl, "decoding", &"")),
-                    Outcome::Lost => {
-                        waiting = true;
-                        let _ = cmd.send(Cmd::DecodeLost(generation));
-                    }
+                    Outcome::Lost => drop(cmd.send(Cmd::DecodeLost(generation))),
                     // The next path takes over from the next IDR, or none is left.
                     Outcome::Failed(why) => {
                         (pending, shown, dirty) = (None, None, true);
@@ -616,7 +619,6 @@ fn run(
                                     );
                                     let _ = cmd.send(Cmd::Rehello);
                                 }
-                                waiting = true;
                                 let _ = cmd.send(Cmd::DecodeLost(generation));
                             }
                             Err(why) => {
@@ -709,10 +711,10 @@ fn run(
                     ui.set_video(presenter.video_rect, size, generation);
                     if let Some(d) = pending.take() {
                         pl.presented(d.cap, t0.elapsed());
-                        shown = Some(d);
-                        if std::mem::take(&mut waiting) {
-                            let _ = cmd.send(Cmd::Presented(generation));
+                        if reported.replace(d.epoch) != Some(d.epoch) {
+                            let _ = cmd.send(Cmd::Presented(generation, d.epoch));
                         }
+                        shown = Some(d);
                     }
                 }
                 // Swap chain busy (e.g. still showing a cursor-only redraw): retry with the newest frame once free.

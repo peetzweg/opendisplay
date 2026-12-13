@@ -132,6 +132,13 @@ impl Rx {
             .unwrap();
     }
 
+    /// `f`'s picture is on screen, as the render thread reports it.
+    fn presented(&self, f: &owner::Frame) {
+        self.cmd
+            .send(Cmd::Presented(f.generation, f.epoch))
+            .unwrap();
+    }
+
     fn adverts(&self) -> Vec<bool> {
         self.adverts.lock().unwrap().clone()
     }
@@ -487,7 +494,8 @@ fn keyframe_requests_are_paced() {
         kf[0] > Duration::from_millis(400) && kf[0] < Duration::from_millis(800),
         "{kf:?}"
     );
-    rx.cmd.send(Cmd::Presented(rx.shared.generation())).unwrap();
+    c.video(idr());
+    rx.presented(&rx.frames(Duration::from_millis(150))[0]);
     let kf = c.types_for(Duration::from_millis(1300));
     assert!(!kf.iter().any(|(t, _)| t == "kf"), "picture up: {kf:?}");
 
@@ -562,16 +570,16 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
 
 /// The IDR sent for a full queue meets the still-full queue too, and then the sender is quiet (a
 /// static screen). The receiver asks again on its own instead of keeping the stale picture, and
-/// stops asking once an IDR is queued: the render thread never saw the gap, so it reports no
-/// new picture.
+/// stops asking once a picture queued after the loss is up.
 #[test]
 fn a_dropped_keyframe_is_asked_for_again_while_the_sender_is_quiet() {
     let rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     c.video(idr());
-    assert_eq!(rx.frames(Duration::from_millis(150)).len(), 1);
-    rx.cmd.send(Cmd::Presented(rx.shared.generation())).unwrap();
+    let first = rx.frames(Duration::from_millis(150));
+    assert_eq!(first.len(), 1);
+    rx.presented(&first[0]);
     thread::sleep(Duration::from_millis(50));
     // The decoder stalls: P0..P2 fit, P3 does not.
     let mut wire = Vec::new();
@@ -590,13 +598,82 @@ fn a_dropped_keyframe_is_asked_for_again_while_the_sender_is_quiet() {
     let quiet = c.types_for(Duration::from_millis(2500));
     assert!(kf(&quiet) >= 1, "no keyframe asked for: {quiet:?}");
     c.video(idr());
-    assert!(rx.frames(Duration::from_millis(200))[0].is_idr);
+    let idr_frame = &rx.frames(Duration::from_millis(200))[0];
+    assert!(idr_frame.is_idr);
+    rx.presented(idr_frame);
     let after = c.types_for(Duration::from_millis(2500));
     assert_eq!(
         kf(&after),
         0,
-        "still asking after the IDR was queued: {after:?}"
+        "still asking after the IDR was shown: {after:?}"
     );
+}
+
+/// A picture decoded before a loss can reach the screen after it, when the decoder queue was
+/// full: it does not end the recovery from that loss. A picture queued after it does.
+#[test]
+fn an_older_picture_does_not_end_the_recovery() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    // IDR, P0 and P1 fill the queue; P2 is dropped, and so is the IDR sent for it.
+    let mut wire = encode_frame(idr());
+    for i in 0..3 {
+        wire.extend(encode_frame(p_frame(i)));
+    }
+    c.s.write_all(&wire).unwrap();
+    assert_eq!(c.recv_any()["type"], "kf");
+    c.video(idr());
+    wait_for(|| rx.shared.link().drops >= 2);
+    let frames = rx.frames(Duration::from_millis(25));
+    assert_eq!(frames.len(), 3);
+    assert!(frames[0].is_idr);
+    rx.presented(&frames[0]);
+    let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
+    let quiet = c.types_for(Duration::from_millis(2500));
+    assert!(
+        kf(&quiet) >= 1,
+        "recovery ended by an older picture: {quiet:?}"
+    );
+    c.video(idr());
+    let f = &rx.frames(Duration::from_millis(200))[0];
+    rx.presented(f);
+    let after = c.types_for(Duration::from_millis(1500));
+    assert_eq!(kf(&after), 0, "{after:?}");
+}
+
+/// New parameter sets reset the decoder mid-stream (§5.2). A decoder that holds the new IDR back
+/// while the sender's screen is quiet gets it asked for again; its first picture ends that.
+#[test]
+fn a_reset_decoder_is_asked_again_until_it_shows_a_picture() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    c.video(idr());
+    let first = rx.frames(Duration::from_millis(150));
+    rx.presented(&first[0]);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../linux/testdata/clip-640x360-30.h264"
+    );
+    let bigger = &access_units(&std::fs::read(path).unwrap())[0];
+    assert!(bigger.is_idr);
+    c.video(&bigger.annexb);
+    let mut reset = false;
+    let f = loop {
+        match rx.next() {
+            Work::ResetDecoder(_) => reset = true,
+            Work::Frame(f) => break f,
+            _ => {}
+        }
+    };
+    assert!(reset && f.epoch > first[0].epoch);
+    let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
+    let quiet = c.types_for(Duration::from_millis(1500));
+    assert!(kf(&quiet) >= 1, "no keyframe asked for: {quiet:?}");
+    rx.presented(&f);
+    let after = c.types_for(Duration::from_millis(1300));
+    assert_eq!(kf(&after), 0, "{after:?}");
 }
 
 /// §1: a newcomer greeted while a sender is live gets a provisional hello and waits. A probe
@@ -776,7 +853,7 @@ fn nothing_of_one_sender_reaches_the_next() {
         "{rest:?}"
     );
     // Nor does a picture of A end B's wait for its own.
-    rx.cmd.send(Cmd::Presented(ga)).unwrap();
+    rx.cmd.send(Cmd::Presented(ga, stale.epoch)).unwrap();
     let kf = b.types_for(Duration::from_millis(1300));
     assert!(
         kf.iter().any(|(t, _)| t == "kf"),
@@ -1146,9 +1223,10 @@ fn a_failed_decoder_lets_its_sender_go_mid_drag() {
     let mut a = Client::connect(rx.port);
     a.recv().unwrap();
     a.video(idr());
-    assert_eq!(rx.frames(Duration::from_millis(200)).len(), 1);
+    let f = rx.frames(Duration::from_millis(200));
+    assert_eq!(f.len(), 1);
     let g = rx.shared.generation();
-    rx.cmd.send(Cmd::Presented(g)).unwrap();
+    rx.presented(&f[0]);
     rx.input(touch());
     assert_eq!(a.recv_input()["phase"], "began");
     rx.cmd.send(Cmd::Halt(g - 1, "stale".into())).unwrap();
