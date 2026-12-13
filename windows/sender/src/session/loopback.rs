@@ -860,3 +860,33 @@ fn no_input_or_streaming_status_until_the_first_keyframe_is_written() {
     assert!(!sender.statuses.lock().unwrap().iter().any(streaming));
     sender.finish().unwrap();
 }
+
+#[test]
+fn a_lock_while_the_display_is_prepared_disconnects_at_once() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(300);
+    assert!(rx.frames() > 0);
+    // A new plan: the video stops while its display takes 2 s to prepare.
+    sender.displays.ensure_ms.store(2000, SeqCst);
+    let mut h = hello("A");
+    h.video_caps.as_mut().unwrap()[0].max_width = Some(160);
+    let a = rx.session.update_hello(h);
+    rx.apply(a);
+    rx.pump(500);
+    let frames = rx.frames();
+    SCRIPT.locked.store(true, SeqCst);
+    let locked = Instant::now();
+    while !rx.closed && locked.elapsed() < Duration::from_secs(3) {
+        rx.pump(20);
+    }
+    assert!(rx.closed, "the receiver kept the last desktop image");
+    assert!(
+        locked.elapsed() < Duration::from_millis(800),
+        "{:?}",
+        locked.elapsed()
+    );
+    assert_eq!(rx.frames(), frames);
+    sender.finish().unwrap();
+}
