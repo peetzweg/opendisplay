@@ -33,10 +33,11 @@ pub const QUEUE: usize = 3;
 const TICK: Duration = Duration::from_millis(100);
 /// A write that cannot finish this soon means the sender stopped reading: drop it.
 const WRITE_WITHIN: Duration = Duration::from_secs(2);
-/// No picture this long after connecting: ask for a keyframe (the session asks right away when
-/// a P-frame arrives first; this covers a sender that sends nothing, or whose IDR was lost).
+/// No picture and no frame this long after connecting: ask for a keyframe. The session asks by
+/// itself when a P-frame arrives while it waits for an IDR; this covers a quiet sender, or one
+/// whose IDR was lost.
 const PICTURE_WITHIN: Duration = Duration::from_millis(500);
-/// While still without a picture, ask again this often.
+/// While still without a picture and nothing arrives, ask again this often.
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 /// Warnings logged per connection; the session already reports each cause once.
 const WARNINGS: usize = 32;
@@ -202,7 +203,8 @@ struct State {
     hooks: Hooks,
     cursor_port: Option<u16>,
     conn: Option<Conn>,
-    /// Ask for a keyframe at this point unless a picture shows up first.
+    /// Ask for a keyframe at this point unless a picture shows up first. A queued frame moves it
+    /// out: while frames flow, the decoder has work and the session paces its own requests.
     deadline: Option<Instant>,
     locked: bool,
     warned: usize,
@@ -410,6 +412,9 @@ impl State {
         if (gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
             self.drops += 1;
             return true;
+        }
+        if let Some(d) = &mut self.deadline {
+            *d = Instant::now() + RETRY_EVERY;
         }
         let net_ms = v.sent_local_ms.map(|s| now_ms() - s);
         self.shared.queued.fetch_add(1, Ordering::AcqRel);

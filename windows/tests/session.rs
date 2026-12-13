@@ -488,6 +488,25 @@ fn keyframe_requests_are_paced() {
     assert!(asked <= 1, "{asked} kf in {:?}", t0.elapsed());
 }
 
+/// Frames are flowing but no picture is up yet (a slow first decoder): no request, which would
+/// make the session drop every P-frame until the IDR it asks for.
+#[test]
+fn no_keyframe_request_while_frames_flow() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    c.video(idr());
+    let t0 = Instant::now();
+    let mut i = 0;
+    while t0.elapsed() < Duration::from_millis(1500) {
+        c.video(p_frame(i % 20));
+        i += 1;
+        rx.frames(Duration::from_millis(50));
+    }
+    let got = c.types_for(Duration::from_millis(100));
+    assert!(!got.iter().any(|(t, _)| t == "kf"), "{got:?}");
+}
+
 /// The decoder queue holds QUEUE frames. Past that, frames are dropped up to the next IDR
 /// and one is asked for, so no P-frame ever decodes against a missing reference (§5.3).
 #[test]
