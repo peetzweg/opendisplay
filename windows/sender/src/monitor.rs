@@ -89,6 +89,16 @@ pub fn label(m: &Monitor) -> String {
     }
 }
 
+/// Whether this build can extend the desktop. Windows on Arm refuses the
+/// bundled driver's signature (SetupAPI: untrusted root, with Secure Boot),
+/// so the Arm64 build mirrors only and ships no driver.
+pub const EXTEND: bool = !cfg!(target_arch = "aarch64");
+pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: Windows on Arm \
+    currently refuses the virtual display driver's signature. Mirror a screen instead";
+
+/// What is streamed by default: Extend where this build can, else mirror.
+pub const DEFAULT_DISPLAY: &str = if EXTEND { "virtual" } else { "primary" };
+
 /// The bundled driver's monitor (its EDID id is MTT1337). The only virtual
 /// monitor this app attaches, resizes or detaches: Parsec's and other
 /// apps' virtual displays are theirs.
