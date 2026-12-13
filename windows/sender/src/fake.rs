@@ -219,8 +219,12 @@ pub mod video {
         pub low_power: bool,
     }
 
-    pub fn mf_startup() -> Result<()> {
-        Ok(())
+    pub struct Runtime;
+
+    impl Runtime {
+        pub fn start() -> Result<Self> {
+            Ok(Self)
+        }
     }
 
     pub struct Video {

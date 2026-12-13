@@ -7,9 +7,6 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LE
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
-use windows::Win32::System::StationsAndDesktops::{
-    DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, OpenInputDesktop, SetThreadDesktop,
-};
 use windows::core::Interface;
 
 pub struct Gpu {
@@ -203,20 +200,6 @@ fn frame_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<ID3D1
     frame.context("no texture")
 }
 
-/// Follow the input desktop (Winlogon/UAC secure desktop vs Default) so a
-/// recreated duplication attaches to whatever is on screen when allowed.
-fn attach_input_desktop() {
-    unsafe {
-        if let Ok(desk) = OpenInputDesktop(
-            DESKTOP_CONTROL_FLAGS(0),
-            false,
-            DESKTOP_ACCESS_FLAGS(0x10000000),
-        ) {
-            let _ = SetThreadDesktop(desk);
-        }
-    }
-}
-
 /// An opaque black image to stand in for the desktop while it may not be
 /// shown (see `console::screen_locked`).
 pub fn black_frame(gpu: &Gpu, width: u32, height: u32) -> Result<ID3D11Texture2D> {
@@ -233,8 +216,9 @@ pub fn black_frame(gpu: &Gpu, width: u32, height: u32) -> Result<ID3D11Texture2D
 }
 
 impl Capturer {
+    /// Only the user's own desktop is ever captured (the pipeline does not
+    /// capture while `console::screen_locked`), so no desktop switching.
     pub fn new(device_name: &str) -> Result<Self> {
-        attach_input_desktop();
         let (adapter, output) = find_output(device_name)?;
         let gpu = create_device(&adapter)?;
         unsafe {
