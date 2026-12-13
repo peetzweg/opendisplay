@@ -13,9 +13,9 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::w;
 
 use crate::desktop::{DesktopOptions, ScalePolicy};
+use crate::discover;
 use crate::display::{self, DisplayBackend, ExistingMonitor, Source};
 use crate::session::{self, Status, StatusFn};
-use crate::{discover, driver};
 
 #[derive(Clone)]
 pub struct RunConfig {
@@ -73,7 +73,7 @@ pub fn monitor_source(display: &str) -> Source {
 
 pub fn backend(display: &str, resize: Option<bool>) -> Box<dyn DisplayBackend> {
     match display {
-        "auto" => return Box::new(display::AutoDisplay::new(driver::installed)),
+        "auto" => return Box::new(display::AutoDisplay::default()),
         "virtual" => return Box::new(display::VirtualMonitor::new()),
         _ => {}
     }
