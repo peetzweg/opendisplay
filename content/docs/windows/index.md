@@ -27,8 +27,9 @@ OpenDisplay release, with the same version number as the other apps.
 The receiver started as a community contribution
 ([#416](https://github.com/peetzweg/opendisplay/pull/416)) and has been
 reworked onto the code the Linux receiver shares. Testers ran the original
-version on their PCs; the current code builds and passes its automated tests
-on x64 and Arm64, but has had little use on real hardware since. So:
+version on their PCs. The current code is built and tested in CI on x64 and
+Arm64 Windows and has run in an Arm64 virtual machine, but has had little use
+on real PCs since. So:
 
 - expect rough edges, and tell us about them;
 - the zips are **not signed** yet, so Windows warns before the first start
@@ -41,7 +42,7 @@ A report that it works on your PC is as useful as a bug report; see
 ## Requirements
 
 - Windows 10 version 1703 or later, or Windows 11, x64 or Arm64. Arm64 builds
-  have not been tried on a real Windows on Arm PC yet.
+  have run only in a virtual machine so far, not on a real Windows on Arm PC.
 - A graphics driver with Direct3D 11 feature level 11.0. The receiver needs it
   even when it decodes in software.
 - Windows N editions need the

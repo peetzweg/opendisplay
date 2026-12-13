@@ -7,8 +7,9 @@ Win32/D3D11/Media Foundation, licensed GPL-3.0-only like the rest of the reposit
 
 ## Scope and requirements
 
-- Windows 10 1703 or later, or Windows 11, x64. arm64 is type-checked in CI and cross-builds,
-  but has not been run.
+- Windows 10 1703 or later, or Windows 11, x64 or arm64. CI builds and tests both on native
+  runners. arm64 has run in a Windows 11 virtual machine (software decoding), not yet on a
+  physical Arm PC.
 - Direct3D 11 feature level 11.0, also for software decoding: the window is a D3D11 swap chain.
 - Windows N editions need the
   [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407)
@@ -74,7 +75,8 @@ cargo clippy --locked --workspace --target aarch64-pc-windows-msvc --all-targets
 ```
 
 CI (`.github/workflows/windows.yml`) runs format, clippy for x64 and arm64, `cargo test` and a
-release build on `windows-latest`, and `cargo test` on Ubuntu.
+release build on `windows-latest`, and `cargo test` on Ubuntu. The zip workflow
+(`windows-release.yml`) runs the tests again on x64 and arm64 runners before it packages.
 
 ## Running
 
@@ -268,17 +270,21 @@ fake-sender over loopback at 60 fps, 1080p, overlay off.
   dropped one corrupts the picture until the next IDR). A full queue or a gap drops frames until
   the next IDR.
 - **Keyframe requests.** Through the shared session's limiter (at most one per 300 ms): at
-  once when the decoder loses the picture or the queue drops a frame, then every second until a
-  new picture is on screen (after a drop: until an IDR is queued). After connect the first request waits 500 ms for the sender's own IDR. Each arriving
-  frame pushes the next request out.
+  once when the decoder loses the picture or the queue drops a frame (unless an IDR fits in
+  after the drop within the same read), then every second until a picture decoded after the
+  loss is on screen. After connect the first request waits 500 ms for the sender's own IDR.
+  Each queued frame pushes the next request out.
 - **Colour.** BT.709 limited range; the SPS VUI is not read. A BT.601 stream (for example
   ffmpeg's `testsrc2`) shows slightly shifted colours.
 - **`updateRequired`.** The sender may keep streaming (§6.2); the receiver stops showing it and
   sends no input. The message is the sender's when its `target` is `"windows"`, otherwise a
   Windows-specific text.
-- **Cursor datagrams.** Accepted only from the live TCP sender's IP. A connection's first UDP
-  flow is taken and acked; a flow it moved away from stays ignored. A datagram without `s` is
-  dropped (§6.3).
+- **Cursor datagrams.** Accepted only from the live TCP sender's IP, and only on a connection
+  that was offered `cursorPort`. A connection's first UDP flow is taken and acked; a flow it
+  moved away from stays ignored. A datagram without `s` is dropped (§6.3). When a sender that
+  was offered the port leaves before any of its datagrams arrived, connections from its host
+  are not offered the port for 5 s: a late datagram of it could not be told from theirs, as the
+  wire has no session token.
 - **Cursor and sprite.** Hidden and forgotten when a new sender takes over, until it sends
   `cursor` and `cursorImg`. A sprite that is empty, over 32 KiB of base64, over 1024×1024 or not
   a decodable image is rejected (no cursor until a valid one). The Windows pointer is hidden
