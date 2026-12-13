@@ -64,6 +64,12 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[build-dependencies]
+# Compiles assets/opendisplay.rc with whatever resource compiler the target
+# has: rc.exe on Windows (MSVC), llvm-rc when cross compiling (cargo-xwin),
+# windres for the GNU targets.
+embed-resource = "3.0.12"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

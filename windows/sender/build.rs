@@ -1,28 +1,37 @@
-//! Compile assets/opendisplay.rc (icons + version info) into both executables.
-use std::process::Command;
+//! Compile assets/opendisplay.rc (icons, manifest, version info) into both executables.
+use std::fs;
 
 fn main() {
     println!("cargo:rerun-if-changed=assets");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    // The version goes in through a header rather than -D flags: rc.exe,
+    // llvm-rc and windres each quote a string macro on the command line differently.
     let out = std::env::var("OUT_DIR").unwrap();
-    let obj = format!("{out}/resources.o");
     let ver = std::env::var("CARGO_PKG_VERSION").unwrap();
-    let mut parts = ver.split('.').map(|p| p.split('-').next().unwrap_or("0").to_string());
-    let (major, minor, patch) = (parts.next().unwrap(), parts.next().unwrap(), parts.next().unwrap());
-    let windres = std::env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
-    let status = Command::new(&windres)
-        .args(["-O", "coff", "-I", "assets"])
-        .args([
-            format!("-DVER_MAJOR={major}"),
-            format!("-DVER_MINOR={minor}"),
-            format!("-DVER_PATCH={patch}"),
-            format!("-DVER_STRING=\\\"{ver}\\\""),
-        ])
-        .args(["assets/opendisplay.rc", "-o", &obj])
-        .status()
-        .unwrap_or_else(|e| panic!("running {windres}: {e} (llvm-mingw on PATH?)"));
-    assert!(status.success(), "{windres} failed");
-    println!("cargo:rustc-link-arg-bins={obj}");
+    let mut parts = ver
+        .split('.')
+        .map(|p| p.split('-').next().unwrap_or("0").to_string());
+    let (major, minor, patch) = (
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+        parts.next().unwrap(),
+    );
+    fs::write(
+        format!("{out}/version.h"),
+        format!(
+            "#define VER_MAJOR {major}\n#define VER_MINOR {minor}\n#define VER_PATCH {patch}\n#define VER_STRING \"{ver}\"\n"
+        ),
+    )
+    .unwrap();
+    // embed-resource adds OUT_DIR to the include path. Without the manifest
+    // the tray app cannot start (LoadIconMetric needs Common Controls v6), so
+    // a missing resource compiler is an error, not a warning.
+    embed_resource::compile(
+        "assets/opendisplay.rc",
+        embed_resource::ParamsIncludeDirs(["assets"]),
+    )
+    .manifest_required()
+    .unwrap();
 }
