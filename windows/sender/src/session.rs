@@ -437,8 +437,7 @@ fn warn_if_discrete(gpu: &crate::capture::Gpu) {
     {
         warn!(
             "the screen being streamed renders on {}, not on the power-saving {name}; \
-                 run \"Install virtual display.cmd\" (or `od-sender install-driver`) again \
-                 to move the virtual monitor to {name}",
+                 run `od-sender install-driver` again to move the virtual monitor to {name}",
             gpu.adapter
         );
     }

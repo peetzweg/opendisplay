@@ -18,9 +18,11 @@ unzip it to a folder you keep, e.g. `Documents\OpenDisplay`.
 
 ### 2. Install the virtual screen (once)
 
-Double-click **`Install virtual display.cmd`** and click **Yes** in the Windows
-prompts. This adds an invisible extra monitor to Windows, which the iPad then
-shows. Without it, the iPad can only mirror your main screen.
+Double-click **`OpenDisplay.exe`**, click its icon next to the clock, choose
+**Install virtual display driver...** and click **Yes** in the Windows prompts.
+(From a command prompt: `od-sender install-driver`.) This adds an invisible
+extra monitor to Windows, which the iPad then shows. Without it, the iPad can
+only mirror your main screen.
 
 > Windows may say *"Windows protected your PC"* because the app is not
 > code-signed. Click **More info** > **Run anyway**.
@@ -29,7 +31,7 @@ shows. Without it, the iPad can only mirror your main screen.
 
 1. Open the **OpenDisplay** app on the iPad/iPhone.
 2. Plug in the USB cable, or stay on the same Wi-Fi as the PC.
-3. Double-click **`OpenDisplay.exe`**.
+3. Start **`OpenDisplay.exe`** if it is not running yet.
 
 After a few seconds the iPad becomes your second screen, and Windows shows a
 notification. Arrange it left or right of your monitor in **Settings > System >
@@ -90,13 +92,13 @@ Click the icon (left or right button) to open the menu:
 | Problem | Try this |
 |---|---|
 | Icon stays grey | Open the OpenDisplay app on the device and keep it in front. For Wi-Fi: same network, and on the iPad allow *Settings > Privacy & Security > Local Network > OpenDisplay*. When Windows asks whether OpenDisplay may use the network, allow it. |
-| Icon is amber and the iPad mirrors | Run `Install virtual display.cmd` again. It also repairs the virtual screen if it got stuck. |
+| Icon is amber and the iPad mirrors | Run `od-sender install-driver` again. It also repairs the virtual screen if it got stuck. |
 | The iPad disconnects every second or two | Another computer or a second copy of OpenDisplay is connected to the same iPad. Only one can use it at a time. |
 | USB not found | Install the **Apple Devices** app (Microsoft Store), unlock the iPad, and tap *Trust* if it asks. |
 | Anything else | Turn on **Write log file** in the menu, reproduce the problem, then **Open log file** and include it in an [issue](https://github.com/vhdlmike-labs/opendisplay-win/issues). |
 
-**Uninstall:** quit OpenDisplay, double-click `Uninstall virtual display.cmd`,
-then delete the folder.
+**Uninstall:** quit OpenDisplay, run `od-sender uninstall-driver`, then delete
+the folder.
 
 **Privacy and security:** everything stays between your PC and your device.
 There is no account and no cloud. The picture is sent unencrypted (like all
@@ -131,10 +133,10 @@ console window is closed, taking the virtual monitor down first. Pass
 `--log [filter]` for a console log or `--log-file <path>` for a file; the
 commands below are quiet without them, too.
 
-The end-user package contains the exe, the signed virtual display driver, `Install virtual display.cmd`
-(runs `od-sender install-driver`, which elevates itself and creates the
-`Root\MttVDD` device via SetupAPI, with no devcon needed), and a plain-text README
-(`packaging/README.txt`).
+The end-user package contains the two exes, the signed virtual display driver
+and a plain-text README (`packaging/README.txt`). `od-sender install-driver`
+elevates itself and creates the `Root\MttVDD` device via SetupAPI, with no
+devcon needed.
 
 ```
 od-sender list                      # receivers on Wi-Fi + USB, local monitors
