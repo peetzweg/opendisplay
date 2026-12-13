@@ -50,22 +50,25 @@ The uploads replace files that are already there, so a re-run can finish a
 half-done upload. The catch: the manual `workflow_dispatch` rebuild (run it
 from `main`) replaces the DMGs of a release that already shipped with a new
 build of the same version and rewrites the Sparkle feeds for it. Use it only
-for a release whose builds never finished. A rebuild of a tag from before
-the Windows receiver (v1.33.0 and older) skips the Windows job, and
-`publish-latest` then checks the other files only.
+for a release whose builds never finished. A rebuild builds only the
+Windows apps the tag has: a tag from before the Windows receiver (v1.33.0
+and older) skips the Windows job, a tag from before the Windows sender
+builds the receiver alone, and `publish-latest` checks only the files the
+tag has.
 
 When only the Linux part failed and a re-run fails the same way because the
 fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
 was at the release commit): merge the fix, then run **Linux release** by
 hand from `main` with the tag. It builds the tag's sources with the fixed
 workflow and attaches the Linux files and notes; nothing else is rebuilt.
-`publish-latest` does not run then, so check that all twenty files are on
-the release and mark it latest with `gh release edit vX.Y.Z --latest`.
+`publish-latest` does not run then, so check that all twenty files (sixteen
+for a tag without the Windows sender) are on the release and mark it latest with `gh release edit vX.Y.Z --latest`.
 
 Windows works the same way: when only the Windows part failed and a re-run
 cannot fix it, merge the fix to `windows-release.yml`, run **Windows
-release** by hand from `main` with the tag, then check the files and mark
-the release latest as above. A Windows failure therefore keeps the previous
+release** by hand from `main` with the tag (it builds only the apps the tag
+has, and writes the notes for those), then check the files and mark the
+release latest as above. A Windows failure therefore keeps the previous
 release latest until it is fixed, exactly like a Linux failure; the new
 release's other files are already downloadable from its own page.
 

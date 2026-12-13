@@ -3,7 +3,7 @@ name: Windows release
 # The Windows sender and receiver ship as a beta in every OpenDisplay
 # release, like the Linux apps: one version, one release. release.yml calls
 # this workflow with the `vX.Y.Z` tag that release-please just created; the
-# jobs below build each app in `matrix.app` from that tag for x64 and Arm64,
+# jobs below build each app the tag has from that tag for x64 and Arm64,
 # zip it with a README and the licences (the sender also with the virtual
 # display driver), attach the zips to the same GitHub release and append the
 # Windows install notes to its body. See RELEASING.md.
@@ -51,24 +51,54 @@ permissions:
   contents: read
 
 jobs:
+  # The apps to build: both, except at a tag from before one of them (a
+  # recovery run of an older release: the receiver shipped before the
+  # sender). Only a plain 404 for the app's Cargo.toml means it is not
+  # there; any other error stops the run, like release.yml's check.
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.apps.outputs.matrix }}
+      names: ${{ steps.apps.outputs.names }}
+    steps:
+      - name: Apps at the tag
+        id: apps
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          # `exes`: the executables in the zip, each with its PE subsystem
+          # (2 GUI, without a console window; 3 console). `version_env`:
+          # read by the crate's build.rs, the version its executables report.
+          APPS: >-
+            [{"name": "od-receiver", "package": "od-windows-receiver", "dir": "receiver",
+              "exes": "od-receiver:2", "version_env": "OD_RECEIVER_VERSION"},
+             {"name": "od-sender", "package": "od-windows-sender", "dir": "sender",
+              "exes": "OpenDisplay:2 od-sender:3", "version_env": "OD_SENDER_VERSION"}]
+        run: |
+          present=()
+          for dir in $(jq -r '.[].dir' <<<"$APPS"); do
+            if [ -z "$TAG" ] ||
+              out="$(gh api "repos/$GITHUB_REPOSITORY/contents/windows/$dir/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null)"; then
+              present+=("$dir")
+            elif [ "$(jq -r .message <<<"$out" 2>/dev/null)" = "Not Found" ]; then
+              echo "$TAG has no windows/$dir: not built"
+            else
+              echo "::error::cannot read $TAG: $out"; exit 1
+            fi
+          done
+          [ "${#present[@]}" -gt 0 ] || { echo "::error::$TAG has no Windows app"; exit 1; }
+          matrix="$(jq -c '[.[] | select(.dir | IN($ARGS.positional[]))]' --args "${present[@]}" <<<"$APPS")"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          echo "names=$(jq -r 'map(.name) | join(" ")' <<<"$matrix")" >> "$GITHUB_OUTPUT"
+          jq . <<<"$matrix"
+
   build:
+    needs: apps
     strategy:
       fail-fast: true
       matrix:
-        # `exes`: the executables in the zip, each with its PE subsystem
-        # (2 GUI, without a console window; 3 console). `version_env`: read
-        # by the crate's build.rs, the version its executables report.
-        app:
-          - name: od-receiver
-            package: od-windows-receiver
-            dir: receiver
-            exes: od-receiver:2
-            version_env: OD_RECEIVER_VERSION
-          - name: od-sender
-            package: od-windows-sender
-            dir: sender
-            exes: OpenDisplay:2 od-sender:3
-            version_env: OD_SENDER_VERSION
+        app: ${{ fromJSON(needs.apps.outputs.matrix) }}
         # Native runners, like Linux: each build runs its tests on its own
         # architecture, so the Arm64 apps are tested on Windows on Arm and
         # not only cross-compiled.
@@ -274,7 +304,7 @@ jobs:
   # appends the Windows section to its notes. Only when called with a tag:
   # pull requests and manual test builds stop after the builds.
   release:
-    needs: build
+    needs: [apps, build]
     if: ${{ inputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -291,6 +321,8 @@ jobs:
       TAG: ${{ inputs.tag }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # The apps the tag has, e.g. `od-receiver od-sender`.
+      APPS: ${{ needs.apps.outputs.names }}
     steps:
       # Called from release.yml, the run also holds the Linux artifacts.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -309,7 +341,7 @@ jobs:
         run: |
           ls -l
           want=""
-          for app in od-sender od-receiver; do
+          for app in $APPS; do
             for arch in x86_64 aarch64; do
               want+="${app}-${arch}-pc-windows-msvc.zip ${app}-${arch}-pc-windows-msvc.zip.sha256 "
             done
@@ -344,6 +376,9 @@ jobs:
         run: |
           ver="${TAG#v}"
           docs="https://opendisplay.app/docs/windows/"
+          # Both apps; a tag from before the sender (it shipped after the
+          # receiver) gets the receiver's own section, as when it shipped.
+          if [[ " $APPS " == *" od-sender "* ]]; then
           cat > windows.md <<EOF
           <!-- windows-release:start -->
           ## Windows (beta)
@@ -362,6 +397,23 @@ jobs:
           Setup, use and troubleshooting: [opendisplay.app/docs/windows](${docs}).
           <!-- windows-release:end -->
           EOF
+          else
+          cat > windows.md <<EOF
+          <!-- windows-release:start -->
+          ## Windows receiver (beta)
+
+          \`od-receiver.exe\` turns a Windows 10 or 11 PC's screen into the display for the Mac app or the Linux sender, version ${ver} like the other apps. It is a **beta**: it has had little testing on real PCs so far, and reports are welcome in the [issues](https://github.com/${GH_REPO}/issues), working or not.
+
+          **Install:** download \`od-receiver-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-receiver-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it anywhere and run \`od-receiver.exe\`. There is no installer and no auto-update.
+
+          - The exe is not signed yet. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and this beta cannot run on that PC.
+          - When Windows Firewall asks, allow access on **private** networks (TCP 9000, and UDP 9001 for the cursor). The stream is not encrypted, so use a network you trust.
+          - Windows N editions need the Media Feature Pack.
+
+          Setup, configuration, limits and troubleshooting: [opendisplay.app/docs/windows](${docs}).
+          <!-- windows-release:end -->
+          EOF
+          fi
           # CRLF from an edit in the browser would hide the markers below.
           gh release view "$TAG" --json body --jq .body | tr -d '\r' > body.md
           # Drop a section from an earlier attempt, then append this one.
