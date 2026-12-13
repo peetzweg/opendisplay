@@ -917,3 +917,27 @@ fn the_grace_period_runs_from_the_disconnect_not_from_the_display_work() {
     assert!(after < grace + Duration::from_millis(700), "{after:?}");
     sender.finish().unwrap();
 }
+
+#[test]
+fn a_receiver_that_only_pings_is_hung_up_on() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    l.set_nonblocking(false).unwrap();
+    let (mut s, _) = l.accept().unwrap();
+    s.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
+    let ping = opendisplay_proto::encode_frame(br#"{"type":"ping","t":1}"#);
+    let start = Instant::now();
+    let mut buf = [0u8; 256];
+    let hung_up = loop {
+        if s.write_all(&ping).is_err() || matches!(s.read(&mut buf), Ok(0)) {
+            break Some(start.elapsed());
+        }
+        if start.elapsed() > Duration::from_secs(8) {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let hung_up = hung_up.expect("still connected after 8 s of pings");
+    assert!(hung_up < Duration::from_millis(6000), "{hung_up:?}");
+    sender.finish().unwrap();
+}
