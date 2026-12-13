@@ -881,9 +881,11 @@ async fn hang_up(mut s: TcpStream) {
 }
 
 /// UDP flows (source address hashes) seen on the cursor port (§6.3). The session follows the
-/// newest flow; a superseded one stays retired here, so a late datagram from it cannot take the
-/// channel back. A connection's first flow is taken whatever it is: a sender may keep its socket
-/// across reconnects. The wire cannot tell every reuse of a tuple apart.
+/// newest flow; a superseded one stays retired here, so a late datagram from it can neither take
+/// the channel back nor earn the next sender a `cursorAck`. That holds for a connection's first
+/// flow too: the wire carries no session token, so a retired tuple used again cannot be told
+/// from the old sender's straggler. Such a sender keeps its cursor on the TCP mirror, which it
+/// sends until acknowledged; the Mac and Linux senders open a new socket per connection anyway.
 #[derive(Default)]
 struct Flows {
     current: Option<u64>,
@@ -892,12 +894,12 @@ struct Flows {
 
 impl Flows {
     fn admit(&mut self, flow: u64) -> bool {
-        match self.current {
-            Some(c) if c == flow => return true,
-            Some(_) if self.retired.contains(&flow) => return false,
-            _ => {}
+        if self.current == Some(flow) {
+            return true;
         }
-        self.retired.retain(|&f| f != flow);
+        if self.retired.contains(&flow) {
+            return false;
+        }
         self.retire();
         self.current = Some(flow);
         true

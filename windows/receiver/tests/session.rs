@@ -830,19 +830,39 @@ fn oversize_frame_drops_connection() {
     assert!(c.wait_closed() < Duration::from_secs(1));
 }
 
+/// A receiver with its UDP cursor port up and a first sender on it. Port + 1 of the picked TCP
+/// port may be taken: start another receiver then, rather than skip the test.
+fn start_udp() -> (Rx, Client, u16) {
+    for _ in 0..20 {
+        let rx = start(true);
+        let mut c = Client::connect(rx.port);
+        if let Some(port) = c.recv().unwrap()["cursorPort"].as_u64() {
+            assert_eq!(port, rx.port as u64 + 1);
+            return (rx, c, port as u16);
+        }
+    }
+    panic!("no free UDP port next to a TCP one");
+}
+
+/// A cursor datagram with sequence `s` (§6.3).
+fn udp_cursor(u: &UdpSocket, port: u16, s: u64, x: f64) {
+    let v = json!({"type": "cursor", "x": x, "y": 0.5, "v": 1, "s": s});
+    u.send_to(v.to_string().as_bytes(), ("127.0.0.1", port))
+        .unwrap();
+}
+
+/// Whether the shared cursor is at `x`.
+fn cursor_at(rx: &Rx, x: f32) -> bool {
+    Cursor::unpack(rx.shared.cursor.raw()).is_some_and(|(cx, _)| (cx - x).abs() < 1e-6)
+}
+
 /// The UDP side channel (§6.3): only the live sender's host, `s` required, stale sequence
 /// numbers dropped, one `cursorAck` per flow.
 #[test]
 fn udp_cursor_channel() {
-    let rx = start(true);
-    let mut c = Client::connect(rx.port);
-    let hello = c.recv().unwrap();
-    let Some(port) = hello["cursorPort"].as_u64() else {
-        return eprintln!("skipping: UDP {} was taken", rx.port + 1);
-    };
-    assert_eq!(port, rx.port as u64 + 1);
+    let (rx, mut c, port) = start_udp();
     let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let to = ("127.0.0.1", port as u16);
+    let to = ("127.0.0.1", port);
     let send = |s: Option<u64>, x: f64| {
         let mut v = json!({"type": "cursor", "x": x, "y": 0.5, "v": 1});
         if let Some(s) = s {
@@ -869,19 +889,9 @@ fn udp_cursor_channel() {
 /// dropped instead of taking the channel back.
 #[test]
 fn a_late_udp_flow_cannot_take_the_cursor_back() {
-    let rx = start(true);
-    let mut a = Client::connect(rx.port);
-    let Some(port) = a.recv().unwrap()["cursorPort"].as_u64() else {
-        return eprintln!("skipping: UDP {} was taken", rx.port + 1);
-    };
-    let to = ("127.0.0.1", port as u16);
-    let cursor = |u: &UdpSocket, s: u64, x: f64| {
-        let v = json!({"type": "cursor", "x": x, "y": 0.5, "v": 1, "s": s});
-        u.send_to(v.to_string().as_bytes(), to).unwrap();
-    };
-    let at = |x: f32| {
-        Cursor::unpack(rx.shared.cursor.raw()).is_some_and(|(cx, _)| (cx - x).abs() < 1e-6)
-    };
+    let (rx, mut a, port) = start_udp();
+    let cursor = |u: &UdpSocket, s: u64, x: f64| udp_cursor(u, port, s, x);
+    let at = |x: f32| cursor_at(&rx, x);
     let ua = UdpSocket::bind("127.0.0.1:0").unwrap();
     cursor(&ua, 1, 0.1);
     assert_eq!(a.recv_input()["type"], "cursorAck");
@@ -899,6 +909,33 @@ fn a_late_udp_flow_cannot_take_the_cursor_back() {
     wait_for(|| at(0.3));
     let rest = b.types_for(Duration::from_millis(200));
     assert!(!rest.iter().any(|(t, _)| t == "cursorAck"), "{rest:?}");
+}
+
+/// A -> B -> late A, with A's straggler arriving before B sent any UDP (§6.3). It is not B's
+/// flow: B gets no `cursorAck` for it, so B keeps mirroring its cursor over TCP, and the
+/// straggler does not move B's cursor. B's own flow is then acknowledged.
+#[test]
+fn a_late_udp_flow_is_not_acknowledged_to_the_next_sender() {
+    let (rx, mut a, port) = start_udp();
+    let ua = UdpSocket::bind("127.0.0.1:0").unwrap();
+    udp_cursor(&ua, port, 40, 0.2);
+    assert_eq!(a.recv_input()["type"], "cursorAck");
+
+    let mut b = Client::connect(rx.port);
+    assert!(b.recv().unwrap().get("cursorPort").is_none(), "provisional");
+    b.send(json!({"type": "welcome", "pv": 3, "min": 1}));
+    assert_eq!(b.recv_input()["type"], "hello", "adopted");
+    udp_cursor(&ua, port, 41, 0.9); // A's straggler
+    b.send(json!({"type": "cursor", "s": 1, "x": 0.1, "y": 0.5, "v": 1}));
+    wait_for(|| cursor_at(&rx, 0.1));
+    let quiet = b.types_for(Duration::from_millis(300));
+    assert!(!quiet.iter().any(|(t, _)| t == "cursorAck"), "{quiet:?}");
+    assert!(cursor_at(&rx, 0.1), "the straggler moved B's cursor");
+
+    let ub = UdpSocket::bind("127.0.0.1:0").unwrap();
+    udp_cursor(&ub, port, 2, 0.3);
+    assert_eq!(b.recv_input()["type"], "cursorAck", "B's own flow");
+    wait_for(|| cursor_at(&rx, 0.3));
 }
 
 /// A sender that streams until the receiver hangs up: a writer thread keeps sending P-frames
