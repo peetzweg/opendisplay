@@ -219,7 +219,7 @@ pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop
                     if short_lived == 3 {
                         warn!(
                             "the receiver keeps dropping this sender right after connecting. Is another \
-                             sender (a second opendisplay-win, or a Mac) connected to it? A receiver \
+                             sender (a second od-sender, or a Mac) connected to it? A receiver \
                              always switches to the newest connection (PROTOCOL.md §1)"
                         );
                     }
@@ -357,7 +357,7 @@ fn warn_if_discrete(gpu: &crate::capture::Gpu) {
         if !crate::capture::same_luid(luid, gpu.luid) && !WARNED.swap(true, Ordering::Relaxed) {
             warn!(
                 "the screen being streamed renders on {}, not on the power-saving {name}; \
-                 run \"Install virtual display.cmd\" (or `opendisplay-win install-driver`) again \
+                 run \"Install virtual display.cmd\" (or `od-sender install-driver`) again \
                  to move the virtual monitor to {name}",
                 gpu.adapter
             );

@@ -24,8 +24,8 @@ pub struct UsbDevice {
 }
 
 fn request(stream: &mut TcpStream, tag: u32, mut dict: Dictionary) -> Result<Dictionary> {
-    dict.insert("ClientVersionString".into(), "opendisplay-win".into());
-    dict.insert("ProgName".into(), "opendisplay-win".into());
+    dict.insert("ClientVersionString".into(), "od-sender".into());
+    dict.insert("ProgName".into(), "od-sender".into());
     dict.insert("kLibUSBMuxVersion".into(), Value::Integer(3.into()));
     let mut body = Vec::new();
     plist::to_writer_xml(&mut body, &Value::Dictionary(dict))?;

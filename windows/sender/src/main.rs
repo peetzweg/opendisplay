@@ -1,10 +1,10 @@
-//! opendisplay-win: a Windows sender for OpenDisplay (https://opendisplay.app).
+//! od-sender: a Windows sender for OpenDisplay (https://opendisplay.app).
 //! Extends (or mirrors) the Windows desktop onto an iPad/iPhone or Android device running the
 //! OpenDisplay receiver app, over Wi-Fi or USB. Wire protocol: PROTOCOL.md pv 3,
 //! implemented by the upstream `opendisplay-proto`/`opendisplay-session` crates.
 
-use opendisplay_win::app::{self, RunConfig, SingleInstance};
-use opendisplay_win::{adb, capture, desktop, discover, display, driver, encoder, usbmux};
+use od_windows_sender::app::{self, RunConfig, SingleInstance};
+use od_windows_sender::{adb, capture, desktop, discover, display, driver, encoder, usbmux};
 
 use std::io::Write;
 use std::sync::Arc;

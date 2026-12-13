@@ -1,5 +1,5 @@
 """check_h264.py in.h264 first-frame.png: decode an Annex B H.264 file (e.g. from
-`opendisplay-win probe`) with PyAV, save the first frame, print frame/keyframe counts,
+`od-sender probe`) with PyAV, save the first frame, print frame/keyframe counts,
 profile and colour range. Needs `pip install --user av`; run without `python3 -I`."""
 import sys
 import av

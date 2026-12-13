@@ -22,6 +22,11 @@
         },
         {
           "type": "toml",
+          "path": "windows/sender/Cargo.toml",
+          "jsonpath": "$.package.version"
+        },
+        {
+          "type": "toml",
           "path": "windows/Cargo.lock",
           "jsonpath": "$.package[?(!@.source)].version"
         }

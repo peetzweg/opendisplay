@@ -1,13 +1,18 @@
 [package]
-name = "opendisplay-win"
-version = "0.2.6"
+# Matches od-windows-receiver; the CLI executable is od-sender.exe, like the
+# Linux sender, and the tray app OpenDisplay.exe (src/bin/OpenDisplay.rs).
+name = "od-windows-sender"
+# Kept equal to the root release by release-please (release-please-config.json).
+version = "1.33.0"
 edition = "2024"
-license = "GPL-3.0-only"
+# The workspace floor (the receiver's); the sender itself needs 1.88 for let chains.
+rust-version = "1.89"
 description = "Windows sender for OpenDisplay: extend a Windows desktop onto an iPad/iPhone running the OpenDisplay receiver"
-rust-version = "1.88"
+license = "GPL-3.0-only"
+repository = "https://github.com/peetzweg/opendisplay"
 
 [[bin]]
-name = "opendisplay-win"
+name = "od-sender"
 path = "src/main.rs"
 
 [dependencies]

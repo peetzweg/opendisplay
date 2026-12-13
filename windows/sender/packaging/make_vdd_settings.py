@@ -1,6 +1,6 @@
 """Write vdd_settings.xml for the bundled MTT Virtual Display Driver: one
 virtual monitor whose modes are the panels of current iPads, iPhones and
-common Android tablets and phones in both orientations (opendisplay-win sizes
+common Android tablets and phones in both orientations (od-sender sizes
 the monitor to the receiver's panel), plus a few desktop sizes.
 
 Keep the mode count low: the driver silently creates no monitor at all with

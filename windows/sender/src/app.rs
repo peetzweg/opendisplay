@@ -1,4 +1,4 @@
-//! What both front ends (the `opendisplay-win` CLI and the `OpenDisplay`
+//! What both front ends (the `od-sender` CLI and the `OpenDisplay`
 //! tray app) share: the run configuration, display backend choice, the
 //! find-then-stream loop, and the one-sender-per-PC guard.
 
@@ -139,7 +139,7 @@ impl SingleInstance {
             let h = CreateMutexW(None, true, w!("Local\\OpenDisplaySender"))?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = CloseHandle(h);
-                bail!("OpenDisplay is already running (see the tray icon, or another opendisplay-win window)");
+                bail!("OpenDisplay is already running (see the tray icon, or another od-sender window)");
             }
             Ok(Self(h))
         }

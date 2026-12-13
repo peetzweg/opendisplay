@@ -2,8 +2,8 @@
 # measure.sh <label> [extra run args]: stream for 32 s with an animation on the
 # non-primary screen; report the sender's GPU engine use, CPU time and receiver stats.
 label=$1; shift
-# EXE: the opendisplay-win.exe to test (a Windows copy; default: the release build).
-EXE=${EXE:-$(dirname "$0")/../../target/x86_64-pc-windows-gnullvm/release/opendisplay-win.exe}
+# EXE: the od-sender.exe to test (a Windows copy; default: the release build).
+EXE=${EXE:-$(dirname "$0")/../../target/x86_64-pc-windows-gnullvm/release/od-sender.exe}
 WTEMP=$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')
 LOGW="$WTEMP\\od-m-$label.log"
 LOGL=$(wslpath "$WTEMP")/od-m-$label.log
@@ -36,7 +36,7 @@ PSEOF
 powershell.exe -NoProfile -Command "$ANIM" >/dev/null 2>&1 &
 sleep 4
 read -r -d '' MEAS <<'PSEOF'
-$p = Get-Process opendisplay-win
+$p = Get-Process od-sender
 $c0 = $p.TotalProcessorTime.TotalMilliseconds
 $samples = Get-Counter -Counter "\GPU Engine(pid_$($p.Id)_*)\Utilization Percentage" -SampleInterval 1 -MaxSamples 12 -ErrorAction SilentlyContinue
 $c1 = (Get-Process -Id $p.Id).TotalProcessorTime.TotalMilliseconds

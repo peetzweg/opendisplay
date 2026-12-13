@@ -106,7 +106,7 @@ OpenDisplay apps today), so use the cable or a network you trust.
 
 ## For developers
 
-opendisplay-win speaks the OpenDisplay wire protocol (`PROTOCOL.md`, pv 3)
+od-sender speaks the OpenDisplay wire protocol (`PROTOCOL.md`, pv 3)
 through the upstream sans-I/O crates, so the stock receiver apps need no changes.
 
 ### Architecture overview
@@ -123,26 +123,25 @@ session. The exes embed `assets/opendisplay.rc`: icons from
 Controls v6 (needed for `LoadIconMetric`) and PerMonitorV2. `build.rs`
 compiles it with llvm-mingw's `windres`.
 
-**Console:** `opendisplay-win.exe`:
+**Console:** `od-sender.exe`:
 
-Double-click `opendisplay-win.exe`: with no command it runs silently. It waits
+Double-click `od-sender.exe`: with no command it runs silently. It waits
 for the receiver, streams to it, reconnects as needed, and stops when its
 console window is closed, taking the virtual monitor down first. Pass
 `--log [filter]` for a console log or `--log-file <path>` for a file; the
 commands below are quiet without them, too.
 
-The end-user package (`scripts/package.sh` → `dist/OpenDisplay-Windows-<version>.zip`)
-contains the exe, the signed virtual display driver, `Install virtual display.cmd`
-(runs `opendisplay-win install-driver`, which elevates itself and creates the
+The end-user package contains the exe, the signed virtual display driver, `Install virtual display.cmd`
+(runs `od-sender install-driver`, which elevates itself and creates the
 `Root\MttVDD` device via SetupAPI, with no devcon needed), and a plain-text README
 (`packaging/README.txt`).
 
 ```
-opendisplay-win list                      # receivers on Wi-Fi + USB, local monitors
-opendisplay-win run                       # the receiver: over USB when cabled, else Wi-Fi
-opendisplay-win run --to iPad             # by Bonjour name (or id fragment)
-opendisplay-win run --to 192.168.1.50     # by address
-opendisplay-win run --to usb              # over the cable (needs Apple Mobile Device Service)
+od-sender list                      # receivers on Wi-Fi + USB, local monitors
+od-sender run                       # the receiver: over USB when cabled, else Wi-Fi
+od-sender run --to iPad             # by Bonjour name (or id fragment)
+od-sender run --to 192.168.1.50     # by address
+od-sender run --to usb              # over the cable (needs Apple Mobile Device Service)
 ```
 
 When the device is both cabled and on Wi-Fi, the cable wins: lower latency
@@ -163,7 +162,7 @@ closed; `--stay` keeps waiting for it to come back.
 #### Extended desktop vs. mirror
 
 Windows only creates a monitor for a real display, so to *extend* the desktop
-you need a virtual display driver. Without one, `opendisplay-win` mirrors the
+you need a virtual display driver. Without one, `od-sender` mirrors the
 primary monitor.
 
 One-time setup (admin), tested with the signed MTT
@@ -174,13 +173,13 @@ One-time setup (admin), tested with the signed MTT
    resolution and its portrait version to `vdd_settings.xml`, e.g. 2224x1668
    and 1668x2224 for an iPad Pro 10.5". `run` logs the receiver's panel as
    `plan: panel WxH`.
-2. `opendisplay-win install-driver` (asks for admin rights) copies
+2. `od-sender install-driver` (asks for admin rights) copies
    `driver\*` next to the exe to `C:\VirtualDisplayDriver` and creates the
    `Root\MttVDD` device. `uninstall-driver` removes it. The package's
    `driver\vdd_settings.xml` (from `packaging/make_vdd_settings.py`) already
    lists current iPad/iPhone panels.
 
-After that, plain `opendisplay-win run` (`--display auto`) does the rest on every connection:
+After that, plain `od-sender run` (`--display auto`) does the rest on every connection:
 
 - attaches the virtual monitor to the desktop (Win+P "Extend") if it is off or duplicated
 - switches it to the receiver's desktop size (e.g. 2224x1668)
@@ -198,7 +197,7 @@ Windows' own "Duplicate these displays" setting is not how you mirror with
 OpenDisplay: Extend turns it off for the virtual screen on every connection
 (a fresh driver install starts out duplicated, and that has to become an extra
 screen). To show one of your screens on the iPad, use **Mirror a screen** in the
-tray menu, or `--display DISPLAYn` (`opendisplay-win monitors` lists the names).
+tray menu, or `--display DISPLAYn` (`od-sender monitors` lists the names).
 
 #### Command-line options
 
@@ -212,7 +211,7 @@ tray menu, or `--display DISPLAYn` (`opendisplay-win monitors` lists the names).
 | `--battery-saver` | 30 fps cap, 40% lower bitrate, fastest encoder preset, slower cursor polling |
 | `--for <seconds>` | stop after a while (scripted tests) |
 
-`opendisplay-win probe --display primary --out probe.h264` captures and encodes
+`od-sender probe --display primary --out probe.h264` captures and encodes
 60 frames to a file without a receiver, to check the capture and encoder.
 
 ### How it works
@@ -231,18 +230,16 @@ tray menu, or `--display DISPLAYn` (`opendisplay-win monitors` lists the names).
 
 ### Building
 
-Cross-compiled from Linux/WSL, no Visual Studio needed:
+From `windows/`, the Cargo workspace it shares with the receiver:
 
 ```
-rustup target add x86_64-pc-windows-gnullvm
-# llvm-mingw (https://github.com/mstorsjo/llvm-mingw) on PATH, for x86_64-w64-mingw32-clang
-cargo build --release      # target set in .cargo/config.toml
-cargo test                 # runs the Windows test exe (works from WSL)
+cargo build --release -p od-windows-sender   # on Windows with the MSVC toolchain
+cargo xwin build --release -p od-windows-sender --target x86_64-pc-windows-msvc   # from macOS or Linux
+cargo test -p od-windows-sender               # on Windows
 ```
 
-The results are static executables in `target/x86_64-pc-windows-gnullvm/release/`
-(`OpenDisplay.exe`, `opendisplay-win.exe`). `scripts/package.sh` builds the
-release zip in `dist/`.
+The results are `OpenDisplay.exe` and `od-sender.exe` in
+`windows/target/release/` (or `windows/target/<target>/release/`).
 
 ### Known limitations
 

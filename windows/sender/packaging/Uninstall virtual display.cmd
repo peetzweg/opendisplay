@@ -1,4 +1,4 @@
 @echo off
-"%~dp0opendisplay-win.exe" uninstall-driver
+"%~dp0od-sender.exe" uninstall-driver
 echo.
 pause

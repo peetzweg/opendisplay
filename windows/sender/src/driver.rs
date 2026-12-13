@@ -26,7 +26,7 @@ fn bundled_dir() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().context("no exe directory")?.join("driver");
     if !dir.join("MttVDD.inf").exists() {
-        bail!("{} not found; keep the `driver` folder next to opendisplay-win.exe", dir.display());
+        bail!("{} not found; keep the `driver` folder next to od-sender.exe", dir.display());
     }
     Ok(dir)
 }
@@ -250,7 +250,7 @@ fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
 pub fn install() -> Result<()> {
     elevate_or("install-driver", install_elevated)?;
     if installed() {
-        println!("Virtual display driver is installed. Start opendisplay-win.exe to use the device as a second screen.");
+        println!("Virtual display driver is installed. Start od-sender.exe to use the device as a second screen.");
         Ok(())
     } else {
         bail!("the virtual display device was not created")

@@ -1,4 +1,4 @@
 @echo off
-"%~dp0opendisplay-win.exe" install-driver
+"%~dp0od-sender.exe" install-driver
 echo.
 pause
