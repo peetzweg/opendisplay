@@ -104,6 +104,10 @@ fn take(n: &AtomicU32) -> bool {
     false
 }
 
+/// Ends the fake black keyframe (a filler NAL unit), so a test can tell
+/// it from a desktop image.
+pub const BLACK_MARK: &[u8] = &[0, 0, 0, 1, 0x0c, 0xb1, 0xac, 0x80];
+
 /// A real 320x180 H.264 stream: (keyframe with SPS/PPS, P-frame).
 fn clip() -> &'static (Vec<u8>, Vec<u8>) {
     static CLIP: std::sync::OnceLock<(Vec<u8>, Vec<u8>)> = std::sync::OnceLock::new();
@@ -292,7 +296,8 @@ pub mod video {
         if SCRIPT.black_fails.load(SeqCst) {
             bail!("no DXGI output");
         }
-        let annexb = clip().0.clone();
+        let mut annexb = clip().0.clone();
+        annexb.extend_from_slice(BLACK_MARK);
         Ok((cfg.fps, vec![Encoded { annexb, idr: true }]))
     }
 }

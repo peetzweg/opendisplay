@@ -13,6 +13,26 @@
 /// The version this build reports; see build.rs.
 pub const VERSION: &str = env!("OD_SENDER_VERSION");
 
+/// xorshift64*: the same steps for the same seed, for the seeded
+/// interleaving tests.
+#[cfg(test)]
+pub(crate) struct Rng(u64);
+
+#[cfg(test)]
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+    }
+
+    /// A number below `n`.
+    pub fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 >> 12;
+        self.0 ^= self.0 << 25;
+        self.0 ^= self.0 >> 27;
+        self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % n
+    }
+}
+
 pub mod adb;
 pub mod annexb;
 #[cfg(windows)]

@@ -670,21 +670,10 @@ mod tests {
         assert_eq!(monitor_instance(r"DISPLAY2"), None);
     }
 
-    /// xorshift64*: the same steps for the same seed, no dependency.
-    pub(crate) struct Rng(pub u64);
-    impl Rng {
-        pub fn below(&mut self, n: u64) -> u64 {
-            self.0 ^= self.0 >> 12;
-            self.0 ^= self.0 << 25;
-            self.0 ^= self.0 >> 27;
-            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % n
-        }
-    }
-
     #[test]
     fn ownership_holds_in_any_order_of_events() {
         for seed in 1..=300u64 {
-            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let mut rng = crate::Rng::new(seed);
             let pc = FakePc::with(|pc| {
                 pc.owned = vec!["A".into()];
                 pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];

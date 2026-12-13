@@ -21,7 +21,7 @@ use opendisplay_session::receiver::{
 use super::{Options, Status, run};
 use crate::desktop::{DesktopOptions, OutputMode, ScalePolicy};
 use crate::discover::{Cable, Net, Target};
-use crate::fake::{SCRIPT, SERIAL};
+use crate::fake::{BLACK_MARK, SCRIPT, SERIAL};
 use crate::monitor::{DisplayBackend, Monitor, Rect};
 
 /// Counts what the session asks of the display.
@@ -312,6 +312,14 @@ impl Rx {
             .iter()
             .filter(|a| matches!(a, ReceiverAction::Video(v) if v.is_idr))
             .count()
+    }
+
+    /// The last frame received is the black frame that covers the lock.
+    pub fn shows_black(&self) -> bool {
+        self.actions.iter().rev().find_map(|a| match a {
+            ReceiverAction::Video(v) => Some(v.annexb.ends_with(BLACK_MARK)),
+            _ => None,
+        }) == Some(true)
     }
 
     pub fn welcomed(&self) -> bool {
@@ -995,5 +1003,54 @@ fn reverting_during_a_rotation_keeps_the_video_going() {
     let before = rx.frames();
     pump_asking(&mut rx, 2000);
     assert!(rx.frames() > before, "{:?}", stream_events(&rx));
+    sender.finish().unwrap();
+}
+
+/// Lock with the first black frame failing, then let it succeed; returns
+/// the frame count by then.
+fn lock_with_a_failed_black_frame(rx: &mut Rx) -> u64 {
+    SCRIPT.black_fails.store(true, SeqCst);
+    SCRIPT.locked.store(true, SeqCst);
+    let t = Instant::now();
+    while SCRIPT.black_attempts.load(SeqCst) == 0 {
+        rx.pump(5);
+        assert!(t.elapsed() < Duration::from_secs(2));
+    }
+    std::thread::sleep(Duration::from_millis(10));
+    SCRIPT.black_fails.store(false, SeqCst);
+    rx.frames()
+}
+
+#[test]
+fn a_resize_while_the_black_frame_is_retried_never_leaves_the_desktop() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(350);
+    assert!(rx.frames() > 0);
+    sender.displays.ensure_ms.store(3200, SeqCst);
+    lock_with_a_failed_black_frame(&mut rx);
+    limit(&mut rx, Some(160));
+    rx.pump(2400);
+    assert!(rx.closed || rx.shows_black(), "{:?}", stream_events(&rx));
+    sender.finish().unwrap();
+}
+
+#[test]
+fn hellos_while_the_black_frame_is_retried_never_leave_the_desktop() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(350);
+    assert!(rx.frames() > 0);
+    lock_with_a_failed_black_frame(&mut rx);
+    for n in 0..24 {
+        if rx.closed {
+            break;
+        }
+        limit(&mut rx, Some(if n % 2 == 0 { 160 } else { 192 }));
+        rx.pump(155);
+    }
+    assert!(rx.closed || rx.shows_black(), "{:?}", stream_events(&rx));
     sender.finish().unwrap();
 }

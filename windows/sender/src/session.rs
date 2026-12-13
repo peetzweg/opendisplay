@@ -91,6 +91,8 @@ enum Event {
         annexb: Vec<u8>,
         idr: bool,
         cap_ms: f64,
+        /// The black frame that covers the lock screen.
+        black: bool,
     },
     PipelineFps(f64),
     /// The pipeline's encoder is up and runs at `fps` (the software encoder
@@ -115,15 +117,20 @@ enum Event {
     Resumed,
     /// The writer sent a keyframe of the pipeline with this number.
     Shown(u32),
+    /// The writer sent a black frame (`true`) or a desktop image, unlike
+    /// the frame before it.
+    Showing {
+        black: bool,
+    },
 }
 
-/// A queued write: video counts against `in_flight`, and a keyframe says
-/// when it is out (`Event::Shown`).
+/// A queued write: video counts against `in_flight`, and says what the
+/// receiver shows once it is out (`Event::Showing`); a keyframe says which
+/// pipeline it came from (`Event::Shown`).
 #[derive(Clone, Copy, PartialEq)]
 enum Out {
     Control,
-    Video,
-    Keyframe(u32),
+    Video { keyframe: Option<u32>, black: bool },
 }
 
 /// The display backend, shared with the thread that prepares displays:
@@ -715,6 +722,7 @@ fn pipeline_loop(
                     annexb: e.annexb,
                     idr: e.idr,
                     cap_ms,
+                    black: false,
                 })
                 .is_err()
             {
@@ -806,6 +814,7 @@ fn send_black(
             annexb: e.annexb,
             idr: e.idr,
             cap_ms: wall_ms(),
+            black: true,
         };
         if events.send(frame).is_err() {
             return Ok(());
@@ -968,6 +977,7 @@ fn connection(
     let writer_thread = std::thread::Builder::new()
         .name("writer".into())
         .spawn(move || {
+            let mut black = None;
             while let Ok((bytes, out)) = wrx.recv() {
                 let r = writer.write_all(&bytes);
                 wqueued.fetch_sub(bytes.len(), Ordering::Relaxed);
@@ -978,8 +988,13 @@ fn connection(
                     let _ = wtx_err.send(Event::Eof(format!("write: {e}")));
                     return;
                 }
-                if let Out::Keyframe(n) = out {
-                    let _ = wtx_err.send(Event::Shown(n));
+                if let Out::Video { keyframe, black: b } = out {
+                    if black.replace(b) != Some(b) {
+                        let _ = wtx_err.send(Event::Showing { black: b });
+                    }
+                    if let Some(n) = keyframe {
+                        let _ = wtx_err.send(Event::Shown(n));
+                    }
                 }
             }
         })?;
@@ -1003,6 +1018,8 @@ fn connection(
     // what input lands on. Input needs that, a pipeline and no lock.
     let mut shown = false;
     let mut pipelines = 0u32;
+    // What the receiver shows while Windows is locked.
+    let mut lock_watch = LockWatch::new(BLACK_DEADLINE);
     let mut input_released = false;
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
@@ -1281,15 +1298,15 @@ fn connection(
                 annexb,
                 idr,
                 cap_ms,
+                black,
             }) => {
                 let actions = session.push_encoded_frame(now, &annexb, idr, Some(cap_ms));
                 if actions.is_empty() {
                     in_flight.fetch_sub(1, Ordering::Relaxed);
                 }
-                let out = if idr {
-                    Out::Keyframe(pipelines)
-                } else {
-                    Out::Video
+                let out = Out::Video {
+                    keyframe: idr.then_some(pipelines),
+                    black,
                 };
                 for a in actions {
                     if let SenderAction::Send(bytes) = a {
@@ -1301,6 +1318,10 @@ fn connection(
             }
             // Earlier pipelines' keyframes say nothing about this one.
             Ok(Event::Shown(n)) if n != pipelines || pipeline.is_none() => Vec::new(),
+            Ok(Event::Showing { black }) => {
+                lock_watch.written(black);
+                Vec::new()
+            }
             Ok(Event::Shown(_)) => {
                 failures = 0;
                 *streamed = true;
@@ -1377,16 +1398,10 @@ fn connection(
             (false, true) => input_released = false,
             _ => {}
         }
-        // A running pipeline watches the lock and blanks the receiver;
-        // between pipelines (a display being prepared, a retry) nothing
-        // could, so a receiver that shows the desktop is let go.
-        if pipeline.is_none()
-            && !screen_locked.load(Ordering::Relaxed)
-            && lock_checked.elapsed() >= LOCK_POLL
-        {
+        if lock_checked.elapsed() >= LOCK_POLL {
             lock_checked = Instant::now();
-            if console::screen_locked() {
-                info!("Windows locked while the video was paused; disconnecting");
+            if lock_watch.check(console::screen_locked(), pipeline.is_some(), lock_checked) {
+                info!("Windows locked and the receiver still shows the desktop; disconnecting");
                 break Outcome::Locked;
             }
         }
@@ -1422,9 +1437,11 @@ fn connection(
     Ok(outcome)
 }
 
+mod lock;
 #[cfg(all(test, not(windows)))]
 mod loopback;
 mod plans;
+use lock::LockWatch;
 use plans::Plans;
 
 #[cfg(test)]
