@@ -82,8 +82,10 @@ sizes.
 
 The sender connects out to the receiver, but finding it on Wi-Fi needs
 incoming Bonjour (mDNS) replies. The driver installer adds an inbound rule
-named **OpenDisplay sender** for both exes, on private and domain networks.
-Without that rule, allow OpenDisplay when Windows asks.
+named **OpenDisplay sender** for both exes in this folder, for mDNS (UDP
+5353) on private and domain networks only. Without that rule, allow
+OpenDisplay when Windows asks. On Windows on Arm, where there is no driver
+to install, allow it when Windows asks.
 
 Check that your network is set to **Private** in Settings > Network &
 internet: the rule does not cover Public networks, where the sender may find
