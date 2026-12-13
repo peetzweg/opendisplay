@@ -3,6 +3,8 @@
 //! Nothing else touches a socket: the window and the render thread post [`Cmd`]s, and the owner
 //! hands video and cursor work to the render thread as [`Work`].
 //!
+//! A connection that arrives while a sender is live is parked until it sends bytes (§1).
+//!
 //! A current-thread Tokio runtime waits on all of these at once; it replaces a reader thread, a
 //! ping thread, an input thread and a UDP thread that each wrote to the socket on their own.
 
@@ -17,11 +19,13 @@ use opendisplay_session::receiver::{
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
+use std::task::Poll;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{MissedTickBehavior, timeout};
@@ -41,6 +45,10 @@ const PICTURE_WITHIN: Duration = Duration::from_millis(500);
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 /// Warnings logged per connection; the session already reports each cause once.
 const WARNINGS: usize = 32;
+/// How long a newcomer may stay silent before it is dropped (silence this long is death, §8.2).
+const NEWCOMER_PROVES_WITHIN: Duration = Duration::from_secs(5);
+/// Newcomers parked at once; the oldest goes first.
+pub const NEWCOMERS: usize = 4;
 
 /// What the window and the render thread ask of the owner.
 pub enum Cmd {
@@ -195,6 +203,13 @@ struct Conn {
     peer: SocketAddr,
 }
 
+/// A connection that arrived while a sender was live and has not sent anything yet (§1).
+struct Newcomer {
+    stream: TcpStream,
+    peer: SocketAddr,
+    since: Instant,
+}
+
 struct State {
     sess: ReceiverSession,
     start: Instant,
@@ -219,7 +234,9 @@ async fn run(
 ) {
     let hello = st.hello();
     st.sess.update_hello(hello);
+    let mut newcomers: Vec<Newcomer> = Vec::new();
     let mut buf = vec![0u8; 1 << 20];
+    let mut first = vec![0u8; 64 * 1024];
     let mut udp_buf = [0u8; 2048];
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -237,8 +254,20 @@ async fn run(
                 None => return st.quit().await,
             },
             accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) => st.accept(stream, peer).await,
+                Ok((stream, peer)) => st.accept(stream, peer, &mut newcomers).await,
                 Err(e) => log::warn!("accept failed: {e}"),
+            },
+            (i, read) = read_newcomers(&mut newcomers, &mut first) => {
+                let n = newcomers.swap_remove(i);
+                match read {
+                    Ok(len) if len > 0 => {
+                        // The race is decided: rivals go, and the bytes that proved it are the
+                        // new session's first.
+                        newcomers.clear();
+                        st.adopt(n.stream, n.peer, &first[..len]).await;
+                    }
+                    _ => log::debug!("newcomer {} left without a word", n.peer),
+                }
             },
             read = read(&mut st.conn, &mut buf) => match read {
                 Ok(0) => st.disconnect("closed by sender"),
@@ -259,7 +288,16 @@ async fn run(
                     st.rehello("cursor listener stopped").await;
                 }
             },
-            _ = tick.tick() => st.tick().await,
+            _ = tick.tick() => {
+                newcomers.retain(|n| {
+                    let keep = n.since.elapsed() < NEWCOMER_PROVES_WITHIN;
+                    if !keep {
+                        log::debug!("newcomer {} stayed silent; dropped", n.peer);
+                    }
+                    keep
+                });
+                st.tick().await;
+            }
         }
     }
 }
@@ -269,6 +307,23 @@ async fn read(conn: &mut Option<Conn>, buf: &mut [u8]) -> io::Result<usize> {
         Some(c) => c.stream.read(buf).await,
         None => std::future::pending().await,
     }
+}
+
+/// The first newcomer to send bytes or close, with what its read returned.
+async fn read_newcomers(newcomers: &mut [Newcomer], buf: &mut [u8]) -> (usize, io::Result<usize>) {
+    if newcomers.is_empty() {
+        return std::future::pending().await;
+    }
+    std::future::poll_fn(|cx| {
+        for (i, n) in newcomers.iter_mut().enumerate() {
+            let mut rb = ReadBuf::new(buf);
+            if let Poll::Ready(r) = Pin::new(&mut n.stream).poll_read(cx, &mut rb) {
+                return Poll::Ready((i, r.map(|()| rb.filled().len())));
+            }
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 async fn recv_udp(udp: &Option<UdpSocket>, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
@@ -295,7 +350,7 @@ impl State {
         let _ = self.work.send(w);
     }
 
-    async fn accept(&mut self, stream: TcpStream, peer: SocketAddr) {
+    async fn accept(&mut self, stream: TcpStream, peer: SocketAddr, parked: &mut Vec<Newcomer>) {
         let _ = stream.set_nodelay(true);
         if self.locked {
             log::info!("session locked: turning {peer} away with sleeping");
@@ -310,16 +365,39 @@ impl State {
             }
             return;
         }
-        // A new connection replaces the current one (§1).
-        if let Some(old) = self.conn.take() {
-            log::info!("sender {peer} replaces {}", old.peer);
+        if self.conn.is_none() {
+            return self.adopt(stream, peer, &[]).await;
         }
-        self.adopt(stream, peer).await;
+        // §1: a newcomer proves itself with bytes before it replaces the live sender; it may be
+        // the loser of a dial race or a probe (§6.4). Its hello leaves out cursorPort: a UDP flow
+        // started now could not be told apart from the live sender's.
+        let hello = Hello {
+            cursor_port: None,
+            ..self.sess.hello().clone()
+        };
+        let mut stream = stream;
+        if let ReceiverAction::Send(b) = self.sess.control(&ControlMessage::Hello(hello))
+            && let Ok(Ok(())) = timeout(WRITE_WITHIN, stream.write_all(&b)).await
+        {
+            log::debug!("newcomer {peer} waits for its first bytes");
+            if parked.len() == NEWCOMERS {
+                parked.remove(0);
+            }
+            parked.push(Newcomer {
+                stream,
+                peer,
+                since: Instant::now(),
+            });
+        }
     }
 
-    /// Makes `stream` the live connection: decoder reset and full `hello` first (§6.1).
-    async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr) {
-        log::info!("sender connected from {peer}");
+    /// Makes `stream` the live connection, replacing any other: decoder reset and full `hello`
+    /// first (§6.1), then `first`, the bytes it proved itself with.
+    async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr, first: &[u8]) {
+        match self.conn.take() {
+            Some(old) => log::info!("sender {peer} replaces {}", old.peer),
+            None => log::info!("sender connected from {peer}"),
+        }
         self.conn = Some(Conn { stream, peer });
         self.warned = 0;
         self.drops = 0;
@@ -327,7 +405,9 @@ impl State {
         self.shared.cursor.clear();
         self.post(Work::Session(Some(peer.ip().to_canonical())));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
-        let a = self.sess.handle(self.now(), ReceiverEvent::Connected);
+        let now = self.now();
+        let mut a = self.sess.handle(now, ReceiverEvent::Connected);
+        a.extend(self.sess.handle(now, ReceiverEvent::Bytes(first)));
         self.apply(a).await;
     }
 

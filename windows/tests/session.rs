@@ -1,5 +1,6 @@
 //! Drives the real session owner over loopback: hello first, ping cadence, pong -> clock offset
-//! for input, video/control/cursor routing, keyframe pacing, the decoder queue, liveness,
+//! for input, video/control/cursor routing, keyframe pacing, the decoder queue, newcomers that
+//! must prove themselves before replacing a live sender (§1), liveness,
 //! oversize frames, the UDP cursor channel, and the mixed-version rules (no welcome means pv 1,
 //! stylus degrades to touch below pv 3).
 
@@ -536,14 +537,115 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     assert!(got[0].is_idr && got[1].annexb == p_frame(0));
 }
 
+/// §1: a newcomer greeted while a sender is live gets a provisional hello and waits. A probe
+/// that reads hello and leaves, or one that never says a word, leaves the live sender alone.
 #[test]
-fn new_connection_replaces_old() {
+fn silent_and_closed_newcomers_leave_the_live_sender_alone() {
+    let rx = start(true);
+    let mut a = Client::connect(rx.port);
+    let full = a.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session(Some(_))));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+    a.video(idr());
+
+    let mut probe = Client::connect(rx.port);
+    let hello = probe.recv().unwrap();
+    assert_eq!(hello["type"], "hello");
+    assert!(
+        hello.get("cursorPort").is_none(),
+        "no UDP flow before it owns the session"
+    );
+    assert_eq!(hello["id"], full["id"]);
+    drop(probe);
+    let mut lurker = Client::connect_to(&format!("[::1]:{}", rx.port));
+    assert_eq!(lurker.recv().unwrap()["type"], "hello");
+
+    // The live sender keeps streaming and getting input for the whole time.
+    let t0 = Instant::now();
+    let (mut sent, mut got) = (1, 0);
+    while t0.elapsed() < Duration::from_millis(5500) {
+        a.video(p_frame(sent % 20));
+        a.send(json!({"type": "ping"}));
+        sent += 1;
+        got += rx.frames(Duration::from_millis(100)).len();
+    }
+    got += rx.frames(Duration::from_millis(300)).len();
+    assert_eq!(got, sent, "every frame, and no new session");
+    rx.input(touch());
+    assert_eq!(a.recv_input()["type"], "touch");
+    assert!(
+        lurker.wait_closed() < Duration::from_secs(1),
+        "silent newcomer dropped after 5 s"
+    );
+}
+
+/// The first newcomer to send bytes replaces the live sender and its rivals; the bytes that
+/// proved it reach the new session once, after the full hello. IPv4 and IPv6 mixed.
+#[test]
+fn first_bytes_win_and_are_delivered_once() {
+    let rx = start(true);
+    let mut a = Client::connect(rx.port);
+    let udp = a.recv().unwrap().get("cursorPort").is_some();
+    assert!(matches!(rx.next(), Work::Session(Some(_))));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+
+    let mut b = Client::connect(rx.port);
+    let mut c = Client::connect_to(&format!("[::1]:{}", rx.port));
+    assert!(b.recv().unwrap().get("cursorPort").is_none());
+    assert!(c.recv().unwrap().get("cursorPort").is_none());
+    // One byte decides it; the rest of the frame follows later.
+    let wire = encode_frame(idr());
+    c.s.write_all(&wire[..1]).unwrap();
+    let full = c.recv_input();
+    assert_eq!(full["type"], "hello");
+    assert_eq!(
+        full.get("cursorPort").is_some(),
+        udp,
+        "the full hello: {full}"
+    );
+    assert!(
+        a.wait_closed() < Duration::from_secs(1),
+        "the old sender goes"
+    );
+    assert!(b.wait_closed() < Duration::from_secs(1), "and so do rivals");
+    thread::sleep(Duration::from_millis(50));
+    c.s.write_all(&wire[1..]).unwrap();
+
+    assert!(matches!(rx.next(), Work::Session(Some(ip)) if ip.is_loopback()));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+    let got = rx.frames(Duration::from_millis(300));
+    assert_eq!(got.len(), 1, "the proving bytes, once");
+    assert_eq!(got[0].annexb, idr());
+    let later = c.types_for(Duration::from_millis(300));
+    assert!(
+        !later.iter().any(|(t, _)| t == "hello"),
+        "exactly one full hello: {later:?}"
+    );
+    rx.input(touch());
+    assert_eq!(c.recv_input()["type"], "touch");
+}
+
+/// Parked newcomers are bounded; the oldest goes first.
+#[test]
+fn parked_newcomers_are_bounded() {
     let rx = start(false);
     let mut a = Client::connect(rx.port);
-    assert_eq!(a.recv().unwrap()["type"], "hello");
-    let mut b = Client::connect(rx.port);
-    assert_eq!(b.recv().unwrap()["type"], "hello");
-    assert!(a.wait_closed() < Duration::from_secs(1));
+    a.recv().unwrap();
+    let mut parked: Vec<_> = (0..owner::NEWCOMERS + 1)
+        .map(|_| {
+            let mut n = Client::connect(rx.port);
+            n.recv().unwrap();
+            n
+        })
+        .collect();
+    assert!(parked[0].wait_closed() < Duration::from_secs(1));
+    rx.input(touch());
+    assert_eq!(
+        a.recv_input()["type"],
+        "touch",
+        "the live sender is untouched"
+    );
+    parked.truncate(0);
 }
 
 #[test]
