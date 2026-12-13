@@ -66,14 +66,18 @@ pub fn main() -> Result<(), Box<dyn Error>> {
                 pl.gpu.finish()?;
                 gpu_us.push(t0.elapsed().as_micros() as u32);
             }
-            if sizes.last() != Some(&(f.width, f.height)) {
-                sizes.push((f.width, f.height));
+            if sizes.last() != Some(&f.size()) {
+                sizes.push(f.size());
             }
             if let Some((n, out)) = &dump
                 && *n == out_n
             {
                 fs::write(out, f.read_nv12(&pl.gpu)?)?;
-                println!("wrote frame {n} ({}x{} NV12) to {out}", f.width, f.height);
+                println!(
+                    "wrote frame {n} ({}x{} NV12) to {out}",
+                    f.size().0,
+                    f.size().1
+                );
             }
             out_n += 1;
         }

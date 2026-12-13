@@ -160,9 +160,9 @@ impl Pipeline {
         if let Some(f) = &out {
             self.stats.frames_out += 1;
             self.stats.dec_us.push(t0.elapsed().as_micros() as u32);
-            if (f.width, f.height) != self.stats.size {
-                self.stats.size = (f.width, f.height);
-                log::info!("decoding {}x{}", f.width, f.height);
+            if f.size() != self.stats.size {
+                self.stats.size = f.size();
+                log::info!("decoding {}x{}", f.size().0, f.size().1);
             }
         }
         (out, false)
@@ -445,7 +445,7 @@ fn run(
                 wide.as_slice()
             });
             let frame = pending.as_ref().or(shown.as_ref()).map(|d| &d.frame);
-            let size = frame.map(|f| (f.width, f.height));
+            let size = frame.map(Frame::size);
             match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
                     dirty = false;

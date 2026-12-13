@@ -1,6 +1,7 @@
 //! FFI/COM layer for decoding: a D3D11 device and the Microsoft H.264 decoder MFT with DXVA
 //! output that stays on the GPU (zero-copy). All decode-related `unsafe` lives in this file.
 
+use crate::nv12::Nv12;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use windows::Win32::Foundation::{E_FAIL, HMODULE};
@@ -9,6 +10,7 @@ use windows::Win32::Graphics::Direct3D::{
     D3D_FEATURE_LEVEL_11_1,
 };
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_NV12;
 use windows::Win32::Graphics::Dxgi::{
     CreateDXGIFactory1, IDXGIAdapter, IDXGIAdapter1, IDXGIFactory1,
 };
@@ -129,25 +131,40 @@ fn adapter_for(monitor: &[u16; 32]) -> Option<IDXGIAdapter1> {
 }
 
 /// A decoded NV12 picture, still on the GPU (a slice of the decoder's texture array).
-/// Holding it keeps the decoder from reusing the surface.
+/// Holding it keeps the decoder from reusing the surface. Built only by [`Decoder`], which checks
+/// that the visible size fits the texture and the slice exists.
 pub struct Frame {
-    pub texture: ID3D11Texture2D,
-    pub index: u32,
+    texture: ID3D11Texture2D,
+    index: u32,
     /// Visible size from the SPS cropping window.
-    pub width: u32,
-    pub height: u32,
+    width: u32,
+    height: u32,
     _sample: IMFSample,
 }
 
 impl Frame {
+    /// Visible size, px.
+    pub fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    /// The decoder texture array and the subresource holding this picture.
+    pub(crate) fn surface(&self) -> (&ID3D11Texture2D, u32) {
+        (&self.texture, self.index)
+    }
+
     /// Copies the visible picture to the CPU as NV12 (Y rows, then interleaved UV rows).
     /// Verification only: it stalls the GPU.
     pub fn read_nv12(&self, gpu: &Gpu) -> Result<Vec<u8>> {
-        // SAFETY: staging copy of our own texture; the mapped pointer is read within the
-        // RowPitch x texture-height bounds D3D guarantees for an NV12 staging resource.
+        // SAFETY: staging copy of our own texture. The mapped pointer is read only at the ranges
+        // `Nv12` computed from the staging texture's size and the mapping's RowPitch, which for
+        // NV12 spans RowPitch x Height luma rows and RowPitch x Height/2 chroma rows.
         unsafe {
             let mut desc = D3D11_TEXTURE2D_DESC::default();
             self.texture.GetDesc(&mut desc);
+            if desc.Format != DXGI_FORMAT_NV12 {
+                return Err(Error::new(E_FAIL, "decoder output is not NV12"));
+            }
             desc.ArraySize = 1;
             desc.MipLevels = 1;
             desc.Usage = D3D11_USAGE_STAGING;
@@ -171,23 +188,28 @@ impl Frame {
             let mut m = D3D11_MAPPED_SUBRESOURCE::default();
             gpu.context
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut m))?;
-            let (w, h, pitch) = (
-                self.width as usize,
-                self.height as usize,
-                m.RowPitch as usize,
-            );
-            let y = m.pData as *const u8;
-            let uv = y.add(pitch * desc.Height as usize);
-            let mut out = Vec::with_capacity(w * h * 3 / 2);
-            for r in 0..h {
-                out.extend_from_slice(std::slice::from_raw_parts(y.add(r * pitch), w));
+            let _unmap = Unmap(&gpu.context, &staging);
+            let layout = Nv12::new(self.size(), (desc.Width, desc.Height), m.RowPitch as usize)
+                .ok_or_else(|| {
+                    Error::new(E_FAIL, "mapped NV12 picture does not fit its surface")
+                })?;
+            let mapped = std::slice::from_raw_parts(m.pData as *const u8, layout.span());
+            let mut out = Vec::with_capacity(layout.packed_len());
+            for r in layout.rows() {
+                out.extend_from_slice(&mapped[r]);
             }
-            for r in 0..h / 2 {
-                out.extend_from_slice(std::slice::from_raw_parts(uv.add(r * pitch), w));
-            }
-            gpu.context.Unmap(&staging, 0);
             Ok(out)
         }
+    }
+}
+
+/// Unmaps subresource 0 of a mapped resource when dropped, on every return path.
+struct Unmap<'a>(&'a ID3D11DeviceContext, &'a ID3D11Texture2D);
+
+impl Drop for Unmap<'_> {
+    fn drop(&mut self) {
+        // SAFETY: the resource was mapped by this context, and is unmapped once.
+        unsafe { self.0.Unmap(self.1, 0) };
     }
 }
 
@@ -338,10 +360,26 @@ impl Decoder {
                 &ID3D11Texture2D::IID,
                 &mut texture as *mut _ as *mut *mut c_void,
             )?;
+            let texture =
+                texture.ok_or_else(|| Error::new(E_FAIL, "no texture in decoder output"))?;
+            let index = dxgi.GetSubresourceIndex()?;
+            let mut td = D3D11_TEXTURE2D_DESC::default();
+            texture.GetDesc(&mut td);
+            // The views and copies of this picture rely on both.
+            if index >= td.ArraySize.saturating_mul(td.MipLevels)
+                || Nv12::new(self.size, (td.Width, td.Height), td.Width as usize).is_none()
+            {
+                return Err(Error::new(
+                    E_FAIL,
+                    format!(
+                        "decoder output {}x{} slice {index} does not fit its {}x{}x{} texture",
+                        self.size.0, self.size.1, td.Width, td.Height, td.ArraySize
+                    ),
+                ));
+            }
             Ok(Frame {
-                texture: texture
-                    .ok_or_else(|| Error::new(E_FAIL, "no texture in decoder output"))?,
-                index: dxgi.GetSubresourceIndex()?,
+                texture,
+                index,
                 width: self.size.0,
                 height: self.size.1,
                 _sample: sample,

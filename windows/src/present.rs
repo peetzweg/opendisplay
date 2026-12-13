@@ -5,6 +5,7 @@
 //! HLSL is compiled once at startup with `D3DCompile` (d3dcompiler_47.dll ships with Windows 10),
 //! which needs no build step.
 
+use crate::cursor;
 use crate::mf::{Frame, Gpu};
 use opendisplay_proto::control::CursorImg;
 use std::ffi::c_void;
@@ -63,9 +64,6 @@ float4 ps_cursor(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
 /// Idle screen background.
 const SPLASH_BG: [f32; 4] = [0.043, 0.071, 0.125, 1.0];
-
-/// Largest accepted cursor sprite side: a 24 kB PNG can still declare huge dimensions.
-const MAX_SPRITE: u32 = 1024;
 
 /// More cached views than the decoder pool ever has; past this the cache holds dead textures.
 const MAX_VIEWS: usize = 32;
@@ -164,17 +162,28 @@ fn text_format(
     }
 }
 
-/// Decodes an image into premultiplied BGRA.
-fn decode(wic: &IWICImagingFactory, bytes: &[u8]) -> Result<IWICBitmapSource> {
-    // SAFETY: WIC calls on a stream over `bytes`, which outlives the decode (pixels are copied
-    // out by the caller before returning).
+/// Decodes an image into premultiplied BGRA rows, at most `max_side` px a side: (w, h, pixels).
+/// WIC reads `bytes` in place for as long as the decoder lives, so all of that happens here.
+fn decode(wic: &IWICImagingFactory, bytes: &[u8], max_side: u32) -> Result<(u32, u32, Vec<u8>)> {
+    if bytes.is_empty() {
+        return Err(Error::new(E_INVALIDARG, "empty image"));
+    }
+    // SAFETY: WIC calls on a stream over `bytes`, which outlives every object made from it here;
+    // CopyPixels writes at most `px.len()`, which holds w x h rows of w x 4 bytes.
     unsafe {
         let stream = wic.CreateStream()?;
         stream.InitializeFromMemory(bytes)?;
         let frame = wic
             .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnLoad)?
             .GetFrame(0)?;
-        WICConvertBitmapSource(&GUID_WICPixelFormat32bppPBGRA, &frame)
+        let src = WICConvertBitmapSource(&GUID_WICPixelFormat32bppPBGRA, &frame)?;
+        let (mut w, mut h) = (0, 0);
+        src.GetSize(&mut w, &mut h)?;
+        let len = cursor::bgra_len(w, h, max_side)
+            .ok_or_else(|| Error::new(E_INVALIDARG, format!("image is {w}x{h}")))?;
+        let mut px = vec![0u8; len];
+        src.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
+        Ok((w, h, px))
     }
 }
 
@@ -307,8 +316,26 @@ impl Presenter {
             let hints = format!(
                 "1     Open the OpenDisplay sender.\n2     Choose \u{201c}{name}\u{201d} as the display.\n3     Keep this screen on. Both computers need the same network."
             );
+            let (lw, lh, logo) = decode(&wic, LOGO_PNG, 1024)?;
             let splash = Splash {
-                logo: d2d.CreateBitmapFromWicBitmap(&decode(&wic, LOGO_PNG)?, None)?,
+                logo: d2d.CreateBitmap(
+                    D2D_SIZE_U {
+                        width: lw,
+                        height: lh,
+                    },
+                    Some(logo.as_ptr() as *const c_void),
+                    lw * 4,
+                    &D2D1_BITMAP_PROPERTIES1 {
+                        pixelFormat: D2D1_PIXEL_FORMAT {
+                            format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                            alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+                        },
+                        dpiX: 96.0,
+                        dpiY: 96.0,
+                        bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                        colorContext: ManuallyDrop::new(None),
+                    },
+                )?,
                 title: text_format(
                     &dwrite,
                     46.0,
@@ -456,17 +483,12 @@ impl Presenter {
     /// cursor is drawn until the next valid sprite.
     pub fn set_cursor(&mut self, s: &CursorImg) -> Result<()> {
         self.sprite = None;
-        let g = [s.nw, s.nh, s.ax, s.ay];
-        if g.iter().any(|v| !v.is_finite()) {
-            return Err(Error::new(
-                E_INVALIDARG,
-                "cursor sprite geometry is not finite",
-            ));
-        }
-        // SAFETY: base64/WIC/D3D11 calls on buffers this function owns, sized by the preceding
-        // queries; out-params are locals.
-        unsafe {
-            let b64 = s.png.as_bytes();
+        let g = cursor::sprite_geometry(s).map_err(|e| Error::new(E_INVALIDARG, e))?;
+        let b64 = s.png.as_bytes();
+        // SAFETY: `b64` is non-empty (checked above), so its length is taken as given rather than
+        // as a NUL-terminated string. The second call writes at most `n` bytes into `png`, the
+        // size the first call reported.
+        let png = unsafe {
             let mut n = 0u32;
             CryptStringToBinaryA(b64, CRYPT_STRING_BASE64, None, &mut n, None, None)?;
             let mut png = vec![0u8; n as usize];
@@ -478,17 +500,12 @@ impl Presenter {
                 None,
                 None,
             )?;
-            let src = decode(&self.wic, &png[..n as usize])?;
-            let (mut w, mut h) = (0, 0);
-            src.GetSize(&mut w, &mut h)?;
-            if w == 0 || h == 0 || w > MAX_SPRITE || h > MAX_SPRITE {
-                return Err(Error::new(
-                    E_INVALIDARG,
-                    format!("cursor sprite is {w}x{h}"),
-                ));
-            }
-            let mut px = vec![0u8; (w * h * 4) as usize];
-            src.CopyPixels(std::ptr::null(), w * 4, &mut px)?;
+            png.truncate(n as usize);
+            png
+        };
+        let (w, h, px) = decode(&self.wic, &png, cursor::MAX_SPRITE_SIDE)?;
+        // SAFETY: D3D11 calls with descriptors and pixel rows (w x 4 bytes each) owned here.
+        unsafe {
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: w,
                 Height: h,
@@ -513,7 +530,7 @@ impl Presenter {
                 .CreateTexture2D(&desc, Some(&data), Some(&mut tex))?;
             self.device
                 .CreateShaderResourceView(&tex.unwrap(), None, Some(&mut srv))?;
-            self.sprite = Some((srv.unwrap(), g.map(|v| v.clamp(0.0, 1.0) as f32)));
+            self.sprite = Some((srv.unwrap(), g));
         }
         Ok(())
     }
@@ -566,7 +583,7 @@ impl Presenter {
                         0,
                     );
                 }
-                let r = fit((f.width, f.height), self.client);
+                let r = fit(f.size(), self.client);
                 self.video_rect = r;
                 ctx.OMSetRenderTargets(Some(&[Some(rtv)]), None);
                 ctx.RSSetViewports(Some(&[D3D11_VIEWPORT {
@@ -780,7 +797,8 @@ impl Presenter {
 
     /// Index of the cached views for this frame's surface; created on first sight only.
     fn view(&mut self, f: &Frame) -> Result<usize> {
-        let key = (f.texture.as_raw() as usize, f.index);
+        let (texture, index) = f.surface();
+        let key = (texture.as_raw() as usize, index);
         if let Some(i) = self.views.iter().position(|v| v.key == key) {
             return Ok(i);
         }
@@ -790,7 +808,7 @@ impl Presenter {
         // SAFETY: views on a live decoder texture; NV12 exposes luma as R8 and chroma as R8G8.
         unsafe {
             let mut td = D3D11_TEXTURE2D_DESC::default();
-            f.texture.GetDesc(&mut td);
+            texture.GetDesc(&mut td);
             let srv = |format| -> Result<ID3D11ShaderResourceView> {
                 let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
                     Format: format,
@@ -799,14 +817,14 @@ impl Presenter {
                         Texture2DArray: D3D11_TEX2D_ARRAY_SRV {
                             MostDetailedMip: 0,
                             MipLevels: 1,
-                            FirstArraySlice: f.index,
+                            FirstArraySlice: index,
                             ArraySize: 1,
                         },
                     },
                 };
                 let mut v = None;
                 self.device
-                    .CreateShaderResourceView(&f.texture, Some(&desc), Some(&mut v))?;
+                    .CreateShaderResourceView(texture, Some(&desc), Some(&mut v))?;
                 Ok(v.unwrap())
             };
             self.views.push(View {
@@ -814,8 +832,8 @@ impl Presenter {
                 luma: srv(DXGI_FORMAT_R8_UNORM)?,
                 chroma: srv(DXGI_FORMAT_R8G8_UNORM)?,
                 visible: [
-                    f.width as f32 / td.Width as f32,
-                    f.height as f32 / td.Height as f32,
+                    f.size().0 as f32 / td.Width as f32,
+                    f.size().1 as f32 / td.Height as f32,
                     0.0,
                     0.0,
                 ],
