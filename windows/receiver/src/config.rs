@@ -50,15 +50,27 @@ impl Config {
     }
 
     /// Reads `path`, writing the defaults there first if it does not exist. A file that exists
-    /// but does not parse is an error, not silently replaced.
+    /// but does not parse, or holds a value no sender could use, is an error, not silently
+    /// replaced.
     pub fn load(path: &Path) -> io::Result<Self> {
+        let bad = |e: String| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}: {e}", path.display()),
+            )
+        };
         match fs::read(path) {
-            Ok(b) => serde_json::from_slice(&b).map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("{}: {e}", path.display()),
-                )
-            }),
+            Ok(b) => {
+                let c: Self = serde_json::from_slice(&b).map_err(|e| bad(e.to_string()))?;
+                // Port 0 would listen on a random port that Bonjour cannot advertise.
+                if c.port == 0 {
+                    return Err(bad("port must not be 0".into()));
+                }
+                if c.max_encode_wide == 0 || c.max_encode_high == 0 {
+                    return Err(bad("maxEncodeWide and maxEncodeHigh must be above 0".into()));
+                }
+                Ok(c)
+            }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 let c = Self::default();
                 if let Some(dir) = path.parent() {
@@ -116,6 +128,14 @@ mod tests {
             Config::load(&path).is_err(),
             "typos are reported, not ignored"
         );
+        for bad in [
+            r#"{"port":0}"#,
+            r#"{"maxEncodeWide":0}"#,
+            r#"{"maxEncodeHigh":0}"#,
+        ] {
+            fs::write(&path, bad).unwrap();
+            assert!(Config::load(&path).is_err(), "{bad} is refused");
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }
