@@ -593,6 +593,7 @@ impl Default for VirtualMonitor {
 
 impl DisplayBackend for VirtualMonitor {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
+        self.available()?;
         let m = match attached_virtual() {
             Some(m) => m,
             None => {
@@ -662,70 +663,40 @@ impl DisplayBackend for VirtualMonitor {
         }
     }
     fn available(&self) -> Result<()> {
-        if !crate::driver::EXTEND {
-            bail!("{}", crate::driver::NO_EXTEND_WHY);
-        }
-        if !virtual_monitor_connected() {
-            bail!(
-                "Extend needs the virtual display driver: install it (tray menu, or \
-                 `od-sender install-driver`), or mirror a screen instead"
-            );
-        }
-        if !crate::driver::owned() {
-            bail!(
-                "the virtual display driver was installed by another app, and OpenDisplay \
-                 leaves it alone: mirror a screen, or hand it over with \
-                 `od-sender install-driver --adopt`"
-            );
-        }
-        Ok(())
+        crate::monitor::virtual_gate(
+            crate::driver::EXTEND,
+            virtual_monitor_connected(),
+            crate::driver::owned(),
+        )
     }
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
     }
 }
 
-/// `--display auto`: the virtual monitor whenever its driver is installed,
-/// decided per connection; mirror the primary monitor when there is none or
-/// it cannot be brought up (then retried on the next connection).
+/// `--display auto`: the virtual monitor whenever it may be used, decided
+/// per connection; mirror the primary monitor when it may not or cannot be
+/// brought up (then retried on the next connection).
 pub struct AutoDisplay {
     virt: VirtualMonitor,
     mirror: ExistingMonitor,
-    driver_installed: fn() -> bool,
 }
 
-impl AutoDisplay {
-    pub fn new(driver_installed: fn() -> bool) -> Self {
+impl Default for AutoDisplay {
+    fn default() -> Self {
         Self {
             virt: VirtualMonitor::new(),
             mirror: ExistingMonitor::new(Source::Primary, false),
-            driver_installed,
         }
     }
 }
 
 impl DisplayBackend for AutoDisplay {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
-        if (self.driver_installed)() || virtual_monitor_connected() {
-            match self.virt.ensure(mode) {
-                Ok(m) => return Ok(m),
-                Err(e) => {
-                    tracing::warn!(
-                        "virtual monitor unavailable ({e:#}); mirroring the primary monitor this time"
-                    );
-                    if !virtual_monitor_connected() {
-                        tracing::warn!(
-                            "the virtual display driver is installed but provides no monitor; run \
-                             `od-sender install-driver` again to repair its settings and restart it"
-                        );
-                    }
-                }
-            }
-        } else {
-            tracing::warn!(
-                "no virtual display driver installed; mirroring the primary monitor. \
-                 Run `od-sender install-driver` to use the device as a second screen"
-            );
+        // `ensure` asks the same gate as `--display virtual`.
+        match self.virt.ensure(mode) {
+            Ok(m) => return Ok(m),
+            Err(e) => tracing::warn!("{e:#}; mirroring the primary monitor this time"),
         }
         self.mirror.ensure(mode)
     }

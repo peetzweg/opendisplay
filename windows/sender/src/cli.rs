@@ -2,7 +2,7 @@
 
 use od_windows_sender::app::{self, RunConfig, SingleInstance};
 use od_windows_sender::{
-    adb, annexb, capture, desktop, discover, display, driver, encoder, usbmux,
+    adb, annexb, capture, desktop, discover, display, driver, encoder, monitor, usbmux,
 };
 
 use std::io::Write;
@@ -248,12 +248,18 @@ fn real_main(cli: Cli) -> Result<()> {
                     m.dpi * 100 / 96
                 );
             } else {
-                match display::monitors().into_iter().find(display::looks_virtual) {
+                // Only OpenDisplay's own monitor, never Parsec's and the like.
+                match monitor::own_monitor(display::monitors()) {
+                    Some(m) if !driver::owned() => bail!(
+                        "{} belongs to a virtual display driver another app installed; \
+                         OpenDisplay leaves it alone",
+                        m.device_name
+                    ),
                     Some(m) => {
                         display::detach(&m.device_name)?;
                         println!("off: {} detached", m.device_name);
                     }
-                    None => println!("off: no virtual monitor is attached"),
+                    None => println!("off: OpenDisplay's virtual monitor is not attached"),
                 }
             }
         }

@@ -96,6 +96,29 @@ pub const EXTEND: bool = !cfg!(target_arch = "aarch64");
 pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: Windows on Arm \
     currently refuses the virtual display driver's signature. Mirror a screen instead";
 
+/// Whether the bundled driver's monitor may be used: this build extends,
+/// the monitor exists (`connected`), and the driver is OpenDisplay's
+/// (`owned`). Asked before anything attaches, resizes or detaches it.
+pub fn virtual_gate(extend: bool, connected: bool, owned: bool) -> anyhow::Result<()> {
+    if !extend {
+        anyhow::bail!("{NO_EXTEND_WHY}");
+    }
+    if !connected {
+        anyhow::bail!(
+            "Extend needs the virtual display driver: install it (tray menu, or \
+             `od-sender install-driver`), or mirror a screen instead"
+        );
+    }
+    if !owned {
+        anyhow::bail!(
+            "the virtual display driver was installed by another app, and OpenDisplay \
+             leaves it alone: mirror a screen, or hand it over with \
+             `od-sender install-driver --adopt`"
+        );
+    }
+    Ok(())
+}
+
 /// What is streamed by default: Extend where this build can, else mirror.
 pub const DEFAULT_DISPLAY: &str = if EXTEND { "virtual" } else { "primary" };
 
@@ -171,5 +194,14 @@ mod tests {
         assert!(own_monitor(vec![main.clone(), parsec.clone()]).is_none());
         let found = own_monitor(vec![main, parsec, mtt]).unwrap();
         assert_eq!(found.device_name, r"\\.\DISPLAY3");
+    }
+
+    #[test]
+    fn the_virtual_monitor_needs_a_driver_of_our_own() {
+        assert!(virtual_gate(true, true, true).is_ok());
+        let why = |e: bool, c: bool, o: bool| format!("{:#}", virtual_gate(e, c, o).unwrap_err());
+        assert!(why(true, true, false).contains("another app"));
+        assert!(why(true, false, false).contains("install it"));
+        assert!(why(false, true, true).contains("Windows on Arm"));
     }
 }
