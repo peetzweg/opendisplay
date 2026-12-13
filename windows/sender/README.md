@@ -214,7 +214,10 @@ tray menu, or `--display DISPLAYn` (`od-sender monitors` lists the names).
 | `--for <seconds>` | stop after a while (scripted tests) |
 
 `od-sender probe --display primary --out probe.h264` captures and encodes
-60 frames to a file without a receiver, to check the capture and encoder.
+60 frames to a file without a receiver, to check the capture and encoder, and
+checks every frame against the wire rules a receiver relies on (PROTOCOL.md
+§5.1: 4-byte start codes, SPS and PPS in front of every keyframe, none on
+other frames, a keyframe first); it fails if any frame breaks them.
 
 ### How it works
 

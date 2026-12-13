@@ -4,7 +4,9 @@
 //! implemented by the upstream `opendisplay-proto`/`opendisplay-session` crates.
 
 use od_windows_sender::app::{self, RunConfig, SingleInstance};
-use od_windows_sender::{adb, capture, desktop, discover, display, driver, encoder, usbmux};
+use od_windows_sender::{
+    adb, annexb, capture, desktop, discover, display, driver, encoder, usbmux,
+};
 
 use std::io::Write;
 use std::sync::Arc;
@@ -547,6 +549,8 @@ fn probe(
     );
     let mut file = std::fs::File::create(out).with_context(|| format!("creating {out}"))?;
     let (mut n, mut bytes, mut idrs) = (0u32, 0usize, 0u32);
+    // Frames that break PROTOCOL.md §5.1, checked as a receiver would.
+    let (mut emitted, mut bad) = (0u32, 0u32);
     let start = Instant::now();
     while n < frames {
         cap.grab(20)?;
@@ -559,6 +563,17 @@ fn probe(
         let nv12 = conv.convert(&cap.frame)?;
         // An IDR first and every 30 frames, to exercise forced keyframes.
         for e in enc.encode(&nv12, n % 30 == 0)? {
+            let mut problems = annexb::problems(&e.annexb);
+            if emitted == 0 && !e.idr {
+                problems.push("is the first frame but not a keyframe");
+            }
+            if !problems.is_empty() {
+                bad += 1;
+                if bad <= 5 {
+                    println!("frame {emitted} {}", problems.join(", "));
+                }
+            }
+            emitted += 1;
             file.write_all(&e.annexb)?;
             bytes += e.annexb.len();
             idrs += e.idr as u32;
@@ -570,5 +585,15 @@ fn probe(
         "wrote {out}: {n} frames, {idrs} IDR, {bytes} bytes in {:.2}s",
         start.elapsed().as_secs_f64()
     );
+    if emitted == 0 {
+        bail!("{} produced no frames", enc.name);
+    }
+    if bad > 0 {
+        bail!(
+            "{bad} of {emitted} frames from {} break PROTOCOL.md §5.1",
+            enc.name
+        );
+    }
+    println!("all {emitted} frames follow PROTOCOL.md §5.1");
     Ok(())
 }

@@ -1044,25 +1044,17 @@ impl Drop for Encoder {
 #[cfg(test)]
 mod tests {
     use super::strip_repeated_parameter_sets;
-
-    fn au(nals: &[&[u8]]) -> Vec<u8> {
-        nals.iter()
-            .flat_map(|n| [&[0u8, 0, 0, 1][..], n].concat())
-            .collect()
-    }
-
-    const SPS: &[u8] = &[0x27, 0x64, 0x00, 0x28, 0xac];
-    const PPS: &[u8] = &[0x28, 0xee, 0x3c, 0xb0];
-    const AUD: &[u8] = &[0x09, 0xf0];
-    const SEI: &[u8] = &[0x06, 0x05, 0x01];
-    const SLICE: &[u8] = &[0x21, 0x9a, 0x00, 0x00, 0x03, 0x01, 0x42];
+    use crate::annexb::{self, fixtures::*};
 
     #[test]
     fn drops_a_pps_repeated_from_the_last_idr() {
         // What Intel Quick Sync emits for a P frame: AUD, PPS, SEI, slice.
         let header = au(&[SPS, PPS]);
-        let got = strip_repeated_parameter_sets(au(&[AUD, PPS, SEI, SLICE]), &header);
+        let quick_sync = au(&[AUD, PPS, SEI, SLICE]);
+        assert!(!annexb::problems(&quick_sync).is_empty());
+        let got = strip_repeated_parameter_sets(quick_sync, &header);
         assert_eq!(got, au(&[AUD, SEI, SLICE]));
+        assert!(annexb::problems(&got).is_empty());
     }
 
     #[test]
