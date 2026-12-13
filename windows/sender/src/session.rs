@@ -902,6 +902,9 @@ fn connection(
     let cursor_stop = Arc::new(AtomicBool::new(false));
     // Locked until the pipeline has positive evidence of the opposite.
     let screen_locked = Arc::new(AtomicBool::new(true));
+    // The current pipeline's first keyframe went out: the receiver shows
+    // what input lands on. Input needs that, a pipeline and no lock.
+    let mut shown = false;
     let mut input_released = false;
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
@@ -980,6 +983,15 @@ fn connection(
                             }
                             if let Some(p) = debounce.on_hello(p, Instant::now()) {
                                 plan_now = Some(p);
+                            } else if current_plan == Some(p)
+                                && pipeline.is_none()
+                                && display_job.is_none()
+                                && prepare_again.is_none()
+                            {
+                                // Back to the running plan before the
+                                // debounce settled: the stopped video starts
+                                // again.
+                                prepare_again = Some(Instant::now());
                             }
                         }
                         Err(e) => {
@@ -992,36 +1004,20 @@ fn connection(
                     }
                 }
                 SenderAction::RequestKeyframe => force_idr.store(true, Ordering::Relaxed),
-                SenderAction::Touch(t) => {
-                    if let Some(i) = injector
-                        .as_mut()
-                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
-                    {
-                        i.touch(&t)
-                    }
-                }
-                SenderAction::Scroll(s) => {
-                    if let Some(i) = injector
-                        .as_mut()
-                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
-                    {
-                        i.scroll(&s)
-                    }
-                }
-                SenderAction::Pencil(p) => {
-                    if let Some(i) = injector
-                        .as_mut()
-                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
-                    {
-                        i.pencil(&p)
-                    }
-                }
-                SenderAction::Proximity(p) => {
-                    if let Some(i) = injector
-                        .as_mut()
-                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
-                    {
-                        i.proximity(&p)
+                input @ (SenderAction::Touch(_)
+                | SenderAction::Scroll(_)
+                | SenderAction::Pencil(_)
+                | SenderAction::Proximity(_)) => {
+                    let live =
+                        pipeline.is_some() && shown && !screen_locked.load(Ordering::Relaxed);
+                    if let Some(i) = injector.as_mut().filter(|_| live) {
+                        match input {
+                            SenderAction::Touch(t) => i.touch(&t),
+                            SenderAction::Scroll(s) => i.scroll(&s),
+                            SenderAction::Pencil(p) => i.pencil(&p),
+                            SenderAction::Proximity(p) => i.proximity(&p),
+                            _ => {}
+                        }
                     }
                 }
                 SenderAction::Stats(v) => info!("PHONE-STATS {v}"),
@@ -1166,6 +1162,7 @@ fn connection(
                     }));
                 }
                 force_idr.store(true, Ordering::Relaxed);
+                shown = false;
                 pipeline = Some(Pipeline::start(
                     monitor.device_name.clone(),
                     sw,
@@ -1221,6 +1218,7 @@ fn connection(
                 } else if idr {
                     failures = 0;
                     *streamed = true;
+                    shown = true;
                     if let (Some(st), Some(f)) = (streaming.take(), &opts.status) {
                         f(st);
                     }
@@ -1287,8 +1285,10 @@ fn connection(
         // the liveness check stay on schedule (the session pings only when due).
         let mut t = session.handle(clock.now(), SenderEvent::Tick);
         pending.append(&mut t);
-        // No input reaches a locked or secure desktop; lift held contacts.
-        match (screen_locked.load(Ordering::Relaxed), input_released) {
+        // No input reaches a locked desktop, or one the receiver does not
+        // show (no video, or not yet); held contacts are lifted.
+        let live = pipeline.is_some() && shown && !screen_locked.load(Ordering::Relaxed);
+        match (!live, input_released) {
             (true, false) => {
                 if let Some(i) = injector.as_mut() {
                     i.release();
