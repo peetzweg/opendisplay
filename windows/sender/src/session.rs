@@ -101,6 +101,11 @@ enum Event {
     /// Windows locked and no black frame could replace the desktop image:
     /// the receiver must drop this session rather than keep showing it.
     LockUncovered,
+    /// Capture or encoding stopped working; why. The pipeline has ended.
+    PipelineFailed(String),
+    /// Windows was unlocked: the display may have changed meanwhile (mode,
+    /// position, refresh), so it is prepared again. The pipeline has ended.
+    Resumed,
 }
 
 /// The display backend, shared with the thread that prepares displays:
@@ -393,7 +398,7 @@ impl Pipeline {
             .name("pipeline".into())
             .spawn(move || {
                 if let Err(e) = video::mf_startup() {
-                    error!("{e:#}");
+                    let _ = events.send(Event::PipelineFailed(format!("{e:#}")));
                     return;
                 }
                 let cfg = EncoderConfig {
@@ -423,13 +428,14 @@ impl Pipeline {
                             }
                         }
                         Step::Wait => std::thread::sleep(LOCK_POLL),
-                        step @ (Step::Stream | Step::Resume) => {
+                        Step::Resume => {
+                            info!("Windows is unlocked: streaming the desktop again");
+                            let _ = events.send(Event::Resumed);
+                            return;
+                        }
+                        Step::Stream => {
                             // Positive evidence of an unlocked desktop.
                             screen_locked.store(false, Ordering::Relaxed);
-                            if step == Step::Resume {
-                                info!("Windows is unlocked: streaming the desktop again");
-                                force_idr.store(true, Ordering::Relaxed);
-                            }
                             if let Err(e) = pipeline_loop(
                                 &device_name,
                                 &cfg,
@@ -438,12 +444,11 @@ impl Pipeline {
                                 &in_flight,
                                 &events,
                             ) {
-                                force_idr.store(true, Ordering::Relaxed);
                                 // Duplication fails when the secure desktop
                                 // comes up; the next step pauses.
                                 if !console::screen_locked() {
-                                    warn!("capture/encode restarting: {e:#}");
-                                    std::thread::sleep(Duration::from_millis(500));
+                                    let _ = events.send(Event::PipelineFailed(format!("{e:#}")));
+                                    return;
                                 }
                             }
                         }
@@ -536,6 +541,10 @@ fn pipeline_loop(
     }
     Ok(())
 }
+
+/// Capture/encoder failures in a row (no keyframe between them) before the
+/// session ends with the reason.
+const MAX_PIPELINE_FAILURES: u32 = 3;
 
 /// How often the pipeline checks for the lock screen.
 const LOCK_POLL: Duration = Duration::from_millis(250);
@@ -777,6 +786,14 @@ fn connection(
     // What the current pipeline streams, and what `streamConfig` last said.
     let mut stream_cfg: Option<StreamConfig> = None;
     let mut announced: Option<StreamConfig> = None;
+    // The plan the display was last prepared for, to prepare it again after
+    // a capture failure or an unlock.
+    let mut current_plan: Option<DesktopPlan> = None;
+    let mut prepare_again: Option<Instant> = None;
+    // Pipeline failures since the last keyframe went out.
+    let mut failures = 0u32;
+    // Reported once the first keyframe is on its way.
+    let mut streaming: Option<Status> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
     let outcome = 'outer: loop {
@@ -881,6 +898,13 @@ fn connection(
         if plan_now.is_none() {
             plan_now = debounce.poll(Instant::now());
         }
+        if plan_now.is_none()
+            && prepare_again.is_some_and(|t| Instant::now() >= t)
+            && display_job.is_none()
+        {
+            prepare_again = None;
+            plan_now = current_plan;
+        }
 
         // A new plan: prepare its display off this thread (see SharedDisplay).
         if let Some(plan) = plan_now {
@@ -917,6 +941,7 @@ fn connection(
                     display_job = Some(prepare_display(backend.clone(), next, tx.clone()));
                     continue;
                 }
+                current_plan = Some(plan);
                 let (sw, sh) = fit_stream(monitor.size(), (plan.stream.width, plan.stream.height));
                 let fps = crate::rate::stream_fps(
                     plan.stream.fps,
@@ -951,25 +976,26 @@ fn connection(
                     monitor.size().1,
                     (monitor.rect.left, monitor.rect.top)
                 );
-                if let Some(f) = &opts.status {
-                    f(Status::Streaming {
-                        device: device_name.clone(),
-                        receiver: greeted.clone().flatten(),
-                        usb,
-                        extended: looks_virtual(&monitor),
-                        source: crate::monitor::label(&monitor),
-                        width: monitor.size().0,
-                        height: monitor.size().1,
-                    });
-                }
+                streaming = Some(Status::Streaming {
+                    device: device_name.clone(),
+                    receiver: greeted.clone().flatten(),
+                    usb,
+                    extended: looks_virtual(&monitor),
+                    source: crate::monitor::label(&monitor),
+                    width: monitor.size().0,
+                    height: monitor.size().1,
+                });
                 // Announced once the encoder says what rate it really runs at.
-                stream_cfg = Some(StreamConfig {
+                let cfg = StreamConfig {
                     codec: desktop::H264.into(),
                     width: sw,
                     height: sh,
                     frames_per_second: fps,
-                });
-                announced = None;
+                };
+                if stream_cfg.as_ref() != Some(&cfg) {
+                    announced = None;
+                }
+                stream_cfg = Some(cfg);
                 *cursor_rect.lock().unwrap() = monitor.rect;
                 cursor_resend.store(true, Ordering::Relaxed);
                 match injector.as_mut() {
@@ -1010,6 +1036,22 @@ fn connection(
                 break Outcome::Lost;
             }
             Ok(Event::LockUncovered) => break Outcome::Locked,
+            Ok(Event::PipelineFailed(why)) => {
+                drop(pipeline.take());
+                failures += 1;
+                if failures >= MAX_PIPELINE_FAILURES {
+                    error!("capture/encode: {why}; giving up");
+                    break Outcome::NoScreen(format!("capture/encode: {why}"));
+                }
+                warn!("capture/encode: {why}; preparing the display again");
+                prepare_again = Some(Instant::now() + Duration::from_millis(500) * failures);
+                Vec::new()
+            }
+            Ok(Event::Resumed) => {
+                drop(pipeline.take());
+                prepare_again = Some(Instant::now());
+                Vec::new()
+            }
             Ok(Event::Encoded {
                 annexb,
                 idr,
@@ -1018,6 +1060,11 @@ fn connection(
                 let actions = session.push_encoded_frame(now, &annexb, idr, Some(cap_ms));
                 if actions.is_empty() {
                     in_flight.fetch_sub(1, Ordering::Relaxed);
+                } else if idr {
+                    failures = 0;
+                    if let (Some(st), Some(f)) = (streaming.take(), &opts.status) {
+                        f(st);
+                    }
                 }
                 for a in actions {
                     if let SenderAction::Send(bytes) = a {

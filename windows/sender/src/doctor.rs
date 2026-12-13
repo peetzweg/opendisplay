@@ -91,16 +91,19 @@ pub fn doctor() {
         None => println!("  Android: no adb; install Android platform-tools for USB"),
     }
 
-    println!("\nGPUs and their H.264 encoders:");
+    println!("\nGPUs and their H.264 encoders (capture always needs a GPU):");
     let _ = encoder::mf_startup();
     let gpus = capture::adapters();
     if gpus.is_empty() {
-        println!("  no hardware GPU: the software encoder runs, at 30 fps at most");
+        println!(
+            "  no GPU with a graphics driver: the sender cannot capture the screen, not even \
+             with --software-encoder (it needs a Direct3D 11 video device)"
+        );
     }
     for (name, luid) in gpus {
         let encoders = encoder::hardware_encoder_names(luid);
         if encoders.is_empty() {
-            println!("  {name}: no hardware encoder (software, 30 fps at most)");
+            println!("  {name}: no hardware encoder (CPU encoding, 30 fps at most)");
         } else {
             println!("  {name}: {}", encoders.join(", "));
         }
