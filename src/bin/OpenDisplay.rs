@@ -4,6 +4,7 @@
 #![windows_subsystem = "windows"]
 #![allow(non_snake_case)]
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -16,13 +17,17 @@ use opendisplay_win::app::{self, RunConfig, SingleInstance};
 use opendisplay_win::session::Status;
 use opendisplay_win::{discover, display, driver, usbmux};
 use serde::{Deserialize, Serialize};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{COLOR_3DFACE, CreateFontIndirectW, DeleteObject, GetSysColorBrush, HFONT};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreateSolidBrush, DT_END_ELLIPSIS,
+    DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject,
+    HBRUSH, HDC, HFONT, InvalidateRect, NULL_PEN, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    WHITE_BRUSH,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Controls::{LIM_SMALL, LoadIconMetric};
 use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForSystem, GetDpiForWindow, SystemParametersInfoForDpi};
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
@@ -41,14 +46,18 @@ const WM_CLI_DONE: u32 = WM_APP + 6;
 const TRAY_CLASS: PCWSTR = w!("OpenDisplayTray");
 const WINDOW_CLASS: PCWSTR = w!("OpenDisplayWindow");
 
-// Main window controls. 1 and 2 are IDOK/IDCANCEL (Enter/Esc).
-const IDC_CONNECT: usize = 1;
+// Main window buttons. 2 is IDCANCEL (Esc).
 const IDC_CLOSE: usize = 2;
-const IDC_REFRESH: usize = 201;
-const IDC_DISCONNECT: usize = 203;
-const IDC_LIST: usize = 204;
-const IDC_CONNECT_ALL: usize = 205;
-/// Rescan while the window is open.
+const IDC_CONNECT_ALL: usize = 201;
+const IDC_DISCONNECT_ALL: usize = 202;
+const IDC_EXTEND: usize = 203;
+const IDC_MIRROR: usize = 204;
+const IDC_ARRANGE: usize = 205;
+const IDC_LOGS: usize = 206;
+const IDC_QUIT: usize = 207;
+/// Connect / Disconnect of device row n: IDC_ROW + n.
+const IDC_ROW: usize = 300;
+/// Rescans for devices.
 const SCAN_TIMER: usize = 1;
 
 const ID_STATUS: usize = 1;
@@ -149,6 +158,13 @@ struct Settings {
     /// The devices picked in the window, each streamed to at the same time.
     /// Empty: whichever single device is found.
     devices: Vec<SavedDevice>,
+    /// The receiver id each cabled device (by serial) announced: tells
+    /// which Wi-Fi entry is the same device.
+    install_ids: BTreeMap<String, String>,
+    /// Which of the virtual display driver's monitors each device uses (by
+    /// `SavedDevice::to` and the device's other names). Kept for good, so
+    /// that a device keeps its place in Windows' display arrangement.
+    screens: BTreeMap<String, usize>,
     battery_saver: BatterySaver,
     log_file: bool,
 }
@@ -212,8 +228,8 @@ impl Settings {
     }
 
     /// The sessions to run: one per picked device, or the automatic one.
-    /// `address` gives a Wi-Fi device's current `ip:port`, when known.
-    fn sessions(&self, address: impl Fn(&str) -> Option<String>) -> Vec<SessionSpec> {
+    /// `target` says where to dial a picked device right now.
+    fn sessions(&self, target: impl Fn(&str) -> String) -> Vec<SessionSpec> {
         let base = RunConfig {
             battery_saver: self.saver_active(),
             display: match self.display {
@@ -225,10 +241,13 @@ impl Settings {
             },
             ..RunConfig::default()
         };
-        let spec = |key: &str, to: Option<String>| SessionSpec {
-            key: key.to_string(),
-            signature: format!("{to:?} {} {}", base.display, base.battery_saver),
-            config: RunConfig { to, ..base.clone() },
+        let spec = |key: &str, to: Option<String>| {
+            let screen = self.screens.get(key).copied();
+            SessionSpec {
+                key: key.to_string(),
+                signature: format!("{to:?} {} {} {screen:?}", base.display, base.battery_saver),
+                config: RunConfig { to, screen, ..base.clone() },
+            }
         };
         if self.devices.is_empty() {
             let to = match self.connection {
@@ -238,9 +257,7 @@ impl Settings {
             };
             return vec![spec(AUTO_KEY, to)];
         }
-        // By address a Wi-Fi device is dialed directly; by name the sender
-        // would first try the cable, which may lead to another device.
-        self.devices.iter().map(|d| spec(&d.to, Some(address(&d.to).unwrap_or_else(|| d.to.clone())))).collect()
+        self.devices.iter().map(|d| spec(&d.to, Some(target(&d.to)))).collect()
     }
 
     /// Virtual screens needed: one per device that extends the desktop.
@@ -399,26 +416,68 @@ fn controller(rx: Receiver<Control>) {
 
 // --- device scan (for the window's list) ---------------------------------------
 
-/// One row of the device list.
+/// A device on the USB cable.
 #[derive(Clone, PartialEq)]
-struct DeviceEntry {
-    /// What identifies the device in `Settings::devices`.
-    to: String,
-    label: String,
-    /// A Wi-Fi device's `ip:port` at the last scan.
-    address: Option<String>,
-    /// Seen by the last scan (picked devices stay listed when they are not).
-    available: bool,
+struct UsbFound {
+    serial: String,
+    /// Its name ("Anna's iPad"), when the device told it.
+    name: Option<String>,
+    kind: &'static str,
 }
 
+/// A receiver advertised on the network.
+#[derive(Clone, PartialEq)]
+struct WifiFound {
+    /// Its Bonjour id, or its name when it advertises none.
+    to: String,
+    name: String,
+    /// `ip:port`.
+    address: String,
+}
+
+#[derive(Clone, PartialEq, Default)]
 struct ScanResult {
-    devices: Vec<DeviceEntry>,
+    usb: Vec<UsbFound>,
+    wifi: Vec<WifiFound>,
     /// Why the cable cannot be used (Apple's USB service is missing).
     usb_error: Option<String>,
 }
 
-static SCAN_RESULT: Mutex<Option<ScanResult>> = Mutex::new(None);
+/// One physical device in the window. As in the Mac app, a cabled device
+/// and its Wi-Fi entry are one row, and the cable is preferred.
+#[derive(Clone, PartialEq)]
+struct DeviceRow {
+    /// `usb:<serial>` for a cabled device, else its Wi-Fi id/name.
+    key: String,
+    name: String,
+    /// `usb:<serial>` while it is on the cable.
+    usb: Option<String>,
+    /// Its Wi-Fi entry while it is advertised.
+    wifi: Option<WifiFound>,
+}
+
+/// The row a picked device (`SavedDevice::to`) belongs to. `ids` maps a
+/// cabled device's serial to the receiver id it announced.
+fn row_of(rows: &[DeviceRow], ids: &BTreeMap<String, String>, to: &str) -> Option<usize> {
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let id_of = |usb: &str| usb.strip_prefix("usb:").and_then(|serial| ids.get(serial));
+    // Picked by its cable: also the row of its Wi-Fi entry (cable unplugged).
+    let twin = id_of(to);
+    rows.iter().position(|r| {
+        same(&r.key, to)
+            || r.usb.as_deref().is_some_and(|u| same(u, to) || id_of(u).is_some_and(|id| same(id, to)))
+            || r.wifi.as_ref().is_some_and(|w| same(&w.to, to) || twin.is_some_and(|t| same(&w.to, t)))
+    })
+}
+
+/// A finished scan, and the receiver ids it learned from cabled devices
+/// (serial, id).
+static SCAN_RESULT: Mutex<Option<(ScanResult, Vec<(String, String)>)>> = Mutex::new(None);
+/// Cabled devices already asked for their id (by serial): once is enough.
+static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static SCANNING: AtomicBool = AtomicBool::new(false);
+/// Names of cabled devices by serial: asked once per device.
+static NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 /// "…" plus the last six characters: enough to tell two devices apart.
 fn short_serial(serial: &str) -> String {
@@ -426,51 +485,90 @@ fn short_serial(serial: &str) -> String {
     format!("…{tail}")
 }
 
-fn usb_label(d: &usbmux::UsbDevice) -> String {
-    // Apple's USB product ids for devices in normal mode.
-    let kind = match d.product_id {
-        Some(0x12AB) => "iPad",
-        Some(0x12A8) => "iPhone",
-        _ => "Apple device",
-    };
-    format!("{kind} on USB cable ({})", short_serial(&d.serial))
-}
-
-fn scan() -> ScanResult {
-    let mut devices = Vec::new();
-    let usb_error = match usbmux::list_devices() {
-        Ok(list) => {
-            for d in &list {
-                devices.push(DeviceEntry { to: format!("usb:{}", d.serial), label: usb_label(d), address: None, available: true });
-            }
+fn usb_name(d: &usbmux::UsbDevice) -> Option<String> {
+    let known = |names: &Vec<(String, String)>| names.iter().find(|(s, _)| *s == d.serial).map(|(_, n)| n.clone());
+    if let Some(name) = known(&NAMES.lock().unwrap_or_else(|e| e.into_inner())) {
+        return Some(name);
+    }
+    match usbmux::device_name(d.device_id) {
+        Ok(name) => {
+            NAMES.lock().unwrap_or_else(|e| e.into_inner()).push((d.serial.clone(), name.clone()));
+            Some(name)
+        }
+        Err(e) => {
+            tracing::debug!("name of USB device {}: {e:#}", d.serial);
             None
         }
-        Err(e) => Some(format!("{e:#}")),
-    };
+    }
+}
+
+/// Ask a cabled device which receiver it is, so that its Wi-Fi entry can be
+/// told apart from other devices'. Fails while the app is closed on it.
+fn ask_id(d: &usbmux::UsbDevice) -> Option<String> {
+    let stream = usbmux::connect(d.device_id, opendisplay_proto::DEFAULT_PORT).ok()?;
+    // It answered: do not ask again, with or without an id.
+    ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(d.serial.clone());
+    match opendisplay_win::session::probe_id(stream, Duration::from_secs(2)) {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::debug!("id of USB device {}: {e:#}", d.serial);
+            None
+        }
+    }
+}
+
+/// Look for devices. `ask`: serials of cabled devices to ask for their id.
+fn scan(ask: &[String]) -> (ScanResult, Vec<(String, String)>) {
+    let mut result = ScanResult::default();
+    let mut learned = Vec::new();
+    match usbmux::list_devices() {
+        Ok(list) => {
+            for d in &list {
+                let asked = ASKED.lock().unwrap_or_else(|e| e.into_inner()).contains(&d.serial);
+                if ask.contains(&d.serial) && !asked {
+                    if let Some(id) = ask_id(d) {
+                        learned.push((d.serial.clone(), id));
+                    }
+                }
+                result.usb.push(UsbFound {
+                    serial: d.serial.clone(),
+                    name: usb_name(d),
+                    // Apple's USB product ids for devices in normal mode.
+                    kind: match d.product_id {
+                        Some(0x12AB) => "iPad",
+                        Some(0x12A8) => "iPhone",
+                        _ => "iPhone / iPad",
+                    },
+                });
+            }
+        }
+        Err(e) => result.usb_error = Some(format!("{e:#}")),
+    }
     match discover::browse(Duration::from_secs(2)) {
         Ok(found) => {
             for r in found {
-                devices.push(DeviceEntry {
-                    label: format!("{} on Wi-Fi ({})", r.name, r.addr.ip()),
-                    address: Some(r.addr.to_string()),
-                    to: r.id.unwrap_or(r.name),
-                    available: true,
+                result.wifi.push(WifiFound {
+                    address: r.addr.to_string(),
+                    to: r.id.clone().unwrap_or_else(|| r.name.clone()),
+                    name: r.name,
                 });
             }
         }
         Err(e) => tracing::warn!("device scan: {e:#}"),
     }
-    ScanResult { devices, usb_error }
+    (result, learned)
 }
 
 /// Scan in the background and tell `window` when the result is ready.
+/// Call it outside `with_ui`.
 fn start_scan(window: HWND) {
     if window.is_invalid() || SCANNING.swap(true, Ordering::Relaxed) {
         return;
     }
+    let ask = with_ui(|ui| ui.unidentified()).unwrap_or_default();
     let target = window.0 as isize;
     std::thread::spawn(move || {
-        let result = scan();
+        let result = scan(&ask);
         *SCAN_RESULT.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
         SCANNING.store(false, Ordering::Relaxed);
         unsafe {
@@ -481,19 +579,23 @@ fn start_scan(window: HWND) {
 
 // --- UI state (UI thread only) ------------------------------------------------
 
-/// The main window and its controls. All null when it could not be created.
+/// Device rows the window has room for.
+const MAX_ROWS: usize = 6;
+
+/// The main window and its buttons (everything else is painted). All null
+/// when it could not be created.
 #[derive(Clone, Copy, Default)]
 struct Window {
     hwnd: HWND,
-    status: HWND,
-    list_title: HWND,
-    list: HWND,
-    hint: HWND,
-    refresh: HWND,
-    connect: HWND,
-    disconnect: HWND,
+    disconnect_all: HWND,
     connect_all: HWND,
-    close: HWND,
+    /// Connect / Disconnect of each device row.
+    row_buttons: [HWND; MAX_ROWS],
+    extend: HWND,
+    mirror: HWND,
+    arrange: HWND,
+    logs: HWND,
+    quit: HWND,
 }
 
 struct Ui {
@@ -508,12 +610,20 @@ struct Ui {
     /// Disconnected by the user: nothing streams until Connect.
     paused: bool,
     window: Window,
+    dpi: u32,
     font: HFONT,
+    font_title: HFONT,
+    font_small: HFONT,
+    icon_large: HICON,
     /// What the last scan found.
-    scanned: Vec<DeviceEntry>,
-    /// The device rows of the list, after its "Automatic" row.
-    devices: Vec<DeviceEntry>,
-    usb_error: Option<String>,
+    scan: ScanResult,
+    /// The device rows of the window.
+    rows: Vec<DeviceRow>,
+    /// The last known `ip:port` of Wi-Fi receivers, by `WifiFound::to`.
+    addresses: Vec<(String, String)>,
+    /// The screen count the driver was last asked to provide: a declined
+    /// administrator prompt is not repeated on its own.
+    screens_asked: u32,
 }
 
 thread_local! {
@@ -646,31 +756,62 @@ impl Ui {
 
     fn on_status(&mut self) {
         let new = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let old = std::mem::replace(&mut self.sessions, new);
+        let old = std::mem::replace(&mut self.sessions, new.clone());
         let was_streaming =
             |key: &str| old.iter().any(|(k, s)| k == key && matches!(s, TrayStatus::Status(Status::Streaming { .. })));
         let mut balloon = None;
-        let mut twins: Vec<String> = Vec::new();
-        for (key, status) in &self.sessions {
+        let mut learned = false;
+        for (key, status) in &new {
             let TrayStatus::Status(Status::Streaming { device, id, usb, .. }) = status else { continue };
             if !was_streaming(key) {
                 balloon = Some((format!("Connected to {device}"), self.session_text(key, status).0));
             }
-            // The device on this cable was also picked by its Wi-Fi name. A
-            // receiver takes one sender connection: keep the cable.
+            // Remember which receiver is on which cable: from then on its
+            // Wi-Fi entry folds into the cabled device's row.
             if let (true, Some(id)) = (*usb, id) {
-                if !key.eq_ignore_ascii_case(id) && self.settings.devices.iter().any(|d| d.to.eq_ignore_ascii_case(id)) {
-                    twins.push(id.clone());
+                let target = self.target_for(key);
+                if let Some(serial) = target.strip_prefix("usb:") {
+                    if self.settings.install_ids.get(serial) != Some(id) {
+                        self.settings.install_ids.insert(serial.to_string(), id.clone());
+                        learned = true;
+                    }
                 }
             }
         }
-        if !twins.is_empty() {
-            self.settings.devices.retain(|d| !twins.iter().any(|t| t.eq_ignore_ascii_case(&d.to)));
-            self.apply();
+        if learned {
+            self.settings.save();
         }
         self.notify(NIM_MODIFY, balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())));
-        self.rebuild_devices();
-        self.refresh_window();
+        self.rebuild();
+    }
+
+    /// The picked device shown in row `i`, if any.
+    fn picked(&self, i: usize) -> Option<&SavedDevice> {
+        self.settings.devices.iter().find(|s| row_of(&self.rows, &self.settings.install_ids, &s.to) == Some(i))
+    }
+
+    /// Where to dial a picked device: its cable while it is plugged in,
+    /// else its Wi-Fi address (the tray menu's Connection choice permitting).
+    fn target_for(&self, to: &str) -> String {
+        let connection = self.settings.connection;
+        let ids = &self.settings.install_ids;
+        let row = row_of(&self.rows, ids, to).map(|i| &self.rows[i]);
+        let usb = row.and_then(|r| r.usb.clone()).filter(|_| connection != Connection::Wifi);
+        let wifi = || {
+            if connection == Connection::Usb {
+                return None;
+            }
+            if let Some(w) = row.and_then(|r| r.wifi.as_ref()) {
+                return Some(w.address.clone());
+            }
+            // Not advertised right now: by its last known address.
+            let twin = to.strip_prefix("usb:").and_then(|serial| ids.get(serial));
+            self.addresses
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(to) || twin.is_some_and(|t| k.eq_ignore_ascii_case(t)))
+                .map(|(_, address)| address.clone())
+        };
+        usb.or_else(wifi).unwrap_or_else(|| to.to_string())
     }
 
     /// The sessions that should be running now.
@@ -678,252 +819,484 @@ impl Ui {
         if self.paused {
             return Vec::new();
         }
-        let address = |to: &str| self.scanned.iter().find(|d| d.to == to).and_then(|d| d.address.clone());
-        self.settings.sessions(address)
+        self.settings.sessions(|to| self.target_for(to))
     }
 
     /// Tell the controller which sessions to run. When more devices extend
     /// the desktop than the driver has screens, add screens first (an
     /// administrator prompt); `WM_CLI_DONE` then starts the sessions.
-    fn send_sessions(&self, restart: bool) {
-        let needed = if self.paused { 0 } else { self.settings.screens_needed().min(driver::MAX_MONITORS) };
-        if needed > 1 && driver::installed() && needed > driver::monitor_count() && run_cli(format!("set-monitors {needed}")) {
+    fn send_sessions(&mut self, restart: bool) {
+        if CLI_BUSY.load(Ordering::Relaxed) {
             return;
+        }
+        let needed = if self.paused { 0 } else { self.settings.screens_needed().min(driver::MAX_MONITORS) };
+        if needed > 1 && needed > self.screens_asked && driver::installed() && needed > driver::monitor_count() {
+            self.screens_asked = needed;
+            if run_cli(format!("set-monitors {needed}")) {
+                return;
+            }
         }
         let _ = self.control.send(Control::Set { sessions: self.specs(), restart });
     }
 
-    /// Save the settings and bring the running sessions in line with them.
+    /// Save the settings and bring everything in line with them.
     fn apply(&mut self) {
         self.settings.save();
         self.saver_applied = self.settings.saver_active();
         LOG_ON.store(self.settings.log_file, Ordering::Relaxed);
+        self.rebuild();
+    }
+
+    /// One row per physical device, cabled ones first.
+    fn build_rows(&self) -> Vec<DeviceRow> {
+        let ids = &self.settings.install_ids;
+        let scan = &self.scan;
+        let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+        let twin_of = |u: &UsbFound| -> Option<&WifiFound> {
+            // Strong match: the id this device announced over the cable.
+            if let Some(id) = ids.get(&u.serial) {
+                return scan.wifi.iter().find(|w| same(&w.to, id));
+            }
+            // Never streamed over this cable: by name, when exactly one
+            // cabled device and one Wi-Fi entry carry it.
+            let name = u.name.as_deref()?;
+            if scan.usb.iter().filter(|o| o.name.as_deref() == Some(name)).count() != 1 {
+                return None;
+            }
+            let mut named = scan.wifi.iter().filter(|w| w.name == name && !ids.values().any(|id| same(id, &w.to)));
+            let first = named.next()?;
+            named.next().is_none().then_some(first)
+        };
+        let mut rows: Vec<DeviceRow> = Vec::new();
+        let mut merged: Vec<&str> = Vec::new();
+        for u in &scan.usb {
+            let twin = twin_of(u);
+            if let Some(w) = twin {
+                merged.push(&w.to);
+            }
+            let usb = format!("usb:{}", u.serial);
+            rows.push(DeviceRow {
+                name: u.name.clone().or_else(|| twin.map(|w| w.name.clone())).unwrap_or_else(|| u.kind.to_string()),
+                key: usb.clone(),
+                usb: Some(usb),
+                wifi: twin.cloned(),
+            });
+        }
+        for w in &scan.wifi {
+            if !merged.iter().any(|m| same(m, &w.to)) {
+                rows.push(DeviceRow { key: w.to.clone(), name: w.name.clone(), usb: None, wifi: Some(w.clone()) });
+            }
+        }
+        // Picked devices stay listed while they are away.
+        for s in &self.settings.devices {
+            if row_of(&rows, ids, &s.to).is_none() {
+                rows.push(DeviceRow { key: s.to.clone(), name: s.label.clone(), usb: None, wifi: None });
+            }
+        }
+        // Tell devices with the same name apart.
+        let names: Vec<String> = rows.iter().map(|r| r.name.clone()).collect();
+        for r in &mut rows {
+            if names.iter().filter(|n| **n == r.name).count() < 2 {
+                continue;
+            }
+            let tail = match (&r.usb, &r.wifi) {
+                (Some(u), _) => short_serial(u),
+                (None, Some(w)) => w.address.rsplit_once(':').map_or(w.address.clone(), |(ip, _)| ip.to_string()),
+                (None, None) => continue,
+            };
+            r.name = format!("{} ({tail})", r.name);
+        }
+        rows
+    }
+
+    /// Bring the rows, the picked devices, the sessions and the window in
+    /// line with the settings, the last scan and the sessions' states.
+    fn rebuild(&mut self) {
+        self.rows = self.build_rows();
+        // One session per physical device: a device picked twice (by its
+        // cable and by its Wi-Fi name) keeps the first pick.
+        let before = self.settings.devices.clone();
+        let (rows, ids) = (&self.rows, &self.settings.install_ids);
+        let mut seen: Vec<usize> = Vec::new();
+        self.settings.devices.retain(|s| match row_of(rows, ids, &s.to) {
+            Some(i) if seen.contains(&i) => false,
+            Some(i) => {
+                seen.push(i);
+                true
+            }
+            None => true,
+        });
+        // Picked devices go by the name they have now.
+        for s in &mut self.settings.devices {
+            if let Some(r) = row_of(rows, ids, &s.to).map(|i| &rows[i]).filter(|r| r.usb.is_some() || r.wifi.is_some()) {
+                if s.label != r.name {
+                    s.label = r.name.clone();
+                }
+            }
+        }
+        // Nothing picked yet: take the first device found (cabled ones are
+        // listed first).
+        if !self.paused && self.settings.devices.is_empty() {
+            if let Some(r) = self.rows.iter().find(|r| r.usb.is_some() || r.wifi.is_some()) {
+                self.settings.devices.push(SavedDevice { to: r.key.clone(), label: r.name.clone() });
+            }
+        }
+        if self.settings.devices != before {
+            self.settings.save();
+        }
+        self.assign_screens();
         self.send_sessions(false);
         self.notify(NIM_MODIFY, None);
-        self.refresh_window();
+        self.update_window();
     }
 
-    /// Also connect to the device of a list row (`None`: the "Automatic"
-    /// row, a single session with whichever device is found).
-    fn connect(&mut self, row: Option<DeviceEntry>) {
-        if self.paused {
-            self.settings.devices.clear();
-        }
-        match row {
-            None => self.settings.devices.clear(),
-            Some(d) if self.settings.devices.iter().any(|s| s.to == d.to) => {}
-            Some(d) => self.settings.devices.push(SavedDevice { to: d.to, label: d.label }),
-        }
-        self.paused = false;
-        self.apply();
-        self.rebuild_devices();
-    }
-
-    /// Connect to every device found, each as its own screen. A cabled
-    /// device with the app open is usually listed on Wi-Fi as well, and
-    /// which Wi-Fi entry is which cable is only known once it streams: with
-    /// devices on the cable, take those (Wi-Fi ones can be added with Connect).
-    fn connect_all(&mut self) {
-        let cabled = self.devices.iter().any(|d| d.available && d.to.starts_with("usb:"));
-        self.settings.devices = self
-            .devices
-            .iter()
-            .filter(|d| d.available && (!cabled || d.to.starts_with("usb:")))
-            .map(|d| SavedDevice { to: d.to.clone(), label: d.label.clone() })
-            .collect();
-        self.paused = false;
-        self.apply();
-        self.rebuild_devices();
-    }
-
-    /// Disconnect the device of a list row; with the "Automatic" row, a row
-    /// that is not connected, or the last device: disconnect everything.
-    fn disconnect(&mut self, row: Option<DeviceEntry>) {
-        let picked = row.filter(|d| self.settings.devices.iter().any(|s| s.to == d.to));
-        match picked {
-            Some(d) if self.settings.devices.len() > 1 => self.settings.devices.retain(|s| s.to != d.to),
-            _ => self.paused = true,
-        }
-        self.apply();
-        self.rebuild_devices();
-    }
-
-    // --- main window ---
-
-    fn set_text(&self, control: HWND, text: &str) {
-        if !control.is_invalid() {
-            let t = wide(text);
-            unsafe {
-                let _ = SetWindowTextW(control, PCWSTR(t.as_ptr()));
+    /// Give every picked device one of the driver's monitors for good.
+    /// Otherwise each takes whichever is free, and two devices swap places
+    /// on the desktop depending on which connects first.
+    fn assign_screens(&mut self) {
+        let mut changed = false;
+        for s in self.settings.devices.clone() {
+            if self.settings.screens.contains_key(&s.to) {
+                continue;
             }
-        }
-    }
-
-    /// Status line, hint and button states.
-    fn refresh_window(&self) {
-        let w = &self.window;
-        if w.hwnd.is_invalid() {
-            return;
-        }
-        self.set_text(w.status, &self.status_text().0);
-        let hint = match &self.usb_error {
-            Some(_) => "To use the USB cable, install Apple Devices from the Microsoft Store.",
-            None => "Open the OpenDisplay app on each iPad or iPhone so it shows up here. Every connected device becomes its own screen.",
-        };
-        self.set_text(w.hint, hint);
-        unsafe {
-            let _ = EnableWindow(w.disconnect, !self.paused);
-        }
-    }
-
-    /// The selected list row: `None` when nothing is selected, `Some(None)`
-    /// for the "Automatic" row.
-    fn selected(&self) -> Option<Option<DeviceEntry>> {
-        let i = unsafe { SendMessageW(self.window.list, LB_GETCURSEL, None, None).0 };
-        match i {
-            i if i < 0 => None,
-            0 => Some(None),
-            i => self.devices.get(i as usize - 1).cloned().map(Some),
-        }
-    }
-
-    /// What a picked device's session is doing, for its list row.
-    fn row_state(&self, key: &str) -> &'static str {
-        match self.session(key) {
-            Some(TrayStatus::Status(Status::Streaming { .. })) => "connected",
-            Some(TrayStatus::Status(Status::DeviceAsleep)) => "locked",
-            Some(TrayStatus::Status(Status::AppClosed)) => "app closed on the device",
-            Some(TrayStatus::Error(_)) => "error",
-            _ => "waiting",
-        }
-    }
-
-    /// Rebuild the list from `self.devices`, selecting the row for `keep`
-    /// (a device's `to`; `Some(None)`: the "Automatic" row) or else a
-    /// connected device.
-    fn fill_list(&self, keep: Option<Option<String>>) {
-        let list = self.window.list;
-        if list.is_invalid() {
-            return;
-        }
-        let picked = &self.settings.devices;
-        let state = |key: &str, on: bool| match on && !self.paused {
-            true => format!("  \u{2014}  {}", self.row_state(key)),
-            false => String::new(),
-        };
-        let add = |text: &str| {
-            let t = wide(text);
-            unsafe {
-                SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(t.as_ptr() as isize)));
+            // Known under another of its names (its cable, its Wi-Fi id)?
+            let row = row_of(&self.rows, &self.settings.install_ids, &s.to).map(|i| self.rows[i].clone());
+            let names: Vec<String> = row
+                .iter()
+                .flat_map(|r| [Some(r.key.clone()), r.usb.clone(), r.wifi.as_ref().map(|w| w.to.clone())])
+                .flatten()
+                .collect();
+            let known = names.iter().find_map(|n| self.settings.screens.get(n).copied());
+            let screen = known.unwrap_or_else(|| {
+                // One no device has, else one no connected device has.
+                let all: Vec<usize> = self.settings.screens.values().copied().collect();
+                let connected: Vec<usize> =
+                    self.settings.devices.iter().filter_map(|d| self.settings.screens.get(&d.to).copied()).collect();
+                let max = driver::MAX_MONITORS as usize;
+                (0..max).find(|n| !all.contains(n)).or_else(|| (0..max).find(|n| !connected.contains(n))).unwrap_or(0)
+            });
+            self.settings.screens.insert(s.to.clone(), screen);
+            for n in names {
+                self.settings.screens.entry(n).or_insert(screen);
             }
-        };
-        unsafe {
-            SendMessageW(list, WM_SETREDRAW, Some(WPARAM(0)), None);
-            SendMessageW(list, LB_RESETCONTENT, None, None);
+            changed = true;
         }
-        add(&format!("Automatic: the first device found (USB cable, else Wi-Fi){}", state(AUTO_KEY, picked.is_empty())));
-        for d in &self.devices {
-            let missing = if d.available { "" } else { "  (not found)" };
-            add(&format!("{}{missing}{}", d.label, state(&d.to, picked.iter().any(|s| s.to == d.to))));
+        if changed {
+            self.settings.save();
         }
-        let want = keep.unwrap_or_else(|| picked.first().map(|s| s.to.clone()));
-        let row = match want {
-            None => 0,
-            Some(to) => self.devices.iter().position(|d| d.to == to).map_or(0, |i| i + 1),
-        };
-        unsafe {
-            SendMessageW(list, LB_SETCURSEL, Some(WPARAM(row)), None);
-            SendMessageW(list, WM_SETREDRAW, Some(WPARAM(1)), None);
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(list), None, true);
-        }
-    }
-
-    /// Work out the device rows from the last scan and the picked devices,
-    /// and show them.
-    fn rebuild_devices(&mut self) {
-        // A device streaming over the cable is the same one as its Wi-Fi entry.
-        let on_cable: Vec<String> = self
-            .sessions
-            .iter()
-            .filter_map(|(_, s)| match s {
-                TrayStatus::Status(Status::Streaming { usb: true, id: Some(id), .. }) => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
-        let picked = |to: &str| self.settings.devices.iter().any(|s| s.to == to);
-        let mut devices: Vec<DeviceEntry> = self
-            .scanned
-            .iter()
-            .filter(|d| picked(&d.to) || !on_cable.iter().any(|id| id.eq_ignore_ascii_case(&d.to)))
-            .cloned()
-            .collect();
-        // Keep picked devices listed while they are away.
-        for s in &self.settings.devices {
-            if !devices.iter().any(|d| d.to == s.to) {
-                devices.push(DeviceEntry { to: s.to.clone(), label: s.label.clone(), address: None, available: false });
-            }
-        }
-        let keep = self.selected().map(|row| row.map(|d| d.to));
-        self.devices = devices;
-        self.fill_list(keep);
     }
 
     /// A scan finished: show what it found.
     fn on_devices(&mut self) {
-        let Some(result) = SCAN_RESULT.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
-        if result.devices == self.scanned && result.usb_error == self.usb_error {
+        let Some((result, learned)) = SCAN_RESULT.lock().unwrap_or_else(|e| e.into_inner()).take() else { return };
+        let news = !learned.is_empty();
+        for (serial, id) in learned {
+            self.settings.install_ids.insert(serial, id);
+        }
+        if news {
+            self.settings.save();
+        }
+        for w in &result.wifi {
+            match self.addresses.iter_mut().find(|(k, _)| *k == w.to) {
+                Some(known) => known.1 = w.address.clone(),
+                None => self.addresses.push((w.to.clone(), w.address.clone())),
+            }
+        }
+        if result == self.scan && !news {
             return;
         }
-        self.scanned = result.devices;
-        self.usb_error = result.usb_error;
-        self.rebuild_devices();
-        self.refresh_window();
+        self.scan = result;
+        self.rebuild();
     }
 
-    /// Place the controls and size the window for `dpi`.
-    fn layout(&mut self, dpi: u32, resize: bool) {
+    /// Cabled devices (serials) whose receiver id is not known and that no
+    /// session of this app streams to: the next scan asks them (asking
+    /// cuts off whoever is streaming to the device).
+    fn unidentified(&self) -> Vec<String> {
+        // The automatic session may be on any of them.
+        if self.session(AUTO_KEY).is_some() {
+            return Vec::new();
+        }
+        let ids = &self.settings.install_ids;
+        self.scan
+            .usb
+            .iter()
+            .filter(|u| !ids.contains_key(&u.serial))
+            .filter(|u| {
+                let row = row_of(&self.rows, ids, &format!("usb:{}", u.serial));
+                self.paused || !row.is_some_and(|i| self.picked(i).is_some())
+            })
+            .map(|u| u.serial.clone())
+            .collect()
+    }
+
+    /// The button of row `i`: disconnect a connected device, else connect it.
+    fn toggle_row(&mut self, i: usize) {
+        let Some(row) = self.rows.get(i).cloned() else { return };
+        if !self.paused && self.picked(i).is_some() {
+            let (rows, ids) = (&self.rows, &self.settings.install_ids);
+            self.settings.devices.retain(|s| row_of(rows, ids, &s.to) != Some(i));
+            // With nothing picked the first device found would be taken again.
+            self.paused = self.settings.devices.is_empty();
+        } else {
+            if self.paused {
+                self.settings.devices.clear();
+                self.paused = false;
+            }
+            self.settings.devices.push(SavedDevice { to: row.key, label: row.name });
+            self.screens_asked = 0;
+        }
+        self.apply();
+    }
+
+    /// Connect to every device found, each as its own screen.
+    fn connect_all(&mut self) {
+        self.settings.devices = self
+            .rows
+            .iter()
+            .filter(|r| r.usb.is_some() || r.wifi.is_some())
+            .map(|r| SavedDevice { to: r.key.clone(), label: r.name.clone() })
+            .collect();
+        self.paused = false;
+        self.screens_asked = 0;
+        self.apply();
+    }
+
+    fn disconnect_all(&mut self) {
+        self.settings.devices.clear();
+        self.paused = true;
+        self.apply();
+    }
+
+    fn set_mode(&mut self, mode: DisplayMode) {
+        if self.settings.display != mode {
+            self.settings.display = mode;
+            self.apply();
+        } else {
+            self.update_window();
+        }
+    }
+
+    // --- main window ---
+
+    fn scaled(&self, v: i32) -> i32 {
+        v * self.dpi as i32 / 96
+    }
+
+    /// Rows shown (the window has room for `MAX_ROWS`).
+    fn shown_rows(&self) -> usize {
+        self.rows.len().min(MAX_ROWS)
+    }
+
+    /// Where the part below the device rows starts, in 96-dpi units.
+    fn body_top(&self) -> i32 {
+        let note = if self.scan.usb_error.is_some() { USB_NOTE_H } else { 0 };
+        ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H + note + 6
+    }
+
+    /// Status dot colour, caption and button text of row `i`.
+    fn row_view(&self, i: usize) -> (COLORREF, String, &'static str) {
+        let row = &self.rows[i];
+        let transport = match (row.usb.is_some(), row.wifi.is_some()) {
+            (true, true) => "USB · Wi-Fi",
+            (true, false) => "USB",
+            (false, true) => "Wi-Fi",
+            (false, false) => "Not found",
+        };
+        let Some(saved) = self.picked(i).filter(|_| !self.paused) else {
+            return (DOT_IDLE, transport.to_string(), "Connect");
+        };
+        let (dot, caption) = match self.session(&saved.to) {
+            Some(TrayStatus::Status(Status::Streaming { usb, extended, width, height, .. })) => {
+                let link = if *usb { "USB" } else { "Wi-Fi" };
+                if *extended {
+                    (DOT_ON, format!("{link} · Extending, {width}x{height}"))
+                } else if self.settings.display == DisplayMode::Mirror {
+                    (DOT_ON, format!("{link} · Mirroring"))
+                } else {
+                    (DOT_WAIT, format!("{link} · Mirroring: no free virtual screen"))
+                }
+            }
+            Some(TrayStatus::Status(Status::DeviceAsleep)) => (DOT_WAIT, format!("{transport} · Device locked")),
+            Some(TrayStatus::Status(Status::AppClosed)) => (DOT_WAIT, format!("{transport} · OpenDisplay is closed on it")),
+            Some(TrayStatus::Error(e)) => (DOT_FAILED, format!("{transport} · Failed: {e}")),
+            _ => (DOT_WAIT, format!("{transport} · Waiting: open OpenDisplay on it")),
+        };
+        (dot, caption, "Disconnect")
+    }
+
+    /// The footer: (dot colour, text).
+    fn footer(&self) -> (COLORREF, String) {
+        match self.streaming() {
+            0 if self.paused => (DOT_IDLE, "Idle".to_string()),
+            0 => (DOT_WAIT, self.status_text().0),
+            1 => (DOT_ON, "1 device connected".to_string()),
+            n => (DOT_ON, format!("{n} devices connected")),
+        }
+    }
+
+    /// Place and label the buttons for the current rows, size the window to
+    /// them and repaint it.
+    fn update_window(&mut self) {
         let w = self.window;
         if w.hwnd.is_invalid() {
             return;
         }
-        let s = |v: i32| v * dpi as i32 / 96;
+        let s = |v: i32| self.scaled(v);
+        let place = |c: HWND, x: i32, y: i32, cx: i32, cy: i32| unsafe {
+            let _ = SetWindowPos(c, None, s(x), s(y), s(cx), s(cy), SWP_NOZORDER | SWP_NOACTIVATE);
+        };
+        let show = |c: HWND, on: bool| unsafe {
+            let _ = ShowWindow(c, if on { SW_SHOWNA } else { SW_HIDE });
+        };
+        let right = WIN_W - PAD;
+        for (i, &button) in w.row_buttons.iter().enumerate() {
+            if i < self.shown_rows() {
+                let t = wide(self.row_view(i).2);
+                unsafe {
+                    let _ = SetWindowTextW(button, PCWSTR(t.as_ptr()));
+                }
+                place(button, right - BUTTON_W, ROWS_TOP + i as i32 * ROW_H + 10, BUTTON_W, 28);
+            }
+            show(button, i < self.shown_rows());
+        }
+        let running = !self.paused && (!self.settings.devices.is_empty() || !self.sessions.is_empty());
+        let unconnected = (0..self.rows.len()).any(|i| {
+            let r = &self.rows[i];
+            (r.usb.is_some() || r.wifi.is_some()) && (self.paused || self.picked(i).is_none())
+        });
+        place(w.disconnect_all, right - 116, 24, 116, 28);
+        show(w.disconnect_all, running);
+        place(w.connect_all, right - BUTTON_W, HEADER_H + 8, BUTTON_W, 24);
+        show(w.connect_all, unconnected);
+
+        let top = self.body_top();
+        place(w.extend, right - 176, top + 11, 88, 28);
+        place(w.mirror, right - 88, top + 11, 88, 28);
+        place(w.arrange, right - 150, top + 49, 150, 28);
+        place(w.logs, right - 64 - 8 - 64, top + BODY_H + 9, 64, 26);
+        place(w.quit, right - 64, top + BODY_H + 9, 64, 26);
+        let mirror = self.settings.display == DisplayMode::Mirror;
+        unsafe {
+            SendMessageW(w.extend, BM_SETCHECK, Some(WPARAM(!mirror as usize)), None);
+            SendMessageW(w.mirror, BM_SETCHECK, Some(WPARAM(mirror as usize)), None);
+            let mut r = RECT { left: 0, top: 0, right: s(WIN_W), bottom: s(top + BODY_H + FOOTER_H) };
+            let _ = AdjustWindowRectExForDpi(&mut r, WINDOW_STYLE_MAIN, false, WINDOW_EX_STYLE_MAIN, self.dpi);
+            let _ = SetWindowPos(w.hwnd, None, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = InvalidateRect(Some(w.hwnd), None, false);
+        }
+    }
+
+    /// Fonts and the header icon for `dpi`, then lay the window out.
+    fn layout(&mut self, dpi: u32) {
+        let w = self.window;
+        if w.hwnd.is_invalid() {
+            return;
+        }
+        self.dpi = dpi;
         unsafe {
             let mut ncm = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
             if SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, ncm.cbSize, Some(&mut ncm as *mut _ as _), 0, dpi).is_ok() {
-                let font = CreateFontIndirectW(&ncm.lfMessageFont);
-                if !font.is_invalid() {
-                    for c in [w.status, w.list_title, w.list, w.hint, w.refresh, w.connect, w.disconnect, w.connect_all, w.close] {
-                        SendMessageW(c, WM_SETFONT, Some(WPARAM(font.0 as usize)), Some(LPARAM(1)));
+                let base = ncm.lfMessageFont;
+                let mut title = base;
+                title.lfHeight = base.lfHeight * 3 / 2;
+                title.lfWeight = 700;
+                let mut small = base;
+                small.lfHeight = base.lfHeight * 9 / 10;
+                for (slot, lf) in [(&mut self.font, base), (&mut self.font_title, title), (&mut self.font_small, small)] {
+                    let font = CreateFontIndirectW(&lf);
+                    if !font.is_invalid() {
+                        if !slot.is_invalid() {
+                            let _ = DeleteObject((*slot).into());
+                        }
+                        *slot = font;
                     }
-                    if !self.font.is_invalid() {
-                        let _ = DeleteObject(self.font.into());
-                    }
-                    self.font = font;
                 }
             }
-            const WIDTH: i32 = 580;
-            const HEIGHT: i32 = 348;
-            let place = |c: HWND, x: i32, y: i32, cx: i32, cy: i32| {
-                let _ = MoveWindow(c, s(x), s(y), s(cx), s(cy), true);
-            };
-            place(w.status, 14, 12, WIDTH - 28, 36);
-            place(w.list_title, 14, 56, WIDTH - 28, 18);
-            place(w.list, 14, 76, WIDTH - 28, 168);
-            place(w.hint, 14, 250, WIDTH - 28, 36);
-            // Refresh on the left; the others right-aligned, 8 apart.
-            const BUTTON: i32 = 100;
-            let right = |n: i32| WIDTH - 14 - n * BUTTON - (n - 1) * 8;
-            place(w.refresh, 14, 304, BUTTON, 30);
-            place(w.connect, right(4), 304, BUTTON, 30);
-            place(w.disconnect, right(3), 304, BUTTON, 30);
-            place(w.connect_all, right(2), 304, BUTTON, 30);
-            place(w.close, right(1), 304, BUTTON, 30);
-            if resize {
-                let mut r = RECT { left: 0, top: 0, right: s(WIDTH), bottom: s(HEIGHT) };
-                let _ = AdjustWindowRectExForDpi(&mut r, WINDOW_STYLE_MAIN, false, WINDOW_EX_STYLE_MAIN, dpi);
-                let _ = SetWindowPos(w.hwnd, None, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let buttons = [w.disconnect_all, w.connect_all, w.extend, w.mirror, w.arrange, w.logs, w.quit];
+            for c in buttons.iter().chain(w.row_buttons.iter()) {
+                SendMessageW(*c, WM_SETFONT, Some(WPARAM(self.font.0 as usize)), Some(LPARAM(1)));
+            }
+            let size = self.scaled(44);
+            if let Ok(icon) = LoadImageW(Some(self.hinst), PCWSTR(1 as *const u16), IMAGE_ICON, size, size, LR_DEFAULTCOLOR) {
+                if !self.icon_large.is_invalid() {
+                    let _ = DestroyIcon(self.icon_large);
+                }
+                self.icon_large = HICON(icon.0);
             }
         }
+        self.update_window();
+    }
+
+    /// Draw everything that is not a button.
+    fn paint(&self, hdc: HDC) {
+        let s = |v: i32| self.scaled(v);
+        let text = |font: HFONT, color: COLORREF, t: &str, l: i32, top: i32, r: i32, b: i32, wrap: bool| unsafe {
+            let mut t: Vec<u16> = t.encode_utf16().collect();
+            let mut rect = RECT { left: s(l), top: s(top), right: s(r), bottom: s(b) };
+            SelectObject(hdc, font.into());
+            SetTextColor(hdc, color);
+            let format = if wrap { DT_WORDBREAK } else { DT_SINGLELINE | DT_END_ELLIPSIS };
+            DrawTextW(hdc, &mut t, &mut rect, format | DT_NOPREFIX);
+        };
+        let line = |y: i32, from: i32| unsafe {
+            let brush = CreateSolidBrush(DIVIDER);
+            FillRect(hdc, &RECT { left: s(from), top: s(y), right: s(WIN_W), bottom: s(y) + 1 }, brush);
+            let _ = DeleteObject(brush.into());
+        };
+        let dot = |color: COLORREF, x: i32, y: i32| unsafe {
+            let brush = CreateSolidBrush(color);
+            let old_brush = SelectObject(hdc, brush.into());
+            let old_pen = SelectObject(hdc, GetStockObject(NULL_PEN));
+            let _ = Ellipse(hdc, s(x), s(y), s(x + 10) + 1, s(y + 10) + 1);
+            SelectObject(hdc, old_pen);
+            SelectObject(hdc, old_brush);
+            let _ = DeleteObject(brush.into());
+        };
+        let right = WIN_W - PAD;
+        unsafe {
+            SetBkMode(hdc, TRANSPARENT);
+            let _ = DrawIconEx(hdc, s(PAD), s(16), self.icon_large, s(44), s(44), 0, None, DI_NORMAL);
+        }
+        // Header.
+        text(self.font_title, TEXT, "OpenDisplay", 72, 15, right - 124, 43, false);
+        text(self.font_small, SECONDARY, "Your iPads and iPhones as extra displays", 72, 44, right - 124, 62, false);
+        line(HEADER_H, 0);
+
+        // Devices.
+        text(self.font, SECONDARY, "Devices", PAD, HEADER_H + 11, 200, HEADER_H + 31, false);
+        let text_right = right - BUTTON_W - 10;
+        for i in 0..self.shown_rows() {
+            let y = ROWS_TOP + i as i32 * ROW_H;
+            let (color, caption, _) = self.row_view(i);
+            dot(color, PAD + 2, y + 9);
+            text(self.font, TEXT, &self.rows[i].name, 38, y + 3, text_right, y + 24, false);
+            text(self.font_small, SECONDARY, &caption, 38, y + 25, text_right, y + 44, false);
+            if i + 1 < self.shown_rows() {
+                line(y + ROW_H - 1, 38);
+            }
+        }
+        if self.rows.is_empty() {
+            let hint = "No devices found. Plug one in via USB, or open the OpenDisplay app on a device on this Wi-Fi network.";
+            text(self.font_small, SECONDARY, hint, PAD, ROWS_TOP + 6, right, ROWS_TOP + ROW_H, true);
+        }
+        if self.scan.usb_error.is_some() {
+            let y = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
+            let note = "USB needs the Apple Devices app from the Microsoft Store.";
+            text(self.font_small, SECONDARY, note, PAD, y + 4, right, y + USB_NOTE_H, false);
+        }
+
+        // Mode, display layout.
+        let top = self.body_top();
+        line(top, 0);
+        text(self.font, TEXT, "Mode", PAD, top + 15, 200, top + 37, false);
+        text(self.font, TEXT, "Display layout", PAD, top + 53, 200, top + 75, false);
+        line(top + BODY_H, 0);
+
+        // Footer.
+        let (color, status) = self.footer();
+        dot(color, PAD + 2, top + BODY_H + 17);
+        text(self.font, TEXT, &status, 38, top + BODY_H + 12, right - 64 - 8 - 64 - 10, top + BODY_H + 34, false);
     }
 
     /// The tray menu for the current state; the caller tracks and destroys it.
@@ -1000,7 +1373,6 @@ impl Ui {
             ID_TOGGLE => {
                 self.paused = !self.paused;
                 self.apply();
-                self.rebuild_devices();
                 return Action::None;
             }
             _ => {}
@@ -1216,10 +1588,39 @@ fn run_command(id: usize) {
 
 // --- main window ----------------------------------------------------------------
 
-const WINDOW_STYLE_MAIN: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0);
+const WINDOW_STYLE_MAIN: WINDOW_STYLE =
+    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_MINIMIZEBOX.0 | WS_CLIPCHILDREN.0);
 const WINDOW_EX_STYLE_MAIN: WINDOW_EX_STYLE = WS_EX_CONTROLPARENT;
 
-/// Create the (hidden) main window with its controls.
+// The layout follows the Mac app's window: a header, one row per device,
+// the mode and display layout, a status footer. In 96-dpi units.
+const WIN_W: i32 = 460;
+const PAD: i32 = 16;
+const HEADER_H: i32 = 76;
+const ROWS_TOP: i32 = HEADER_H + 38;
+const ROW_H: i32 = 50;
+const USB_NOTE_H: i32 = 24;
+/// Mode and display layout.
+const BODY_H: i32 = 90;
+const FOOTER_H: i32 = 44;
+const BUTTON_W: i32 = 96;
+
+const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
+    COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
+}
+const TEXT: COLORREF = rgb(28, 28, 30);
+const SECONDARY: COLORREF = rgb(110, 110, 115);
+const DIVIDER: COLORREF = rgb(229, 229, 234);
+const DOT_ON: COLORREF = rgb(52, 199, 89);
+const DOT_WAIT: COLORREF = rgb(255, 159, 10);
+const DOT_FAILED: COLORREF = rgb(255, 69, 58);
+const DOT_IDLE: COLORREF = rgb(190, 190, 195);
+
+fn white_brush() -> HBRUSH {
+    HBRUSH(unsafe { GetStockObject(WHITE_BRUSH) }.0)
+}
+
+/// Create the (hidden) main window with its buttons.
 fn create_window(hinst: HINSTANCE) -> Window {
     unsafe {
         let wc = WNDCLASSW {
@@ -1228,7 +1629,7 @@ fn create_window(hinst: HINSTANCE) -> Window {
             lpszClassName: WINDOW_CLASS,
             hIcon: LoadIconW(Some(hinst), PCWSTR(1 as *const u16)).unwrap_or_default(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: GetSysColorBrush(COLOR_3DFACE),
+            hbrBackground: white_brush(),
             ..Default::default()
         };
         RegisterClassW(&wc);
@@ -1240,7 +1641,7 @@ fn create_window(hinst: HINSTANCE) -> Window {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             480,
-            380,
+            400,
             None,
             None,
             Some(hinst),
@@ -1249,12 +1650,12 @@ fn create_window(hinst: HINSTANCE) -> Window {
             tracing::warn!("could not create the main window");
             return Window::default();
         };
-        let child = |class: PCWSTR, text: PCWSTR, style: u32, id: usize| {
+        let button = |text: PCWSTR, style: u32, id: usize| {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
-                class,
+                w!("BUTTON"),
                 text,
-                WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
+                WINDOW_STYLE(WS_CHILD.0 | WS_TABSTOP.0 | style),
                 0,
                 0,
                 0,
@@ -1266,28 +1667,33 @@ fn create_window(hinst: HINSTANCE) -> Window {
             )
             .unwrap_or_default()
         };
-        let tab = WS_TABSTOP.0;
-        let list_style = tab | WS_VSCROLL.0 | WS_BORDER.0 | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32;
+        let visible = WS_VISIBLE.0;
+        // A segmented control: two push-like radio buttons.
+        let segment = visible | (BS_AUTORADIOBUTTON | BS_PUSHLIKE) as u32;
+        let disconnect_all = button(w!("Disconnect All"), 0, IDC_DISCONNECT_ALL);
+        let connect_all = button(w!("Connect All"), 0, IDC_CONNECT_ALL);
+        let mut row_buttons = [HWND::default(); MAX_ROWS];
+        for (i, slot) in row_buttons.iter_mut().enumerate() {
+            *slot = button(w!("Connect"), 0, IDC_ROW + i);
+        }
         Window {
             hwnd,
-            status: child(w!("STATIC"), w!(""), 0, 0),
-            list_title: child(w!("STATIC"), w!("Devices"), 0, 0),
-            list: child(w!("LISTBOX"), w!(""), list_style, IDC_LIST),
-            hint: child(w!("STATIC"), w!(""), 0, 0),
-            refresh: child(w!("BUTTON"), w!("&Refresh"), tab, IDC_REFRESH),
-            connect: child(w!("BUTTON"), w!("&Connect"), tab | BS_DEFPUSHBUTTON as u32, IDC_CONNECT),
-            disconnect: child(w!("BUTTON"), w!("&Disconnect"), tab, IDC_DISCONNECT),
-            connect_all: child(w!("BUTTON"), w!("Connect &all"), tab, IDC_CONNECT_ALL),
-            close: child(w!("BUTTON"), w!("Close"), tab, IDC_CLOSE),
+            disconnect_all,
+            connect_all,
+            row_buttons,
+            extend: button(w!("Extend"), segment | WS_GROUP.0, IDC_EXTEND),
+            mirror: button(w!("Mirror"), segment, IDC_MIRROR),
+            arrange: button(w!("Arrange Displays..."), visible | WS_GROUP.0, IDC_ARRANGE),
+            logs: button(w!("Logs"), visible, IDC_LOGS),
+            quit: button(w!("Quit"), visible, IDC_QUIT),
         }
     }
 }
 
-/// Show the main window and start looking for devices.
+/// Show the main window and look for devices.
 fn open_window() {
     let Some(window) = with_ui(|ui| {
-        ui.refresh_window();
-        ui.fill_list(None);
+        ui.update_window();
         ui.window
     }) else {
         return;
@@ -1299,42 +1705,82 @@ fn open_window() {
         // Shows, or restores a minimised window.
         let _ = ShowWindow(window.hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(window.hwnd);
-        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(window.list));
-        SetTimer(Some(window.hwnd), SCAN_TIMER, 5000, None);
     }
     start_scan(window.hwnd);
 }
 
 fn hide_window(hwnd: HWND) {
     unsafe {
-        let _ = KillTimer(Some(hwnd), SCAN_TIMER);
         let _ = ShowWindow(hwnd, SW_HIDE);
     }
 }
+
+/// Paint into a memory bitmap first, so updates do not flicker.
+fn paint_window(hwnd: HWND) {
+    unsafe {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = BeginPaint(hwnd, &mut ps);
+        let mut rc = RECT::default();
+        let _ = GetClientRect(hwnd, &mut rc);
+        let mem = CreateCompatibleDC(Some(hdc));
+        let bitmap = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
+        let old = SelectObject(mem, bitmap.into());
+        FillRect(mem, &rc, white_brush());
+        with_ui(|ui| ui.paint(mem));
+        let _ = BitBlt(hdc, 0, 0, rc.right, rc.bottom, Some(mem), 0, 0, SRCCOPY);
+        SelectObject(mem, old);
+        let _ = DeleteObject(bitmap.into());
+        let _ = DeleteDC(mem);
+        let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// Scans since the app started (they are less frequent while the window is hidden).
+static SCAN_TICKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn window_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match msg {
         WM_COMMAND => {
             let id = wparam.0 & 0xffff;
             let code = ((wparam.0 >> 16) & 0xffff) as u32;
+            if code != BN_CLICKED {
+                return Some(LRESULT(0));
+            }
             match id {
-                IDC_REFRESH => start_scan(hwnd),
                 IDC_CLOSE => hide_window(hwnd),
-                IDC_DISCONNECT => {
-                    with_ui(|ui| {
-                        let row = ui.selected().unwrap_or(None);
-                        ui.disconnect(row);
-                    });
-                }
                 IDC_CONNECT_ALL => {
                     with_ui(|ui| ui.connect_all());
                 }
-                IDC_LIST if code != LBN_DBLCLK => {}
-                IDC_CONNECT | IDC_LIST => {
+                IDC_DISCONNECT_ALL => {
+                    with_ui(|ui| ui.disconnect_all());
+                }
+                IDC_EXTEND => {
+                    with_ui(|ui| ui.set_mode(DisplayMode::Extend));
+                }
+                IDC_MIRROR => {
+                    with_ui(|ui| ui.set_mode(DisplayMode::Mirror));
+                }
+                IDC_ARRANGE => unsafe {
+                    ShellExecuteW(None, w!("open"), w!("ms-settings:display"), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+                },
+                // Logs are off by default: turn them on, and show where they go.
+                IDC_LOGS => {
                     with_ui(|ui| {
-                        let row = ui.selected().unwrap_or(None);
-                        ui.connect(row);
+                        if !ui.settings.log_file {
+                            ui.settings.log_file = true;
+                            ui.settings.save();
+                            LOG_ON.store(true, Ordering::Relaxed);
+                            tracing::info!("log file turned on from the window");
+                        }
                     });
+                    if let Some(dir) = log_path().parent() {
+                        let _ = std::fs::create_dir_all(dir);
+                        open_path(dir);
+                    }
+                }
+                IDC_QUIT => quit(),
+                id if (IDC_ROW..IDC_ROW + MAX_ROWS).contains(&id) => {
+                    with_ui(|ui| ui.toggle_row(id - IDC_ROW));
                 }
                 _ => {}
             }
@@ -1344,10 +1790,24 @@ fn window_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option
             with_ui(|ui| ui.on_devices());
             Some(LRESULT(0))
         }
+        // Keep the device list current: a cable plugged in takes over from
+        // Wi-Fi, and the other way round. Less often while the window is hidden.
         WM_TIMER => {
-            start_scan(hwnd);
+            let tick = SCAN_TICKS.fetch_add(1, Ordering::Relaxed);
+            let visible = unsafe { IsWindowVisible(hwnd).as_bool() };
+            let paused = with_ui(|ui| ui.paused).unwrap_or(false);
+            if visible || (!paused && tick % 3 == 0) {
+                start_scan(hwnd);
+            }
             Some(LRESULT(0))
         }
+        WM_ERASEBKGND => Some(LRESULT(1)),
+        WM_PAINT => {
+            paint_window(hwnd);
+            Some(LRESULT(0))
+        }
+        // The corners around the themed buttons.
+        WM_CTLCOLORBTN => Some(LRESULT(white_brush().0 as isize)),
         // The close button (and Alt+F4) keep the app running in the
         // notification area.
         WM_SYSCOMMAND if (wparam.0 & 0xfff0) == SC_CLOSE as usize => {
@@ -1368,7 +1828,7 @@ fn window_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option
                     let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 }
             }
-            with_ui(|ui| ui.layout(dpi, false));
+            with_ui(|ui| ui.layout(dpi));
             Some(LRESULT(0))
         }
         _ => None,
@@ -1544,22 +2004,31 @@ fn main() {
                 saver_applied: false,
                 paused: false,
                 window: Window::default(),
+                dpi: 96,
                 font: HFONT::default(),
-                scanned: Vec::new(),
-                devices: Vec::new(),
-                usb_error: None,
+                font_title: HFONT::default(),
+                font_small: HFONT::default(),
+                icon_large: HICON::default(),
+                scan: ScanResult::default(),
+                rows: Vec::new(),
+                addresses: Vec::new(),
+                screens_asked: 0,
             })
         });
         // Created after the UI state exists: its messages look the state up.
         let window = create_window(hinst);
         with_ui(|ui| {
             ui.window = window;
-            let dpi = if window.hwnd.is_invalid() { GetDpiForSystem() } else { GetDpiForWindow(window.hwnd) };
-            ui.layout(dpi, true);
             ui.notify(NIM_ADD, None);
             ui.saver_applied = ui.settings.saver_active();
-            ui.send_sessions(false);
+            let dpi = if window.hwnd.is_invalid() { GetDpiForSystem() } else { GetDpiForWindow(window.hwnd) };
+            ui.layout(dpi);
+            ui.rebuild();
         });
+        if !window.hwnd.is_invalid() {
+            SetTimer(Some(window.hwnd), SCAN_TIMER, 5000, None);
+            start_scan(window.hwnd);
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

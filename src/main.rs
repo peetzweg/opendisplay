@@ -250,6 +250,7 @@ fn run(args: RunArgs, silent: bool) -> Result<()> {
         stay,
         wait,
         battery_saver,
+        screen: None,
     };
     let r = app::run(&cfg, stop, None);
     CLEANED_UP.store(true, Ordering::Relaxed);

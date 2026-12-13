@@ -312,15 +312,25 @@ pub fn virtual_monitor_connected() -> bool {
         .any(|p| looks_virtual_path(&p.friendly, &p.device_path))
 }
 
-/// How many monitors the virtual display driver provides, attached or not.
-pub fn virtual_monitor_count() -> usize {
+/// The monitors the virtual display driver provides (device paths, attached
+/// or not), in a stable order: the nth is "screen n" of `VirtualMonitor::on`.
+pub fn virtual_monitor_paths() -> Vec<String> {
     let mut seen: Vec<String> = Vec::new();
     for p in display_paths(QDC_ALL_PATHS) {
-        if looks_virtual_path(&p.friendly, &p.device_path) && !seen.iter().any(|s| s.eq_ignore_ascii_case(&p.device_path)) {
+        if !p.device_path.is_empty()
+            && looks_virtual_path(&p.friendly, &p.device_path)
+            && !seen.iter().any(|s| s.eq_ignore_ascii_case(&p.device_path))
+        {
             seen.push(p.device_path);
         }
     }
-    seen.len()
+    seen.sort_by_key(|s| s.to_lowercase());
+    seen
+}
+
+/// How many monitors the virtual display driver provides, attached or not.
+pub fn virtual_monitor_count() -> usize {
+    virtual_monitor_paths().len()
 }
 
 /// The virtual monitors that are part of the desktop.
@@ -531,21 +541,38 @@ pub struct VirtualMonitor {
     attached: Option<String>,
     /// The virtual monitor this session holds (see `CLAIMED`).
     claim: Option<String>,
+    /// Which of the driver's monitors to take when it is free (an index
+    /// into `virtual_monitor_paths`).
+    screen: Option<usize>,
 }
 
 impl VirtualMonitor {
     pub fn new() -> Self {
-        Self { attached: None, claim: None }
+        Self { attached: None, claim: None, screen: None }
+    }
+
+    /// Use the driver's nth monitor when it is free. A device that always
+    /// gets the same monitor keeps the place the user gave it in Windows'
+    /// display arrangement.
+    pub fn on(screen: Option<usize>) -> Self {
+        Self { attached: None, claim: None, screen }
     }
 
     /// This session's virtual monitor if it is on the desktop; without a
-    /// claim yet, take one that no other session uses.
+    /// claim yet, take its own screen or else one that no other session uses.
     fn find(&mut self) -> Option<Monitor> {
         let attached = attached_virtuals();
         if let Some(key) = &self.claim {
             return attached.into_iter().find(|m| claim_key(m).eq_ignore_ascii_case(key));
         }
         let mut list = CLAIMED.lock().unwrap_or_else(|e| e.into_inner());
+        let own = self.screen.and_then(|n| virtual_monitor_paths().into_iter().nth(n)).filter(|p| !is_claimed(&list, p));
+        if let Some(path) = own {
+            // Claimed even while detached: `ensure` then attaches this one.
+            list.push(path.clone());
+            self.claim = Some(path.clone());
+            return attached.into_iter().find(|m| claim_key(m).eq_ignore_ascii_case(&path));
+        }
         let m = attached.into_iter().find(|m| !is_claimed(&list, &claim_key(m)))?;
         list.push(claim_key(&m));
         self.claim = Some(claim_key(&m));
@@ -571,7 +598,9 @@ impl DisplayBackend for VirtualMonitor {
         let m = match self.find() {
             Some(m) => m,
             None => {
-                let others = claimed();
+                let mine = self.claim.clone();
+                let others: Vec<String> =
+                    claimed().into_iter().filter(|c| !mine.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(c))).collect();
                 if self.claim.is_none() && virtual_monitor_count() <= others.len() {
                     bail!(
                         "all {} virtual monitor(s) are in use by other devices; add screens to the virtual \
@@ -664,9 +693,10 @@ pub struct AutoDisplay {
 }
 
 impl AutoDisplay {
-    pub fn new(driver_installed: fn() -> bool) -> Self {
+    /// `screen`: see `VirtualMonitor::on`.
+    pub fn new(driver_installed: fn() -> bool, screen: Option<usize>) -> Self {
         Self {
-            virt: VirtualMonitor::new(),
+            virt: VirtualMonitor::on(screen),
             mirror: ExistingMonitor::new(None, false),
             driver_installed,
             using_virtual: false,

@@ -55,15 +55,19 @@ Hover over the icon to see what it's doing, e.g. *"iPad over USB: second screen 
 
 ## The menu
 
-Click the icon to open the **Devices** window: it lists the iPads and iPhones
-found on the USB cable and on Wi-Fi, lets you pick which one to use, and has
-Connect and Disconnect buttons. Starting OpenDisplay again also opens it.
+Click the icon to open the OpenDisplay window, laid out like the Mac app's:
+one row per iPad or iPhone, with its name, how it can be reached (USB, Wi-Fi
+or both) and what it is doing, and a **Connect** or **Disconnect** button.
+A device that is on the cable and on Wi-Fi is one row and uses the cable; it
+moves to Wi-Fi when the cable is pulled, and back. Below the devices: Extend
+or Mirror, a shortcut to Windows' display arrangement, the log files, Quit.
+Starting OpenDisplay again also opens the window.
 
 Several devices can be connected at the same time, each as its own screen:
-select another device and press **Connect**, or press **Connect all**. The
-first time, Windows asks for administrator rights once, to add a screen per
-device to the virtual display driver (`opendisplay-win set-monitors <count>`
-does the same from a console).
+press **Connect** on another device, or **Connect All**. The first time,
+Windows asks for administrator rights once, to add a screen per device to
+the virtual display driver (`opendisplay-win set-monitors <count>` does the
+same from a console).
 
 Right-click the icon to open the menu:
 

@@ -124,6 +124,37 @@ fn wall_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
 }
 
+/// Ask a receiver who it is: read its `hello` and hang up. Returns its id,
+/// if it sends one. A receiver adopts every new connection (PROTOCOL.md §1),
+/// so this cuts off a sender that is streaming to it: only ask a device
+/// that nothing is known to stream to.
+pub fn probe_id(mut stream: TcpStream, timeout: Duration) -> Result<Option<String>> {
+    stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+    let clock = Clock(Instant::now());
+    let mut session = SenderSession::new(SenderConfig::default());
+    let mut pending = session.handle(clock.now(), SenderEvent::Connected);
+    let deadline = Instant::now() + timeout;
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        for action in pending.drain(..) {
+            match action {
+                SenderAction::Send(bytes) => stream.write_all(&bytes)?,
+                SenderAction::Hello(h) => return Ok(h.id.clone()),
+                _ => {}
+            }
+        }
+        if Instant::now() > deadline {
+            anyhow::bail!("no hello from the receiver");
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => anyhow::bail!("closed by the receiver"),
+            Ok(n) => pending = session.handle(clock.now(), SenderEvent::Bytes(&buf[..n])),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
 pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop: Arc<AtomicBool>) -> Result<()> {
     let report = |s: Status| {
         if let Some(f) = &opts.status {
