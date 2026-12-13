@@ -350,19 +350,22 @@ async fn run(
         tokio::select! {
             cmd = cmds.recv() => match cmd {
                 Some(Cmd::Quit(done)) => {
-                    st.quit().await;
+                    st.quit("quitting").await;
                     if let Some(d) = done {
                         let _ = d.send(());
                     }
                     return None;
                 }
+                // The video worker is gone for good (device lost, crashed): nobody may connect to
+                // a receiver that cannot show anything, and the sender does not redial.
                 Some(Cmd::Down(why)) => {
-                    st.down(&why).await;
+                    log::error!("video failed, stopping: {why}");
+                    st.quit("video failed").await;
                     return Some(why);
                 }
                 Some(c) => st.command(c).await,
                 None => {
-                    st.quit().await;
+                    st.quit("quitting").await;
                     return None;
                 }
             },
@@ -799,17 +802,6 @@ impl State {
         bytes
     }
 
-    /// The video worker died: nobody may connect to a receiver that cannot show anything. The
-    /// live sender hears `closing`, so it does not redial; listening stays off until quit.
-    /// Video is gone for good: off the network, `closing` to the sender, drained.
-    async fn down(&mut self, why: &str) {
-        log::error!("video failed, stopping: {why}");
-        self.stop_listening();
-        if let Some(s) = self.goodbye(ControlMessage::Closing, "video failed").await {
-            hang_up(s).await;
-        }
-    }
-
     /// The decoder starts over (new connection, new parameter sets, §5.2): what it shows next
     /// is a new epoch, and a decoder that holds the IDR back on a quiet screen is asked again.
     fn reset_decoder(&mut self) {
@@ -1005,11 +997,11 @@ impl State {
         self.end(why)
     }
 
-    /// Quitting: Bonjour withdrawn and no more accepts first, then `closing`, delivered before
-    /// the connection goes.
-    async fn quit(&mut self) {
+    /// Stopping (quit, or video gone for good): Bonjour withdrawn and no more accepts first, then
+    /// `closing`, delivered before the connection goes.
+    async fn quit(&mut self, why: &str) {
         self.stop_listening();
-        if let Some(s) = self.goodbye(ControlMessage::Closing, "quitting").await {
+        if let Some(s) = self.goodbye(ControlMessage::Closing, why).await {
             hang_up(s).await;
         }
     }
