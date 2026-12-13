@@ -35,6 +35,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: aarch64-pc-windows-msvc
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -45,6 +46,10 @@ jobs:
 
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+
+      # Windows on Arm is cross-checked from this x64 runner, not run.
+      - name: Clippy (arm64)
+        run: cargo clippy --locked --target aarch64-pc-windows-msvc --all-targets -- -D warnings
 
       - name: Test
         run: cargo test --locked

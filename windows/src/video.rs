@@ -641,7 +641,8 @@ impl Handler for VideoIn {
     fn control(&self, _: &Session, msg: &Incoming) {
         match msg {
             Incoming::Cursor { x, y, v, s } => {
-                if self.cursor.apply(*x, *y, *v, *s).1 {
+                let (_, changed) = self.cursor.apply(*x, *y, *v, *s);
+                if changed {
                     self.wake();
                 }
             }

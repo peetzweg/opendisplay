@@ -2,6 +2,8 @@
 name = "od-receiver"
 version = "0.1.0"
 edition = "2024"
+# uuid 1.29 needs 1.89 (let chains alone need 1.88).
+rust-version = "1.89"
 description = "Windows receiver for the OpenDisplay wire protocol"
 license = "GPL-3.0-only"
 repository = "https://github.com/peetzweg/opendisplay"
