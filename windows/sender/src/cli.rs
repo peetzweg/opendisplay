@@ -381,7 +381,7 @@ fn probe(
     out: &str,
     software: bool,
 ) -> Result<()> {
-    encoder::mf_startup()?;
+    let _runtime = encoder::Runtime::start()?;
     let monitor =
         ExistingMonitor::new(app::monitor_source(display), false).ensure(&desktop::OutputMode {
             width,

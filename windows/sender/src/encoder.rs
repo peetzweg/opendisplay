@@ -14,7 +14,9 @@ use windows::Win32::Foundation::{LUID, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
+use windows::Win32::System::Com::{
+    COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, Interface};
 
@@ -25,12 +27,34 @@ use crate::capture::{Gpu, create_device, other_adapters};
 /// still be reading one while the next is written.
 const RING: usize = 4;
 
-pub fn mf_startup() -> Result<()> {
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        MFStartup(MF_VERSION, MFSTARTUP_FULL).context("MFStartup")?;
+/// COM (MTA) and Media Foundation on the calling thread, shut down again
+/// when dropped (as in the receiver's `mf.rs`). Each must be balanced on the
+/// thread that started it, so this is not `Send`; hold it until every COM,
+/// D3D and MF object of the thread is gone.
+pub struct Runtime(std::marker::PhantomData<*const ()>);
+
+impl Runtime {
+    pub fn start() -> Result<Self> {
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED)
+                .ok()
+                .context("CoInitializeEx")?;
+            if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_FULL) {
+                CoUninitialize();
+                return Err(e).context("MFStartup");
+            }
+        }
+        Ok(Self(std::marker::PhantomData))
     }
-    Ok(())
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = MFShutdown();
+            CoUninitialize();
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

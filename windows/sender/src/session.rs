@@ -448,10 +448,14 @@ impl Pipeline {
         let handle = std::thread::Builder::new()
             .name("pipeline".into())
             .spawn(move || {
-                if let Err(e) = video::mf_startup() {
-                    let _ = events.send(Event::PipelineFailed(format!("{e:#}")));
-                    return;
-                }
+                // Declared first, dropped last: after every MF object.
+                let _runtime = match video::Runtime::start() {
+                    Ok(r) => r,
+                    Err(e) => {
+                        let _ = events.send(Event::PipelineFailed(format!("{e:#}")));
+                        return;
+                    }
+                };
                 let cfg = EncoderConfig {
                     width,
                     height,

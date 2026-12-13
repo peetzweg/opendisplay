@@ -125,5 +125,5 @@ fn warn_if_discrete(gpu: &Gpu) {
     }
 }
 
-/// Media Foundation, started for this thread's lifetime.
-pub use crate::encoder::mf_startup;
+/// COM and Media Foundation for a thread (see `encoder::Runtime`).
+pub use crate::encoder::Runtime;

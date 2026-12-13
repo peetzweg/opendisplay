@@ -92,7 +92,7 @@ pub fn doctor() {
     }
 
     println!("\nGPUs and their H.264 encoders (capture always needs a GPU):");
-    let _ = encoder::mf_startup();
+    let _runtime = encoder::Runtime::start();
     let gpus = capture::adapters();
     if gpus.is_empty() {
         println!(
