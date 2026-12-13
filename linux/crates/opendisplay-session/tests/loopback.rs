@@ -430,6 +430,56 @@ fn cursor_udp_side_channel_acks_then_leaves_tcp() {
 }
 
 #[test]
+fn a_new_cursor_port_needs_a_new_ack() {
+    let mut h = Harness::new(Hello {
+        cursor_port: Some(9001),
+        ..hello()
+    });
+    h.connect();
+    let now = h.tx_now();
+    let s = h.tx.cursor(now, 0.5, 0.5, true);
+    let SenderAction::SendCursorDatagram(dgram) = &s[0] else {
+        panic!("{s:?}")
+    };
+    let now = h.rx_now();
+    let r = h.rx.handle(
+        now,
+        ReceiverEvent::CursorDatagram {
+            flow: 7,
+            payload: dgram,
+        },
+    );
+    h.deliver_to_sender(&r);
+    let now = h.tx_now();
+    let s = h.tx.cursor(now, 0.6, 0.6, true);
+    assert!(matches!(&s[..], [SenderAction::SendCursorDatagram(_)]));
+    // The receiver re-binds its cursor socket (a network change) and says
+    // so in a new hello: until that port acks, the cursor also rides TCP.
+    let r = h.rx.update_hello(Hello {
+        cursor_port: Some(9002),
+        ..hello()
+    });
+    let s = h.deliver_to_sender(&r);
+    h.deliver_to_receiver(&s);
+    assert_eq!(h.tx.cursor_udp_port(), Some(9002));
+    let now = h.tx_now();
+    let s = h.tx.cursor(now, 0.7, 0.7, true);
+    assert!(
+        matches!(
+            &s[..],
+            [SenderAction::SendCursorDatagram(_), SenderAction::Send(_)]
+        ),
+        "{s:?}"
+    );
+    // Its sequence continues: the TCP copy is applied.
+    let tcp: Vec<SenderAction> = s
+        .into_iter()
+        .filter(|a| matches!(a, SenderAction::Send(_)))
+        .collect();
+    assert_eq!(h.deliver_to_receiver(&tcp).len(), 1);
+}
+
+#[test]
 fn udp_without_ack_falls_back_to_tcp() {
     let mut h = Harness::new(Hello {
         cursor_port: Some(9001),
