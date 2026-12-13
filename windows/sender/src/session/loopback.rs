@@ -144,6 +144,7 @@ impl Sender {
             exit_on_close: false,
             status: Some(Arc::new(move |s| st.lock().unwrap().push(s))),
             power_saving: false,
+            grace: Duration::from_millis(800),
         };
         tweak(&mut opts);
         let (s, d) = (stop.clone(), displays.clone());
@@ -557,5 +558,52 @@ fn an_unlock_reads_the_display_again() {
         .iter()
         .any(|a| matches!(a, ReceiverAction::StreamConfig(c) if c.frames_per_second == 30));
     assert!(thirty, "the new refresh rate is announced");
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_pulled_cable_releases_the_display_after_the_grace_period() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
+    // Pulled: the link ends and every redial fails.
+    drop(rx);
+    drop(l);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(sender.releases(), 0, "kept for a quick comeback");
+    let deadline = Instant::now() + Duration::from_secs(4);
+    while sender.releases() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(
+        sender.releases() >= 1,
+        "windows go back to the other screens"
+    );
+    sender.finish().unwrap();
+}
+
+#[test]
+fn closing_ends_dialing_until_the_receiver_was_gone() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    rx.send(&ControlMessage::Closing);
+    drop(rx);
+    // A receiver that gave up but still listens is not restarted.
+    if let Some(mut probe) = Rx::accept(&l, hello("A"), Duration::from_secs(6)) {
+        probe.pump(300);
+        assert_eq!(probe.received, 0);
+        assert_eq!(probe.frames(), 0);
+    }
+    // The app quits (dials fail), then is opened again.
+    drop(l);
+    std::thread::sleep(Duration::from_secs(6));
+    let l = TcpListener::bind(addr).unwrap();
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(4)).expect("dialed once back");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
     sender.finish().unwrap();
 }

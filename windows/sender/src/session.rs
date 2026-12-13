@@ -43,7 +43,14 @@ pub struct Options {
     /// Battery saver: lower bitrate, fastest encoder preset, slower cursor
     /// polling. (The frame-rate cap is applied through `desktop.max_fps`.)
     pub power_saving: bool,
+    /// How long a lost receiver keeps its display (`GRACE`).
+    pub grace: Duration,
 }
+
+/// A receiver that drops off (cable pulled, Wi-Fi gone) keeps its virtual
+/// display this long, across every redial, before windows are moved back
+/// to the other screens (PROTOCOL.md §8.2).
+pub const GRACE: Duration = Duration::from_secs(10);
 
 /// Battery saver: frame-rate cap and bitrate share.
 pub const POWER_SAVING_FPS: f32 = 30.0;
@@ -175,7 +182,26 @@ pub fn run(
     // Why there was nothing to stream, while that lasts.
     let mut no_screen: Option<String> = None;
     let mut wait_unlock = false;
+    // Since when the display has been kept for a receiver that is gone.
+    let mut kept_since: Option<Instant> = None;
+    // The receiver said `closing`: it is dialed again only once it has been
+    // gone (a dial failed), so one that ended the session on purpose but
+    // still listens is not restarted (§6.1).
+    let mut closed = false;
+    // Sleep `d` unless stopped first.
+    let nap = |d: Duration| {
+        let until = Instant::now() + d;
+        while Instant::now() < until && !stop.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(100).min(d));
+        }
+    };
     while !stop.load(Ordering::Relaxed) {
+        // Checked before anything that blocks (browsing, dialing).
+        if kept_since.is_some_and(|t| t.elapsed() >= opts.grace) {
+            info!("the receiver did not come back; releasing its display");
+            release();
+            kept_since = None;
+        }
         if wait_unlock {
             if console::screen_locked() {
                 std::thread::sleep(LOCK_POLL);
@@ -234,8 +260,19 @@ pub fn run(
             info!("the devices on the USB cable changed; trying the cable again");
         }
         let (stream, usb) = match target.dial(allow_usb) {
+            Ok(s) if closed => {
+                // Still listening after `closing`: hang up before any byte
+                // (it keeps its state, §1) and look again later.
+                drop(s);
+                nap(Duration::from_secs(5));
+                continue;
+            }
             Ok(s) => s,
             Err(e) => {
+                if closed {
+                    info!("the receiver app is gone; connecting again when it is back");
+                    closed = false;
+                }
                 failures += 1;
                 if failures == 1 || failures.is_multiple_of(10) {
                     warn!("{e:#}");
@@ -269,6 +306,10 @@ pub fn run(
             &mut rival,
             &mut greeted,
         );
+        // Any session may have left the display up; a greeted one used it.
+        if greeted.is_some() || kept_since.is_none() {
+            kept_since = Some(Instant::now());
+        }
         match &greeted {
             Some(id) => target.learn(id.as_deref()),
             // Closed before its hello: as good as a failed dial (the address
@@ -324,6 +365,8 @@ pub fn run(
                     break;
                 }
                 release();
+                kept_since = None;
+                closed = true;
             }
             Ok(Outcome::Inactive) => {
                 // The loop above waits for the screen to come back.
@@ -338,6 +381,7 @@ pub fn run(
                 report(Status::NoScreen(why.clone()));
                 no_screen = Some(why);
                 release();
+                kept_since = None;
                 // Give the user time to fix it before the receiver sees
                 // another attempt.
                 std::thread::sleep(Duration::from_secs(4));
@@ -346,6 +390,7 @@ pub fn run(
                 info!("receiver is asleep; waiting for it to come back");
                 report(Status::DeviceAsleep);
                 release();
+                kept_since = None;
             }
             Ok(Outcome::Lost) => {
                 info!("connection lost; redialing");
@@ -361,6 +406,12 @@ pub fn run(
                     }
                 } else {
                     short_lived = 0;
+                }
+                // Back off, so two senders do not take a receiver from each
+                // other forever: 2, 4, ... up to 30 s after the second.
+                let backoff = short_lived.max(contested);
+                if backoff >= 2 {
+                    nap(Duration::from_secs(1 << backoff.min(5)).min(Duration::from_secs(30)));
                 }
             }
             Err(e) => error!("session failed: {e:#}"),
