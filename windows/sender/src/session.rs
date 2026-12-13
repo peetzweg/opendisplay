@@ -113,6 +113,17 @@ enum Event {
     /// Windows was unlocked: the display may have changed meanwhile (mode,
     /// position, refresh), so it is prepared again. The pipeline has ended.
     Resumed,
+    /// The writer sent a keyframe of the pipeline with this number.
+    Shown(u32),
+}
+
+/// A queued write: video counts against `in_flight`, and a keyframe says
+/// when it is out (`Event::Shown`).
+#[derive(Clone, Copy, PartialEq)]
+enum Out {
+    Control,
+    Video,
+    Keyframe(u32),
 }
 
 /// The display backend, shared with the thread that prepares displays:
@@ -942,7 +953,7 @@ fn connection(
     let in_flight = Arc::new(AtomicUsize::new(0));
     let queued = Arc::new(AtomicUsize::new(0));
     stream.set_write_timeout(Some(WRITE_STALL))?;
-    let (wtx, wrx) = mpsc::channel::<(Vec<u8>, bool)>();
+    let (wtx, wrx) = mpsc::channel::<(Vec<u8>, Out)>();
     let mut writer = stream.try_clone()?;
     let wflight = in_flight.clone();
     let wqueued = queued.clone();
@@ -950,15 +961,18 @@ fn connection(
     let writer_thread = std::thread::Builder::new()
         .name("writer".into())
         .spawn(move || {
-            while let Ok((bytes, video)) = wrx.recv() {
+            while let Ok((bytes, out)) = wrx.recv() {
                 let r = writer.write_all(&bytes);
                 wqueued.fetch_sub(bytes.len(), Ordering::Relaxed);
-                if video {
+                if out != Out::Control {
                     wflight.fetch_sub(1, Ordering::Relaxed);
                 }
                 if let Err(e) = r {
                     let _ = wtx_err.send(Event::Eof(format!("write: {e}")));
                     return;
+                }
+                if let Out::Keyframe(n) = out {
+                    let _ = wtx_err.send(Event::Shown(n));
                 }
             }
         })?;
@@ -978,9 +992,10 @@ fn connection(
     let cursor_stop = Arc::new(AtomicBool::new(false));
     // Locked until the pipeline has positive evidence of the opposite.
     let screen_locked = Arc::new(AtomicBool::new(true));
-    // The current pipeline's first keyframe went out: the receiver shows
+    // The current pipeline's first keyframe was written: the receiver shows
     // what input lands on. Input needs that, a pipeline and no lock.
     let mut shown = false;
+    let mut pipelines = 0u32;
     let mut input_released = false;
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
@@ -1002,7 +1017,7 @@ fn connection(
     let mut prepare_again: Option<Instant> = None;
     // Pipeline failures since the last keyframe went out.
     let mut failures = 0u32;
-    // Reported once the first keyframe is on its way.
+    // Reported once the first keyframe is written.
     let mut streaming: Option<Status> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
@@ -1019,7 +1034,7 @@ fn connection(
                 SenderAction::Send(_) if greeted.is_none() => {}
                 SenderAction::Send(bytes) => {
                     queued.fetch_add(bytes.len(), Ordering::Relaxed);
-                    let _ = wtx.send((bytes, false));
+                    let _ = wtx.send((bytes, Out::Control));
                 }
                 SenderAction::SendCursorDatagram(d) => {
                     if let (Some(u), Some(ip), Some(port)) = (&udp, peer, session.cursor_udp_port())
@@ -1254,6 +1269,7 @@ fn connection(
                 }
                 force_idr.store(true, Ordering::Relaxed);
                 shown = false;
+                pipelines += 1;
                 pipeline = Some(Pipeline::start(
                     monitor.device_name.clone(),
                     sw,
@@ -1306,19 +1322,28 @@ fn connection(
                 let actions = session.push_encoded_frame(now, &annexb, idr, Some(cap_ms));
                 if actions.is_empty() {
                     in_flight.fetch_sub(1, Ordering::Relaxed);
-                } else if idr {
-                    failures = 0;
-                    *streamed = true;
-                    shown = true;
-                    if let (Some(st), Some(f)) = (streaming.take(), &opts.status) {
-                        f(st);
-                    }
                 }
+                let out = if idr {
+                    Out::Keyframe(pipelines)
+                } else {
+                    Out::Video
+                };
                 for a in actions {
                     if let SenderAction::Send(bytes) = a {
                         queued.fetch_add(bytes.len(), Ordering::Relaxed);
-                        let _ = wtx.send((bytes, true));
+                        let _ = wtx.send((bytes, out));
                     }
+                }
+                Vec::new()
+            }
+            // Earlier pipelines' keyframes say nothing about this one.
+            Ok(Event::Shown(n)) if n != pipelines || pipeline.is_none() => Vec::new(),
+            Ok(Event::Shown(_)) => {
+                failures = 0;
+                *streamed = true;
+                shown = true;
+                if let (Some(st), Some(f)) = (streaming.take(), &opts.status) {
+                    f(st);
                 }
                 Vec::new()
             }
