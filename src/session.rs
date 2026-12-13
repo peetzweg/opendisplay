@@ -62,9 +62,9 @@ pub enum Status {
         extended: bool,
         width: u32,
         height: u32,
-        /// The scale the Mac rule gives the device by default (1 or 2): what a
-        /// `desktop::DisplaySize` choice is relative to.
-        default_scale: f64,
+        /// What each display size would give this device: (choice, scale in
+        /// percent, output pixels). See `desktop::size_outcomes`.
+        sizes: Vec<(desktop::DisplaySize, u32, (u32, u32))>,
     },
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
@@ -558,6 +558,7 @@ fn connection(
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
     let mut device_id: Option<String> = None;
+    let mut size_outcomes = Vec::new();
     // The monitor being streamed: its name, its place on the desktop, and
     // the scaling it is to have (a virtual monitor's).
     let mut streamed: Option<(String, RECT, Option<u32>)> = None;
@@ -608,6 +609,7 @@ fn connection(
                         h.id.as_deref().unwrap_or("-"),
                         h.pv.unwrap_or(1)
                     );
+                    size_outcomes = desktop::size_outcomes(&h, &opts.desktop);
                     match desktop::plan(&h, &opts.desktop) {
                         Ok(p) => {
                             info!("plan: {p}");
@@ -718,7 +720,7 @@ fn connection(
                         extended: crate::display::looks_virtual(&monitor),
                         width: monitor.size().0,
                         height: monitor.size().1,
-                        default_scale: plan.default_scale(),
+                        sizes: size_outcomes.clone(),
                     });
                 }
                 pending.push(session.stream_config(StreamConfig {

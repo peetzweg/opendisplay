@@ -121,6 +121,17 @@ enum Command {
         #[arg(value_parser = clap::value_parser!(u32).range(1..=4))]
         count: u32,
     },
+    /// Change the installed virtual display driver's settings: the number
+    /// of screens, and resolutions they must offer (asks for admin rights).
+    /// What `set-monitors` and the tray app run.
+    #[command(hide = true)]
+    ConfigureDriver {
+        #[arg(long, value_parser = clap::value_parser!(u32).range(1..=4))]
+        monitors: Option<u32>,
+        /// Resolutions to add, such as `1024x768,768x1024`.
+        #[arg(long, value_delimiter = ',')]
+        modes: Vec<String>,
+    },
     /// Move a monitor on the desktop, like dragging it in Settings > Display
     /// (for testing that a device's screen keeps its place).
     #[command(hide = true)]
@@ -327,6 +338,16 @@ fn real_main(cli: Cli) -> Result<()> {
         Command::InstallDriver => driver::install()?,
         Command::UninstallDriver => driver::uninstall()?,
         Command::SetMonitors { count } => driver::set_monitor_count(count)?,
+        Command::ConfigureDriver { monitors, modes } => {
+            let modes = modes
+                .iter()
+                .map(|m| {
+                    let (w, h) = m.split_once('x').with_context(|| format!("{m:?}: expected WIDTHxHEIGHT"))?;
+                    Ok((w.parse()?, h.parse()?))
+                })
+                .collect::<Result<Vec<(u32, u32)>>>()?;
+            driver::configure(monitors, &modes)?;
+        }
         Command::Place { display, x, y } => {
             let name = app::monitor_name(&display).context("name a monitor such as DISPLAY2")?;
             let m = display::monitors()

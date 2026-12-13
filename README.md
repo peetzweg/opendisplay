@@ -70,6 +70,16 @@ picture is not scaled); what changes is the Windows scaling of its screen,
 in the nearest step Windows offers. `--scale larger-text`, `more-space` and
 `native` do the same for the console sender.
 
+By default a device's screen runs at the size it looks like (an iPad of
+1620 x 2160 pixels as an 810 x 1080 screen, which the iPad enlarges).
+Windows arranges monitors by their pixels: at full resolution the iPad
+would be laid out larger than a 1440p monitor, and the pointer would cross
+over at the wrong height. The price is a softer picture. For the sharp one,
+untick **Screens at their real size** in the tray menu (or pick **Native
+(1x)** under Size for one device). The first time a device needs a
+resolution the virtual display driver does not have, Windows asks for
+administrator rights once to add it.
+
 Each device keeps its own virtual screen, and the place you give it in
 **Settings > System > Display** is remembered and put back when it connects
 again (Windows itself would put it to the right of everything each time).

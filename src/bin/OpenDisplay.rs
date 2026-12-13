@@ -80,6 +80,7 @@ const ID_AUTOSTART: usize = 30;
 const ID_LOG: usize = 31;
 const ID_OPEN_LOG: usize = 32;
 const ID_INSTALL_DRIVER: usize = 33;
+const ID_REAL_SIZE: usize = 34;
 const ID_QUIT: usize = 99;
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -171,6 +172,10 @@ struct Settings {
     /// The display size picked for a device (by the same names as `screens`),
     /// as in the Mac app. Without one: Default.
     sizes: BTreeMap<String, DisplaySize>,
+    /// Run the devices' screens at all of their pixels: sharp, but Windows
+    /// then lays them out far larger than they are. Off: at the size they
+    /// look like (`ScalePolicy::Points`).
+    full_resolution: bool,
     battery_saver: BatterySaver,
     log_file: bool,
 }
@@ -250,13 +255,12 @@ impl Settings {
         let spec = |key: &str, to: Option<String>| {
             let screen = self.screens.get(key).copied();
             let size = self.sizes.get(key).copied().unwrap_or_default();
+            let rule = if self.full_resolution { ScalePolicy::Mac } else { ScalePolicy::Points(DisplaySize::Default) };
             let mut desktop = base.desktop;
-            if size != DisplaySize::Default {
-                desktop.scale = ScalePolicy::MacSize(size);
-            }
+            desktop.scale = rule.with_size(size).unwrap_or(rule);
             SessionSpec {
                 key: key.to_string(),
-                signature: format!("{to:?} {} {} {screen:?} {size:?}", base.display, base.battery_saver),
+                signature: format!("{to:?} {} {} {screen:?} {:?}", base.display, base.battery_saver, desktop.scale),
                 config: RunConfig { to, screen, desktop, ..base.clone() },
             }
         };
@@ -637,6 +641,8 @@ struct Ui {
     /// The screen count the driver was last asked to provide: a declined
     /// administrator prompt is not repeated on its own.
     screens_asked: u32,
+    /// The resolutions the driver was last asked to add, likewise.
+    modes_asked: Vec<(u32, u32)>,
 }
 
 thread_local! {
@@ -794,8 +800,29 @@ impl Ui {
         if learned {
             self.settings.save();
         }
+        self.add_missing_modes();
         self.notify(NIM_MODIFY, balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())));
         self.rebuild();
+    }
+
+    /// A device's screen runs at a size the driver's monitors do not offer
+    /// (it then gets the nearest one): add it to the driver, in both
+    /// orientations. An administrator prompt; `WM_CLI_DONE` restarts the
+    /// sessions on the new resolutions.
+    fn add_missing_modes(&mut self) {
+        let mut modes = display::missing_modes();
+        for (w, h) in modes.clone() {
+            if !modes.contains(&(h, w)) {
+                modes.push((h, w));
+            }
+        }
+        if modes.is_empty() || modes == self.modes_asked || !driver::installed() || driver::has_modes(&modes) {
+            return;
+        }
+        let list: Vec<String> = modes.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+        if run_cli(format!("configure-driver --modes {}", list.join(","))) {
+            self.modes_asked = modes;
+        }
     }
 
     /// The picked device shown in row `i`, if any.
@@ -1079,12 +1106,11 @@ impl Ui {
     /// streaming: (Windows scaling in percent, desktop it looks like).
     fn size_outcome(&self, i: usize, size: DisplaySize) -> Option<(u32, (u32, u32))> {
         let saved = self.picked(i)?;
-        let Some(TrayStatus::Status(Status::Streaming { extended: true, width, height, default_scale, .. })) =
-            self.session(&saved.to)
-        else {
+        let Some(TrayStatus::Status(Status::Streaming { extended: true, sizes, .. })) = self.session(&saved.to) else {
             return None;
         };
-        let percent = display::scaling_step((size.scale(*default_scale) * 100.0).round() as u32);
+        let (_, percent, (width, height)) = sizes.iter().find(|(s, ..)| *s == size)?;
+        let percent = display::scaling_step(*percent);
         Some((percent, (width * 100 / percent, height * 100 / percent)))
     }
 
@@ -1419,6 +1445,12 @@ impl Ui {
                 let t = wide(label);
                 let _ = AppendMenuW(menu, MF_POPUP, saver.0 as usize, PCWSTR(t.as_ptr()));
             }
+            add(
+                menu,
+                MF_STRING | check(!self.settings.full_resolution),
+                ID_REAL_SIZE,
+                "Screens at their &real size (softer picture)",
+            );
             add(menu, MF_STRING | check(autostart_enabled()), ID_AUTOSTART, "&Start with Windows");
             add(menu, MF_STRING | check(self.settings.log_file), ID_LOG, "Write &log file");
             if log_path().exists() {
@@ -1497,6 +1529,10 @@ impl Ui {
                         self.settings.save();
                     }
                 }
+            }
+            ID_REAL_SIZE => {
+                s.full_resolution = !s.full_resolution;
+                self.apply();
             }
             ID_AUTOSTART => set_autostart(!autostart_enabled()),
             ID_LOG => {
@@ -1852,7 +1888,7 @@ fn choose_size(window: HWND, i: usize) {
             // As macOS labels its display sizes; the tab puts it in a second column.
             let caption = match outcome {
                 Some((percent, (w, h))) => {
-                    let same = size != DisplaySize::Default && default.is_some_and(|(p, _)| p == *percent);
+                    let same = size != DisplaySize::Default && default == Some((*percent, (*w, *h)));
                     format!("\tLooks like {w} × {h}{}", if same { " (same as Default)" } else { "" })
                 }
                 None => String::new(),
@@ -2153,6 +2189,7 @@ fn main() {
                 rows: Vec::new(),
                 addresses: Vec::new(),
                 screens_asked: 0,
+                modes_asked: Vec::new(),
             })
         });
         // Created after the UI state exists: its messages look the state up.

@@ -48,6 +48,25 @@ pub enum ScalePolicy {
     Fixed(f64),
     /// The Mac sender's rule with its per-device "Display size" choice.
     MacSize(DisplaySize),
+    /// The Mac rule's desktop at its size in points, at 100%: half the
+    /// pixels of a Retina device, enlarged by the receiver. Windows lays
+    /// monitors out by their pixels, so only this gives the device's screen
+    /// the place among the others that its size suggests (and a pointer
+    /// that crosses over where expected), at the price of a softer picture.
+    Points(DisplaySize),
+}
+
+impl ScalePolicy {
+    /// The same rule with another display size; `None` for the rules that
+    /// have no such choice.
+    pub fn with_size(self, size: DisplaySize) -> Option<Self> {
+        match self {
+            Self::Mac | Self::MacSize(_) if size == DisplaySize::Default => Some(Self::Mac),
+            Self::Mac | Self::MacSize(_) => Some(Self::MacSize(size)),
+            Self::Points(_) => Some(Self::Points(size)),
+            Self::Passthrough | Self::Fixed(_) => None,
+        }
+    }
 }
 
 /// The Mac sender's per-device desktop size choice, relative to the
@@ -102,6 +121,7 @@ impl FromStr for ScalePolicy {
         match s {
             "passthrough" => Ok(Self::Passthrough),
             "mac" => Ok(Self::Mac),
+            "points" => Ok(Self::Points(DisplaySize::Default)),
             "larger-text" => Ok(Self::MacSize(DisplaySize::LargerText)),
             "more-space" => Ok(Self::MacSize(DisplaySize::MoreSpace)),
             "native" => Ok(Self::MacSize(DisplaySize::Native)),
@@ -332,6 +352,17 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
                 _ => (desktop, default),
             }
         }
+        ScalePolicy::Points(size) => {
+            let (desktop, default) = mac_desktop(&facts);
+            let s = default as u32;
+            let points = Size { w: even(desktop.w / s), h: even(desktop.h / s) };
+            match size {
+                DisplaySize::Native => (presentable, 1.0),
+                DisplaySize::LargerText => (points, 1.25),
+                // Windows does not scale below 100%: More Space is Default.
+                DisplaySize::Default | DisplaySize::MoreSpace => (points, 1.0),
+            }
+        }
     };
     let explicit = desktop.w > presentable.w || desktop.h > presentable.h;
 
@@ -381,12 +412,18 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
     })
 }
 
-impl DesktopPlan {
-    /// The scale the Mac rule gives this receiver by default (1 or 2): what
-    /// a `DisplaySize` choice is relative to.
-    pub fn default_scale(&self) -> f64 {
-        mac_desktop(&self.facts).1
-    }
+/// What each display size would give this receiver under the rule in `opts`:
+/// (choice, scale in percent, output pixels). Empty for the rules without
+/// such a choice.
+pub fn size_outcomes(hello: &Hello, opts: &DesktopOptions) -> Vec<(DisplaySize, u32, (u32, u32))> {
+    DisplaySize::ALL
+        .iter()
+        .filter_map(|&size| {
+            let scale = opts.scale.with_size(size)?;
+            let p = plan(hello, &DesktopOptions { scale, ..*opts }).ok()?;
+            Some((size, (p.output.scale * 100.0).round() as u32, (p.output.width, p.output.height)))
+        })
+        .collect()
 }
 
 /// `DesktopPolicy.plan` steps A, B and D2 for the default choice. Step D1
@@ -898,7 +935,6 @@ mod tests {
         let scale_of = |size| {
             let p = plan(&h, &opts(ScalePolicy::MacSize(size))).unwrap();
             assert_eq!((p.output.width, p.output.height), (2048, 1536), "{size:?}");
-            assert_eq!(p.default_scale(), 2.0);
             p.output.scale
         };
         assert_eq!(scale_of(DisplaySize::Default), plan(&h, &MAC).unwrap().output.scale);
@@ -909,6 +945,25 @@ mod tests {
         // A 1x desktop has no room below 100%.
         assert_eq!(DisplaySize::MoreSpace.scale(1.0), 1.0);
         assert_eq!("more-space".parse(), Ok(ScalePolicy::MacSize(DisplaySize::MoreSpace)));
+    }
+
+    #[test]
+    fn points_desktop_has_the_size_it_looks_like() {
+        let h = hello(r#"{"type":"hello","pixelsWide":1620,"pixelsHigh":2160,"scale":2,"device":"iPad"}"#);
+        let o = opts(ScalePolicy::Points(DisplaySize::Default));
+        let p = plan(&h, &o).unwrap();
+        assert_eq!((p.output.width, p.output.height, p.output.scale), (810, 1080, 1.0));
+        assert_eq!((p.stream.width, p.stream.height), (810, 1080));
+        assert_eq!(
+            size_outcomes(&h, &o),
+            vec![
+                (DisplaySize::LargerText, 125, (810, 1080)),
+                (DisplaySize::Default, 100, (810, 1080)),
+                (DisplaySize::MoreSpace, 100, (810, 1080)),
+                (DisplaySize::Native, 100, (1620, 2160)),
+            ]
+        );
+        assert_eq!(size_outcomes(&h, &PASS), vec![]);
     }
 
     #[test]

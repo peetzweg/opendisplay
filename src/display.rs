@@ -462,6 +462,23 @@ fn restore_layout() {
     *LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
+/// Output sizes that sessions asked for and the driver's monitors do not
+/// offer. `driver::configure` can add them.
+static MISSING_MODES: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_missing_mode(mode: (u32, u32), missing: bool) {
+    let mut list = MISSING_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|m| *m != mode);
+    if missing {
+        list.push(mode);
+    }
+}
+
+/// See `MISSING_MODES`.
+pub fn missing_modes() -> Vec<(u32, u32)> {
+    MISSING_MODES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
 /// What identifies a virtual monitor across display changes: its device
 /// path, or the GDI name when Windows reports no path.
 fn claim_key(m: &Monitor) -> String {
@@ -754,6 +771,7 @@ impl DisplayBackend for VirtualMonitor {
         let Some((w, h)) = best_mode(&modes(&m.device_name), mode.width, mode.height) else {
             bail!("{} reports no modes", m.device_name);
         };
+        note_missing_mode((mode.width, mode.height), (w, h) != (mode.width, mode.height));
         if (w, h) != (mode.width, mode.height) {
             tracing::warn!(
                 "{} has no {}x{} mode; using {w}x{h}. Add <resolution> {}x{} to C:\\VirtualDisplayDriver\\vdd_settings.xml for a pixel-exact desktop",
