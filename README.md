@@ -63,9 +63,12 @@ moves to Wi-Fi when the cable is pulled, and back. Below the devices: Extend
 or Mirror, a shortcut to Windows' display arrangement, the log files, Quit.
 Starting OpenDisplay again also opens the window.
 
-A connected device also has a **Size** button: how large things are on its
-screen (its Windows scaling), from 100% (most space) to 300%. Without a
-choice the device's own scale is used, 200% on a Retina iPad.
+A connected device also has a **Size** button, the Mac app's display size:
+**Larger Text**, **Default**, **More Space** and **Native (1x)**, each with
+the desktop it "looks like". The device's pixels stay as they are (the
+picture is not scaled); what changes is the Windows scaling of its screen,
+in the nearest step Windows offers. `--scale larger-text`, `more-space` and
+`native` do the same for the console sender.
 
 Each device keeps its own virtual screen, and the place you give it in
 **Settings > System > Display** is remembered and put back when it connects

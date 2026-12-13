@@ -55,7 +55,17 @@ pub enum Status {
     Searching,
     /// Streaming to `device` (e.g. "iPad"); `id` is the receiver's identity
     /// (the one it also advertises on Wi-Fi), when it sent one.
-    Streaming { device: String, id: Option<String>, usb: bool, extended: bool, width: u32, height: u32 },
+    Streaming {
+        device: String,
+        id: Option<String>,
+        usb: bool,
+        extended: bool,
+        width: u32,
+        height: u32,
+        /// The scale the Mac rule gives the device by default (1 or 2): what a
+        /// `desktop::DisplaySize` choice is relative to.
+        default_scale: f64,
+    },
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
     /// The OpenDisplay app was closed on the device.
@@ -708,6 +718,7 @@ fn connection(
                         extended: crate::display::looks_virtual(&monitor),
                         width: monitor.size().0,
                         height: monitor.size().1,
+                        default_scale: plan.default_scale(),
                     });
                 }
                 pending.push(session.stream_config(StreamConfig {

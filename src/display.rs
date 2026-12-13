@@ -243,6 +243,12 @@ pub fn modes(device_name: &str) -> Vec<(u32, u32, u32)> {
 /// into this table relative to the monitor's recommended step.
 const DPI_STEPS: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
+/// The scaling Windows offers at or below `percent` (a monitor may not go
+/// as high: `set_scaling` tells).
+pub fn scaling_step(percent: u32) -> u32 {
+    DPI_STEPS.iter().rev().copied().find(|&s| s <= percent).unwrap_or(DPI_STEPS[0])
+}
+
 #[repr(C)]
 struct DpiScaleGet {
     header: DISPLAYCONFIG_DEVICE_INFO_HEADER,

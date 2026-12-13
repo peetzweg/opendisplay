@@ -46,6 +46,53 @@ pub enum ScalePolicy {
     Mac,
     /// A fixed scale on an output of the receiver's pixels (`--scale`).
     Fixed(f64),
+    /// The Mac sender's rule with its per-device "Display size" choice.
+    MacSize(DisplaySize),
+}
+
+/// The Mac sender's per-device desktop size choice, relative to the
+/// receiver's default desktop (`DisplaySize` in its `DesktopPolicy.swift`).
+///
+/// The Mac changes the desktop's points and scales the stream; Windows
+/// scales in finer steps, so here the desktop keeps the receiver's pixels
+/// (a 1:1 stream) and the scaling changes instead: what things "look like"
+/// follows the Mac's factors as closely as Windows' scaling steps allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DisplaySize {
+    /// Looks like 0.8 of the default desktop.
+    LargerText,
+    #[default]
+    Default,
+    /// Looks like 1.25 of the default desktop.
+    MoreSpace,
+    /// The receiver's pixels at 100%.
+    Native,
+}
+
+impl DisplaySize {
+    pub const ALL: [DisplaySize; 4] = [Self::LargerText, Self::Default, Self::MoreSpace, Self::Native];
+
+    /// As the Mac app names them.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::LargerText => "Larger Text",
+            Self::Default => "Default",
+            Self::MoreSpace => "More Space",
+            Self::Native => "Native (1x)",
+        }
+    }
+
+    /// The scale for this choice on a desktop whose default scale is
+    /// `default` (1 or 2); never below 1, Windows' smallest scaling.
+    pub fn scale(self, default: f64) -> f64 {
+        match self {
+            Self::LargerText => default / 0.8,
+            Self::Default => default,
+            Self::MoreSpace => (default / 1.25).max(1.0),
+            Self::Native => 1.0,
+        }
+    }
 }
 
 impl FromStr for ScalePolicy {
@@ -55,6 +102,9 @@ impl FromStr for ScalePolicy {
         match s {
             "passthrough" => Ok(Self::Passthrough),
             "mac" => Ok(Self::Mac),
+            "larger-text" => Ok(Self::MacSize(DisplaySize::LargerText)),
+            "more-space" => Ok(Self::MacSize(DisplaySize::MoreSpace)),
+            "native" => Ok(Self::MacSize(DisplaySize::Native)),
             _ => match s.parse::<f64>() {
                 Ok(v) if v.is_finite() && v > 0.0 => Ok(Self::Fixed(v)),
                 _ => Err(format!(
@@ -268,10 +318,20 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
     };
     // The default desktop: pixels, scale, and whether it was asked for in a
     // way that must not be shrunk to the stream (the Mac's `explicit`).
+    // With the Mac rule: its whole scale (1 or 2), before a size choice.
+    let mut mac_scale: Option<u32> = None;
     let (desktop, scale) = match opts.scale {
         ScalePolicy::Passthrough => (presentable, facts.scale),
         ScalePolicy::Fixed(s) => (presentable, s),
-        ScalePolicy::Mac => mac_desktop(&facts),
+        ScalePolicy::Mac | ScalePolicy::MacSize(_) => {
+            let (desktop, default) = mac_desktop(&facts);
+            mac_scale = Some(default as u32);
+            match opts.scale {
+                ScalePolicy::MacSize(DisplaySize::Native) => (presentable, 1.0),
+                ScalePolicy::MacSize(size) => (desktop, size.scale(default)),
+                _ => (desktop, default),
+            }
+        }
     };
     let explicit = desktop.w > presentable.w || desktop.h > presentable.h;
 
@@ -284,9 +344,8 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
     let capped = !explicit && (best.w < desktop_even.w || best.h < desktop_even.h);
     let output = if !capped {
         desktop
-    } else if let ScalePolicy::Mac = opts.scale {
+    } else if let Some(s) = mac_scale {
         // Whole points at the same scale, as the Mac's `canvas(for:)`.
-        let s = scale as u32;
         Size {
             w: even(best.w / s) * s,
             h: even(best.h / s) * s,
@@ -320,6 +379,14 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
         },
         capped,
     })
+}
+
+impl DesktopPlan {
+    /// The scale the Mac rule gives this receiver by default (1 or 2): what
+    /// a `DisplaySize` choice is relative to.
+    pub fn default_scale(&self) -> f64 {
+        mac_desktop(&self.facts).1
+    }
 }
 
 /// `DesktopPolicy.plan` steps A, B and D2 for the default choice. Step D1
@@ -823,6 +890,25 @@ mod tests {
                 height: 0
             })
         );
+    }
+
+    #[test]
+    fn mac_display_sizes_change_the_scale_not_the_pixels() {
+        let h = hello(r#"{"type":"hello","pixelsWide":2048,"pixelsHigh":1536,"scale":2,"device":"iPad"}"#);
+        let scale_of = |size| {
+            let p = plan(&h, &opts(ScalePolicy::MacSize(size))).unwrap();
+            assert_eq!((p.output.width, p.output.height), (2048, 1536), "{size:?}");
+            assert_eq!(p.default_scale(), 2.0);
+            p.output.scale
+        };
+        assert_eq!(scale_of(DisplaySize::Default), plan(&h, &MAC).unwrap().output.scale);
+        assert_eq!(scale_of(DisplaySize::Default), 2.0);
+        assert_eq!(scale_of(DisplaySize::LargerText), 2.5);
+        assert_eq!(scale_of(DisplaySize::MoreSpace), 1.6);
+        assert_eq!(scale_of(DisplaySize::Native), 1.0);
+        // A 1x desktop has no room below 100%.
+        assert_eq!(DisplaySize::MoreSpace.scale(1.0), 1.0);
+        assert_eq!("more-space".parse(), Ok(ScalePolicy::MacSize(DisplaySize::MoreSpace)));
     }
 
     #[test]

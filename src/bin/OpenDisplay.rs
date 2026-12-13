@@ -14,7 +14,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use opendisplay_win::app::{self, RunConfig, SingleInstance};
-use opendisplay_win::desktop::ScalePolicy;
+use opendisplay_win::desktop::{DisplaySize, ScalePolicy};
 use opendisplay_win::session::Status;
 use opendisplay_win::{discover, display, driver, usbmux};
 use serde::{Deserialize, Serialize};
@@ -168,9 +168,9 @@ struct Settings {
     /// `SavedDevice::to` and the device's other names). Kept for good, so
     /// that a device keeps its place in Windows' display arrangement.
     screens: BTreeMap<String, usize>,
-    /// The Windows scaling picked for a device, in percent (by the same names
-    /// as `screens`). Without one, the device's own scale decides.
-    scales: BTreeMap<String, u32>,
+    /// The display size picked for a device (by the same names as `screens`),
+    /// as in the Mac app. Without one: Default.
+    sizes: BTreeMap<String, DisplaySize>,
     battery_saver: BatterySaver,
     log_file: bool,
 }
@@ -249,14 +249,14 @@ impl Settings {
         };
         let spec = |key: &str, to: Option<String>| {
             let screen = self.screens.get(key).copied();
-            let scale = self.scales.get(key).copied();
+            let size = self.sizes.get(key).copied().unwrap_or_default();
             let mut desktop = base.desktop;
-            if let Some(percent) = scale {
-                desktop.scale = ScalePolicy::Fixed(percent as f64 / 100.0);
+            if size != DisplaySize::Default {
+                desktop.scale = ScalePolicy::MacSize(size);
             }
             SessionSpec {
                 key: key.to_string(),
-                signature: format!("{to:?} {} {} {screen:?} {scale:?}", base.display, base.battery_saver),
+                signature: format!("{to:?} {} {} {screen:?} {size:?}", base.display, base.battery_saver),
                 config: RunConfig { to, screen, desktop, ..base.clone() },
             }
         };
@@ -1057,26 +1057,35 @@ impl Ui {
         names
     }
 
-    /// The Windows scaling picked for the device in row `i` (`None`: the
-    /// device's own).
-    fn scale_of(&self, i: usize) -> Option<u32> {
-        let saved = self.picked(i)?;
-        self.names_of(&saved.to).iter().find_map(|n| self.settings.scales.get(n).copied())
+    /// The display size picked for the device in row `i`.
+    fn display_size(&self, i: usize) -> DisplaySize {
+        let Some(saved) = self.picked(i) else { return DisplaySize::Default };
+        self.names_of(&saved.to).iter().find_map(|n| self.settings.sizes.get(n).copied()).unwrap_or_default()
     }
 
-    fn set_scale(&mut self, i: usize, percent: Option<u32>) {
+    fn set_size(&mut self, i: usize, size: DisplaySize) {
         let Some(to) = self.picked(i).map(|s| s.to.clone()) else { return };
         for n in self.names_of(&to) {
-            match percent {
-                Some(p) => {
-                    self.settings.scales.insert(n, p);
-                }
-                None => {
-                    self.settings.scales.remove(&n);
-                }
+            if size == DisplaySize::Default {
+                self.settings.sizes.remove(&n);
+            } else {
+                self.settings.sizes.insert(n, size);
             }
         }
         self.apply();
+    }
+
+    /// What a display size gives on the device in row `i` while it is
+    /// streaming: (Windows scaling in percent, desktop it looks like).
+    fn size_outcome(&self, i: usize, size: DisplaySize) -> Option<(u32, (u32, u32))> {
+        let saved = self.picked(i)?;
+        let Some(TrayStatus::Status(Status::Streaming { extended: true, width, height, default_scale, .. })) =
+            self.session(&saved.to)
+        else {
+            return None;
+        };
+        let percent = display::scaling_step((size.scale(*default_scale) * 100.0).round() as u32);
+        Some((percent, (width * 100 / percent, height * 100 / percent)))
     }
 
     /// The button of row `i`: disconnect a connected device, else connect it.
@@ -1827,28 +1836,30 @@ fn paint_window(hwnd: HWND) {
     }
 }
 
-/// The scalings offered for a device's screen, in percent.
-const SIZES: [u32; 7] = [100, 125, 150, 175, 200, 250, 300];
-
-/// The "Size" button of row `i`: how large things are on that device's
-/// screen (its Windows scaling), as the Mac app's display size.
+/// The "Size" button of row `i`: the Mac app's display size choices for
+/// that device, each with the desktop it gives.
 fn choose_size(window: HWND, i: usize) {
-    let Some((current, button)) = with_ui(|ui| (ui.scale_of(i), ui.window.size_buttons[i])) else { return };
+    let Some((current, button, outcomes)) = with_ui(|ui| {
+        let outcomes: Vec<_> = DisplaySize::ALL.iter().map(|&s| ui.size_outcome(i, s)).collect();
+        (ui.display_size(i), ui.window.size_buttons[i], outcomes)
+    }) else {
+        return;
+    };
+    let default = outcomes[DisplaySize::ALL.iter().position(|&s| s == DisplaySize::Default).unwrap_or(0)];
     let choice = unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let add = |id: usize, text: &str, on: bool| {
-            let t = wide(text);
-            let _ = AppendMenuW(menu, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, id, PCWSTR(t.as_ptr()));
-        };
-        add(1, "Default: as the device asks", current.is_none());
-        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        for (n, percent) in SIZES.iter().enumerate() {
-            let hint = match *percent {
-                100 => "  (most space, smallest text)",
-                300 => "  (largest text)",
-                _ => "",
+        for (n, (&size, outcome)) in DisplaySize::ALL.iter().zip(&outcomes).enumerate() {
+            // As macOS labels its display sizes; the tab puts it in a second column.
+            let caption = match outcome {
+                Some((percent, (w, h))) => {
+                    let same = size != DisplaySize::Default && default.is_some_and(|(p, _)| p == *percent);
+                    format!("\tLooks like {w} × {h}{}", if same { " (same as Default)" } else { "" })
+                }
+                None => String::new(),
             };
-            add(2 + n, &format!("{percent}%{hint}"), current == Some(*percent));
+            let t = wide(&format!("{}{caption}", size.title()));
+            let checked = if size == current { MF_CHECKED } else { MF_UNCHECKED };
+            let _ = AppendMenuW(menu, MF_STRING | checked, 1 + n, PCWSTR(t.as_ptr()));
         }
         let mut r = RECT::default();
         let _ = GetWindowRect(button, &mut r);
@@ -1858,14 +1869,8 @@ fn choose_size(window: HWND, i: usize) {
         let _ = DestroyMenu(menu);
         cmd.0 as usize
     };
-    match choice {
-        0 => {}
-        1 => {
-            with_ui(|ui| ui.set_scale(i, None));
-        }
-        n => {
-            with_ui(|ui| ui.set_scale(i, SIZES.get(n - 2).copied()));
-        }
+    if let Some(&size) = choice.checked_sub(1).and_then(|n| DisplaySize::ALL.get(n)) {
+        with_ui(|ui| ui.set_size(i, size));
     }
 }
 
