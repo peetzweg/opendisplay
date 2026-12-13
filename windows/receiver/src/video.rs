@@ -569,7 +569,8 @@ fn run(
     let mut dirty = true;
     // A present failed: try again then, with whatever is newest by then.
     let mut retry: Option<Instant> = None;
-    // Since when the swap chain has taken nothing we had to draw.
+    // Since when the swap chain has taken nothing we had to draw, from the first busy present
+    // and moved on by the time spent decoding in between: only waiting for it counts.
     let mut busy_since: Option<Instant> = None;
     // The window changed size and the swap chain has not followed yet.
     let mut resize = false;
@@ -736,6 +737,9 @@ fn run(
             && retry.is_none_or(|t| Instant::now() >= t)
         {
             let t0 = Instant::now();
+            if let Some(s) = &mut busy_since {
+                *s += t0 - now;
+            }
             let overlay = overlay_on.then(|| {
                 let link = shared.link();
                 pl.overlay(
@@ -768,11 +772,13 @@ fn run(
                     }
                 }
                 // Swap chain busy (e.g. still showing a cursor-only redraw): retry with the newest
-                // frame once free. Not counted without a sender: the swap chain may rest while
-                // the PC is locked.
+                // frame once free. Not counted without a sender, or while the window has no size
+                // to resize to (minimized): the swap chain may rest then.
                 Ok(false) => {
-                    let since = *busy_since.get_or_insert(now);
-                    if peer.is_some() && now - since >= STUCK_AFTER {
+                    let since = *busy_since.get_or_insert(t0);
+                    if resize {
+                        busy_since = None;
+                    } else if peer.is_some() && t0 - since >= STUCK_AFTER {
                         return Err(format!(
                             "the swap chain took no frame for {} s",
                             STUCK_AFTER.as_secs()

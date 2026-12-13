@@ -33,6 +33,10 @@ pub struct Script {
     pub busy: AtomicU32,
     /// The next this many presents fail (`u32::MAX`: for good).
     pub failing: AtomicU32,
+    /// The window has no client area: the swap chain cannot be resized to it.
+    pub minimized: AtomicBool,
+    /// The render thread's window.
+    pub ui: Mutex<Option<Arc<window::Ui>>>,
     /// Each present: `video`, the idle screen's status, or `error`.
     pub drawn: Mutex<Vec<String>>,
 }
@@ -217,7 +221,10 @@ pub mod present {
         }
 
         pub fn resize(&mut self) -> Result<bool, String> {
-            Ok(true)
+            Ok(!self
+                .script
+                .minimized
+                .load(std::sync::atomic::Ordering::Acquire))
         }
 
         pub fn set_status(&mut self, status: Status) {
@@ -277,7 +284,11 @@ pub mod window {
     }
 
     pub fn spawn(_on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>> {
-        Ok(Arc::default())
+        let ui = Arc::<Ui>::default();
+        if let Some(s) = super::NEXT.lock().unwrap().as_ref() {
+            *s.ui.lock().unwrap() = Some(ui.clone());
+        }
+        Ok(ui)
     }
 }
 
@@ -465,6 +476,45 @@ fn a_swap_chain_that_takes_no_frame_ends_video() {
         "{:?}",
         t.elapsed()
     );
+}
+
+/// A slow decode is not time the swap chain kept a frame waiting: one that is busy right after
+/// it, and once more, is not stuck.
+#[test]
+fn a_slow_decode_does_not_count_as_a_stuck_swap_chain() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
+    r.script.decode_ms.store(3100, Ordering::Release);
+    r.script.busy.store(2, Ordering::Release);
+    r.frame(false, 0);
+    assert!(
+        !matches!(r.cmd(Duration::from_millis(4000)), Some(Cmd::Down(_))),
+        "video ended"
+    );
+    assert_eq!(r.script.pictures.lock().unwrap().len(), 2);
+}
+
+/// While the window has no size (minimized), a swap chain that takes nothing is resting; the
+/// count starts once it has a size again.
+#[test]
+fn a_minimized_window_does_not_count_as_a_stuck_swap_chain() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
+    let ui = r.script.ui.lock().unwrap().clone().unwrap();
+    r.script.minimized.store(true, Ordering::Release);
+    ui.resized.store(true, Ordering::Release);
+    r.script.busy.store(u32::MAX, Ordering::Release);
+    r.frame(false, 0);
+    assert!(r.cmd(Duration::from_millis(3500)).is_none(), "minimized");
+    r.script.minimized.store(false, Ordering::Release);
+    match r.cmd(Duration::from_secs(5)) {
+        Some(Cmd::Down(why)) => assert!(why.contains("took no frame"), "{why}"),
+        _ => panic!("video did not end"),
+    }
 }
 
 /// The first picture of each loss epoch is reported, also after a decoder reset with no loss
