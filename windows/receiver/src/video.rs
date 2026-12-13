@@ -31,6 +31,9 @@ const PRESENT_WAIT: u32 = 4;
 const IDLE_WAIT: Duration = Duration::from_millis(100);
 /// A new swap chain must take the idle screen this soon, or its path counts as not working.
 const SPLASH_WITHIN: Duration = Duration::from_secs(1);
+/// A swap chain that takes no frame this long while a sender is connected is stuck: video ends,
+/// rather than a picture freezing while the receiver keeps taking senders.
+const STUCK_AFTER: Duration = Duration::from_secs(3);
 /// Access units decoded in a row without a picture after which the decoder counts as broken.
 /// Far above what a decoder holds back for reordering (at most 16 reference frames in H.264).
 const NO_PICTURE_AFTER: u32 = 64;
@@ -566,6 +569,8 @@ fn run(
     let mut dirty = true;
     // A present failed: try again then, with whatever is newest by then.
     let mut retry: Option<Instant> = None;
+    // Since when the swap chain has taken nothing we had to draw.
+    let mut busy_since: Option<Instant> = None;
     // The window changed size and the swap chain has not followed yet.
     let mut resize = false;
     let (mut present_failures, mut resize_failures) = (0, 0);
@@ -596,6 +601,7 @@ fn run(
             reported = None;
             (pending, shown, dirty) = (None, None, true);
             last_report = now;
+            busy_since = None;
         }
         match work {
             Ok(Work::Session {
@@ -749,7 +755,7 @@ fn run(
             let size = frame.map(Frame::size);
             match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
-                    (dirty, drawn_cursor, retry) = (false, c, None);
+                    (dirty, drawn_cursor, retry, busy_since) = (false, c, None, None);
                     present_failures = 0;
                     // Input is taken against this picture, for this generation only.
                     ui.set_video(presenter.video_rect, size, generation);
@@ -761,10 +767,21 @@ fn run(
                         shown = Some(d);
                     }
                 }
-                // Swap chain busy (e.g. still showing a cursor-only redraw): retry with the newest frame once free.
-                Ok(false) => presenter
-                    .wait(PRESENT_WAIT)
-                    .map_err(|e| format!("waiting for the swap chain failed ({e})"))?,
+                // Swap chain busy (e.g. still showing a cursor-only redraw): retry with the newest
+                // frame once free. Not counted without a sender: the swap chain may rest while
+                // the PC is locked.
+                Ok(false) => {
+                    let since = *busy_since.get_or_insert(now);
+                    if peer.is_some() && now - since >= STUCK_AFTER {
+                        return Err(format!(
+                            "the swap chain took no frame for {} s",
+                            STUCK_AFTER.as_secs()
+                        ));
+                    }
+                    presenter
+                        .wait(PRESENT_WAIT)
+                        .map_err(|e| format!("waiting for the swap chain failed ({e})"))?
+                }
                 // A lost device ends video: rebuilding it is not implemented.
                 Err(e) => {
                     log::error!("present failed: {e}");

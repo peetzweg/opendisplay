@@ -442,6 +442,31 @@ fn a_present_that_keeps_failing_ends_video() {
     assert_eq!(errors, 3);
 }
 
+/// A swap chain that stops taking frames while a sender is connected ends video, so the
+/// receiver goes offline instead of freezing on the last picture. Without a sender (the PC may
+/// be locked) it is left alone.
+#[test]
+fn a_swap_chain_that_takes_no_frame_ends_video() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true, 0);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 0)) if p == g));
+    r.script.busy.store(u32::MAX, Ordering::Release);
+    r.session(None);
+    assert!(r.cmd(Duration::from_millis(3500)).is_none(), "no sender");
+    r.session(Some(LOCAL));
+    let t = Instant::now();
+    match r.cmd(Duration::from_secs(5)) {
+        Some(Cmd::Down(why)) => assert!(why.contains("took no frame"), "{why}"),
+        _ => panic!("video did not end"),
+    }
+    assert!(
+        t.elapsed() >= Duration::from_millis(2900),
+        "{:?}",
+        t.elapsed()
+    );
+}
+
 /// The first picture of each loss epoch is reported, also after a decoder reset with no loss
 /// in between, so the owner can tell a picture of the current epoch from a late older one.
 #[test]
