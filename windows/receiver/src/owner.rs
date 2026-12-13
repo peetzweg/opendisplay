@@ -69,6 +69,10 @@ const HANG_UP_WITHIN: Duration = Duration::from_millis(500);
 const RELISTEN_EVERY: Duration = Duration::from_secs(2);
 /// How long a newcomer may stay silent before it is dropped (silence this long is death, §8.2).
 const NEWCOMER_PROVES_WITHIN: Duration = Duration::from_secs(5);
+/// How long a datagram may still arrive from a sender that left before one of its datagrams was
+/// seen ([`State::unflowed`]): as long as silence takes to be death (§8.2), far beyond any
+/// queueing on a LAN.
+const UNFLOWED_FOR: Duration = Duration::from_secs(5);
 /// Newcomers parked at once; the oldest goes first.
 pub const NEWCOMERS: usize = 4;
 
@@ -319,9 +323,10 @@ struct State {
     generation: u64,
     flows: Flows,
     /// The host of the last connection that was offered the UDP cursor port and sent nothing on
-    /// it: a datagram of that sender may still arrive, and the wire has no session token to tell
-    /// it from the next one's (§6.3). The next connection from that host keeps its cursor on TCP.
-    unflowed: Option<IpAddr>,
+    /// it, and when it left: a datagram of that sender may still arrive, and the wire has no
+    /// session token to tell it from the next one's (§6.3). Connections from that host keep their
+    /// cursor on TCP for [`UNFLOWED_FOR`], also across reconnects that never had the port.
+    unflowed: Option<(IpAddr, Instant)>,
     conn: Option<Conn>,
     /// What the live sender has yet to read.
     out: Out,
@@ -637,7 +642,10 @@ impl State {
             None => log::info!("sender connected from {peer}"),
         }
         let host = peer.ip().to_canonical();
-        let udp = self.cursor_port.is_some() && self.unflowed != Some(host);
+        let udp = self.cursor_port.is_some()
+            && !self
+                .unflowed
+                .is_some_and(|(h, t)| h == host && t.elapsed() < UNFLOWED_FOR);
         if !udp && self.cursor_port.is_some() {
             log::info!("{peer}: cursor over TCP, a datagram of the last sender may still arrive");
         }
@@ -679,7 +687,9 @@ impl State {
 
     /// `c` is no longer the live connection ([`State::unflowed`]).
     fn left(&mut self, c: &Conn) {
-        self.unflowed = (c.udp && self.flows.current.is_none()).then(|| c.peer.ip().to_canonical());
+        if c.udp && self.flows.current.is_none() {
+            self.unflowed = Some((c.peer.ip().to_canonical(), Instant::now()));
+        }
     }
 
     /// Queues wire bytes for the live sender ([`Out`]).

@@ -1072,8 +1072,9 @@ fn a_late_udp_flow_is_not_acknowledged_to_the_next_sender() {
 
 /// A sender offered the cursor port that sent nothing on it may still have a datagram on the
 /// way when the next sender from its host takes over, and the wire has no session token to
-/// tell the two apart. So that next sender is not offered UDP: the straggler earns it no
-/// `cursorAck` and cannot move its cursor. The sender after it is offered UDP again.
+/// tell the two apart. So the senders from that host are not offered UDP while the straggler
+/// may still come, also after a brief reconnect: it earns them no `cursorAck` and cannot move
+/// their cursor. After that, UDP is offered again.
 #[test]
 fn an_unseen_udp_flow_cannot_reach_the_next_sender_from_its_host() {
     let (rx, mut a, port) = start_udp();
@@ -1083,6 +1084,7 @@ fn an_unseen_udp_flow_cannot_reach_the_next_sender_from_its_host() {
     b.recv().unwrap();
     b.send(json!({"type": "ping"}));
     let hello = b.recv_input();
+    let left = Instant::now();
     assert_eq!(hello["type"], "hello", "adopted");
     assert!(hello.get("cursorPort").is_none(), "{hello}");
     // A's first datagram, delayed until now.
@@ -1093,12 +1095,28 @@ fn an_unseen_udp_flow_cannot_reach_the_next_sender_from_its_host() {
     assert!(!quiet.iter().any(|(t, _)| t == "cursorAck"), "{quiet:?}");
     assert!(cursor_at(&rx, 0.1), "the straggler moved B's cursor");
 
+    // B leaves at once and C follows: A's datagram may still be on its way.
     let g = rx.shared.generation();
     drop(b);
     wait_for(|| rx.shared.generation() > g);
     let mut c = Client::connect(rx.port);
+    let hello = c.recv().unwrap();
+    assert!(hello.get("cursorPort").is_none(), "{hello}");
+    udp_cursor(&UdpSocket::bind("127.0.0.1:0").unwrap(), port, 1, 0.8);
+    c.send(json!({"type": "cursor", "s": 1, "x": 0.2, "y": 0.5, "v": 1}));
+    wait_for(|| cursor_at(&rx, 0.2));
+    let quiet = c.types_for(Duration::from_millis(300));
+    assert!(!quiet.iter().any(|(t, _)| t == "cursorAck"), "{quiet:?}");
+    assert!(cursor_at(&rx, 0.2), "the straggler moved C's cursor");
+
+    // Once a datagram of A can no longer arrive (5 s after it left), the port is offered again.
+    thread::sleep(Duration::from_secs(5).saturating_sub(left.elapsed()));
+    let g = rx.shared.generation();
+    drop(c);
+    wait_for(|| rx.shared.generation() > g);
+    let mut d = Client::connect(rx.port);
     assert!(
-        c.recv().unwrap().get("cursorPort").is_some(),
+        d.recv().unwrap().get("cursorPort").is_some(),
         "offered again"
     );
 }
