@@ -1,4 +1,4 @@
-use od_windows_receiver::mf::Gpu;
+use od_windows_receiver::mf::{Gpu, Runtime};
 use od_windows_receiver::video::{Pipeline, percentile};
 use opendisplay_proto::video::{ParameterSetChange, ParameterSetTracker, VideoFrame, access_units};
 use std::error::Error;
@@ -35,7 +35,9 @@ pub fn main() -> Result<(), Box<dyn Error>> {
         );
     }
 
-    let mut pl = Pipeline::new(Gpu::new(None)?);
+    // First in, last out: COM and Media Foundation outlive the pipeline.
+    let runtime = Runtime::start()?;
+    let mut pl = Pipeline::new(Gpu::new(&runtime, None)?);
     let (mut cpu_us, mut gpu_us, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
     let (mut lost, mut out_n, mut fed) = (0, 0u64, 0);
     // A new file may change the stream; the receiver's session does this on the wire (§5.2).
@@ -86,11 +88,8 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     let secs = wall.elapsed().as_secs_f64();
     let s = &pl.stats;
     println!(
-        "fed {fed}, decoded {out_n}, skipped {}, lost {lost}, rebuilds {}, errors {}, input samples allocated {}",
-        s.skipped,
-        s.rebuilds,
-        s.errors,
-        pl.input_pool_size()
+        "fed {fed}, decoded {out_n}, skipped {}, lost {lost}, rebuilds {}, errors {}",
+        s.skipped, s.rebuilds, s.errors
     );
     println!("output sizes in order: {sizes:?}");
     if !slow.is_empty() {

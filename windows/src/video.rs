@@ -1,6 +1,6 @@
 //! Video path (PROTOCOL.md §5): session owner -> bounded hand-off -> decode+present thread.
 
-use crate::mf::{Decoder, Frame, Gpu};
+use crate::mf::{Decoder, Frame, Gpu, Runtime};
 use crate::monitor;
 use crate::net::now_ms;
 use crate::owner::{Cmd, Link, Shared, Work};
@@ -111,10 +111,6 @@ impl Pipeline {
             self.stats.rebuilds += 1;
         }
         self.await_idr = true;
-    }
-
-    pub fn input_pool_size(&self) -> usize {
-        self.decoder.as_ref().map_or(0, |d| d.input_pool_size())
     }
 
     /// Decodes one access unit. Returns the picture (if any) and whether the picture was lost,
@@ -317,7 +313,12 @@ fn run(
     ui: Arc<Ui>,
     name: &str,
 ) {
-    let gpu = match Gpu::new(monitor::current().ok().map(|m| m.device).as_ref()) {
+    // First in, last out: COM and Media Foundation outlive everything below.
+    let runtime = match Runtime::start() {
+        Ok(r) => r,
+        Err(e) => return log::error!("COM / Media Foundation init failed, video disabled: {e}"),
+    };
+    let gpu = match Gpu::new(&runtime, monitor::current().ok().map(|m| m.device).as_ref()) {
         Ok(g) => g,
         Err(e) => return log::error!("GPU init failed, video disabled: {e}"),
     };

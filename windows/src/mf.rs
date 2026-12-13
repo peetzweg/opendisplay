@@ -3,8 +3,9 @@
 
 use crate::nv12::Nv12;
 use std::ffi::c_void;
+use std::marker::PhantomData;
 use std::mem::ManuallyDrop;
-use windows::Win32::Foundation::{E_FAIL, HMODULE};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, HMODULE};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
     D3D_FEATURE_LEVEL_11_1,
@@ -16,12 +17,44 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
-use windows::core::{BOOL, Error, GUID, IUnknown_Vtbl, Interface, Result};
+use windows::core::{BOOL, Error, GUID, Interface, Result};
 
 /// CLSID_CMSH264DecoderMFT (msmpeg2vdec.dll); not exported by the windows crate.
 const CLSID_MSH264_DECODER: GUID = GUID::from_u128(0x62ce7e72_4c71_4d20_b15d_452831a87d9d);
+
+/// COM (MTA) and Media Foundation on the calling thread, shut down again when dropped. Each
+/// [CoInitializeEx] and [MFStartup] must be balanced on the thread that made it, so this is not
+/// `Send`. Start it before and drop it after every COM, D3D and MF object of the thread.
+///
+/// [CoInitializeEx]: https://learn.microsoft.com/en-us/windows/win32/api/combaseapi/nf-combaseapi-coinitializeex
+/// [MFStartup]: https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mfstartup
+pub struct Runtime(PhantomData<*const ()>);
+
+impl Runtime {
+    pub fn start() -> Result<Self> {
+        // SAFETY: init calls on this thread; a failed MFStartup undoes the COM init it followed.
+        unsafe {
+            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+            if let Err(e) = MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET) {
+                CoUninitialize();
+                return Err(e);
+            }
+        }
+        Ok(Self(PhantomData))
+    }
+}
+
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        // SAFETY: balances `start` on the same thread (the type is not Send).
+        unsafe {
+            let _ = MFShutdown();
+            CoUninitialize();
+        }
+    }
+}
 
 pub struct Gpu {
     pub device: ID3D11Device,
@@ -30,14 +63,12 @@ pub struct Gpu {
 }
 
 impl Gpu {
-    /// Initializes COM (MTA) and Media Foundation on the calling thread, which then owns decode/present.
+    /// A D3D11 device for decode and present on a thread whose [`Runtime`] is running.
     /// Uses the adapter driving `monitor` (a GDI device name), so presenting needs no cross-GPU copy;
     /// the default adapter if None or not found.
-    pub fn new(monitor: Option<&[u16; 32]>) -> Result<Self> {
+    pub fn new(_runtime: &Runtime, monitor: Option<&[u16; 32]>) -> Result<Self> {
         // SAFETY: standard init calls; out-params are local Options filled by the callee.
         unsafe {
-            CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
-            MFStartup(MF_VERSION, MFSTARTUP_NOSOCKET)?;
             let adapter = monitor.and_then(adapter_for);
             match &adapter {
                 Some(a) => {
@@ -216,8 +247,6 @@ impl Drop for Unmap<'_> {
 /// Microsoft H.264 decoder MFT in low-latency mode with a DXGI device manager.
 pub struct Decoder {
     mft: IMFTransform,
-    /// Reused input samples; a sample is reused only once the MFT has released it.
-    inputs: Vec<IMFSample>,
     size: (u32, u32),
     time: i64,
 }
@@ -249,19 +278,10 @@ impl Decoder {
 
             let mut d = Self {
                 mft,
-                inputs: Vec::new(),
                 size: (0, 0),
                 time: 0,
             };
             d.set_output_type()?;
-            if d.mft.GetOutputStreamInfo(0)?.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32
-                == 0
-            {
-                return Err(Error::new(
-                    E_FAIL,
-                    "decoder does not output D3D11 surfaces (no hardware decode?)",
-                ));
-            }
             d.mft
                 .ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             d.mft
@@ -287,37 +307,33 @@ impl Decoder {
         }
     }
 
-    /// Number of input samples allocated so far (stays small if the MFT releases inputs promptly).
-    pub fn input_pool_size(&self) -> usize {
-        self.inputs.len()
-    }
-
+    /// A new sample holding a copy of `au`. Each one is fresh: the MFT may keep an input sample
+    /// as long as it likes ([ProcessInput]), and nothing reliable says when it is done with one.
+    ///
+    /// [ProcessInput]: https://learn.microsoft.com/en-us/windows/win32/api/mftransform/nf-mftransform-imftransform-processinput
     fn input_sample(&mut self, au: &[u8]) -> Result<IMFSample> {
+        let len = u32::try_from(au.len())
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or_else(|| {
+                Error::new(E_INVALIDARG, format!("access unit of {} bytes", au.len()))
+            })?;
         // SAFETY: plain MF calls; the copy writes au.len() bytes into a locked buffer whose
         // max length was checked to be at least that.
         unsafe {
-            let sample = match self.inputs.iter().find(|s| is_free(s)) {
-                Some(s) => s.clone(),
-                None => {
-                    let s = MFCreateSample()?;
-                    self.inputs.push(s.clone());
-                    s
-                }
-            };
-            let buf = match sample.GetBufferByIndex(0) {
-                Ok(b) if b.GetMaxLength()? as usize >= au.len() => b,
-                _ => {
-                    sample.RemoveAllBuffers()?;
-                    let b = MFCreateMemoryBuffer(au.len().max(1 << 20).next_power_of_two() as u32)?;
-                    sample.AddBuffer(&b)?;
-                    b
-                }
-            };
-            let mut p = std::ptr::null_mut();
-            buf.Lock(&mut p, None, None)?;
-            std::ptr::copy_nonoverlapping(au.as_ptr(), p, au.len());
+            let buf = MFCreateMemoryBuffer(len)?;
+            let (mut p, mut max) = (std::ptr::null_mut(), 0);
+            buf.Lock(&mut p, Some(&mut max), None)?;
+            if max >= len {
+                std::ptr::copy_nonoverlapping(au.as_ptr(), p, au.len());
+            }
             buf.Unlock()?;
-            buf.SetCurrentLength(au.len() as u32)?;
+            if max < len {
+                return Err(Error::new(E_FAIL, "media buffer smaller than asked for"));
+            }
+            buf.SetCurrentLength(len)?;
+            let sample = MFCreateSample()?;
+            sample.AddBuffer(&buf)?;
             self.time += 1;
             sample.SetSampleTime(self.time)?;
             Ok(sample)
@@ -396,6 +412,14 @@ impl Decoder {
                 if t.GetGUID(&MF_MT_SUBTYPE)? == MFVideoFormat_NV12 {
                     self.mft.SetOutputType(0, &t, 0)?;
                     self.size = visible_size(&t)?;
+                    // Asked again after every stream change: the output contract may change too.
+                    let flags = self.mft.GetOutputStreamInfo(0)?.dwFlags;
+                    if flags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 == 0 {
+                        return Err(Error::new(
+                            E_FAIL,
+                            "decoder does not output D3D11 surfaces (no hardware decode?)",
+                        ));
+                    }
                     return Ok(());
                 }
                 i += 1;
@@ -426,19 +450,12 @@ fn visible_size(t: &IMFMediaType) -> Result<(u32, u32)> {
     }
 }
 
-/// Reference count of a COM object. Only used as "we hold every reference": once that is true
-/// nobody else holds a pointer that could add one, so the answer cannot go stale.
-fn refs<T: Interface>(obj: &T) -> u32 {
-    // SAFETY: AddRef/Release pair on a live interface pointer; every COM vtable starts with IUnknown.
-    unsafe {
-        let raw = obj.as_raw();
-        let vt = &**(raw as *const *const IUnknown_Vtbl);
-        (vt.AddRef)(raw);
-        (vt.Release)(raw)
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        // SAFETY: messages to our own MFT. The stream is over: queued input goes, streaming ends.
+        unsafe {
+            let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
+        }
     }
-}
-
-/// True when the MFT holds neither the sample nor its buffer (the sample owns one buffer ref, our temporary the other).
-fn is_free(s: &IMFSample) -> bool {
-    refs(s) == 1 && unsafe { s.GetBufferByIndex(0) }.map_or(true, |b| refs(&b) == 2)
 }
