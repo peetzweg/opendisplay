@@ -17,8 +17,8 @@ path = "src/main.rs"
 
 [dependencies]
 # The sans-I/O protocol core shared with the official Linux sender (PROTOCOL.md pv 3).
-opendisplay-proto = { git = "https://github.com/peetzweg/opendisplay", rev = "8fcd84a5706f8909a17a163e4001312c8fa72d8f" }
-opendisplay-session = { git = "https://github.com/peetzweg/opendisplay", rev = "8fcd84a5706f8909a17a163e4001312c8fa72d8f" }
+opendisplay-proto = { path = "../../linux/crates/opendisplay-proto" }
+opendisplay-session = { path = "../../linux/crates/opendisplay-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
