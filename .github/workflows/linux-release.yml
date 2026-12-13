@@ -190,7 +190,7 @@ jobs:
                         ../LICENSE ../PROTOCOL.md "$stage/"
           # FFmpeg and x264 (from the static prefix), OpenH264, and every
           # Rust crate linked in, with their licence texts.
-          python3 -I packaging/third-party-licenses.py . "$FFMPEG_DIR" > "$stage/THIRD-PARTY-LICENSES.txt"
+          python3 -I packaging/third-party-licenses.py . od-sender "$FFMPEG_DIR" > "$stage/THIRD-PARTY-LICENSES.txt"
           # Reproducible: fixed owner, order and timestamps (the commit's).
           mtime="$(git log -1 --format=%ct)"
           tar -C "$RUNNER_TEMP" --sort=name --owner=0 --group=0 --numeric-owner \
@@ -248,6 +248,11 @@ jobs:
     if: ${{ inputs.tag }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The Windows release job edits the same notes: one at a time, so neither
+    # writes back a body read before the other's section was added.
+    concurrency:
+      group: release-notes-${{ inputs.tag }}
+      cancel-in-progress: false
     # The one job that can write to the repository: actions pinned by SHA.
     # release.yml must grant the calling job contents: write.
     permissions:

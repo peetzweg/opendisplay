@@ -18,6 +18,7 @@ release workflow handles these artifacts:
 | iPhone and iPad receiver | `OpenSidecariOS` | One universal build uploaded to TestFlight |
 | Linux sender | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
 | Linux receiver | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
+| Windows receiver (beta) | `windows/receiver` | `od-receiver-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `od-receiver.exe`, `README.txt`, licences) on the same GitHub release |
 | Android receiver | `Android/` (Gradle) | Signed `OpenDisplay-Android.apk` plus its `.sha256` on GitHub Releases, and an App Bundle uploaded to a Google Play testing track |
 
 Both macOS apps are rebuilt and published on every release. The iPhone/iPad
@@ -26,13 +27,18 @@ Store is a separate manual decision. A TestFlight upload does not update App
 Store users. The Linux artifacts are built by `linux-release.yml`, which
 `release.yml` calls with the new tag (job `build-linux`); it uploads them,
 each with a `.sha256`, next to the DMGs and appends a "Linux" section
-to the release notes. A failed Linux build does not hold back the Mac or iOS
-jobs; re-run the failed jobs of that `Release` run (the upload uses
-`--clobber` and the notes section is replaced, not duplicated).
+to the release notes. The Windows zips are built the same way by
+`windows-release.yml` (job `build-windows`), which appends a "Windows
+receiver (beta)" section. A failed Linux or Windows build does not hold back
+the Mac, iOS or Android jobs, or each other; re-run the failed jobs of that
+`Release` run (the upload uses `--clobber` and the notes section is
+replaced, not duplicated). The Linux and Windows jobs edit the notes one at
+a time (a shared concurrency group), so neither overwrites the other's
+section.
 
 The new release is public from the start, but it only becomes GitHub's
 "latest" release once every file is attached: both DMGs, the APK, the four
-Linux files and their checksums. Until then the previous release stays
+Linux files, the two Windows zips and their checksums. Until then the previous release stays
 latest, so the `releases/latest/download/...` links on the website and in
 the docs keep working. The `publish-latest` job at the end of `release.yml`
 checks the files and moves "latest". If a build fails, that job is skipped
@@ -50,8 +56,21 @@ fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
 was at the release commit): merge the fix, then run **Linux release** by
 hand from `main` with the tag. It builds the tag's sources with the fixed
 workflow and attaches the Linux files and notes; nothing else is rebuilt.
-`publish-latest` does not run then, so check that all twelve files are on
+`publish-latest` does not run then, so check that all sixteen files are on
 the release and mark it latest with `gh release edit vX.Y.Z --latest`.
+
+Windows works the same way: when only the Windows part failed and a re-run
+cannot fix it, merge the fix to `windows-release.yml`, run **Windows
+release** by hand from `main` with the tag, then check the files and mark
+the release latest as above. A Windows failure therefore keeps the previous
+release latest until it is fixed, exactly like a Linux failure; the new
+release's other files are already downloadable from its own page.
+
+Every run of `windows-release.yml` also uploads the zips as a workflow
+artifact named `od-receiver-<arch>-pc-windows-msvc-<version>`: the test
+build to hand to testers. A pull request that touches the receiver builds
+one; for `main`, run **Windows release** by hand without a tag. Such a run
+never touches a release.
 
 ## One version for every platform
 
@@ -71,13 +90,21 @@ release-please creates. There are no per-platform tags.
   from `release.yml`) runs `linux/packaging/arch/opendisplay-sender/bump.sh
   X.Y.Z` (and the receiver's) and commits the checksum and `.SRCINFO` to
   main.
+- **Windows:** release-please bumps `windows/receiver/Cargo.toml` and the
+  workspace crates in `windows/Cargo.lock` the same way, and
+  `windows-release.yml` refuses a tag that differs from that version. The
+  receiver writes `od-receiver X.Y.Z` as the first line of its log and in
+  its tray tooltip, and the zip's `README.txt` names the version. The zip
+  names carry no version, so `releases/latest/download/...` links keep
+  working.
 - **Android**: `versionName` is the tag, see below.
 
 The manifest's version must always be the latest released version. Never edit
 it by hand except when bringing this config to a branch: a branch that adds
 it must carry the version of the latest `vX.Y.Z` release at merge time (and
-`linux/Cargo.toml`/`Cargo.lock` the same), or release-please proposes a
-version that already exists.
+`linux/Cargo.toml`/`Cargo.lock` and `windows/receiver/Cargo.toml`/
+`windows/Cargo.lock` the same), or release-please proposes a version that
+already exists.
 
 ### Android receiver
 
@@ -241,6 +268,9 @@ A clean average does not excuse severe tail latency or recovery failures.
       for x86_64 and aarch64 with their `.sha256` files.
 - [ ] The release notes end with the "Linux" section, and
       `od-sender --version` from a tarball prints the release version.
+- [ ] The release contains both Windows zips with their `.sha256` files,
+      the notes have the "Windows receiver (beta)" section, and the tray
+      tooltip of `od-receiver.exe` from a zip shows the release version.
 - [ ] Both DMGs and contained apps pass signature, notarization, and Gatekeeper
       checks.
 - [ ] The release contains `OpenDisplay-Android.apk` and its `.sha256`,

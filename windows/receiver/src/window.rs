@@ -516,7 +516,7 @@ fn tray(hwnd: HWND, op: NOTIFY_ICON_MESSAGE) {
         hIcon: icon(unsafe { GetSystemMetrics(SM_CXSMICON) }),
         ..Default::default()
     };
-    for (d, c) in nid.szTip.iter_mut().zip("od-receiver".encode_utf16()) {
+    for (d, c) in nid.szTip.iter_mut().zip(crate::NAME_VERSION.encode_utf16()) {
         *d = c;
     }
     // SAFETY: `nid` is fully initialized and outlives the call.

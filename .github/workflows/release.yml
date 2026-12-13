@@ -51,8 +51,9 @@ jobs:
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
           echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
-      # only to bump linux/Cargo.toml and linux/Cargo.lock with the app
-      # version: one `simple` package at the root, tags stay `vX.Y.Z`.
+      # only to bump linux/Cargo.toml, windows/receiver/Cargo.toml and their
+      # Cargo.lock files with the app version: one `simple` package at the
+      # root, tags stay `vX.Y.Z`.
       #
       # GitHub's GraphQL API intermittently answers release-please's commit
       # query with "Something went wrong while executing your query" (seen
@@ -153,6 +154,19 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/linux-release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  # Windows receiver zips (beta) for x64 and Arm64, attached to the same
+  # GitHub release; the job also appends the Windows install notes to it.
+  # Same tag, same version as every other platform.
+  build-windows:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    # The called workflow's upload job needs to write the release.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
@@ -477,7 +491,7 @@ jobs:
   # never points at a release without its DMGs. If a build fails, this job
   # is skipped and latest stays put; re-running the failed jobs runs it.
   publish-latest:
-    needs: [release-please, build-mac, build-linux, build-android]
+    needs: [release-please, build-mac, build-linux, build-windows, build-android]
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -493,6 +507,7 @@ jobs:
           for arch in x86_64 aarch64; do
             want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
             want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
+            want+=" od-receiver-${arch}-pc-windows-msvc.zip od-receiver-${arch}-pc-windows-msvc.zip.sha256"
           done
           have="$(gh release view "$TAG" --json assets \
             --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')"

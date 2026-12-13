@@ -72,6 +72,7 @@ fn init_log() {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    log::info!("{}", od_windows_receiver::NAME_VERSION);
     monitor::enable_dpi_awareness();
     let path = Config::path();
     let cfg = Config::load(&path)?;

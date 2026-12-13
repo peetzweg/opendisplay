@@ -5,6 +5,9 @@
 //! The network and protocol layer ([`owner`], [`net`]) is portable and its tests run on any OS. Decoding,
 //! presentation, the window and monitor queries are Win32 and build on Windows only.
 
+/// `od-receiver <version>`, as the log and the tray tooltip show it (see build.rs).
+pub const NAME_VERSION: &str = concat!("od-receiver ", env!("OD_RECEIVER_VERSION"));
+
 pub mod config;
 pub mod contact;
 pub mod cursor;
