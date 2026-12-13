@@ -8,11 +8,10 @@
 //! the device. Without either, this module reports no devices and the other
 //! transports carry on as before.
 
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -42,13 +41,13 @@ const HELLO_WAIT: Duration = Duration::from_secs(2);
 /// every second, and each attempt starts several `adb.exe` processes.
 const RETRY_AFTER: Duration = Duration::from_secs(3);
 
-/// The ADB server's port; it runs as a background process shared by every
-/// ADB client on the PC.
-const SERVER: ([u8; 4], u16) = ([127, 0, 0, 1], 5037);
+/// The longest an `adb` command may run (a wedged server or device would
+/// otherwise hold the dial loop forever).
+const ADB_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Whether our first `adb` call started the ADB server (none was running).
-static STARTED_SERVER: AtomicBool = AtomicBool::new(false);
-static CHECKED_SERVER: OnceLock<()> = OnceLock::new();
+/// Forwards this process created, `(serial, local port)`: the only ones it
+/// removes again. The ADB server is shared with other tools and left running.
+static CREATED: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
 static LAST_FAILURE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,23 +117,53 @@ fn find_adb() -> Option<PathBuf> {
     found
 }
 
-fn server_running() -> bool {
-    TcpStream::connect_timeout(&SocketAddr::from(SERVER), Duration::from_millis(300)).is_ok()
-}
-
 fn adb(args: &[&str]) -> Result<String> {
     let exe = adb_path().context("adb.exe not found")?;
-    CHECKED_SERVER.get_or_init(|| STARTED_SERVER.store(!server_running(), Ordering::Relaxed));
-    let out = command(exe)
-        .args(args)
-        .output()
-        .with_context(|| format!("running {}", exe.display()))?;
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut cmd = command(exe);
+    cmd.args(args);
+    let (ok, stdout, stderr) =
+        run_bounded(cmd, ADB_TIMEOUT).with_context(|| format!("adb {}", args.join(" ")))?;
+    if !ok {
         bail!("adb {}: {}", args.join(" "), stderr.trim());
     }
     Ok(stdout)
+}
+
+/// Run `cmd` for at most `limit`, killing it after that: (success, stdout,
+/// stderr).
+fn run_bounded(mut cmd: Command, limit: Duration) -> Result<(bool, String, String)> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("starting it")?;
+    let read = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            if let Some(mut p) = pipe {
+                let _ = p.read_to_string(&mut s);
+            }
+            s
+        })
+    };
+    let out = read(child.stdout.take().map(|p| Box::new(p) as _));
+    let err = read(child.stderr.take().map(|p| Box::new(p) as _));
+    let deadline = Instant::now() + limit;
+    let status = loop {
+        if let Some(s) = child.try_wait()? {
+            break s;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("no answer within {limit:?}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let stdout = out.join().unwrap_or_default();
+    let stderr = err.join().unwrap_or_default();
+    Ok((status.success(), stdout, stderr))
 }
 
 /// Devices that are attached by USB and authorized. Devices waiting for the
@@ -203,9 +232,15 @@ fn forward(serial: &str) -> Result<u16> {
         return Ok(port);
     }
     let out = adb(&["-s", serial, "forward", "tcp:0", &remote])?;
-    out.trim()
+    let port: u16 = out
+        .trim()
         .parse()
-        .with_context(|| format!("adb forward printed {:?}, not a port", out.trim()))
+        .with_context(|| format!("adb forward printed {:?}, not a port", out.trim()))?;
+    CREATED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((serial.to_string(), port));
+    Ok(port)
 }
 
 /// `adb forward --list` lines: `<serial> tcp:<local> <remote>`.
@@ -221,14 +256,13 @@ fn parse_forward_list(list: &str, serial: &str, remote: &str) -> Option<u16> {
     })
 }
 
-/// Stop the ADB server when this process started it, so quitting leaves no
-/// `adb.exe` running (and the installer can replace the bundled copy). A
-/// server someone else started (Android Studio, scrcpy) is left alone.
+/// Remove the forwards this process created. The ADB server stays: other
+/// tools (Android Studio, scrcpy) may be using it, whoever started it.
 pub fn shutdown() {
-    if STARTED_SERVER.swap(false, Ordering::Relaxed) && adb_path().is_some() {
-        match adb(&["kill-server"]) {
-            Ok(_) => tracing::debug!("adb: stopped the ADB server this app started"),
-            Err(e) => tracing::debug!("adb: {e:#}"),
+    let created = std::mem::take(&mut *CREATED.lock().unwrap_or_else(|e| e.into_inner()));
+    for (serial, port) in created {
+        if let Err(e) = adb(&["-s", &serial, "forward", "--remove", &format!("tcp:{port}")]) {
+            tracing::debug!("adb: {e:#}");
         }
     }
 }
@@ -326,6 +360,19 @@ mod tests {
             ]
         );
         assert!(parse_devices("List of devices attached\n\n").is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_adb_is_killed() {
+        let mut sleep = std::process::Command::new("sleep");
+        sleep.arg("5");
+        let begin = std::time::Instant::now();
+        assert!(super::run_bounded(sleep, std::time::Duration::from_millis(200)).is_err());
+        assert!(begin.elapsed() < std::time::Duration::from_secs(2));
+        let echo = std::process::Command::new("echo");
+        let (ok, out, _) = super::run_bounded(echo, std::time::Duration::from_secs(2)).unwrap();
+        assert!(ok && out == "\n");
     }
 
     #[test]

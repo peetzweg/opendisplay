@@ -625,6 +625,14 @@ const KEYFRAME_TIMEOUT: Duration = Duration::from_secs(2);
 /// session ends with the reason.
 const MAX_PIPELINE_FAILURES: u32 = 3;
 
+/// A write that makes no progress this long ends the session (a receiver
+/// that stopped reading).
+const WRITE_STALL: Duration = Duration::from_secs(5);
+/// Bytes queued for the receiver beyond which the session ends.
+const MAX_QUEUED: usize = 8 << 20;
+/// Queued bytes beyond which cursor positions are skipped.
+const CURSOR_SKIP: usize = 64 << 10;
+
 /// How often the pipeline checks for the lock screen.
 const LOCK_POLL: Duration = Duration::from_millis(250);
 
@@ -817,17 +825,24 @@ fn connection(
             }
         })?;
 
-    // Writer: one ordered queue; video frames count against `in_flight`.
+    // Writer: one ordered queue; video frames count against `in_flight`,
+    // every byte against `queued`. A receiver that stops reading (while its
+    // pings keep the link alive) ends the session instead of the queue
+    // growing without end.
     let in_flight = Arc::new(AtomicUsize::new(0));
+    let queued = Arc::new(AtomicUsize::new(0));
+    stream.set_write_timeout(Some(WRITE_STALL))?;
     let (wtx, wrx) = mpsc::channel::<(Vec<u8>, bool)>();
     let mut writer = stream.try_clone()?;
     let wflight = in_flight.clone();
+    let wqueued = queued.clone();
     let wtx_err = tx.clone();
     let writer_thread = std::thread::Builder::new()
         .name("writer".into())
         .spawn(move || {
             while let Ok((bytes, video)) = wrx.recv() {
                 let r = writer.write_all(&bytes);
+                wqueued.fetch_sub(bytes.len(), Ordering::Relaxed);
                 if video {
                     wflight.fetch_sub(1, Ordering::Relaxed);
                 }
@@ -887,6 +902,7 @@ fn connection(
                 // byte would make it adopt this sender (§1).
                 SenderAction::Send(_) if greeted.is_none() => {}
                 SenderAction::Send(bytes) => {
+                    queued.fetch_add(bytes.len(), Ordering::Relaxed);
                     let _ = wtx.send((bytes, false));
                 }
                 SenderAction::SendCursorDatagram(d) => {
@@ -986,6 +1002,10 @@ fn connection(
                 }
                 SenderAction::Warn(w) => warn!("{w}"),
             }
+        }
+        if queued.load(Ordering::Relaxed) > MAX_QUEUED {
+            warn!("the receiver stopped reading; reconnecting");
+            break Outcome::Lost;
         }
         if plan_now.is_none() {
             plan_now = debounce.poll(Instant::now());
@@ -1165,6 +1185,7 @@ fn connection(
                 }
                 for a in actions {
                     if let SenderAction::Send(bytes) = a {
+                        queued.fetch_add(bytes.len(), Ordering::Relaxed);
                         let _ = wtx.send((bytes, true));
                     }
                 }
@@ -1199,6 +1220,9 @@ fn connection(
                 );
                 Vec::new()
             }
+            // Replaceable: skipped while the link is behind (the next
+            // position, or the 500 ms repeat, carries the latest).
+            Ok(Event::Cursor(_)) if queued.load(Ordering::Relaxed) > CURSOR_SKIP => Vec::new(),
             Ok(Event::Cursor(p)) => session.cursor(now, p.x, p.y, p.visible),
             Ok(Event::CursorImg(img)) => {
                 if session.ready_for_video() {
