@@ -10,6 +10,11 @@ The Windows sender extends a Windows 10 or 11 PC's desktop onto an
 OpenDisplay receiver, like onto a second monitor. It is a **beta**; see
 [what that means](/docs/windows/#it-is-a-beta).
 
+The PC needs a graphics card or integrated graphics with its driver
+installed: the sender captures and converts the picture on the GPU
+(Direct3D 11 video), even when it encodes on the CPU. A virtual machine with
+only Windows' basic display adapter cannot stream.
+
 ## Install
 
 Download the zip for your PC from the
@@ -176,7 +181,7 @@ Useful options for `run`:
 | `--stay` | Keep waiting when the receiver's app is closed, instead of exiting. |
 | `--max-fps <n>` | Cap the frame rate. |
 | `--battery-saver` | 30 fps, lower bitrate, fastest encoder settings. |
-| `--software-encoder` | Encode on the CPU instead of the GPU (30 fps at most). |
+| `--software-encoder` | Encode on the CPU instead of the GPU's encoder (30 fps at most). Capture still needs the GPU. |
 | `--log [filter]`, `--log-file <path>` | Log to the console, or to a file. |
 
 `od-sender help run` lists them all.

@@ -493,3 +493,69 @@ fn a_lock_that_cannot_be_covered_ends_the_session_until_unlock() {
     assert!(rx.keyframes() >= 1);
     sender.finish().unwrap();
 }
+
+#[test]
+fn a_capture_that_never_works_ends_the_session_with_the_reason() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    SCRIPT.open_fails.store(true, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(6000);
+    assert!(rx.closed, "the receiver is let go");
+    assert_eq!(rx.frames(), 0);
+    assert!(SCRIPT.opens.load(SeqCst) >= 2, "retried first");
+    assert!(sender.saw(|s| matches!(s, Status::NoScreen(why) if why.contains("DXGI"))));
+    assert!(sender.releases() >= 1, "the display is let go");
+    let streaming = sender
+        .statuses
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|s| matches!(s, Status::Streaming { .. }));
+    assert!(!streaming, "never reported as streaming");
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_lost_capture_finds_the_display_again() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert_eq!(sender.displays.ensures.load(SeqCst), 1);
+    let kf = rx.keyframes();
+    SCRIPT.grab_fails.store(true, SeqCst);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while sender.displays.ensures.load(SeqCst) < 2 && Instant::now() < deadline {
+        rx.pump(50);
+    }
+    assert!(
+        sender.displays.ensures.load(SeqCst) >= 2,
+        "the monitor is looked up again"
+    );
+    SCRIPT.grab_fails.store(false, SeqCst);
+    rx.pump(1500);
+    assert!(!rx.closed);
+    assert!(rx.keyframes() > kf, "streaming again");
+    sender.finish().unwrap();
+}
+
+#[test]
+fn an_unlock_reads_the_display_again() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    SCRIPT.locked.store(true, SeqCst);
+    rx.pump(500);
+    // The unlock screen switched the display to 30 Hz.
+    SCRIPT.hz.store(30, SeqCst);
+    SCRIPT.locked.store(false, SeqCst);
+    rx.pump(800);
+    let thirty = rx
+        .actions
+        .iter()
+        .any(|a| matches!(a, ReceiverAction::StreamConfig(c) if c.frames_per_second == 30));
+    assert!(thirty, "the new refresh rate is announced");
+    sender.finish().unwrap();
+}

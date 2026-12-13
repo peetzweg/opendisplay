@@ -534,12 +534,19 @@ impl Encoder {
                     }
                 };
                 if let Some(mut e) = Self::try_hardware(&other, cfg) {
-                    info!(
-                        "the screen is on {}, the encoder on {}: copying frames between the GPUs",
-                        gpu.adapter, other.adapter
-                    );
-                    e.bridge = Some(Bridge::new(gpu, other, cfg.width, cfg.height)?);
-                    return Ok(e);
+                    let name = other.adapter.clone();
+                    match Bridge::new(gpu, other, cfg.width, cfg.height) {
+                        Ok(b) => {
+                            info!(
+                                "the screen is on {}, the encoder on {name}: copying frames \
+                                 between the GPUs",
+                                gpu.adapter
+                            );
+                            e.bridge = Some(b);
+                            return Ok(e);
+                        }
+                        Err(err) => warn!("copying frames to {name}: {err:#}; not using it"),
+                    }
                 }
             }
         }
