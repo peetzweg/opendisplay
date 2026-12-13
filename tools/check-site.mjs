@@ -494,13 +494,15 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):
   // not on the page, not in the meta or the JSON-LD, not in the docs pages.
   // The iOS TestFlight and the Google Play beta track are a different beta
-  // and stay; people's quoted posts on the wall are theirs.
+  // and stay; people's quoted posts on the wall are theirs. The Windows
+  // receiver does ship as a beta (owner, 2026-12-13): its docs pages and
+  // sentences that name Windows may say so.
   const text = (html) => html.replace(/<section class="wall" id="wall-of-love">[\s\S]*?<\/section>/, "").replace(/<\/(td|th|tr|li|p|h\d|summary|dt|dd)>|<br\s*\/?>/gi, " . ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
   // Sentences end at ". ", "! " or "? " (not inside "7.0+").
-  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
+  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence) && !/Windows/.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
   const onPage = linuxBeta(text(index))
   check("no \"beta\" on Linux on the page, in the meta or in the JSON-LD (TestFlight and the Play beta track aside)", onPage.length === 0 && !/beta-tag/.test(index), onPage.join(" | ").slice(0, 200))
-  const docsBeta = docsPages.flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
+  const docsBeta = docsPages.filter((p) => !/[\\/]docs[\\/]windows[\\/]/.test(p)).flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
   check("no \"beta\" on Linux in the docs pages", docsBeta.length === 0, docsBeta.join(" | ").slice(0, 200))
 }
 
