@@ -268,7 +268,7 @@ A clean average does not excuse severe tail latency or recovery failures.
 - [ ] The GitHub release contains both `OpenDisplay.dmg` and
       `OpenDisplayReceiver.dmg`, and the Linux tarballs and Flatpak bundles
       for x86_64 and aarch64 with their `.sha256` files.
-- [ ] The release notes end with the "Linux" section, and
+- [ ] The release notes have the "Linux" section, and
       `od-sender --version` from a tarball prints the release version.
 - [ ] The release contains both Windows zips with their `.sha256` files,
       the notes have the "Windows receiver (beta)" section, and the tray

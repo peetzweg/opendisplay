@@ -22,10 +22,12 @@ on:
         required: true
         type: string
   # Anything that changes what goes into the zip: the receiver, the shared
-  # protocol crates it links, the lockfile, the licence script and this file.
+  # protocol crates it links, the lockfile, the static CRT setting, the
+  # licence script and this file.
   pull_request:
     paths:
       - "windows/Cargo.*"
+      - "windows/.cargo/config.toml"
       - "windows/receiver/**"
       - "linux/crates/opendisplay-proto/**"
       - "linux/crates/opendisplay-session/**"

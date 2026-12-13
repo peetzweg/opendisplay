@@ -267,8 +267,16 @@ jobs:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           sparse-checkout: linux/packaging/ffmpeg
 
+      # Called from release.yml, the run also holds the Windows zips: take
+      # only the tarballs and the Flatpak bundles.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          pattern: od-sender-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "*.flatpak"
           path: dist
           merge-multiple: true
 
