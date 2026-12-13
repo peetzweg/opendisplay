@@ -589,6 +589,11 @@ fn run(
         };
         let work = rx.recv_timeout(wait);
         let now = Instant::now();
+        // Before the generation is read: a sprite of a newer one that replaced the one this
+        // wake-up was for came without a wake-up of its own.
+        let sprite_in = matches!(work, Ok(Work::Sprite))
+            .then(|| shared.sprite.lock().unwrap().take())
+            .flatten();
         let live = shared.generation();
         if live != generation {
             // The sender left or another took over: nothing of the old one is drawn again.
@@ -683,8 +688,7 @@ fn run(
                 ui.set_video(presenter.video_rect, None, generation);
             }
             Ok(Work::Sprite) => {
-                let newest = shared.sprite.lock().unwrap().take();
-                if let Some((g, img)) = newest
+                if let Some((g, img)) = sprite_in
                     && g == generation
                 {
                     if let Err(e) = presenter.set_cursor(&img) {

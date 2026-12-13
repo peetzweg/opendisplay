@@ -33,6 +33,8 @@ pub struct Script {
     pub busy: AtomicU32,
     /// The next this many presents fail (`u32::MAX`: for good).
     pub failing: AtomicU32,
+    /// Cursor sprites the swap chain took.
+    pub sprites: AtomicU32,
     /// The window has no client area: the swap chain cannot be resized to it.
     pub minimized: AtomicBool,
     /// The render thread's window.
@@ -238,6 +240,9 @@ pub mod present {
         pub fn clear_cursor(&mut self) {}
 
         pub fn set_cursor(&mut self, _sprite: &CursorImg) -> Result<(), String> {
+            self.script
+                .sprites
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
             Ok(())
         }
 
@@ -514,6 +519,34 @@ fn a_minimized_window_does_not_count_as_a_stuck_swap_chain() {
     match r.cmd(Duration::from_secs(5)) {
         Some(Cmd::Down(why)) => assert!(why.contains("took no frame"), "{why}"),
         _ => panic!("video did not end"),
+    }
+}
+
+/// B takes over from A while A's sprite waits: B's sprite replaces it in the slot without a
+/// wake-up of its own, so A's wake-up must find it and show it.
+#[test]
+fn a_sprite_that_replaces_the_last_senders_is_shown() {
+    let r = render(Script::default()).unwrap();
+    let a = r.session(Some(LOCAL));
+    let img = || opendisplay_proto::control::CursorImg {
+        nw: 0.1,
+        nh: 0.1,
+        ax: 0.0,
+        ay: 0.0,
+        png: String::new(),
+    };
+    let mut slot = r.shared.sprite.lock().unwrap();
+    *slot = Some((a, img()));
+    r.post(Work::Sprite);
+    // The render thread has A's wake-up and waits for the slot.
+    std::thread::sleep(Duration::from_millis(50));
+    let b = r.session(Some(LOCAL));
+    *slot = Some((b, img()));
+    drop(slot);
+    let t = Instant::now();
+    while r.script.sprites.load(Ordering::Acquire) == 0 {
+        assert!(t.elapsed() < SOON, "B's sprite was dropped");
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
