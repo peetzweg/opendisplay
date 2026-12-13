@@ -707,7 +707,7 @@ fn parked_newcomers_are_bounded() {
         "touch",
         "the live sender is untouched"
     );
-    parked.truncate(0);
+    parked.clear();
 }
 
 /// Each adoption and disconnect is a new generation. Everything posted for the render thread
