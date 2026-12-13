@@ -44,7 +44,7 @@ impl Default for RunConfig {
         Self {
             to: None,
             receiver: None,
-            display: "virtual".into(),
+            display: DEFAULT_DISPLAY.into(),
             resize: None,
             desktop: DesktopOptions {
                 scale: ScalePolicy::Mac,
@@ -58,6 +58,9 @@ impl Default for RunConfig {
         }
     }
 }
+
+/// Extend where this build can (see `driver::EXTEND`), else mirror.
+pub const DEFAULT_DISPLAY: &str = if driver::EXTEND { "virtual" } else { "primary" };
 
 /// `primary`, `DISPLAYn` / `\\.\DISPLAYn`, or `path:<monitor device path>`.
 pub fn monitor_source(display: &str) -> Source {

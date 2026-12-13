@@ -171,10 +171,14 @@ fn log_path() -> PathBuf {
 
 impl Settings {
     fn load() -> Self {
-        std::fs::read(settings_path())
+        let mut s: Self = std::fs::read(settings_path())
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if !driver::EXTEND {
+            s.display = DisplayMode::Mirror;
+        }
+        s
     }
 
     fn save(&self) {
@@ -519,12 +523,21 @@ impl Ui {
             );
             add(menu, MF_SEPARATOR, 0, "");
 
-            add(
-                menu,
-                MF_STRING | check(self.settings.display == DisplayMode::Extend),
-                ID_EXTEND,
-                "&Extend: use as a second screen",
-            );
+            if driver::EXTEND {
+                add(
+                    menu,
+                    MF_STRING | check(self.settings.display == DisplayMode::Extend),
+                    ID_EXTEND,
+                    "&Extend: use as a second screen",
+                );
+            } else {
+                add(
+                    menu,
+                    MF_STRING | MF_GRAYED,
+                    ID_EXTEND,
+                    "Extend: not on Windows on Arm yet (driver refused)",
+                );
+            }
             if let Ok(mirror) = CreatePopupMenu() {
                 let mirroring = self.settings.display == DisplayMode::Mirror;
                 let chosen = self.settings.mirror_screen.as_deref();
@@ -655,7 +668,7 @@ impl Ui {
             if log_path().exists() {
                 add(menu, MF_STRING, ID_OPEN_LOG, "O&pen log file");
             }
-            if !driver::installed() {
+            if driver::EXTEND && !driver::installed() {
                 add(menu, MF_SEPARATOR, 0, "");
                 add(
                     menu,
@@ -674,7 +687,7 @@ impl Ui {
     fn command(&mut self, id: usize) -> Action {
         let s = &mut self.settings;
         match id {
-            ID_EXTEND if s.display != DisplayMode::Extend => {
+            ID_EXTEND if driver::EXTEND && s.display != DisplayMode::Extend => {
                 s.display = DisplayMode::Extend;
                 self.apply();
             }

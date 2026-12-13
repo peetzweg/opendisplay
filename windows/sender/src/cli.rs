@@ -47,7 +47,7 @@ struct RunArgs {
     /// an extended desktop; waits while there is none), `primary`, a monitor
     /// such as `DISPLAY2` (waits while it is not connected), or `auto` (the
     /// virtual monitor when there is one, else mirror the primary monitor).
-    #[arg(long, default_value = "virtual")]
+    #[arg(long, default_value = app::DEFAULT_DISPLAY)]
     display: String,
     /// With `--display DISPLAYn`: switch that monitor to the receiver's
     /// desktop size while streaming, restoring it afterwards.

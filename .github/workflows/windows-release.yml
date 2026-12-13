@@ -136,9 +136,11 @@ jobs:
       # 25.7.23, the release testers ran: the files and the licence by
       # SHA-256 (the "x86" zip is the x64 package). Windows refuses a driver
       # whose catalog signature it cannot verify, so a catalog that is not
-      # validly signed fails the build.
+      # validly signed, or does not cover the INF and the DLL, fails the
+      # build. x64 only: Windows on Arm refuses this driver's signature, so
+      # the Arm64 sender mirrors only and ships no driver (driver::EXTEND).
       - name: Virtual display driver
-        if: matrix.app.name == 'od-sender'
+        if: matrix.app.name == 'od-sender' && matrix.target.arch == 'x86_64'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -150,10 +152,9 @@ jobs:
             if ($got -ne $sha256) { Fail "${url}: SHA-256 $got, want $sha256" }
           }
           $release = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23'
-          $zip, $sha256, $section = @{
-            x86_64  = 'VirtualDisplayDriver-x86.Driver.Only.zip', 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a', 'NTamd64'
-            aarch64 = 'VirtualDisplayDriver-ARM64.Driver.Only.zip', 'dcd487161469c726bab60f174a7e7f70ee02afd437cad0d5c0e6755953de5a25', 'NTARM64'
-          }['${{ matrix.target.arch }}']
+          $zip = 'VirtualDisplayDriver-x86.Driver.Only.zip'
+          $sha256 = 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a'
+          $section = 'NTamd64'
           Remove-Item -Recurse -Force target/vdd -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force target/vdd/driver | Out-Null
           Get-Pinned "$release/$zip" $sha256 target/vdd/driver.zip
@@ -169,6 +170,16 @@ jobs:
           $sig = Get-AuthenticodeSignature target/vdd/driver/mttvdd.cat
           Write-Output "mttvdd.cat: $($sig.Status), signed by $($sig.SignerCertificate.Subject)"
           if ($sig.Status -ne 'Valid') { Fail "mttvdd.cat signature: $($sig.Status) ($($sig.StatusMessage))" }
+          # The signed catalog must list the files' hashes, or Windows
+          # rejects the package at install time.
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { Fail 'signtool.exe not found in the Windows SDK' }
+          foreach ($f in 'MttVDD.inf', 'MttVDD.dll') {
+            & $signtool.FullName verify /pa /q /c target/vdd/driver/mttvdd.cat "target/vdd/driver/$f"
+            if ($LASTEXITCODE -ne 0) { Fail "mttvdd.cat does not cover $f" }
+            Write-Output "mttvdd.cat covers $f"
+          }
           Get-ChildItem target/vdd/driver | Format-Table Name, Length
 
       - name: Test
@@ -228,7 +239,7 @@ jobs:
           # The runner is the target, so the host filter picks its crates.
           python -I -X utf8 ../linux/packaging/third-party-licenses.py . --package "$PACKAGE" \
             > "$stage/THIRD-PARTY-LICENSES.txt"
-          if [ "$APP" = od-sender ]; then
+          if [ "$APP" = od-sender ] && [ "${{ matrix.target.arch }}" = x86_64 ]; then
             cp -R target/vdd/driver "$stage/driver"
             rule="$(printf '=%.0s' {1..78})"
             printf '\n%s\n%s\n%s\n%s\n\n' "$rule" \
@@ -339,7 +350,7 @@ jobs:
 
           Two Windows apps for Windows 10 and 11, version ${ver} like the other apps. Both are a **beta**: they have had little testing on real PCs so far, and reports are welcome through the [Windows beta report](https://github.com/${GH_REPO}/issues/new?template=windows-beta.yml), working or not.
 
-          - **Sender:** \`OpenDisplay.exe\` extends the PC's desktop onto an iPhone, iPad, Android device or another computer running an OpenDisplay receiver, over Wi-Fi or USB. Download \`od-sender-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-sender-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it to a folder you keep and run \`OpenDisplay.exe\`. Its tray menu installs the virtual display driver, which asks for administrator rights; without it, the sender mirrors the main screen.
+          - **Sender:** \`OpenDisplay.exe\` extends the PC's desktop onto an iPhone, iPad, Android device or another computer running an OpenDisplay receiver, over Wi-Fi or USB. Download \`od-sender-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-sender-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it to a folder you keep and run \`OpenDisplay.exe\`. Extend needs the virtual display driver, which the tray menu installs (it asks for administrator rights); mirroring a screen works without it. The Windows on Arm build mirrors only, since Windows on Arm currently refuses the driver's signature, and is untested on real hardware.
           - **Receiver:** \`od-receiver.exe\` turns the PC's screen into the display for another computer's sender. Download \`od-receiver-x86_64-pc-windows-msvc.zip\` or \`od-receiver-aarch64-pc-windows-msvc.zip\`, unzip it anywhere and run \`od-receiver.exe\`. Windows N editions need the Media Feature Pack.
 
           There is no installer and no auto-update.
