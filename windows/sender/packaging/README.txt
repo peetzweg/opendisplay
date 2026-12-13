@@ -67,9 +67,12 @@ with Windows, Write log file, and Quit OpenDisplay.
 
 Leave it running: it reconnects by itself when the device locks or the
 cable is pulled, and after 10 seconds without the device the extra screen
-goes away. When you close the app on the device, it connects again once you
-open it. While Windows is locked it sends the device a black picture (or
-disconnects until you unlock, if it cannot), and touch does nothing.
+goes away. When you close the app on the device, it connects again once it
+sees the app back on the network or the cable is plugged in again, or when
+you choose "Connect again" in the menu. If the screen cannot be captured
+(no graphics driver), it stops and says why. While Windows is locked it
+sends the device a black picture (or disconnects until you unlock, if it
+cannot), and touch does nothing.
 
 od-sender.exe is the same sender on the command line (od-sender.exe help).
 Only one of the two runs at a time: quit the tray app first. od-sender.exe

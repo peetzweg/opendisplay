@@ -13,7 +13,8 @@ OpenDisplay receiver, like onto a second monitor. It is a **beta**; see
 The PC needs a graphics card or integrated graphics with its driver
 installed: the sender captures and converts the picture on the GPU
 (Direct3D 11 video), even when it encodes on the CPU. A virtual machine with
-only Windows' basic display adapter cannot stream.
+only Windows' basic display adapter cannot stream: the sender tries twice,
+then stops and says why.
 
 ## Install
 
@@ -86,7 +87,8 @@ incoming Bonjour (mDNS) replies. The driver installer adds an inbound rule
 named **OpenDisplay sender** for both exes in this folder, for mDNS (UDP
 5353) on private and domain networks only. Without that rule, allow
 OpenDisplay when Windows asks. On Windows on Arm, where there is no driver
-to install, allow it when Windows asks.
+to install, allow it when Windows asks; `od-sender doctor` prints the
+commands that add the rule from an administrator terminal.
 
 Check that your network is set to **Private** in Settings > Network &
 internet: the rule does not cover Public networks, where the sender may find
@@ -135,8 +137,10 @@ Extend without the driver). Hover over it for details.
 Leave it running. When the receiver locks or the cable is pulled, the sender
 waits and reconnects, over Wi-Fi to a receiver you chose; after 10 seconds
 without it, the extra screen goes away and its windows move back to your
-other screens. When you close the app on the receiver, the sender connects
-again once you open it again.
+other screens. When you close the app on the receiver, the sender stops
+connecting to it. It connects again when it sees the app back on the
+network, or when the device on the cable is plugged in again; **Connect
+again** in the menu connects at once.
 
 While Windows is locked or shows an administrator prompt, the receiver gets
 a black picture and touch does nothing. If the sender cannot make that black
@@ -159,6 +163,7 @@ Click the icon, left or right, for the menu:
 | Item | What it does |
 |---|---|
 | *(first line)* | What the sender is doing now. |
+| **Connect again** | Shown after the receiver's app was closed, or the sender stopped on an error. |
 | **Extend: use as a second screen** | The receiver is an extra monitor. Needs the driver; not available on Windows on Arm. |
 | **Mirror a screen** | The receiver shows a copy of the main screen or another screen you pick, as it is. The first line names the screen being sent. |
 | **Receiver** | The receivers seen on Wi-Fi; pick one, or **Forget** the one you picked. |
@@ -187,13 +192,13 @@ you close it. Quit the tray app first: only one sender runs at a time, and
 | `od-sender doctor` | Check the driver, its sizes, the firewall rule, USB support and the GPUs' video encoders. |
 | `od-sender install-driver`, `uninstall-driver` | Install or repair the driver and the firewall rule, or remove them. `--adopt` takes over a copy another app installed. |
 | `od-sender probe` | Capture and encode 60 frames to `probe.h264` without a receiver, and check them against the rules receivers rely on. |
-| `od-sender virtual-display on`, `off` | Switch the virtual monitor on or off without a receiver. |
+| `od-sender virtual-display on`, `off` | Switch OpenDisplay's virtual monitor on or off without a receiver. |
 
 Useful options for `run`:
 
 | Option | Meaning |
 |---|---|
-| `--display <what>` | `virtual` (the default: extend, and wait while the driver is missing; `primary` on Windows on Arm), `primary`, a monitor such as `DISPLAY2` from `od-sender monitors`, or `auto` (extend when the driver is installed, else mirror the main screen). |
+| `--display <what>` | `virtual` (the default: extend, and wait while the driver is missing; `primary` on Windows on Arm), `primary`, a monitor such as `DISPLAY2` from `od-sender monitors`, or `auto` (extend when OpenDisplay's driver is installed, else mirror the main screen). |
 | `--wait` | Keep looking until a receiver appears. |
 | `--stay` | Keep waiting when the receiver's app is closed, instead of exiting. |
 | `--max-fps <n>` | Cap the frame rate. |
@@ -240,6 +245,11 @@ live log in the console.
   Security > Local Network. The PC's network must be Private and the firewall
   rule present (`doctor` says). Or connect directly:
   `od-sender run --to 192.168.1.50` (the receiver's address).
+- **The menu says "Error: capture/encode ... in every session".** The
+  picture could not be captured or encoded twice in a row, so the sender
+  stopped rather than reconnect the receiver every few seconds. Usually
+  there is no graphics driver; `doctor` lists the GPUs. Choose **Connect
+  again** once it is fixed; `od-sender run` exits with the same error.
 - **Extend does not start, the icon is amber.** The first line of the menu
   says why. The driver is missing or stuck: run `od-sender install-driver`
   again. If another app installed it, OpenDisplay leaves it alone (see
