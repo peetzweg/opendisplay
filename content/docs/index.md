@@ -33,7 +33,7 @@ any receiver works with any sender.
 | **iPhone and iPad** | | [App Store](https://apps.apple.com/app/id6780264891), iOS / iPadOS 15+ |
 | **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
-| **Windows** | | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
+| **Windows** | [Windows sender](/docs/windows/sender/) (beta), Windows 10+ | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
 
 Install the sender on the computer and a receiver on every device that
 should show its display. Each sender works with each receiver in the table,
@@ -75,11 +75,14 @@ desktops, then:
 
 ## Windows
 
-The [Windows receiver](/docs/windows/) (beta) makes a Windows 10 or 11 PC the
-display for the Mac app or the Linux sender:
+The Windows apps (beta) run on Windows 10 and 11. The sender extends a PC's
+desktop onto an iPhone, iPad, Android device or another computer; the
+receiver makes a PC the display for the Mac app or a Linux or Windows sender:
 
 - [What the Windows beta means and what it needs](/docs/windows/)
-- [Install, configure and troubleshoot it](/docs/windows/receiver/)
+- [Install and use the sender](/docs/windows/sender/), with its virtual
+  display driver
+- [Install, configure and troubleshoot the receiver](/docs/windows/receiver/)
 
 ## Third-party apps
 

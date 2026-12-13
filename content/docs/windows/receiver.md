@@ -2,12 +2,12 @@
 title: Windows receiver (beta)
 nav: Receiver
 description: Install and run od-receiver.exe, the OpenDisplay receiver for Windows (beta), get past SmartScreen, open the firewall, configure monitor, port and decoder, and fix common problems.
-order: 1
+order: 2
 updated: 2026-12-13
 ---
 
 `od-receiver.exe` makes a Windows 10 or 11 PC the display for the OpenDisplay
-Mac app or the Linux sender. It is a **beta**; see
+Mac app or the Linux or Windows sender. It is a **beta**; see
 [what that means](/docs/windows/#it-is-a-beta).
 
 ## Install
@@ -47,8 +47,9 @@ for what it needs.
 Then, on the sending computer:
 
 - **Mac:** pick the PC by that name in the OpenDisplay app.
-- **Linux:** `od-sender run --to "<name>"`, or `od-sender run` if it is the
-  only receiver on the network.
+- **Linux or Windows:** `od-sender run --to "<name>"`, or `od-sender run` if
+  it is the only receiver on the network. The Windows tray app connects by
+  itself when it is the only one.
 
 The picture fills the monitor, and the mouse, touch and pen on the PC work on
 the sender's desktop. The Linux sender ignores pen input for now.
@@ -171,7 +172,7 @@ Use the [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new
 - the receiver version (the first line of the log, or the tray icon's
   tooltip), Windows version and edition, x64 or Arm64;
 - the graphics adapters;
-- the sender (Mac app or Linux sender) and its version, and Wi-Fi or Ethernet;
+- the sender (Mac app, Linux or Windows sender) and its version, and Wi-Fi or Ethernet;
 - what you did and what happened, with the log attached (it also names the
   decoder path; attach `od-receiver.old.log` too if you started the receiver
   again since).

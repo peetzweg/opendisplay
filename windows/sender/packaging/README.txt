@@ -1,132 +1,101 @@
-OpenDisplay for Windows
-=======================
+OpenDisplay Sender for Windows (beta)
+Version @VERSION@, @ARCH@
 
-Use an iPad or iPhone as a second screen for this Windows PC, over a USB
-cable or Wi-Fi, with the free OpenDisplay app (https://opendisplay.app).
-Touch, scrolling and Apple Pencil work on the device.
+Use an iPhone, iPad or Android device as a second screen for this PC, over a
+USB cable or Wi-Fi, with the free OpenDisplay app (https://opendisplay.app).
+It also drives the OpenDisplay receivers for Mac, Linux and Windows over the
+network. Touch, scrolling and Apple Pencil work on the device.
 
-Requirements
-------------
-- Windows 10 (1903 or later) or Windows 11, 64-bit.
-- The OpenDisplay app on the iPad/iPhone (App Store).
-- For USB: Apple's device support, which comes with the "Apple Devices" app
-  (Microsoft Store) or iTunes. Not needed for Wi-Fi.
-- For Wi-Fi: the PC and the device on the same network. Installing the
-  virtual display (below) also lets OpenDisplay through Windows Firewall on
-  private networks; without it, allow it when Windows asks (private
-  networks at least), otherwise the device cannot be found automatically.
+This is a beta. It has had little testing on real PCs so far, so expect rough
+edges and please report what you find, working or not:
+https://github.com/peetzweg/opendisplay/issues
+
+Requirements: Windows 10 (1903 or later) or Windows 11.
 
 
 Setup (once)
 ------------
-1. Unzip this folder somewhere permanent, e.g. C:\Program Files\OpenDisplay
-   or your Documents folder. Keep the "driver" folder next to the exe.
+1. Unzip this folder somewhere permanent, for example your Documents folder.
+   Keep the "driver" folder next to the exes.
 
-2. Double-click OpenDisplay.exe, click its icon in the notification area and
-   choose "Install virtual display driver...", then confirm the Windows
-   prompts (administrator rights, and "Install this device software?
-   Publisher: SignPath Foundation"). From a command prompt the same is
-   `od-sender.exe install-driver`. This adds a virtual monitor so the device
-   becomes an EXTRA screen. Without it, the device just mirrors your main
-   screen.
+2. The exes are not signed yet. If SmartScreen says "Windows protected your
+   PC", click "More info", then "Run anyway". If Smart App Control is on,
+   Windows blocks unsigned apps and offers no exception for one app, so this
+   beta cannot run on that PC.
 
-   Windows may warn that od-sender.exe is from an unknown publisher
-   (it is not code-signed). Choose "More info" > "Run anyway".
+3. Start OpenDisplay.exe, click its icon in the notification area and choose
+   "Install virtual display driver...". Confirm the administrator prompt and
+   the question whether to install the device software. Or, in a command
+   prompt in this folder: od-sender.exe install-driver
+   This adds a virtual monitor, so the device becomes an EXTRA screen;
+   without it, the device mirrors your main screen. It also adds the
+   "OpenDisplay sender" rule to Windows Firewall, so receivers can be found
+   on private networks. Your network must be set to Private.
+
+For USB:
+- iPhone or iPad: install the "Apple Devices" app (Microsoft Store) or
+  iTunes. Unlock the device and tap Trust. Untested on Windows on Arm.
+- Android: turn on USB debugging on the device and install Google's Android
+  SDK Platform-Tools (adb), which is not included:
+  https://developer.android.com/tools/releases/platform-tools
+Wi-Fi needs neither.
 
 
 Use
 ---
-1. Open OpenDisplay on the iPad/iPhone and connect the cable (or be on Wi-Fi).
-2. Double-click OpenDisplay.exe. It runs in the background with an icon in
-   the notification area (bottom right; it may sit under the ^ arrow, and you
-   can drag it onto the taskbar). The device becomes a second screen within a
-   few seconds, and a notification says which device connected. With the
-   cable plugged in, USB is used (lowest latency).
+1. Open OpenDisplay on the device, in the foreground, and plug in the cable
+   or stay on the same network as the PC.
+2. Start OpenDisplay.exe. Its icon sits in the notification area (perhaps
+   under the ^ arrow). Within a few seconds the device becomes a second
+   screen. Arrange it in Windows Settings > System > Display.
 
-The icon shows the state:
-   grey   waiting for a device (open OpenDisplay on it)
-   blue   streaming: the device is your second screen
-   amber  mirroring although "Extend" is selected, or a problem
-Hover over it for details, click it (left or right) for the menu:
-   Extend: use as a second screen / Mirror a screen (the main one, or any
-      other screen of this PC: the device shows a copy of it)
-   Connection: Automatic (USB, else Wi-Fi) / USB cable only / Wi-Fi only
-   Battery saver: Off (smoothest, up to 60 fps) / On (30 fps, less GPU and
-      battery use, picture stays sharp) / Automatic (on while on battery)
-   Start with Windows
-   Write log file / Open log file
-   Install virtual display driver... (only shown when it is missing)
-   Quit OpenDisplay: the virtual screen goes away and windows on it move
-   back to your main screen.
+The icon is grey while it waits, blue while it streams, and amber when it
+only mirrors or something needs attention. Hover over it for details, click
+it for the menu: Extend or Mirror a screen, Connection (Automatic, USB cable
+only, Wi-Fi only), Battery saver, Start with Windows, Write log file, and
+Quit OpenDisplay.
 
-Leave it running: if the device locks, the app is closed or the cable is
-pulled, it reconnects by itself (falling back to Wi-Fi when possible).
-Settings are kept in %APPDATA%\OpenDisplay, the log in %LOCALAPPDATA%\OpenDisplay.
+Leave it running: it reconnects by itself when the device locks, the app
+closes or the cable is pulled. It drives one receiver at a time; with
+several on the network, use: od-sender.exe run --to "<name>"
 
-Arrange the screen (left/right of your monitor) in Windows Settings >
-System > Display, like any monitor. Windows remembers the position.
+od-sender.exe is the same sender on the command line (od-sender.exe help).
+Only one of the two runs at a time.
 
-Touch drives the mouse (tap = click, drag = drag), two fingers scroll,
-Apple Pencil works as a pen with pressure and tilt.
-
-od-sender.exe is the same sender as a console program, for
-troubleshooting and scripting (`od-sender.exe help`). Only one of the
-two can run at a time.
+The stream is not encrypted. Use it only on a network you trust.
 
 
 Troubleshooting
 ---------------
-- See what is happening: tick "Write log file" in the tray menu, then
-  "Open log file". Or quit the tray app and run, in a command prompt,
-      od-sender.exe run --wait --stay --log
-  which shows a live log in that window.
-- List what the sender can see (devices on Wi-Fi/USB, monitors):
-      od-sender.exe list
-- Check the setup (virtual display driver and its modes, firewall rule,
-  Apple and Android USB support, graphics chips and their video encoders),
-  and paste the output into a bug report:
+- Check the setup (driver, display sizes, firewall rule, USB support, GPU
+  encoders) and paste the output into a bug report:
       od-sender.exe doctor
-- Device not found on Wi-Fi: make sure OpenDisplay is open in the foreground,
-  allowed under iPad Settings > Privacy & Security > Local Network, that
-  Windows Firewall allows od-sender (`od-sender.exe install-driver` adds
-  the rule), and that Windows calls this network Private, not Public. You can also connect directly:
-      od-sender.exe run --to 192.168.1.50      (the device's IP)
-      od-sender.exe run --to usb
-- The device keeps disconnecting (every few seconds, or every 15 seconds or
-  so), or the log says "another sender keeps taking this device over":
-  another sender is connected to the same device, and only one can drive
-  it. Check other Windows users signed in on this PC (Task Manager > Users;
-  OpenDisplay there pauses itself from version 0.2.4 on, older versions do
-  not), other PCs and Macs.
-- The device keeps disconnecting every 15 seconds or so, or the log says
-  "the screen being streamed renders on <NVIDIA ...>": on a laptop with two
-  graphics chips, run `od-sender.exe install-driver` again. It moves the
-  virtual screen to the integrated (power-saving) chip, where the hardware
-  video encoder works and the discrete one can stay asleep.
-- You set Windows to "Duplicate" the device's screen with another one and
-  the device only shows wallpaper: OpenDisplay turns that off. Choose
-  Mirror a screen in the tray menu instead, and pick the screen to copy.
-- The device only mirrors the main screen: test the virtual screen alone,
-  without the device:
-      od-sender.exe virtual-display on --log
-      od-sender.exe virtual-display off
-  "on" should add a second screen in Settings > Display. If it reports an
-  error, send its output along with `od-sender.exe monitors`.
-- Text too small or big on the device: Windows Settings > Display > select
-  the virtual screen > Scale. The sender sets 200% for Retina devices.
-- All options:  od-sender.exe help run
+- Log: tick "Write log file" in the tray menu, then "Open log file"
+  (%LOCALAPPDATA%\OpenDisplay\opendisplay.log). Or quit the tray app and run
+      od-sender.exe run --wait --stay --log
+- The device only mirrors: run od-sender.exe install-driver again; it also
+  repairs the virtual monitor. Do this after every update, too.
+- Nothing found on Wi-Fi: OpenDisplay open in the foreground, Local Network
+  access allowed on an iPhone or iPad, the PC's network set to Private. Or
+  connect directly: od-sender.exe run --to 192.168.1.50
+
+More: https://opendisplay.app/docs/windows/sender/
 
 
 Uninstall
 ---------
-Quit OpenDisplay, run `od-sender.exe uninstall-driver`, then delete this
-folder.
-The driver's settings folder C:\VirtualDisplayDriver can be deleted afterwards.
+Quit OpenDisplay, run od-sender.exe uninstall-driver (removes the virtual
+monitor and the firewall rule), then delete this folder and
+C:\VirtualDisplayDriver. Settings are in %APPDATA%\OpenDisplay.
 
 
 Licenses
 --------
-od-sender is free software under the GNU GPL v3 (LICENSE.txt). It uses
-the OpenDisplay protocol code by the OpenDisplay project (GPL-3.0). The
-virtual display driver is "Virtual Display Driver" by VirtualDrivers/MikeTheTech
-(MIT, driver\LICENSE.txt), https://github.com/VirtualDrivers/Virtual-Display-Driver
+OpenDisplay is free software under the GPL-3.0 (see LICENSE). Notices for the
+Rust crates linked into the exes and for the driver:
+THIRD-PARTY-LICENSES.txt. The virtual display driver is "Virtual Display
+Driver" 25.7.23 by VirtualDrivers/MikeTheTech, MIT licence
+(driver\LICENSE.txt): https://github.com/VirtualDrivers/Virtual-Display-Driver
+
+The sender started as opendisplay-win by vhdlmike, with Android over adb and
+the Intel Quick Sync fix by Arif Burhan TARHAN.
