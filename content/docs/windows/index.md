@@ -16,9 +16,9 @@ The [Windows sender](/docs/windows/sender/) extends a Windows PC's desktop
 onto an OpenDisplay receiver: an iPhone, iPad or Android device running the
 OpenDisplay app, or a Mac, Linux or Windows computer running a receiver. With
 its virtual display driver, Windows gets an extra monitor that you arrange
-and drag windows onto like any other; without it, the receiver mirrors the
-main screen. It connects over Wi-Fi, or a USB cable to an iPhone, iPad or
-Android device. Touch, scrolling and Apple Pencil on the receiver work on
+and drag windows onto like any other; without it, it can mirror a screen you
+choose. It connects over Wi-Fi to a receiver you pick, or a USB cable to an
+iPhone, iPad or Android device. On Windows on Arm it mirrors only. Touch, scrolling and Apple Pencil on the receiver work on
 the PC.
 
 It is a tray app, `OpenDisplay.exe`, with `od-sender.exe` as its
@@ -66,7 +66,8 @@ sender and [for the receiver](/docs/windows/receiver/#reporting-a-problem).
 - Windows 10 or 11, x64 or Arm64. Arm64 builds have run only in a virtual
   machine so far, not on a real Windows on Arm PC.
 - A graphics driver with Direct3D 11. Both apps need it even when they encode
-  or decode in software.
+  or decode in software (a virtual machine with only the basic display
+  adapter cannot stream).
 - **Sender:** Windows 10 version 1903 or later. For USB, Apple Devices (for
   an iPhone or iPad) or Android SDK Platform-Tools (for Android); see
   [USB](/docs/windows/sender/#usb).
@@ -89,7 +90,8 @@ sender and [for the receiver](/docs/windows/receiver/#reporting-a-problem).
 2. Start `OpenDisplay.exe` and
    [install the virtual display driver](/docs/windows/sender/#the-virtual-display-driver)
    from its tray menu.
-3. Open OpenDisplay on the receiver. It becomes a second screen within a few
+3. Open OpenDisplay on the receiver, and plug it in or pick it under
+   **Receiver** in the tray menu. It becomes a second screen within a few
    seconds.
 
 **To use this PC as the display:**
