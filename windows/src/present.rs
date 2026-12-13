@@ -611,6 +611,20 @@ impl Presenter {
         if !std::mem::take(&mut self.ready) && !self.waited(0)? {
             return Ok(false);
         }
+        // A failed attempt presented nothing, so no retired frame will signal again: keep the
+        // slot, or every later attempt would wait forever instead of failing and being counted.
+        let r = self.draw(frame, cursor, overlay);
+        self.ready = r.is_err();
+        r.map(|()| true)
+    }
+
+    /// The body of [`Presenter::present`], once the swap chain can take a frame.
+    fn draw(
+        &mut self,
+        frame: Option<&Frame>,
+        cursor: Option<(f32, f32)>,
+        overlay: Option<&[u16]>,
+    ) -> Result<()> {
         let view = match frame {
             Some(f) => Some(self.view(f)?),
             None => None,
@@ -726,7 +740,7 @@ impl Presenter {
             };
             self.swap.Present(0, flags).ok()?;
         }
-        Ok(true)
+        Ok(())
     }
 
     /// The idle screen's status line, laid out for the current client size, and its metrics.
