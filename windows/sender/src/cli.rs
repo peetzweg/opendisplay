@@ -2,7 +2,7 @@
 
 use od_windows_sender::app::{self, RunConfig, SingleInstance};
 use od_windows_sender::{
-    adb, annexb, capture, desktop, discover, display, driver, encoder, monitor, usbmux,
+    adb, annexb, capture, desktop, discover, display, driver, encoder, monitor, session, usbmux,
 };
 
 use std::io::Write;
@@ -103,7 +103,9 @@ pub fn main() {
     }
 }
 
-fn run(args: RunArgs, silent: bool) -> Result<()> {
+/// `logged`: `--log` prints the log on the console; without it, why
+/// nothing streams is still printed.
+fn run(args: RunArgs, silent: bool, logged: bool) -> Result<()> {
     let RunArgs {
         to,
         display,
@@ -154,7 +156,16 @@ fn run(args: RunArgs, silent: bool) -> Result<()> {
         wait,
         battery_saver,
     };
-    let r = app::run(&cfg, stop, None);
+    // Without the log, a run that waits (another app's monitors, no
+    // driver) would wait without a word.
+    let status: Option<session::StatusFn> = (!logged).then(|| {
+        Arc::new(|s| {
+            if let session::Status::NoScreen(why) = s {
+                eprintln!("waiting: {why}");
+            }
+        }) as session::StatusFn
+    });
+    let r = app::run(&cfg, stop, status);
     CLEANED_UP.store(true, Ordering::Relaxed);
     r
 }
@@ -164,7 +175,7 @@ fn real_main(cli: Cli) -> Result<()> {
     app::set_dpi_awareness();
     let silent = cli.command.is_none() && cli.log.is_none();
     let Some(command) = cli.command else {
-        return run(RunArgs::background(), silent);
+        return run(RunArgs::background(), silent, cli.log.is_some());
     };
 
     match command {
@@ -223,7 +234,7 @@ fn real_main(cli: Cli) -> Result<()> {
             }
         }
         Command::Doctor => od_windows_sender::doctor::doctor(),
-        Command::Run(args) => run(args, false)?,
+        Command::Run(args) => run(args, false, cli.log.is_some())?,
         Command::VirtualDisplay {
             state,
             width,
