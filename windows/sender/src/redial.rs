@@ -63,12 +63,65 @@ impl UsbGate {
     }
 }
 
+/// After the receiver said `closing` (§6.1, §8.2) it is not dialed, not even
+/// to look, until it was gone and is back, as the Mac sender reconnects:
+/// its Bonjour service withdrawn and announced again, or the devices on
+/// the cable changed. (Connecting again by hand starts a new run.)
+#[derive(Debug)]
+pub struct AfterClosing {
+    /// Its `hello.id`, to look for on Bonjour.
+    pub id: Option<String>,
+    cable: Vec<String>,
+    gone: bool,
+}
+
+impl AfterClosing {
+    pub fn new(id: Option<String>, mut cable: Vec<String>) -> Self {
+        cable.sort();
+        Self {
+            id,
+            cable,
+            gone: false,
+        }
+    }
+
+    /// Whether to dial again. `cable`: the cable's devices now; `seen`:
+    /// whether a browse just found the receiver (`None`: not looked).
+    pub fn back(&mut self, mut cable: Vec<String>, seen: Option<bool>) -> bool {
+        cable.sort();
+        if cable != self.cable {
+            return true;
+        }
+        match seen {
+            Some(false) => self.gone = true,
+            Some(true) => return self.gone,
+            None => {}
+        }
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().unwrap()
+    }
+
+    #[test]
+    fn a_closed_receiver_is_dialed_once_it_left_and_came_back() {
+        let usb = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut after = AfterClosing::new(Some("A".into()), usb(&["usb:3", "adb:x"]));
+        // Still advertised (the app quit is not withdrawn yet), or not looked.
+        assert!(!after.back(usb(&["adb:x", "usb:3"]), Some(true)));
+        assert!(!after.back(usb(&["usb:3", "adb:x"]), None));
+        // Withdrawn, then announced again: the app was opened.
+        assert!(!after.back(usb(&["usb:3", "adb:x"]), Some(false)));
+        assert!(after.back(usb(&["usb:3", "adb:x"]), Some(true)));
+        // Replugged: usbmuxd gives the device a new id.
+        let mut after = AfterClosing::new(None, usb(&["usb:3"]));
+        assert!(after.back(usb(&["usb:4"]), None));
     }
 
     #[test]

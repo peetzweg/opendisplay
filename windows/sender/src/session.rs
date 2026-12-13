@@ -190,10 +190,8 @@ pub fn run(
     let mut wait_unlock = false;
     // Since when the display has been kept for a receiver that is gone.
     let mut kept_since: Option<Instant> = None;
-    // The receiver said `closing`: it is dialed again only once it has been
-    // gone (a dial failed), so one that ended the session on purpose but
-    // still listens is not restarted (§6.1).
-    let mut closed = false;
+    // The receiver said `closing`: no dial until it is back (see AfterClosing).
+    let mut closed: Option<redial::AfterClosing> = None;
     // Sleep `d` unless stopped first.
     let nap = |d: Duration| {
         let until = Instant::now() + d;
@@ -249,6 +247,27 @@ pub fn run(
         if no_screen.take().is_some() {
             report(Status::Searching);
         }
+        if let Some(after) = &mut closed {
+            let seen = after.id.as_deref().and_then(|id| {
+                let found = discover::browse(Duration::from_secs(3)).ok()?;
+                Some(
+                    found
+                        .iter()
+                        .any(|r| r.id.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(id))),
+                )
+            });
+            let cable = match target.cable {
+                Cable::Off => Vec::new(),
+                _ => discover::cable_devices(),
+            };
+            if !after.back(cable, seen) {
+                nap(Duration::from_secs(2));
+                continue;
+            }
+            info!("the receiver app is back; connecting again");
+            closed = None;
+            report(Status::Searching);
+        }
         if failures == 0 {
             info!("dialing {}", target.describe());
         }
@@ -266,19 +285,8 @@ pub fn run(
             info!("the devices on the USB cable changed; trying the cable again");
         }
         let (stream, usb) = match target.dial(allow_usb) {
-            Ok(s) if closed => {
-                // Still listening after `closing`: hang up before any byte
-                // (it keeps its state, §1) and look again later.
-                drop(s);
-                nap(Duration::from_secs(5));
-                continue;
-            }
             Ok(s) => s,
             Err(e) => {
-                if closed {
-                    info!("the receiver app is gone; connecting again when it is back");
-                    closed = false;
-                }
                 failures += 1;
                 if failures == 1 || failures.is_multiple_of(10) {
                     warn!("{e:#}");
@@ -377,7 +385,14 @@ pub fn run(
                 }
                 release();
                 kept_since = None;
-                closed = true;
+                info!("connecting again once the receiver app reopens or the USB devices change");
+                closed = Some(redial::AfterClosing::new(
+                    greeted.clone().flatten().or_else(|| target.id.clone()),
+                    match target.cable {
+                        Cable::Off => Vec::new(),
+                        _ => discover::cable_devices(),
+                    },
+                ));
             }
             Ok(Outcome::Inactive) => {
                 // The loop above waits for the screen to come back.
