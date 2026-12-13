@@ -346,12 +346,22 @@ fn pipeline_loop(
         cap.width, cap.height, cap.gpu.adapter, enc.name, cfg.width, cfg.height, enc.fps, cfg.bitrate as f64 / 1e6
     );
     let interval = Duration::from_secs_f64(1.0 / enc.fps as f64);
+    // The frame rate is capped on a schedule, not by a pause after each
+    // frame. A display that refreshes at the stream's rate delivers its
+    // frames right when they are due, a little early as often as late: one
+    // that is early by less than `slack` is taken at once, and the schedule
+    // moves on by exactly one interval. Waiting out the rest of the interval
+    // instead (and counting the next one from there) fell further behind
+    // with every frame, until one was skipped: about 45 fps of a 60 fps
+    // desktop.
+    let slack = interval / 4;
     let mut next_due = Instant::now();
     let mut dirty = false;
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
     while !stop.load(Ordering::Relaxed) {
-        let wait = next_due.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        let earliest = next_due.checked_sub(slack).unwrap_or(next_due);
+        let wait = earliest.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
         match cap.grab(wait.as_millis().min(50) as u32)? {
             Grab::New => {
                 dirty = true;
@@ -363,7 +373,8 @@ fn pipeline_loop(
             continue;
         }
         let idr = force_idr.load(Ordering::Relaxed);
-        if !(dirty || idr) || Instant::now() < next_due {
+        let now = Instant::now();
+        if !(dirty || idr) || now < earliest {
             continue;
         }
         if in_flight.load(Ordering::Relaxed) >= MAX_VIDEO_IN_FLIGHT {
@@ -373,7 +384,9 @@ fn pipeline_loop(
             force_idr.store(false, Ordering::Relaxed);
         }
         dirty = false;
-        next_due = Instant::now().max(next_due) + interval;
+        // On schedule: one interval on. Late by more than the slack (the
+        // desktop was idle, or is slower than the stream): start over from now.
+        next_due = (next_due + interval).max(now + interval - slack);
         let nv12 = conv.convert(&cap.frame)?;
         for e in enc.encode(&nv12, idr)? {
             in_flight.fetch_add(1, Ordering::Relaxed);
@@ -780,6 +793,13 @@ fn connection(
             }
             Ok(Event::PipelineFps(f)) => {
                 capture_fps = f;
+                // Not only when the queue runs dry (the timeout below): while
+                // streaming it rarely does, and the receiver saw 0 fps.
+                session.set_health(Ping {
+                    cap_fps: Some(capture_fps),
+                    pending: Some(in_flight.load(Ordering::Relaxed) as f64),
+                    ..Default::default()
+                });
                 debug!("capture {f:.1} fps, {} frames sent", session.counters.video_frames);
                 Vec::new()
             }
