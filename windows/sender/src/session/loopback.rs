@@ -607,3 +607,38 @@ fn closing_ends_dialing_until_the_receiver_was_gone() {
     assert!(rx.keyframes() >= 1);
     sender.finish().unwrap();
 }
+
+#[test]
+fn a_late_first_keyframe_still_comes_out_on_a_still_desktop() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    // The encoder holds its first outputs back; nothing on screen changes.
+    SCRIPT.withhold.store(3, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(800);
+    assert!(rx.keyframes() >= 1);
+    sender.finish().unwrap();
+}
+
+#[test]
+fn an_ignored_keyframe_request_rebuilds_the_encoder() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    let kf = rx.keyframes();
+    SCRIPT.ignore_force.store(true, SeqCst);
+    SCRIPT.withhold.store(1, SeqCst);
+    for _ in 0..4 {
+        rx.send(&ControlMessage::Kf);
+        rx.pump(100);
+    }
+    rx.pump(3500);
+    assert!(rx.keyframes() > kf, "a keyframe after all");
+    assert!(
+        sender.displays.ensures.load(SeqCst) >= 2,
+        "from a new encoder"
+    );
+    assert!(!rx.closed);
+    sender.finish().unwrap();
+}
