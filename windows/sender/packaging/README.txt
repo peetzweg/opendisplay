@@ -52,21 +52,28 @@ Use
 1. Open OpenDisplay on the device, in the foreground, and plug in the cable
    or stay on the same network as the PC.
 2. Start OpenDisplay.exe. Its icon sits in the notification area (perhaps
-   under the ^ arrow). Within a few seconds the device becomes a second
-   screen. Arrange it in Windows Settings > System > Display.
+   under the ^ arrow).
+3. Over USB that is all. On Wi-Fi, click the icon and pick the device under
+   Receiver: OpenDisplay only streams to a receiver you picked, and
+   remembers it. Within a few seconds the device becomes a second screen.
+   Arrange it in Windows Settings > System > Display.
 
-The icon is grey while it waits, blue while it streams, and amber when it
-only mirrors or something needs attention. Hover over it for details, click
-it for the menu: Extend or Mirror a screen, Connection (Automatic, USB cable
-only, Wi-Fi only), Battery saver, Start with Windows, Write log file, and
-Quit OpenDisplay.
+The icon is grey while it waits, blue while it streams, and amber when
+something needs attention (such as Extend without the driver: it waits and
+never sends another screen instead). Hover over it for details, click it
+for the menu: Extend or Mirror a screen, Receiver (pick or Forget),
+Connection (Automatic, USB cable only, Wi-Fi only), Battery saver, Start
+with Windows, Write log file, and Quit OpenDisplay.
 
-Leave it running: it reconnects by itself when the device locks, the app
-closes or the cable is pulled. It drives one receiver at a time; with
-several on the network, use: od-sender.exe run --to "<name>"
+Leave it running: it reconnects by itself when the device locks or the
+cable is pulled, and after 10 seconds without the device the extra screen
+goes away. When you close the app on the device, it connects again once you
+open it. While Windows is locked it sends the device a black picture (or
+disconnects until you unlock, if it cannot), and touch does nothing.
 
 od-sender.exe is the same sender on the command line (od-sender.exe help).
-Only one of the two runs at a time.
+Only one of the two runs at a time: quit the tray app first. od-sender.exe
+does not read the tray app's settings.
 
 The stream is not encrypted. Use it only on a network you trust.
 
@@ -79,8 +86,10 @@ Troubleshooting
 - Log: tick "Write log file" in the tray menu, then "Open log file"
   (%LOCALAPPDATA%\OpenDisplay\opendisplay.log). Or quit the tray app and run
       od-sender.exe run --wait --stay --log
-- The device only mirrors: run od-sender.exe install-driver again; it also
-  repairs the virtual monitor. Do this after every update, too.
+- Extend does not start: run od-sender.exe install-driver again; it also
+  repairs the virtual monitor. Do this after every update, too. If another
+  app installed the driver, OpenDisplay leaves it alone (install-driver
+  --adopt hands it over).
 - Nothing found on Wi-Fi: OpenDisplay open in the foreground, Local Network
   access allowed on an iPhone or iPad, the PC's network set to Private. Or
   connect directly: od-sender.exe run --to 192.168.1.50

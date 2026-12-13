@@ -53,8 +53,9 @@ Windows warns before the first start:
 Windows only extends the desktop onto a monitor it can see, so the sender
 needs a virtual display driver. The zip contains the signed
 [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver)
-by MikeTheTech (version 25.7.23, MIT licence). Without it, the receiver
-mirrors the main screen instead.
+by MikeTheTech (version 25.7.23, MIT licence). Without it **Extend** waits and
+says why; it never streams another screen in its place. Choose **Mirror a
+screen** to show one of your screens without the driver.
 
 Install it once: start `OpenDisplay.exe`, click its icon in the notification
 area and choose **Install virtual display driver...**, or run
@@ -115,7 +116,10 @@ Wi-Fi needs neither.
    must be on the same network as the PC.
 2. Start `OpenDisplay.exe`. Its icon appears in the notification area; it may
    be hidden under the **^** arrow.
-3. Within a few seconds the receiver shows a new screen, and Windows shows a
+3. Over USB, plugging the device in is enough. On Wi-Fi, click the icon and
+   pick the receiver under **Receiver**: the sender only ever streams to a
+   receiver you chose, and remembers it for next time.
+4. Within a few seconds the receiver shows a new screen, and Windows shows a
    notification.
 
 Arrange the screen left or right of your monitor in Settings > System >
@@ -124,21 +128,29 @@ receiver, touch moves the mouse (tap to click, drag to drag), two fingers
 scroll, and Apple Pencil works as a pen with pressure and tilt. If text is too
 small or too big, change **Scale** for that screen in the same settings.
 
-The icon shows the state: grey while it waits for a receiver, blue while it
-streams, amber when it only mirrors or something needs attention. Hover over
-it for details.
+The icon shows the state: grey while it waits for a receiver, blue once the
+picture is on its way, amber when something needs attention (for example
+Extend without the driver). Hover over it for details.
 
-Leave it running: when the receiver locks, its app closes or the cable is
-pulled, the sender waits and reconnects, over Wi-Fi if it can. While Windows
-is locked or shows an administrator prompt, the receiver shows black.
+Leave it running. When the receiver locks or the cable is pulled, the sender
+waits and reconnects, over Wi-Fi to a receiver you chose; after 10 seconds
+without it, the extra screen goes away and its windows move back to your
+other screens. When you close the app on the receiver, the sender connects
+again once you open it again.
+
+While Windows is locked or shows an administrator prompt, the receiver gets
+a black picture and touch does nothing. If the sender cannot make that black
+picture, it disconnects instead, and reconnects after you unlock.
 
 ### Receivers
 
 The sender drives the OpenDisplay receivers on iPhone, iPad and Android, over
 Wi-Fi or USB, and the receivers for Mac, Linux and Windows over the network.
-It drives one receiver at a time. With several receivers on the network the
-tray app keeps waiting; close the others, or start the one you want from the
-command line with `od-sender run --to <name>`.
+It drives one receiver at a time: the one you picked under **Receiver**, on
+Wi-Fi or on the cable. It recognises that receiver by its identity, not its
+address, so it never streams to another device that took over the address.
+Use **Forget** to pick another. With no receiver picked, the sender uses only
+a device on the USB cable.
 
 ## The tray menu
 
@@ -147,30 +159,33 @@ Click the icon, left or right, for the menu:
 | Item | What it does |
 |---|---|
 | *(first line)* | What the sender is doing now. |
-| **Extend: use as a second screen** | The receiver is an extra monitor. Needs the driver. |
-| **Mirror a screen** | The receiver shows a copy of the main screen or another screen you pick, as it is. |
-| **Connection** | **Automatic (USB, else Wi-Fi)**, **USB cable only** or **Wi-Fi only**. |
+| **Extend: use as a second screen** | The receiver is an extra monitor. Needs the driver; not available on Windows on Arm. |
+| **Mirror a screen** | The receiver shows a copy of the main screen or another screen you pick, as it is. The first line names the screen being sent. |
+| **Receiver** | The receivers seen on Wi-Fi; pick one, or **Forget** the one you picked. |
+| **Connection** | **Automatic (USB, else Wi-Fi)**, **USB cable only** or **Wi-Fi only** (needs a picked receiver). |
 | **Battery saver** | **Off** (up to 60 fps), **On** (30 fps, less GPU and battery use) or **Automatic** (on while the laptop runs on battery). |
 | **Start with Windows** | Start the tray app when you sign in. |
 | **Write log file** / **Open log file** | Keep a log for troubleshooting. |
 | **Install virtual display driver...** | Shown while the driver is missing. |
 | **Quit OpenDisplay** | Stop. The extra screen goes away and its windows move back to your main screen. |
 
-Settings are stored in `%APPDATA%\OpenDisplay\settings.json`.
+Settings are stored in `%APPDATA%\OpenDisplay\settings.json`. Only the tray
+app reads them; `od-sender` takes its own options.
 
 ## Command line
 
 `od-sender.exe` without a command runs the sender in its console window until
-you close it. The commands:
+you close it. Quit the tray app first: only one sender runs at a time, and
+`od-sender` does not read the tray's settings. The commands:
 
 | Command | What it does |
 |---|---|
-| `od-sender run` | Stream to the receiver: over USB when one is cabled, else on Wi-Fi. |
-| `od-sender run --to <receiver>` | Pick one: part of its name, `ip[:port]`, `usb` (any cabled device) or `adb` (Android over USB). |
+| `od-sender run` | Stream to the device on the USB cable. |
+| `od-sender run --to <receiver>` | Pick one: part of its Bonjour name or id (it is then recognised by its id wherever it shows up), `ip[:port]`, `wifi` (the only receiver on the network), `usb` (any cabled device) or `adb` (Android over USB). |
 | `od-sender list` | Receivers on Wi-Fi and USB, and this PC's monitors. |
 | `od-sender monitors` | Monitors and their modes. |
 | `od-sender doctor` | Check the driver, its sizes, the firewall rule, USB support and the GPUs' video encoders. |
-| `od-sender install-driver`, `uninstall-driver` | Install or repair the driver and the firewall rule, or remove both. |
+| `od-sender install-driver`, `uninstall-driver` | Install or repair the driver and the firewall rule, or remove them. `--adopt` takes over a copy another app installed. |
 | `od-sender probe` | Capture and encode 60 frames to `probe.h264` without a receiver, and check them against the rules receivers rely on. |
 | `od-sender virtual-display on`, `off` | Switch the virtual monitor on or off without a receiver. |
 
@@ -178,7 +193,7 @@ Useful options for `run`:
 
 | Option | Meaning |
 |---|---|
-| `--display <what>` | `auto` (the default: extend when the driver is installed, else mirror), `virtual`, `primary`, or a monitor such as `DISPLAY2` from `od-sender monitors`. |
+| `--display <what>` | `virtual` (the default: extend, and wait while the driver is missing; `primary` on Windows on Arm), `primary`, a monitor such as `DISPLAY2` from `od-sender monitors`, or `auto` (extend when the driver is installed, else mirror the main screen). |
 | `--wait` | Keep looking until a receiver appears. |
 | `--stay` | Keep waiting when the receiver's app is closed, instead of exiting. |
 | `--max-fps <n>` | Cap the frame rate. |
@@ -204,10 +219,12 @@ you used it.
 ## Limits
 
 - One receiver at a time.
-- H.264 only, at most 60 fps.
+- H.264 only. The virtual monitor runs at 60 Hz at most; mirroring a faster
+  monitor can stream faster to a receiver that takes it.
 - The virtual monitor offers the sizes of the receivers this version knows. A
   receiver of another size gets a scaled desktop; `od-sender doctor` says
-  whether a size is missing.
+  whether one of the built-in sizes is missing from the driver's settings.
+- A graphics driver is required (see the top of this page).
 - No encryption or pairing yet: anyone on the network sees what the stream
   carries, so use a network you trust.
 
@@ -223,19 +240,21 @@ live log in the console.
   Security > Local Network. The PC's network must be Private and the firewall
   rule present (`doctor` says). Or connect directly:
   `od-sender run --to 192.168.1.50` (the receiver's address).
-- **The receiver only mirrors, the icon is amber.** The driver is missing or
-  stuck: run `od-sender install-driver` again. `od-sender virtual-display
-  on --log` tests the virtual monitor without a receiver.
+- **Extend does not start, the icon is amber.** The first line of the menu
+  says why. The driver is missing or stuck: run `od-sender install-driver`
+  again. If another app installed it, OpenDisplay leaves it alone (see
+  [the driver](#the-virtual-display-driver)). `od-sender virtual-display on
+  --log` tests the virtual monitor without a receiver.
 - **USB is not found.** For an iPhone or iPad install Apple Devices and trust
   the PC on the device; for Android turn on USB debugging and install
   Platform-Tools. `doctor` shows what it finds.
 - **The receiver disconnects every few seconds.** Another sender (another PC,
   a Mac, or OpenDisplay under a second Windows user) is connected to the same
-  receiver. Only one can drive it.
+  receiver. Only one can drive it; the sender backs off after a few tries.
 - **Disconnects about every 15 seconds on a laptop with two GPUs**, or the log
   says the screen renders on the other GPU: run `od-sender install-driver`
-  again. It moves the virtual monitor to the power-saving GPU, where the
-  hardware video encoder works.
+  again. It asks the driver to render on the power-saving GPU, which may
+  help.
 - **The receiver shows only wallpaper after you chose "Duplicate" in Windows.**
   The sender turns duplication off for its screen. Use **Mirror a screen** in
   the tray menu instead.
