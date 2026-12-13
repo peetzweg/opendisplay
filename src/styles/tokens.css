@@ -1,0 +1,94 @@
+/* ---------- Tokens ----------
+   Black and white, light only (whatever the system is set to: the page,
+   its controls, scrollbars and markers stay light). One accent: the
+   logo's blue, in the hero only, beside the icon. One status colour: the
+   apps' own "connected" green, on the drawn status dots only. One for
+   drawbacks: the comparison tables' red ✕. Otherwise the only colour
+   is what isn't ours to recolour: Ko-fi's marks and the store badges. Even
+   the colours the browser would pick on its own (selection, caret, a
+   control's accent, a tap) are set to the page's two. */
+:root {
+  color-scheme: only light;
+  --bg: #ffffff;
+  /* A soft black, not pure ink: the page stays monochrome but lighter. */
+  --label: #1d1d1f;
+  /* Secondary text at 60% (not lower): long answers are set in it, and it
+     keeps 5:1 against the page. */
+  --label-2: rgba(29, 29, 31, 0.62);
+  --label-3: rgba(29, 29, 31, 0.36);
+  --separator: rgba(29, 29, 31, 0.08);
+  --fill: rgba(29, 29, 31, 0.035);
+  --fill-2: rgba(29, 29, 31, 0.07);
+  --material: rgba(255, 255, 255, 0.78);
+  --selection: rgba(10, 10, 10, 0.16);
+  --float: 0 18px 50px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --float-sm: 0 6px 18px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.06);
+
+  /* OpenDisplay's logo blue: the one accent, in the hero next to the icon. */
+  --blue: #0090fc;
+  /* The apps' "connected" green, only on the drawn status indicators:
+     SwiftUI's .green (systemGreen) in Mac/OpenSidecarMacApp.swift:1243 and
+     :1173, iOS/OpenSidecarPhoneApp.swift:200; Android's IdleView.kt:132 sets
+     the same rgb(52, 199, 89). */
+  --status-green: #34c759;
+  /* Drawbacks in the comparison tables: the ✕ only. Apple's accessible
+     system red; AA on the page and on the OpenDisplay column's fill. */
+  --red: #d70015;
+
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+
+  --sans: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  /* The display face is the system's own, bold and tight: no webfont to
+     load or shift, and it stays OpenDisplay's (the platform's) voice rather
+     than a borrowed one. */
+  --display: -apple-system, "SF Pro Display", BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --page: 1200px;
+  --pad: 20px;
+  --radius-stage: 32px;
+  --radius-card: 24px;
+  --bar-h: 56px;
+  /* The sticky Ko-fi nudge under the bar (landing.css). */
+  --nudge-h: 48px;
+
+  /* A strong ease-out for everything, the iOS sheet curve for big moves, an
+     ease-in-out for things travelling across the screen. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  /* A spring that goes past and comes back. Before Safari 17.2: one overshoot. */
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* Old names, still read by the docs pages. */
+  --fg: var(--label);
+  --muted: var(--label-2);
+  --faint: var(--label-3);
+  --line: var(--separator);
+  --line-strong: var(--label);
+  --accent: var(--label);
+  --maxw: 1040px;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* Tension 300, friction 20. */
+    --spring: linear(0, 0.052, 0.18, 0.346, 0.521, 0.686, 0.827, 0.938, 1.019, 1.071, 1.099, 1.108, 1.104, 1.091, 1.073, 1.054, 1.036, 1.02, 1.008, 0.999, 0.993, 0.989, 0.988, 0.989, 0.99, 0.992, 0.994, 0.996, 0.998, 0.999, 1);
+  }
+}
+
+@media (min-width: 760px) {
+  :root {
+    --pad: 40px;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --separator: var(--label-2);
+    --label-2: var(--label);
+  }
+}

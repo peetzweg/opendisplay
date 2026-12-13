@@ -16,8 +16,8 @@ release workflow handles these artifacts:
 | macOS sender | `OpenSidecarMac` | Notarized universal DMG on GitHub Releases and its Sparkle feed |
 | macOS receiver | `OpenSidecarMacReceiver` | Notarized universal DMG on GitHub Releases and its separate Sparkle feed |
 | iPhone and iPad receiver | `OpenSidecariOS` | One universal build uploaded to TestFlight |
-| Linux sender (beta) | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
-| Linux receiver (beta) | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
+| Linux sender | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
+| Linux receiver | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
 | Android receiver | `Android/` (Gradle) | Signed `OpenDisplay-Android.apk` plus its `.sha256` on GitHub Releases, and an App Bundle uploaded to a Google Play testing track |
 
 Both macOS apps are rebuilt and published on every release. The iPhone/iPad
@@ -25,10 +25,33 @@ build is uploaded to TestFlight on every release, but publishing it to the App
 Store is a separate manual decision. A TestFlight upload does not update App
 Store users. The Linux artifacts are built by `linux-release.yml`, which
 `release.yml` calls with the new tag (job `build-linux`); it uploads them,
-each with a `.sha256`, next to the DMGs and appends a "Linux (beta)" section
+each with a `.sha256`, next to the DMGs and appends a "Linux" section
 to the release notes. A failed Linux build does not hold back the Mac or iOS
 jobs; re-run the failed jobs of that `Release` run (the upload uses
 `--clobber` and the notes section is replaced, not duplicated).
+
+The new release is public from the start, but it only becomes GitHub's
+"latest" release once every file is attached: both DMGs, the APK, the four
+Linux files and their checksums. Until then the previous release stays
+latest, so the `releases/latest/download/...` links on the website and in
+the docs keep working. The `publish-latest` job at the end of `release.yml`
+checks the files and moves "latest". If a build fails, that job is skipped
+and the old release stays latest; re-running the failed jobs runs it too.
+It never moves "latest" back to an older version.
+
+The uploads replace files that are already there, so a re-run can finish a
+half-done upload. The catch: the manual `workflow_dispatch` rebuild (run it
+from `main`) replaces the DMGs of a release that already shipped with a new
+build of the same version and rewrites the Sparkle feeds for it. Use it only
+for a release whose builds never finished.
+
+When only the Linux part failed and a re-run fails the same way because the
+fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
+was at the release commit): merge the fix, then run **Linux release** by
+hand from `main` with the tag. It builds the tag's sources with the fixed
+workflow and attaches the Linux files and notes; nothing else is rebuilt.
+`publish-latest` does not run then, so check that all twelve files are on
+the release and mark it latest with `gh release edit vX.Y.Z --latest`.
 
 ## One version for every platform
 
@@ -44,9 +67,10 @@ release-please creates. There are no per-platform tags.
   tagged tree therefore builds with `cargo --locked`, and `linux-release.yml`
   refuses a tag that differs from the workspace version. `od-sender
   --version` and `od-receiver --version` print the tag. The Arch PKGBUILDs
-  use the version as `pkgver`; after the release, run
-  `linux/packaging/arch/opendisplay-sender/bump.sh X.Y.Z` (and the
-  receiver's) and commit the checksum and `.SRCINFO`.
+  use the version as `pkgver`; after the release, `arch-bump.yml` (called
+  from `release.yml`) runs `linux/packaging/arch/opendisplay-sender/bump.sh
+  X.Y.Z` (and the receiver's) and commits the checksum and `.SRCINFO` to
+  main.
 - **Android**: `versionName` is the tag, see below.
 
 The manifest's version must always be the latest released version. Never edit
@@ -98,7 +122,8 @@ One-time setup for the Play upload:
 
 ## Release impact record
 
-Copy this section into the release PR and fill it in before creating the tag.
+Fill this section in and post it as a comment on the release PR before
+merging it (release-please rewrites the PR body, so a comment keeps it).
 "Changed" means its source or assets changed. "Affected" includes behavior
 changed through shared code or a peer's protocol behavior. "Required" means
 users need that release to receive the fix or remain compatible.
@@ -214,7 +239,7 @@ A clean average does not excuse severe tail latency or recovery failures.
 - [ ] The GitHub release contains both `OpenDisplay.dmg` and
       `OpenDisplayReceiver.dmg`, and the Linux tarballs and Flatpak bundles
       for x86_64 and aarch64 with their `.sha256` files.
-- [ ] The release notes end with the "Linux (beta)" section, and
+- [ ] The release notes end with the "Linux" section, and
       `od-sender --version` from a tarball prints the release version.
 - [ ] Both DMGs and contained apps pass signature, notarization, and Gatekeeper
       checks.
@@ -242,7 +267,8 @@ A clean average does not excuse severe tail latency or recovery failures.
       update-feed errors, or permission regressions.
 - [ ] Confirm the download page, release assets, Sparkle feeds, and App Store or
       TestFlight version show the intended release.
-- [ ] Run `bump.sh X.Y.Z` for both Arch packages and commit the result (it
-      refuses to finish with a `SKIP` checksum).
+- [ ] Confirm the `bump-arch` job pointed both Arch PKGBUILDs on main at the
+      new tag; if it failed, run the "Arch PKGBUILD bump" workflow by hand
+      with the tag.
 - [ ] Keep the previous signed artifacts available as the rollback path and
       document any data or protocol state that prevents a safe downgrade.

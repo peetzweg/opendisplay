@@ -1,0 +1,193 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 12,
+  "lang": "fr",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-22T08:11:27.000Z",
+  "display_text_range": [
+    0,
+    131
+  ],
+  "entities": {
+    "hashtags": [
+      {
+        "indices": [
+          110,
+          122
+        ],
+        "text": "OpenDisplay"
+      },
+      {
+        "indices": [
+          123,
+          131
+        ],
+        "text": "Sidecar"
+      }
+    ],
+    "media": [
+      {
+        "display_url": "pic.x.com/jlS0fRHcop",
+        "expanded_url": "https://x.com/MacGeneration/status/2079841743303057559/photo/1",
+        "indices": [
+          132,
+          155
+        ],
+        "url": "https://t.co/jlS0fRHcop"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "dlvr.it/TTfNW3",
+        "expanded_url": "http://dlvr.it/TTfNW3",
+        "indices": [
+          86,
+          109
+        ],
+        "url": "https://t.co/c2ozGk72QP"
+      }
+    ]
+  },
+  "id_str": "2079841743303057559",
+  "text": "OpenDisplay : l’alternative gratuite à Sidecar qui supprime plusieurs limites d’Apple https://t.co/c2ozGk72QP #OpenDisplay #Sidecar https://t.co/jlS0fRHcop",
+  "user": {
+    "id_str": "1085551",
+    "name": "MacGeneration",
+    "screen_name": "MacGeneration",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1276419231639273473/a_Ozk6Bp_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2079841743303057559"
+    ],
+    "editable_until_msecs": "1784711487000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/jlS0fRHcop",
+      "expanded_url": "https://x.com/MacGeneration/status/2079841743303057559/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        132,
+        155
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HN0VC2pa0AAJZIb.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 420,
+            "w": 750,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 500,
+            "w": 500,
+            "x": 181,
+            "y": 0
+          },
+          {
+            "h": 500,
+            "w": 439,
+            "x": 212,
+            "y": 0
+          },
+          {
+            "h": 500,
+            "w": 250,
+            "x": 306,
+            "y": 0
+          },
+          {
+            "h": 500,
+            "w": 750,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 500,
+        "width": 750
+      },
+      "sizes": {
+        "large": {
+          "h": 500,
+          "resize": "fit",
+          "w": 750
+        },
+        "medium": {
+          "h": 500,
+          "resize": "fit",
+          "w": 750
+        },
+        "small": {
+          "h": 453,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/jlS0fRHcop"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 420,
+          "w": 750,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 500,
+          "w": 500,
+          "x": 181,
+          "y": 0
+        },
+        {
+          "h": 500,
+          "w": 439,
+          "x": 212,
+          "y": 0
+        },
+        {
+          "h": 500,
+          "w": 250,
+          "x": 306,
+          "y": 0
+        },
+        {
+          "h": 500,
+          "w": 750,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/MacGeneration/status/2079841743303057559/photo/1",
+      "url": "https://pbs.twimg.com/media/HN0VC2pa0AAJZIb.jpg",
+      "width": 750,
+      "height": 500
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

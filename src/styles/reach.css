@@ -1,0 +1,1610 @@
+/* ---------- The reach: one sender, many receivers (components/PlatformPanel.tsx) ----------
+   A stage in "How it works"'s drawn world, the whole panel: it plays one
+   setup after another, switching in place (lib/reachLoop.ts). The sender
+   stands in the middle; receivers rise in right beside it, a centimetre or
+   two away as on a real desk, and sink away out of sight; the sender's
+   desktop takes over each receiver it connects to. Under each device on
+   stage, "Sender" or "Receiver" over its name, a link to its download card:
+   the names live here and nowhere else. No floor line: the devices stand
+   on the panel itself.
+
+   The stage is one drawing with its own unit: 1em is ten design pixels,
+   scaled to the space it has (container query units), so it's the same
+   picture at every width, never reflowed: one line, the sender in the
+   middle and a receiver either side. Under 480px of stage it's seen
+   closer, the receivers running off the panel's sides. Motion only for
+   those who haven't asked for less; the markup is the first frame and the
+   still. */
+
+.reach {
+  /* The wallpapers, drawn; styles/wallpapers.css puts the real ones in. */
+  --wall-mac: linear-gradient(#7d9cc0, #f1b886 58%, #8b6a5c 60%, #b98f78);
+  --wall-linux: linear-gradient(#4b2a7b, #c2457f 55%, #3a2266 62%, #6b3a8f);
+  --wall-ios: linear-gradient(160deg, #efe6da, #cfc6bd 45%, #b5b3b8);
+  --wall-ipad: var(--wall-ios);
+  /* Tension 260, friction 24 (lib/reachLoop.ts: RISE): lands with a hint
+     of overshoot. Before linear(): the plain ease-out. */
+  --rs-land: var(--ease-out);
+  /* The iPhone Duo opening: slow off the fold, quick through the middle,
+     a touch past flat and back. Before linear(): no settle. */
+  --rs-unfold: cubic-bezier(0.6, 0, 0.25, 1);
+  position: relative;
+  margin-top: clamp(36px, 5vw, 56px);
+  border-radius: var(--radius-stage);
+  background: var(--fill);
+  overflow: hidden;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  .reach {
+    --rs-unfold: linear(0, 0.012 8%, 0.05 16%, 0.13 25%, 0.27 34%, 0.47 43%, 0.67 52%, 0.83 61%, 0.94 70%, 1.006 79%, 1.014 86%, 1.004 94%, 1);
+    --rs-land: linear(0, 0.039, 0.13, 0.248, 0.376, 0.502, 0.617, 0.717, 0.802, 0.87, 0.923, 0.962, 0.99, 1.009, 1.021, 1.027, 1.029, 1.028, 1.026, 1.022, 1.019, 1.015, 1.012, 1.009, 1.006, 1.004, 1.003, 1.001, 1, 1, 0.999, 1);
+  }
+}
+
+/* ---------- The stage ---------- */
+
+/* The stage's unit as a length, for what sets its own type size (the
+   names under the devices, the narration): registered, so it's resolved
+   on the stage and handed down as it is there. */
+@property --u {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 10px;
+}
+
+/* The stage runs to the panel's edges and clips what's bigger than it
+   (the iMac; on a phone, the receivers that run off the sides): nothing
+   sticks out, nothing shifts, and nothing scrolls it (clip, not hidden). */
+.reach-scene {
+  --pad: clamp(12px, 2vw, 24px);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px var(--pad) 12px;
+  overflow: hidden;
+  overflow: clip;
+  container: stage / inline-size;
+}
+
+/* One line: the sender a little right of the middle, so the first setup
+   (the wide iPad left, the narrow phone right) sits centred, and a
+   receiver either side: the sender's line (--sf), the receivers' (--rf),
+   the sender's scale (--ks) and the gap between neighbours (--g, about
+   1.5cm at its true size). */
+.rs-box {
+  --W: 70;
+  --H: 22.6;
+  --sx: 41;
+  --sf: 19;
+  --rf: 19;
+  --ks: 1;
+  --g: 1;
+  position: relative;
+  display: block;
+  width: calc(var(--W) * 1em);
+  height: calc(var(--H) * 1em);
+  margin: 0 auto;
+  font-size: min(14px, calc(100cqw / var(--W)));
+  --u: 1em;
+}
+
+/* A phone: the same line, closer. About --V em of it shows, around --cv
+   (an em left of the sender, so the Duo opens wholly in view), the sender
+   about half the panel; a receiver that doesn't fit runs off the panel's
+   side, cut there on purpose like the iMac off the top, the desk going
+   on. The names keep their size, so the stage keeps their room under the
+   line. */
+@container stage (max-width: 479.98px) {
+  .rs-box {
+    --V: 43;
+    --cv: 40;
+    height: calc(var(--rf) * 1em + 52px);
+    margin-left: calc(50cqw - var(--cv) * 1em);
+    font-size: calc(100cqw / var(--V));
+  }
+}
+
+.rs-box span,
+.rs-box i,
+.rs-box b {
+  display: block;
+  box-sizing: border-box;
+}
+
+/* No float shadow on the hero's devices: each layer is clipped flat at the
+   devices' base (so receivers can rise from and sink into it), and a soft
+   shadow cut off there drew a faint floor line across the cluster. */
+.rs-box {
+  --float-sm: 0 0 transparent;
+}
+
+.rs-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  clip-path: inset(-60em -60em 0 -60em);
+}
+
+.rs-layer-s {
+  height: calc(var(--sf) * 1em);
+}
+
+.rs-layer-r {
+  height: calc(var(--rf) * 1em);
+}
+
+/* Each device: its own drawing at its own size (--w × --h, below), scaled
+   by --k, standing on its line; off stage, sunk below it. All true to
+   scale with each other: at k 1 an em is about 1.5cm (the MacBook's 30cm
+   screen is 20em), so the iPad is 16.6em wide, an Android phone 4.8em,
+   the iPhone Duo 5.5em folded and 11em open. Its name (.rs-cap) shares
+   its size and place. A receiver stands a gap beside the sender's deck. A
+   device that turns keeps the room of its longer side (--sw), so its name
+   and its neighbours never move. */
+.rs-dev,
+.rs-cap {
+  --k: var(--kw);
+  --cx: var(--sx);
+  --fl: var(--sf);
+}
+
+.rs-dev {
+  position: absolute;
+  left: calc((var(--cx) - var(--w) * var(--k) / 2) * 1em);
+  top: calc((var(--fl) - var(--h) * var(--k)) * 1em);
+  width: calc(var(--w) * var(--k) * 1em);
+  height: calc(var(--h) * var(--k) * 1em);
+}
+
+.rs-layer-r .rs-dev,
+.rs-box .rs-cap[data-slot] {
+  --fl: var(--rf);
+}
+
+.rs-box [data-slot="L"] {
+  --cx: calc(var(--sx) - 12 * var(--ks) - var(--g) - var(--sw, var(--w)) * var(--k) / 2);
+}
+
+.rs-box [data-slot="R"] {
+  --cx: calc(var(--sx) + 12 * var(--ks) + var(--g) + var(--sw, var(--w)) * var(--k) / 2);
+}
+
+.rs-dev[data-at="off"] {
+  transform: translateY(calc(var(--h) * var(--k) * 1em + 1.5em));
+}
+
+.rs-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(var(--w) * 1em);
+  height: calc(var(--h) * 1em);
+  font-size: calc(var(--k) * 1em);
+  transform-origin: 50% 100%;
+}
+
+.rs-mac,
+.rs-linux,
+.rs-cap-mac,
+.rs-cap-linux {
+  --w: 24;
+  --h: 15.2;
+  --kw: 1;
+}
+
+.rs-linuxrx,
+.rs-cap-linuxrx {
+  --w: 24;
+  --h: 15.2;
+  --kw: 1;
+}
+
+.rs-ipad,
+.rs-cap-ipad {
+  --w: 14;
+  --h: 10;
+  --kw: 1.19;
+}
+
+.rs-android,
+.rs-cap-android {
+  --w: 5.2;
+  --h: 10.8;
+  --kw: 0.93;
+}
+
+/* An iPhone: 71.5 × 149.6mm; it turns, so its room is its length. */
+.rs-iphone,
+.rs-cap-iphone {
+  --w: 4.8;
+  --h: 10;
+  --sw: 10;
+  --kw: 1;
+}
+
+/* The iPhone Duo open: 164.6 × 117.8mm; folded, half as wide. */
+.rs-duo,
+.rs-cap-duo {
+  --w: 10.97;
+  --h: 7.85;
+  --kw: 1;
+}
+
+/* The iMac at its true size: much bigger than the laptop, so it stands
+   beside it and runs off the stage's edge, mostly screen (its name under
+   the part that shows). */
+.rs-imac,
+.rs-cap-imac {
+  --w: 36.5;
+  --h: 30.7;
+  --kw: 1;
+}
+
+/* The name under each device on stage: "Sender" or "Receiver" over it, a
+   link to its card, at least 44px to tap; kept inside the stage. */
+.rs-box .rs-cap {
+  position: absolute;
+  left: clamp(calc(3.4 * var(--u)), calc(var(--cx) * var(--u)), calc((var(--W) - 3.4) * var(--u)));
+  top: calc(var(--fl) * var(--u) + 2px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 44px;
+  padding: 7px 12px;
+  color: var(--label);
+  text-decoration: none;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A phone: each name under the part of its device that shows (the device
+   clipped to the panel), and wholly inside the panel. The shift is clamped
+   by the link's own width (translate's percentages), so it holds with any
+   font: no width is assumed. */
+@container stage (max-width: 479.98px) {
+  .rs-box .rs-cap {
+    --vl: calc(var(--cv) * var(--u) - 50cqw - var(--pad));
+    --vr: calc(var(--cv) * var(--u) + 50cqw + var(--pad));
+    --dl: max(var(--vl), (var(--cx) - var(--w) * var(--k) / 2) * var(--u));
+    --dr: min(var(--vr), (var(--cx) + var(--w) * var(--k) / 2) * var(--u));
+    --at: clamp(var(--vl), calc((var(--dl) + var(--dr)) / 2), var(--vr));
+    left: var(--at);
+    transform: translateX(clamp(calc(var(--vl) - var(--at)), -50%, calc(var(--vr) - var(--at) - 100%)));
+  }
+}
+
+.rs-box .rs-cap[data-on] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.rs-box .rs-kicker {
+  color: var(--label-2);
+  font: 600 clamp(9px, calc(0.78 * var(--u)), 11px) / 1.2 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.rs-box .rs-cap-name {
+  margin-top: 2px;
+  font: 600 clamp(13px, calc(1.2 * var(--u)), 17px) / 1.2 var(--display);
+  letter-spacing: -0.01em;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rs-box .rs-cap:hover .rs-cap-name {
+    text-decoration: underline;
+    text-decoration-thickness: 0.06em;
+    text-underline-offset: 0.16em;
+  }
+}
+
+.rs-box .rs-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.rs-screen > span {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---------- The laptops ---------- */
+
+/* A MacBook: thin, the aluminium showing at the lid's edge, slim black
+   bezels and the notch; a silver deck. */
+.rs-lid {
+  position: absolute;
+  left: 1.5em;
+  top: 0;
+  width: 21em;
+  height: 13.9em;
+  padding: 0.5em;
+  border-radius: 0.95em 0.95em 0.25em 0.25em;
+  background: #1d1d1f;
+  box-shadow: 0 0 0 0.11em #c4c6ca, var(--float-sm);
+  transform-origin: 50% 100%;
+}
+
+.rs-lid .rs-screen {
+  border-radius: 0.5em 0.5em 0.12em 0.12em;
+}
+
+.rs-box .rs-notch {
+  position: absolute;
+  left: 50%;
+  top: 0.5em;
+  width: 2.6em;
+  height: 0.62em;
+  margin-left: -1.3em;
+  border-radius: 0 0 0.32em 0.32em;
+  background: #1d1d1f;
+}
+
+.rs-deck {
+  position: absolute;
+  left: 0;
+  top: 13.9em;
+  width: 24em;
+  height: 1.3em;
+  border-radius: 0.15em 0.15em 1.1em 1.1em / 0.15em 0.15em 0.9em 0.9em;
+  background: linear-gradient(#ecedef, #cfd1d4 42%, #a3a5a9);
+}
+
+/* The thumb groove. */
+.rs-deck::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 3.6em;
+  height: 0.34em;
+  margin-left: -1.8em;
+  border-radius: 0 0 0.3em 0.3em;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+/* A Linux laptop: the same slim build, in black, and no notch (a camera
+   in the bezel): its wallpaper and its bar say what it is. */
+.rs-black .rs-lid {
+  border-radius: 0.7em 0.7em 0.2em 0.2em;
+  background: #0e0e10;
+  box-shadow: 0 0 0 0.11em #3b3c41, var(--float-sm);
+}
+
+.rs-black .rs-lid .rs-screen {
+  border-radius: 0.3em 0.3em 0.1em 0.1em;
+}
+
+.rs-box .rs-cam {
+  position: absolute;
+  left: 50%;
+  top: 0.12em;
+  width: 0.26em;
+  height: 0.26em;
+  margin-left: -0.13em;
+  border-radius: 50%;
+  background: #1c1d21;
+  box-shadow: inset 0 0 0 0.05em #34353b;
+}
+
+.rs-black .rs-deck {
+  background: linear-gradient(#4b4c51, #2a2b2f 42%, #141416);
+}
+
+.rs-black .rs-deck::after {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+/* ---------- The iMac (24"), silver: a big thin screen with the
+   MacBook's outline (the aluminium edge, slim black bezels), on the
+   aluminium chin and stand ---------- */
+
+.rs-panel {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 36.5em;
+  height: 21.7em;
+  padding: 0.9em;
+  border-radius: 1.4em 1.4em 0 0;
+  background: var(--imac-bezel, #1d1d1f);
+  box-shadow: 0 0 0 0.11em #c4c6ca, var(--float-sm);
+}
+
+.rs-panel .rs-screen {
+  border-radius: 0.55em 0.55em 0.15em 0.15em;
+}
+
+.rs-box .rs-chin {
+  position: absolute;
+  left: 0;
+  top: 21.7em;
+  width: 36.5em;
+  height: 2.8em;
+  border-radius: 0 0 1.4em 1.4em;
+  background: linear-gradient(#eeeff1, #dcdee1 45%, #c3c5c9);
+  box-shadow: 0 0 0 0.11em #c4c6ca;
+}
+
+.rs-neck {
+  position: absolute;
+  left: 50%;
+  top: 24.5em;
+  width: 9.8em;
+  height: 5.95em;
+  margin-left: -4.9em;
+  background: linear-gradient(#d9dbde, #a9abb0);
+  clip-path: polygon(4% 0, 96% 0, 100% 100%, 0 100%);
+}
+
+.rs-foot {
+  position: absolute;
+  left: 50%;
+  top: 30.4em;
+  width: 10.4em;
+  height: 0.3em;
+  margin-left: -5.2em;
+  border-radius: 0.15em;
+  background: #9c9ea3;
+}
+
+/* ---------- The slabs: iPad, iPhone, Android ---------- */
+
+.rs-slab {
+  position: absolute;
+  inset: 0;
+  background: #1d1d1f;
+  box-shadow: 0 0 0 0.08em #8e9095, var(--float-sm);
+}
+
+.rs-ipad .rs-slab {
+  padding: 0.55em;
+  border-radius: 0.95em;
+}
+
+.rs-ipad .rs-screen {
+  border-radius: 0.45em;
+}
+
+.rs-box .rs-ipad .rs-cam {
+  top: 0.15em;
+  width: 0.24em;
+  height: 0.24em;
+  margin-left: -0.12em;
+}
+
+.rs-iphone .rs-slab {
+  padding: 0.2em;
+  border-radius: 0.8em;
+}
+
+.rs-iphone .rs-screen {
+  border-radius: 0.62em;
+}
+
+.rs-screen > .rs-island {
+  z-index: 3;
+  left: 50%;
+  top: 0.24em;
+  right: auto;
+  bottom: auto;
+  width: 1.3em;
+  height: 0.38em;
+  margin-left: -0.65em;
+  border-radius: 0.19em;
+  background: #000;
+}
+
+/* ---------- Turning: the iPad to portrait, the iPhone to landscape ----------
+   The whole drawing turns a quarter about its middle, offset so it ends
+   standing on its line (lib/reachLoop.ts plays the turn itself, keeping
+   its lowest corner on the line all the way round). On each screen the
+   desktop then lays itself out for the screen's new shape, the bar along
+   its new top (.rs-r: turned back, as wide as the screen is tall). */
+.rs-box .rs-rot {
+  position: absolute;
+  inset: 0;
+}
+
+.rs-ipad[data-rot] .rs-rot {
+  transform: translateY(-2em) rotate(-90deg);
+}
+
+.rs-iphone[data-rot] .rs-rot {
+  transform: translateY(2.6em) rotate(90deg);
+}
+
+.rs-box .rs-screen > .rs-desk.rs-r {
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+}
+
+.rs-box .rs-ipad .rs-screen > .rs-desk.rs-r {
+  width: 8.9em;
+  height: 12.9em;
+  rotate: 90deg;
+}
+
+.rs-box .rs-iphone .rs-screen > .rs-desk.rs-r {
+  width: 9.6em;
+  height: 4.4em;
+  rotate: -90deg;
+}
+
+.rs-dev:not([data-rot]) .rs-desk.rs-r,
+.rs-dev[data-rot] .rs-desk:not(.rs-r) {
+  opacity: 0;
+}
+
+.rs-android .rs-slab {
+  padding: 0.24em;
+  border-radius: 0.62em;
+  background: #202124;
+  box-shadow: 0 0 0 0.08em #5f6368, var(--float-sm);
+}
+
+.rs-android .rs-screen {
+  border-radius: 0.42em;
+}
+
+.rs-screen > .rs-hole {
+  z-index: 3;
+  left: 50%;
+  top: 0.3em;
+  right: auto;
+  bottom: auto;
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: -0.2em;
+  border-radius: 50%;
+  background: #000;
+}
+
+/* ---------- The iPhone Duo: Apple's foldable ----------
+   Folded, a phone (84 × 118mm) with its outer screen; it opens like a book
+   into one big landscape screen (157 × 111mm). Drawn as the half that
+   stays (the inner screen's right half) and a leaf hinged on its left edge:
+   the leaf's front is the folded phone, its back the inner screen's left
+   half. Opening turns the leaf over to the left about the hinge while the
+   whole thing slides so the open device sits where the folded one did.
+   Each half of the inner screen holds the whole screen's picture and shows
+   its own side of it, so the two read as one, no seam. */
+.rs-fold {
+  position: absolute;
+  inset: 0;
+  perspective: 40em;
+  perspective-origin: 50% 40%;
+  transform: translateX(-2.74em);
+}
+
+.rs-duo[data-open] .rs-fold {
+  transform: none;
+}
+
+.rs-box .rs-duo-r,
+.rs-box .rs-leaf {
+  position: absolute;
+  left: 5.485em;
+  top: 0;
+  width: 5.485em;
+  height: 7.85em;
+}
+
+/* The half that stays reaches a hair under the leaf, so no seam shows
+   where the two halves of the inner screen meet. */
+.rs-box .rs-duo-r {
+  left: 5.385em;
+  width: 5.585em;
+}
+
+.rs-box .rs-duo-r .rs-inner {
+  left: -5.145em;
+}
+
+.rs-leaf {
+  transform-origin: 0 50%;
+  transform-style: preserve-3d;
+}
+
+.rs-duo[data-open] .rs-leaf {
+  transform: rotateY(-180deg);
+}
+
+/* Folded, the half that stays is wholly under the leaf: hidden, so its
+   square hinge-side corners never peek past the leaf's round ones. */
+.rs-duo:not([data-open]) .rs-duo-r {
+  opacity: 0;
+}
+
+.rs-box .rs-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+
+.rs-duo-r,
+.rs-face {
+  background: #1d1d1f;
+}
+
+.rs-box .rs-duo-r {
+  padding: 0.23em 0.23em 0.23em 0;
+  border-radius: 0 0.68em 0.68em 0;
+  box-shadow: 0.08em 0 0 #8e9095, 0 0.08em 0 #8e9095, 0 -0.08em 0 #8e9095, var(--float-sm);
+}
+
+/* The leaf's front: the folded phone, its outer screen (the camera at its
+   top right, as Apple shows it). */
+.rs-box .rs-face-out {
+  padding: 0.16em;
+  border-radius: 0.68em;
+  box-shadow: 0 0 0 0.08em #8e9095;
+}
+
+.rs-face-out .rs-screen {
+  border-radius: 0.54em;
+}
+
+.rs-face-out .rs-screen > .rs-hole {
+  left: auto;
+  right: 0.32em;
+  margin-left: 0;
+}
+
+/* The leaf's back: the inner screen's left half (turned over once more,
+   so it reads the right way round once the leaf has turned). */
+.rs-box .rs-face-in {
+  padding: 0.23em 0 0.23em 0.23em;
+  border-radius: 0.68em 0 0 0.68em;
+  box-shadow: -0.08em 0 0 #8e9095, 0 0.08em 0 #8e9095, 0 -0.08em 0 #8e9095;
+  transform: rotateY(180deg);
+}
+
+.rs-box .rs-half {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+}
+
+.rs-duo-r .rs-half {
+  border-radius: 0 0.5em 0.5em 0;
+}
+
+.rs-face-in .rs-half {
+  border-radius: 0.5em 0 0 0.5em;
+}
+
+.rs-box .rs-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10.49em;
+  height: 100%;
+}
+
+.rs-inner > span {
+  position: absolute;
+  inset: 0;
+}
+
+/* Open and waiting: the iPad's Celosia, landscape like the screen. */
+.rs-idle-duo {
+  background: var(--wall-ipad) center / cover;
+}
+
+/* ---------- Resting screens ---------- */
+
+/* iPhone and iPad: the lock screen, the date over the big clock. */
+.rs-idle-ios {
+  background: var(--wall-ios) center / cover;
+  color: rgba(255, 255, 255, 0.95);
+  text-align: center;
+  text-shadow: 0 0.04em 0.3em rgba(60, 44, 30, 0.3);
+}
+
+.rs-ipad .rs-idle-ios {
+  background-image: var(--wall-ipad);
+}
+
+.rs-date {
+  margin-top: 2.6em;
+  font: 600 0.42em/1 var(--sans);
+}
+
+.rs-clock {
+  margin-top: 0.08em;
+  font: 700 1.55em/1 var(--display);
+  letter-spacing: -0.03em;
+}
+
+.rs-duo .rs-date {
+  margin-top: 1.3em;
+}
+
+.rs-ipad .rs-date {
+  margin-top: 1.5em;
+  font-size: 0.56em;
+}
+
+.rs-ipad .rs-clock {
+  font-size: 2.3em;
+}
+
+/* Android: a Material home screen, ours: a tonal wallpaper, At a Glance
+   and the clock, round icons, the search pill. */
+.rs-idle-android {
+  background:
+    radial-gradient(circle at 12% 70%, #f4c3d8 0 1.5em, transparent 1.52em),
+    radial-gradient(circle at 96% 38%, #c3cffd 0 2.1em, transparent 2.12em),
+    radial-gradient(ellipse 4.6em 3.2em at 50% 104%, #9fb2f4 0 99%, transparent),
+    #e2e6fb;
+}
+
+.rs-glance {
+  position: absolute;
+  left: 0.45em;
+  top: 0.95em;
+}
+
+.rs-glance i {
+  height: 0.2em;
+  border-radius: 0.1em;
+  background: rgba(27, 37, 89, 0.7);
+}
+
+.rs-glance i:nth-child(1) {
+  width: 1.7em;
+}
+
+.rs-glance i:nth-child(2) {
+  width: 1.1em;
+  margin-top: 0.16em;
+  opacity: 0.55;
+}
+
+.rs-idle-android > .rs-glance {
+  inset: 0.95em auto auto 0.45em;
+}
+
+.rs-idle-android > .rs-aclock {
+  position: absolute;
+  inset: 1.55em auto auto 0.42em;
+  color: #27377c;
+  font: 500 1.2em/1 var(--sans);
+  letter-spacing: -0.02em;
+}
+
+.rs-idle-android > .rs-apps {
+  position: absolute;
+  inset: auto 0.45em 1.5em;
+  display: flex;
+  justify-content: space-between;
+}
+
+.rs-apps i {
+  width: 0.82em;
+  height: 0.82em;
+  border-radius: 50%;
+  background: #3552b4;
+}
+
+.rs-apps i:nth-child(2) {
+  background: #f6f7fe;
+}
+
+.rs-apps i:nth-child(3) {
+  background: #e98fb3;
+}
+
+.rs-apps i:nth-child(4) {
+  background: #6f86dd;
+}
+
+.rs-idle-android > .rs-search {
+  position: absolute;
+  inset: auto 0.42em 0.55em;
+  height: 0.72em;
+  border-radius: 0.36em;
+  background: rgba(255, 255, 255, 0.88);
+}
+
+/* The iMac and the Linux laptop: the app, open and waiting. */
+.rs-screen > .rs-idle-app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+
+.rs-idle-app img {
+  width: 3.6em;
+  height: auto;
+}
+
+/* ---------- The desktops ---------- */
+
+.rs-own-mac,
+.rs-desk-mac {
+  background: var(--wall-mac) center / cover;
+}
+
+.rs-own-linux,
+.rs-desk-linux {
+  background: var(--wall-linux) center / cover;
+}
+
+/* On an upright phone, the part of the picture with the most in it. */
+.rs-android .rs-desk-mac,
+.rs-iphone .rs-desk-mac:not(.rs-r) {
+  background-position: 74% 50%;
+}
+
+.rs-android .rs-desk-linux,
+.rs-iphone .rs-desk-linux:not(.rs-r) {
+  background-position: 62% 50%;
+}
+
+.rs-lid {
+  --bs: 0.95em;
+}
+
+.rs-imac {
+  --bs: 0.95em;
+}
+
+.rs-ipad {
+  --bs: 0.7em;
+}
+
+.rs-phone {
+  --bs: 0.5em;
+}
+
+.rs-duo {
+  --bs: 0.6em;
+}
+
+/* macOS's menu bar. Sized per screen (--bs). */
+.rs-box .rs-mbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  height: 0.8em;
+  padding: 0 0.55em;
+  background: rgba(255, 255, 255, 0.52);
+  font-size: var(--bs, 1em);
+}
+
+.rs-mbar i {
+  width: 1em;
+  height: 0.22em;
+  border-radius: 0.11em;
+  background: rgba(29, 29, 31, 0.6);
+}
+
+.rs-mbar i:first-child {
+  width: 0.3em;
+  height: 0.36em;
+  border-radius: 40% 40% 45% 45%;
+  background: rgba(29, 29, 31, 0.85);
+}
+
+.rs-mbar i:nth-child(3) {
+  width: 0.75em;
+}
+
+.rs-mbar b {
+  width: 1.5em;
+  height: 0.22em;
+  margin-left: auto;
+  border-radius: 0.11em;
+  background: rgba(29, 29, 31, 0.6);
+}
+
+/* Omarchy's bar: workspaces, the clock in the middle, the tray. */
+.rs-box .rs-lbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 0.95em;
+  padding: 0 0.5em;
+  background: rgba(22, 22, 30, 0.86);
+  font-size: var(--bs, 1em);
+}
+
+.rs-box .rs-ws,
+.rs-box .rs-tray {
+  display: flex;
+  gap: 0.24em;
+}
+
+.rs-ws i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 0.15em;
+  background: #565f89;
+}
+
+.rs-ws i:first-child {
+  width: 0.7em;
+  background: #7aa2f7;
+}
+
+.rs-lbar b {
+  position: absolute;
+  left: 50%;
+  width: 1.5em;
+  height: 0.22em;
+  margin-left: -0.75em;
+  border-radius: 0.11em;
+  background: rgba(192, 202, 245, 0.85);
+}
+
+.rs-tray i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #a9b1d6;
+}
+
+/* The Mac's Dock: home only. */
+.rs-own > .rs-dock {
+  position: absolute;
+  inset: auto auto 0.32em 50%;
+  display: flex;
+  gap: 0.22em;
+  padding: 0.22em;
+  border-radius: 0.42em;
+  background: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 0 0 0.04em rgba(255, 255, 255, 0.6);
+  transform: translateX(-50%);
+}
+
+.rs-dock i {
+  width: 0.78em;
+  height: 0.78em;
+  border-radius: 0.2em;
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.rs-dock i:nth-child(2n) {
+  background: rgba(240, 240, 244, 0.75);
+}
+
+/* ---------- What the pointer carries ----------
+   Each item is drawn at home on the sender and on every receiver that can
+   take it (lib/reachLoop.ts TAKES), each copy clipped by its own screen, so
+   a move reads as one desktop across the displays: the sender's copy
+   leaves towards the receiver (data-doc and co.: L or R), the receiver's
+   lands from the sender's side (data-has on the receiver); the trip
+   between is played by lib/reachLoop.ts (carryAcross), one window crossing
+   where the two screens meet. A window keeps
+   its size in points, and points are smaller on denser, smaller screens,
+   so each receiver draws it at its own scale (--ps: the Mac's 20em for
+   1512 points against each screen's own): 0.83 on the iPad, 0.85 on an
+   iPhone, 0.86 on an Android phone, 0.81 on the Duo, 1.17 on the iMac. */
+.rs-box .rs-item {
+  position: absolute;
+  z-index: 1;
+}
+
+/* A Mac document window: the traffic lights (drawn grey, as in "How it
+   works"), a few lines. */
+.rs-box .rs-w {
+  --x: 3.2em;
+  --r: 8.4em;
+  inset: 2em auto auto 3.2em;
+  width: 8.4em;
+  height: 5.8em;
+  border-radius: 0.45em;
+  background: #fff;
+  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.12), 0 0.35em 0.9em rgba(0, 0, 0, 0.22);
+}
+
+.rs-box .rs-w-top {
+  display: flex;
+  gap: 0.2em;
+  padding: 0.34em;
+}
+
+.rs-w-top i {
+  width: 0.3em;
+  height: 0.3em;
+  border-radius: 50%;
+  background: #d5d6da;
+}
+
+.rs-w-lines {
+  padding: 0.25em 0.6em;
+}
+
+.rs-w-lines i {
+  height: 0.28em;
+  margin-bottom: 0.38em;
+  border-radius: 0.14em;
+  background: #e2e3e6;
+}
+
+.rs-w-lines i:nth-child(1) {
+  width: 60%;
+  background: #c9cace;
+}
+
+.rs-w-lines i:nth-child(3) {
+  width: 80%;
+}
+
+.rs-w-lines i:nth-child(4) {
+  width: 45%;
+}
+
+/* A small Mac window, a checklist: 300 points square (4em on the Mac),
+   small enough to sit on a phone. The document window's look (white, the
+   grey traffic lights, its edge and shadow) and its greys: a title, three
+   rows of a dot and a line, the first ticked. */
+.rs-box .rs-mini {
+  --x: 14.6em;
+  --r: 1.4em;
+  inset: 1.7em auto auto 14.6em;
+  width: 4em;
+  height: 4em;
+  overflow: hidden;
+  border-radius: 0.45em;
+  background: #fff;
+  box-shadow: 0 0 0 0.05em rgba(0, 0, 0, 0.12), 0 0.35em 0.9em rgba(0, 0, 0, 0.22);
+}
+
+.rs-box .rs-mini-list {
+  padding: 0.12em 0.45em;
+}
+
+/* Sized in its own units, not the window's: fitted to a phone's screen,
+   the window grows and its checklist stays as drawn. */
+.rs-mini-list i {
+  width: 1.8em;
+  height: 0.28em;
+  margin-bottom: 0.42em;
+  border-radius: 0.14em;
+  background: #c9cace;
+}
+
+.rs-box .rs-mini-list b {
+  display: flex;
+  align-items: center;
+  gap: 0.24em;
+  height: 0.34em;
+  margin-bottom: 0.32em;
+}
+
+.rs-mini-list b::before {
+  content: "";
+  flex: none;
+  width: 0.34em;
+  height: 0.34em;
+  border-radius: 50%;
+  background: #e2e3e6;
+}
+
+.rs-mini-list b:first-of-type::before {
+  background: #c9cace;
+}
+
+.rs-mini-list b::after {
+  content: "";
+  width: 2.23em;
+  height: 0.24em;
+  border-radius: 0.12em;
+  background: #e2e3e6;
+}
+
+.rs-mini-list b:nth-of-type(2)::after {
+  width: 1.61em;
+}
+
+.rs-mini-list b:nth-of-type(3)::after {
+  width: 1.98em;
+}
+
+/* The pointer: on whatever it's carrying (data-carry), nowhere else. */
+.rs-cursor {
+  position: absolute;
+  left: 4.6em;
+  top: 0.32em;
+  width: 0.72em;
+  height: 1.02em;
+  background: #111;
+  clip-path: polygon(0 0, 100% 66%, 56% 66%, 74% 100%, 58% 100%, 40% 70%, 0 92%);
+  filter: drop-shadow(0 0 0.06em #fff) drop-shadow(0 0 0.04em #fff);
+  opacity: 0;
+}
+
+.rs-box .rs-mini .rs-cursor {
+  left: 2.3em;
+  top: 0.28em;
+}
+
+.rs-box .rs-item > .rs-cursor {
+  z-index: 1;
+}
+
+/* The pointer between items (lib/reachLoop.ts travel): placed where it
+   sets off, played to where it's going, shown only while it travels. */
+.rs-box .rs-ptr {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  width: 0.72em;
+  height: 1.02em;
+}
+
+.rs-box .rs-ptr > .rs-cursor {
+  left: 0;
+  top: 0;
+}
+
+.rs-cursor,
+.rs-box .rs-mini,
+.rs-box .rs-mini > * {
+  transform-origin: 0 0;
+}
+
+.rs-box .rs-tc > .rs-cursor,
+.rs-box .rs-tb > .rs-cursor,
+.rs-box .rs-rt > .rs-cursor {
+  left: 46%;
+  top: 0.5em;
+}
+
+.reach[data-carry="doc"] .rs-w .rs-cursor,
+.reach[data-carry="mini"] .rs-mini .rs-cursor,
+.reach[data-carry="tc"] .rs-tc .rs-cursor,
+.reach[data-carry="tb"] .rs-tb .rs-cursor,
+.reach[data-carry="tc"] [data-has~="tc"] .rs-rt .rs-cursor,
+.reach[data-carry="tb"] [data-has~="tb"] .rs-rt .rs-cursor,
+.reach[data-carry="ptr"] .rs-ptr[data-on] > .rs-cursor {
+  opacity: 1;
+}
+
+/* A Hyprland tile: gaps all round, rounded, a thin border (blue on the
+   focused one), a terminal in it. The Linux laptop's layout: a on the
+   left, b over c on the right. When c goes to another monitor, b takes
+   the whole right side (b2, the carried one: rs-tb); when that goes too,
+   a takes the screen (a2). */
+.rs-box .rs-tile {
+  position: absolute;
+  top: 1.4em;
+  bottom: 0.45em;
+  z-index: 1;
+  padding: 0.5em 0.55em;
+  border: 0.1em solid #414868;
+  border-radius: 0.4em;
+  background: rgba(26, 27, 38, 0.92);
+}
+
+.rs-box .rs-item > .rs-tile {
+  inset: 0;
+}
+
+.rs-box .rs-tile-a {
+  left: 0.45em;
+  width: 10.2em;
+}
+
+.rs-box .rs-tile-a2 {
+  left: 0.45em;
+  right: 0.45em;
+  transform-origin: 0 50%;
+}
+
+.rs-box .rs-tile-b {
+  left: 11.1em;
+  right: 0.45em;
+  bottom: auto;
+  height: 5.32em;
+}
+
+.rs-box .rs-tb,
+.rs-box .rs-tc {
+  --x: 11.1em;
+  --r: 0.45em;
+  inset: 1.4em 0.45em 0.45em 11.1em;
+}
+
+.rs-box .rs-tc {
+  top: 7.17em;
+}
+
+.rs-tb > .rs-tile {
+  transform-origin: 50% 0;
+}
+
+/* Focus: a, until the pointer takes another. */
+.rs-box .rs-tile-a,
+.rs-box .rs-tile-a2,
+.reach[data-carry="tc"] .rs-tc > .rs-tile,
+.reach[data-carry="tb"] .rs-tb > .rs-tile,
+.reach[data-carry="tc"] [data-has~="tc"] .rs-rt > .rs-tile,
+.reach[data-carry="tb"] [data-has~="tb"] .rs-rt > .rs-tile {
+  border-color: #7aa2f7;
+}
+
+.reach[data-carry="tc"] .rs-tile-a,
+.reach[data-carry="tb"] .rs-tile-a {
+  border-color: #414868;
+}
+
+/* The re-flow: what's left grows into the room. */
+.reach:not([data-tc="home"]) .rs-own-linux .rs-tile-b,
+.reach:not([data-tb="home"]) .rs-own-linux .rs-tile-a {
+  opacity: 0;
+}
+
+.reach[data-tc="home"] .rs-own-linux .rs-tb > .rs-tile {
+  opacity: 0;
+  transform: scaleY(0.48);
+}
+
+.reach[data-tb="home"] .rs-own-linux .rs-tile-a2 {
+  opacity: 0;
+  transform: scaleX(0.534);
+}
+
+.rs-tile i {
+  width: 70%;
+  height: 0.26em;
+  margin-bottom: 0.36em;
+  border-radius: 0.13em;
+  background: #c0caf5;
+  opacity: 0.8;
+}
+
+.rs-tile i:nth-child(1) {
+  width: 40%;
+  background: #7aa2f7;
+}
+
+.rs-tile i:nth-child(2) {
+  width: 85%;
+}
+
+.rs-tile i:nth-child(3) {
+  width: 55%;
+  background: #bb9af7;
+}
+
+.rs-tile i:nth-child(4) {
+  width: 30%;
+  background: #e0af68;
+}
+
+/* On each receiver: where it lands (--m from the edge nearest the sender,
+   in its own units), at the screen's scale (--ps). A tile takes the whole
+   monitor, as Hyprland tiles a lone window. */
+.rs-box .rs-desk .rs-item {
+  font-size: var(--ps, 1em);
+}
+
+.rs-box .rs-ipad .rs-desk .rs-w {
+  --ps: 0.83em;
+  --m: 3.55em;
+  top: 2.1em;
+}
+
+.rs-box .rs-linuxrx .rs-desk .rs-w {
+  --m: 4.2em;
+  top: 2.2em;
+}
+
+.rs-box .rs-iphone .rs-desk .rs-mini {
+  --ps: 0.85em;
+  --m: 0.6em;
+  --mt: 2.6em;
+  top: var(--mt);
+}
+
+/* The iPhone on its side: the small window sits in the middle, under the bar. */
+.rs-box .rs-iphone .rs-desk.rs-r .rs-mini {
+  --m: 3.65em;
+  --mt: 0.85em;
+  top: var(--mt);
+}
+
+.rs-box .rs-android .rs-desk .rs-mini {
+  --ps: 0.86em;
+  --m: 0.73em;
+  --mt: 2.8em;
+  top: var(--mt);
+}
+
+.rs-box .rs-duo .rs-desk .rs-mini {
+  --ps: 0.81em;
+  --m: 1.7em;
+  --mt: 1.7em;
+  top: var(--mt);
+}
+
+/* The pointer on each receiver at that screen's scale, as the items. */
+.rs-box .rs-ipad .rs-desk .rs-ptr {
+  font-size: 0.83em;
+}
+
+.rs-box .rs-android .rs-desk .rs-ptr {
+  font-size: 0.86em;
+}
+
+.rs-box .rs-iphone .rs-desk .rs-ptr {
+  font-size: 0.85em;
+}
+
+.rs-box .rs-duo .rs-desk .rs-ptr {
+  font-size: 0.81em;
+}
+
+.rs-box .rs-imac .rs-desk .rs-ptr {
+  font-size: 1.17em;
+}
+
+.rs-box .rs-desk .rs-rt {
+  --m: 0.4em;
+  inset: 1.05em auto 0.4em;
+  width: calc(100% - 0.8em);
+}
+
+.rs-box .rs-android .rs-desk .rs-rt {
+  --ps: 0.86em;
+  top: 0.85em;
+}
+
+.rs-box .rs-ipad .rs-desk .rs-rt {
+  --ps: 0.83em;
+}
+
+.rs-box .rs-imac .rs-desk .rs-rt {
+  --ps: 1.17em;
+  top: 1.1em;
+}
+
+/* A phone: the iPad and the Linux laptop run off the panel's side, so
+   the window lands close to the edge nearest the sender, wholly in the
+   part that shows (on the laptop drawn a little smaller, so it has room). */
+@container stage (max-width: 479.98px) {
+  .rs-box .rs-ipad .rs-desk .rs-w {
+    --m: 0.8em;
+  }
+
+  .rs-box .rs-linuxrx .rs-desk .rs-w {
+    --ps: 0.82em;
+    --m: 0.8em;
+  }
+}
+
+/* The iMac stands taller than the stage and runs off its top: there the
+   terminal reads from the bottom (output above, the prompt last), and the
+   pointer lands low, both in view. */
+.rs-box .rs-imac .rs-rt > .rs-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
+.rs-box .rs-imac .rs-rt > .rs-cursor {
+  top: auto;
+  bottom: 2.4em;
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-item {
+  left: var(--m);
+  right: auto;
+  transform: translateX(calc(-100% - var(--m)));
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-item {
+  left: auto;
+  right: var(--m);
+  transform: translateX(calc(100% + var(--m)));
+}
+
+/* Landed on a phone, the small window fills its screen, as a window
+   snapped to a small display: full width inside a margin, under the menu
+   bar (and the iPhone's island). Its own copy is always laid out so, and
+   shows in place of the other once fitted (lib/reachLoop.ts: data-fit):
+   only visibility changes, never layout. */
+.rs-box .rs-desk .rs-mini-fit,
+.rs-box .rs-dev[data-fit] .rs-desk .rs-mini:not(.rs-mini-fit) {
+  visibility: hidden;
+}
+
+.rs-box .rs-dev[data-fit] .rs-desk .rs-mini-fit {
+  visibility: visible;
+}
+
+.rs-box .rs-dev .rs-desk .rs-mini.rs-mini-fit {
+  --fm: 0.4em;
+  top: var(--ft, 0.87em);
+  width: calc(100% - 2 * var(--fm));
+  height: calc(100% - var(--ft, 0.87em) - var(--fm));
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-mini.rs-mini-fit {
+  left: var(--fm);
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini.rs-mini-fit {
+  right: var(--fm);
+}
+
+.rs-box .rs-iphone .rs-desk:not(.rs-r) .rs-mini {
+  --ft: 1.05em;
+}
+
+/* Fitted, the pointer is where it let go: its place in the window moves as
+   much as the window's corner did, the other way (--mt, --m: where the
+   window rested; on the left of the sender the window grows from its right
+   edge, so the pointer is placed from there). lib/reachLoop.ts plays the
+   fit (transform only) and holds the pointer still through it. */
+.rs-box .rs-dev .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  top: calc(0.28em + var(--mt) - var(--ft, 0.87em));
+}
+
+.rs-box .rs-dev[data-slot="R"] .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  left: calc(2.3em + var(--m) - var(--fm));
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini > .rs-cursor {
+  left: auto;
+  right: 0.98em;
+}
+
+.rs-box .rs-dev[data-slot="L"] .rs-desk .rs-mini.rs-mini-fit > .rs-cursor {
+  right: calc(0.98em + var(--m) - var(--fm));
+}
+
+.rs-box .rs-duo .rs-desk .rs-mini {
+  --ft: 1em;
+}
+
+.rs-box .rs-dev[data-has~="doc"] .rs-desk .rs-w,
+.rs-box .rs-dev[data-has~="mini"] .rs-desk .rs-mini,
+.rs-box .rs-dev[data-has~="tc"] .rs-desk .rs-rt,
+.rs-box .rs-dev[data-has~="tb"] .rs-desk .rs-rt {
+  transform: none;
+}
+
+/* On the sender: off its screen towards the receiver, just clear of the
+   edge (--x, --r: its distance from the left and right edges). */
+.reach[data-doc="L"] .rs-own .rs-w,
+.reach[data-mini="L"] .rs-own .rs-mini,
+.reach[data-tc="L"] .rs-own .rs-tc,
+.reach[data-tb="L"] .rs-own .rs-tb {
+  transform: translateX(calc(-100% - var(--x)));
+}
+
+.reach[data-doc="R"] .rs-own .rs-w,
+.reach[data-mini="R"] .rs-own .rs-mini,
+.reach[data-tc="R"] .rs-own .rs-tc,
+.reach[data-tb="R"] .rs-own .rs-tb {
+  transform: translateX(calc(100% + var(--r)));
+}
+
+/* What a receiver shows: its resting screen, or the sender's desktop. */
+.rs-desk {
+  opacity: 0;
+}
+
+.rs-dev[data-link="mac"] .rs-desk-mac,
+.rs-dev[data-link="linux"] .rs-desk-linux {
+  opacity: 1;
+}
+
+/* ---------- Motion: only for those who haven't asked for less ---------- */
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Rising: the landing spring; sinking: away, quicker. */
+  .rs-dev {
+    transition: transform 580ms var(--rs-land);
+  }
+
+  .rs-dev[data-at="off"] {
+    transition: transform 300ms cubic-bezier(0.5, 0, 0.75, 0);
+  }
+
+  /* The sender's desktop takes over a receiver from the sender's side. */
+  .rs-dev .rs-desk {
+    transition: opacity 200ms ease-in, transform 0s 200ms;
+  }
+
+  .rs-dev[data-slot="L"] .rs-desk {
+    transform: translateX(6%);
+  }
+
+  .rs-dev[data-slot="R"] .rs-desk {
+    transform: translateX(-6%);
+  }
+
+  .rs-dev[data-link="mac"] .rs-desk-mac,
+  .rs-dev[data-link="linux"] .rs-desk-linux {
+    transform: none;
+    transition: opacity 340ms ease-out, transform 500ms var(--ease-out);
+  }
+
+  /* Turning, each screen swaps to its new layout half-way round. */
+  .rs-dev[data-rot] .rs-desk:not(.rs-r),
+  .rs-dev:not([data-rot]) .rs-desk.rs-r {
+    transition: opacity 130ms 240ms, transform 0s 370ms;
+  }
+
+  .rs-dev[data-rot][data-link="mac"] .rs-desk-mac.rs-r,
+  .rs-dev[data-rot][data-link="linux"] .rs-desk-linux.rs-r,
+  .rs-dev:not([data-rot])[data-link="mac"] .rs-desk-mac:not(.rs-r),
+  .rs-dev:not([data-rot])[data-link="linux"] .rs-desk-linux:not(.rs-r) {
+    transition: opacity 130ms 240ms, transform 500ms var(--ease-out);
+  }
+
+  /* The Duo opens like a book, settling flat. */
+  .rs-fold,
+  .rs-leaf {
+    transition: transform 800ms var(--rs-unfold);
+  }
+
+  /* The pointer comes and goes; the tiles left behind re-flow as one
+     leaves (Hyprland stretches them into place). */
+  .rs-cursor {
+    transition: opacity 160ms;
+  }
+
+  /* The Mac's pointer hands over between an item and the travelling one
+     at the same spot: at once, never a fade (it never leaves the screen). */
+  .rs-own-mac .rs-cursor,
+  .rs-desk-mac .rs-cursor {
+    transition: none;
+  }
+
+  .rs-box .rs-tile-a,
+  .rs-box .rs-tile-b {
+    transition: opacity 120ms 120ms;
+  }
+
+  .rs-box .rs-tile-a2,
+  .rs-tb > .rs-tile {
+    transition: transform 420ms 140ms cubic-bezier(0.2, 0.7, 0.3, 1), opacity 120ms 120ms;
+  }
+
+  /* Out of sight, back home without moving. */
+  .reach[data-snap] .rs-box .rs-tile,
+  .reach[data-snap] .rs-box .rs-cursor,
+  .reach[data-snap] .rs-fold,
+  .reach[data-snap] .rs-leaf {
+    transition: none;
+  }
+
+  .rs-box .rs-cap {
+    transition: opacity 160ms;
+  }
+}
+
+/* Less motion: the names don't fade their underline either (links do,
+   site-wide). */
+@media (prefers-reduced-motion: reduce) {
+  .rs-box .rs-cap {
+    transition: none;
+  }
+}

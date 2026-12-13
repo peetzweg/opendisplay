@@ -1,3 +1,21 @@
+# Read first: production quality bar
+
+OpenDisplay is a production app used daily by thousands of people, and most of
+them update automatically. Every change follows [CONTRIBUTING.md](CONTRIBUTING.md).
+For agents in particular:
+
+- Before writing code, look for overlapping work: `gh pr list --state open` and
+  `gh issue list` for the files and feature you touch. Read overlapping PRs and
+  say in your PR how your change relates to them.
+- List every platform and peer version your change reaches (CONTRIBUTING.md,
+  "Every platform the change touches") and cover each one, or state plainly
+  which you did not check and why.
+- A build is not verification. Run the unit tests, verify runtime behaviour on
+  hardware or with a loopback or fake receiver, and report the numbers. Say
+  which parts you only reasoned through.
+- Keep diffs in shared, busy files (`Mac/MacSender.swift`, `Shared/`) small and
+  mechanical.
+
 # Local macOS development
 
 Keep the development app identities stable. macOS TCC associates Screen
@@ -37,3 +55,15 @@ The Rust workspace builds natively per architecture; see `linux/README.md`.
 - The dev VM is behind QEMU user-mode NAT (`10.0.2.x`): a Mac sender on the LAN
   needs a UTM port forward to guest 9000 plus the sender's `-host`/`-port`
   manual endpoint, or the VM switched to bridged networking for Bonjour.
+
+# Release PRs
+
+Before merging a release-please PR, post the filled-in "Release impact
+record" from RELEASING.md as a comment on that PR. release-please rewrites the
+PR body whenever `main` changes, so the record lives in a comment. Build each
+row from `git diff vX.Y.Z origin/main` (the last tag), not from the changelog
+alone: a peer whose code did not change can still be affected through the
+sender or the protocol. Name the devices and version pairings that were
+tested, say plainly which were only reasoned through, and state whether the
+App Store build is required, recommended or not required. Example: the 1.30.0
+record on https://github.com/peetzweg/opendisplay/pull/439.

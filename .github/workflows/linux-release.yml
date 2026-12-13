@@ -10,8 +10,8 @@ name: Linux release
 # The binaries link a minimal static FFmpeg and x264 built by
 # linux/packaging/ffmpeg/build-static.sh, so they run on any glibc distro
 # whatever its FFmpeg. Pull requests touching that script or this file, and
-# manual runs, build and smoke-test without releasing: only a workflow_call
-# with a `tag` uploads anything.
+# manual runs without a tag, build and smoke-test without releasing: only a
+# run with a `tag` uploads anything.
 on:
   workflow_call:
     inputs:
@@ -35,8 +35,17 @@ on:
       - "linux/crates/od-receiver/**"
       - "linux/crates/build-version.rs"
       - ".github/workflows/linux-release.yml"
-  # No inputs: a manual run is a smoke test and never touches a release.
+  # A manual run without a tag is a smoke test and never touches a release.
+  # With a tag (run it from `main`) it builds that tag and attaches the
+  # Linux files to its existing release: the way back when the Linux part
+  # of a release failed and re-running the failed jobs cannot fix it,
+  # because the fix is in this file. See RELEASING.md.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z) to attach the Linux files to; empty for a smoke test
+        required: false
+        type: string
 
 concurrency:
   group: linux-release-${{ inputs.tag || github.ref }}
@@ -212,7 +221,12 @@ jobs:
     timeout-minutes: 60
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
-      options: --privileged
+      # The volume takes Flatpak's installation off the image's overlay
+      # filesystem (Docker copies the preinstalled SDK into it). When
+      # Flathub has a newer SDK than the image, flatpak-builder updates it
+      # in place, and on the x86_64 runner that update failed on the
+      # overlay with "Invalid cross-device link" (v1.33.0).
+      options: --privileged -v /var/lib/flatpak
     steps:
       # Pinned by SHA: its bundles are release attachments.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -310,9 +324,9 @@ jobs:
           readme="https://github.com/${GH_REPO}/blob/${TAG}/linux/README.md"
           cat > linux.md <<EOF
           <!-- linux-release:start -->
-          ## Linux (beta)
+          ## Linux
 
-          The Linux sender (\`od-sender\`, Wayland) and receiver (\`od-receiver\`), version ${ver} like the Mac and iOS apps. Beta: tested on Omarchy / Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+ and GNOME 50+ are experimental. Setup, configuration and known issues: [linux/README.md](${readme}).
+          The Linux sender (\`od-sender\`) and receiver (\`od-receiver\`), version ${ver} like the Mac and iOS apps. Tested on Omarchy / Hyprland 0.55+; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops should work but are less tested, and so is a USB cable to an iPhone or iPad (\`od-sender run --usb\`). Setup, configuration and known issues: [linux/README.md](${readme}).
 
           **Sender, any distribution:** \`od-sender-x86_64-unknown-linux-gnu.tar.gz\` runs on x86_64 Linux with glibc 2.38 or newer (Ubuntu 24.04, Debian 13, Fedora 39 and later); \`od-sender-aarch64-unknown-linux-gnu.tar.gz\` on aarch64 Linux with glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later). FFmpeg ${ffmpeg_tag} and x264 are linked in statically with only the H.264 encoders the sender uses, so no FFmpeg install is needed; PipeWire (\`libpipewire-0.3\`, present on any current desktop) must be installed.
 

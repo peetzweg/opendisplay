@@ -32,6 +32,24 @@ jobs:
       release_created: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rp.outputs.release_created || steps.rp2.outputs.release_created || steps.rp3.outputs.release_created }}
       tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.rp.outputs.tag_name || steps.rp2.outputs.tag_name || steps.rp3.outputs.tag_name }}
     steps:
+      # release-please publishes the new release, and GitHub makes it
+      # "latest", before any build has attached a file. The website's
+      # download buttons point at releases/latest/download/..., so they
+      # 404 until every build finishes (11 hours for v1.30.3, 1.5 hours
+      # for v1.31.0 while macOS runners were scarce). Note which release
+      # is latest now; the step after release-please moves it back, and
+      # the publish-latest job moves it forward once all files are there.
+      - name: Note the current latest release
+        if: github.event_name == 'push'
+        id: before
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # On an API error gh prints the error JSON, so keep only a tag.
+          tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || tag=""
+          echo "latest=$tag" >> "$GITHUB_OUTPUT"
+          echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
       # only to bump linux/Cargo.toml and linux/Cargo.lock with the app
       # version: one `simple` package at the root, tags stay `vX.Y.Z`.
@@ -56,6 +74,18 @@ jobs:
       - uses: googleapis/release-please-action@v5
         if: github.event_name == 'push' && steps.rp2.outcome == 'failure'
         id: rp3
+      # Runs even if release-please failed: a failed attempt can still have
+      # created the release.
+      - name: Keep the previous release as latest until the files are attached
+        if: always() && github.event_name == 'push' && steps.before.outputs.latest != ''
+        # Best effort: an API hiccup here must not hold back the builds.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.before.outputs.latest }}
+        # Unconditional and idempotent: no extra read that could still see
+        # the old latest right after release-please created the new one.
+        run: gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -68,7 +98,14 @@ jobs:
   build-ios:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
-    runs-on: macos-26
+    # The iOS SDK decides how the app lays out on iPhone Duo: built with the
+    # iOS 26 SDK it runs letterboxed in a phone-sized window, only the 27.1
+    # SDK lets it use the full inner and outer displays (issues #446, #448).
+    # macos-26 tops out at Xcode 26.x, so this job runs on the Xcode 27 image
+    # and pins the Xcode instead of taking whatever that image defaults to.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
       - uses: actions/checkout@v6
         with:
@@ -119,10 +156,24 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
+  # Points the Arch PKGBUILDs on main at the new tag; see arch-bump.yml.
+  bump-arch:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/arch-bump.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
   build-mac:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: macos-26
+    # A normal run takes about 6 minutes. Without a limit a stuck run holds
+    # the release for GitHub's default of 6 hours; this fails it so it can
+    # be re-run. Time spent waiting for a runner does not count.
+    timeout-minutes: 45
     # The `secrets` context can't be referenced in a step-level `if:` (it's a
     # workflow-validation error). Map the Sparkle key to a job env var so the
     # appcast step can guard on its presence via the allowed `env` context.
@@ -168,13 +219,17 @@ jobs:
 
       # Both Mac apps ship on every release: the sender (macOS 14+) and the
       # standalone receiver (macOS 12+, issue #241).
+      # --clobber: a re-run after a later step failed must replace the
+      # DMGs it already uploaded, or publish-latest never runs. The names
+      # are unique to this job.
       - name: Upload macOS artifacts to release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release upload "${{ needs.release-please.outputs.tag_name }}" \
             build/export/OpenDisplay.dmg \
-            build/export/OpenDisplayReceiver.dmg
+            build/export/OpenDisplayReceiver.dmg \
+            --clobber
 
       # --- Sparkle auto-update: generate + publish the appcasts (issue #52) ---
       # Builds appcast.xml (sender) and appcast-receiver.xml (receiver app)
@@ -262,7 +317,8 @@ jobs:
     runs-on: ubuntu-latest
     # Same rule as build-mac: `secrets` can't appear in a step `if:`, so map
     # the keystore to a job env var and guard on that. Until the maintainer
-    # adds the ANDROID_* secrets, this job builds but uploads nothing.
+    # adds the ANDROID_* secrets, this job builds but uploads nothing, and
+    # publish-latest then keeps the previous release latest.
     env:
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
     defaults:
@@ -330,7 +386,8 @@ jobs:
         run: |
           gh release upload "${{ needs.release-please.outputs.tag_name }}" \
             dist/OpenDisplay-Android.apk \
-            dist/OpenDisplay-Android.apk.sha256
+            dist/OpenDisplay-Android.apk.sha256 \
+            --clobber
 
       - name: Report skipped upload
         if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
@@ -413,3 +470,56 @@ jobs:
           PLAY_AAB_PATH: ${{ github.workspace }}/dist/OpenDisplay-play.aab
           PLAY_TRACK: ${{ vars.PLAY_TRACK || 'alpha' }}
         run: bundle exec fastlane android play_beta
+
+  # Makes the new release "latest" once every file the website, docs and
+  # Homebrew link to is attached. Until then the previous release stays
+  # latest (see the release-please job), so releases/latest/download/...
+  # never points at a release without its DMGs. If a build fails, this job
+  # is skipped and latest stays put; re-running the failed jobs runs it.
+  publish-latest:
+    needs: [release-please, build-mac, build-linux, build-android]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+    steps:
+      - name: Check every file is attached
+        run: |
+          want="OpenDisplay.dmg OpenDisplayReceiver.dmg"
+          want+=" OpenDisplay-Android.apk OpenDisplay-Android.apk.sha256"
+          for arch in x86_64 aarch64; do
+            want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
+            want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
+          done
+          have="$(gh release view "$TAG" --json assets \
+            --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')"
+          missing=0
+          for f in $want; do
+            grep -Fxq "$f" <<<"$have" || { echo "::error::$f is not on release $TAG"; missing=1; }
+          done
+          [ "$missing" = 0 ]
+
+      # Never moves latest back: a workflow_dispatch rebuild of an older
+      # release leaves a newer latest alone.
+      - name: Make the release latest
+        # A failed read fails the job (re-run it) instead of being compared
+        # as a version. Only the very first release has no latest (404).
+        run: |
+          if ! now="$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>&1)"; then
+            grep -q '(HTTP 404)' <<<"$now" || { echo "::error::$now"; exit 1; }
+            now=""
+          fi
+          if [ "$now" = "$TAG" ]; then
+            # Expected only for a workflow_dispatch rebuild. After a merge it
+            # means something promoted the release before its files were
+            # checked: find out what.
+            echo "::warning::$TAG was already latest before publish-latest"
+          elif [ -n "$now" ] && [ "$(printf '%s\n%s\n' "${now#v}" "${TAG#v}" | sort -V | tail -1)" != "${TAG#v}" ]; then
+            echo "::notice::$now is newer than $TAG and stays latest"
+          else
+            gh release edit "$TAG" --latest
+            echo "latest: ${now:-none} -> $TAG"
+          fi

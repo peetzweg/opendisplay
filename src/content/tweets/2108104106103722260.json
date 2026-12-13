@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-08T07:56:00.000Z",
+  "display_text_range": [
+    0,
+    181
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/BpdWsjYt2m",
+        "expanded_url": "https://x.com/shenxiankk/status/2108104106103722260/photo/1",
+        "indices": [
+          182,
+          205
+        ],
+        "url": "https://t.co/BpdWsjYt2m"
+      }
+    ]
+  },
+  "id_str": "2108104106103722260",
+  "text": "苹果生态里那点憋屈事不少，拿旧 iPhone、iPad 当 Mac 副屏就是其中一个，好在现在有人免费给解决了。\n\n这条路其实一直能走，但每个方案都让人犯堵：\n\n1️⃣ Apple Sidecar 是免费，可两台设备必须同一个 Apple ID，iPhone 直接不支持\n2️⃣ Duet Display 改订阅制了，得持续掏钱\n3️⃣ Luna Display https://t.co/BpdWsjYt2m",
+  "user": {
+    "id_str": "1773027910732976128",
+    "name": "李富贵",
+    "screen_name": "shenxiankk",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2108310359283224576/iS12bCOg_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2108104106103722260"
+    ],
+    "editable_until_msecs": "1791449760000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/BpdWsjYt2m",
+      "expanded_url": "https://x.com/shenxiankk/status/2108104106103722260/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        182,
+        205
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HUA0G1SbMAAPOgk.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 675,
+            "w": 1206,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1088,
+            "w": 1088,
+            "x": 28,
+            "y": 0
+          },
+          {
+            "h": 1088,
+            "w": 954,
+            "x": 95,
+            "y": 0
+          },
+          {
+            "h": 1088,
+            "w": 544,
+            "x": 300,
+            "y": 0
+          },
+          {
+            "h": 1088,
+            "w": 1206,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1088,
+        "width": 1206
+      },
+      "sizes": {
+        "large": {
+          "h": 1088,
+          "resize": "fit",
+          "w": 1206
+        },
+        "medium": {
+          "h": 1083,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 613,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/BpdWsjYt2m"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 675,
+          "w": 1206,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1088,
+          "w": 1088,
+          "x": 28,
+          "y": 0
+        },
+        {
+          "h": 1088,
+          "w": 954,
+          "x": 95,
+          "y": 0
+        },
+        {
+          "h": 1088,
+          "w": 544,
+          "x": 300,
+          "y": 0
+        },
+        {
+          "h": 1088,
+          "w": 1206,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/shenxiankk/status/2108104106103722260/photo/1",
+      "url": "https://pbs.twimg.com/media/HUA0G1SbMAAPOgk.jpg",
+      "width": 1206,
+      "height": 1088
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTA4MTA0MTA2MDAzMDk1NTUy"
+  }
+}

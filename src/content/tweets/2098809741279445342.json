@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 1105,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-12T16:23:30.000Z",
+  "display_text_range": [
+    0,
+    104
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/MvqBH2UpZQ",
+        "expanded_url": "https://x.com/tom_doerr/status/2098809741279445342/photo/1",
+        "indices": [
+          105,
+          128
+        ],
+        "url": "https://t.co/MvqBH2UpZQ"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "github.com/peetzweg/opend…",
+        "expanded_url": "https://github.com/peetzweg/opendisplay",
+        "indices": [
+          81,
+          104
+        ],
+        "url": "https://t.co/mcWq09aLk2"
+      }
+    ]
+  },
+  "id_str": "2098809741279445342",
+  "text": "Turns your iPhone or iPad into a true second monitor for macOS via USB or WiFi.\n\nhttps://t.co/mcWq09aLk2 https://t.co/MvqBH2UpZQ",
+  "user": {
+    "id_str": "1326180756310331399",
+    "name": "Tom Dörr",
+    "screen_name": "tom_doerr",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1905090420142379008/Ydq5So7B_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2098809741279445342"
+    ],
+    "editable_until_msecs": "1789233810000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/MvqBH2UpZQ",
+      "expanded_url": "https://x.com/tom_doerr/status/2098809741279445342/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        105,
+        128
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSB4Vm0WAA4151S.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 557,
+            "w": 994,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 842,
+            "w": 842,
+            "x": 1,
+            "y": 0
+          },
+          {
+            "h": 842,
+            "w": 739,
+            "x": 53,
+            "y": 0
+          },
+          {
+            "h": 842,
+            "w": 421,
+            "x": 212,
+            "y": 0
+          },
+          {
+            "h": 842,
+            "w": 994,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 842,
+        "width": 994
+      },
+      "sizes": {
+        "large": {
+          "h": 842,
+          "resize": "fit",
+          "w": 994
+        },
+        "medium": {
+          "h": 842,
+          "resize": "fit",
+          "w": 994
+        },
+        "small": {
+          "h": 576,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/MvqBH2UpZQ"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 557,
+          "w": 994,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 842,
+          "w": 842,
+          "x": 1,
+          "y": 0
+        },
+        {
+          "h": 842,
+          "w": 739,
+          "x": 53,
+          "y": 0
+        },
+        {
+          "h": 842,
+          "w": 421,
+          "x": 212,
+          "y": 0
+        },
+        {
+          "h": 842,
+          "w": 994,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/tom_doerr/status/2098809741279445342/photo/1",
+      "url": "https://pbs.twimg.com/media/HSB4Vm0WAA4151S.jpg",
+      "width": 994,
+      "height": 842
+    }
+  ],
+  "conversation_count": 10,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

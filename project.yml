@@ -110,6 +110,8 @@ targets:
       - Shared
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/PortalWire.swift
+      - Mac/BackgroundCursor.swift
       - Mac/CheckForUpdatesView.swift
     dependencies:
       - package: Sparkle
@@ -158,12 +160,29 @@ targets:
       - Mac/PhoneInfo.swift
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
+      - Mac/AndroidUSBFunction.swift
+      - Mac/USBAccessory.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/VideoEncoder.swift
+      - Mac/MacSender.swift
+      - Mac/VirtualDisplay.swift
+      - Mac/InputInjector.swift
+      - Mac/Usbmux.swift
+      - Mac/TestPatternWindow.swift
+      - Mac/PortalWire.swift
+      - Mac/PortalEdge.swift
+      - Mac/PortalSender.swift
+      - Mac/PortalCapture.swift
+      - Mac/BackgroundCursor.swift
+      - MacReceiver/PortalVisit.swift
+      - Shared/AppStore.swift
       - Shared/Protocol.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift
       - MacReceiver/FullscreenPreference.swift
+      - iOS/ReceiverPanelGeometry.swift
+      - iOS/PanelRateHold.swift
     settings:
       base:
         # A hostless test bundle: the sources under test are compiled straight
@@ -192,7 +211,17 @@ targets:
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UILaunchScreen: {}
+        # Full screen on iPadOS 26 and earlier, as before. From iOS 27 the
+        # app follows its window instead (an iPhone Duo's Split View, iPadOS
+        # 27 multitasking); the receiver reports whatever window it gets.
         UIRequiresFullScreen: true
+        UIRequiresFullScreenIgnoredStartingWithVersion: "27"
+        # A ProMotion iPhone caps an app's display links and Core Animation
+        # animations at 60 Hz unless the app carries this key. The app has one
+        # display link, iOS/PanelRateHold.swift, which keeps the panel at
+        # 120 Hz while a stream is shown and needs the cap lifted. iPads have
+        # no such cap.
+        CADisableMinimumFrameDurationOnPhone: true
         NSLocalNetworkUsageDescription: OpenDisplay advertises itself on the local network so your Mac can connect over WiFi.
         NSBonjourServices: ["_opensidecar._tcp"]
         UISupportedInterfaceOrientations:

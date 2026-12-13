@@ -244,7 +244,7 @@ function pageHtml(page, i) {
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>${t}</title>
   <meta name="description" content="${d}" />
   <link rel="canonical" href="${url}" />
@@ -263,6 +263,7 @@ ${page.updated ? `  <meta property="article:modified_time" content="${page.updat
   <meta name="twitter:title" content="${t}" />
   <meta name="twitter:description" content="${d}" />
   <meta name="twitter:image" content="${SITE}/og.png" />
+  <meta name="color-scheme" content="only light" />
   <meta name="theme-color" content="#ffffff" />
   <script type="application/ld+json">
 ${jsonLd(article)}
@@ -270,8 +271,8 @@ ${jsonLd(article)}
   <script type="application/ld+json">
 ${jsonLd(breadcrumbList)}
   </script>
-  <link rel="preconnect" href="https://analytics.drdrip.xyz" crossorigin />
-  <script defer data-domain="opendisplay.app" src="https://analytics.drdrip.xyz/js/script.hash.outbound-links.js"></script>
+  <link rel="preconnect" href="https://analytics.466920160.xyz" crossorigin />
+  <script defer data-domain="opendisplay.app" src="https://analytics.466920160.xyz/js/script.hash.outbound-links.js"></script>
 </head>
 <body class="docs-page">
 ${body}

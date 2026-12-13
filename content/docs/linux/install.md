@@ -1,7 +1,7 @@
 ---
 title: Install the Linux sender
 nav: Install
-description: Install od-sender, the OpenDisplay Linux sender (beta), from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
+description: Install od-sender, the OpenDisplay Linux sender, from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
 order: 1
 updated: 2026-10-22
 ---
@@ -105,9 +105,11 @@ The display side is any OpenDisplay receiver:
 
 - **iPhone and iPad**: OpenDisplay from the
   [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891).
-- **Android**: the public beta on Google Play, Android 7.0+; join via the
-  [home page](/).
+- **Android**: install the released app from
+  [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+.
+  For early builds, join the [OpenDisplay Google Group](https://groups.google.com/g/opendisplay),
+  then [join the Android beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) with the same Google Play account.
 - **Mac**: OpenDisplay Receiver from the
   [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
   or `brew install --cask opendisplay-receiver`.
-- **Linux**: the [Linux receiver](/docs/linux/receiver/) (beta).
+- **Linux**: the [Linux receiver](/docs/linux/receiver/).

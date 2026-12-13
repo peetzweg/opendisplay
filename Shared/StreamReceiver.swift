@@ -114,6 +114,22 @@ final class StreamReceiver: ObservableObject {
     var powerActions: [PowerAction] = []
     /// Called on the main thread once a power action passed the gate.
     var onPowerAction: ((PowerAction) -> Void)?
+    /// Input portal (PROTOCOL.md 6.8): the sender's mouse and keyboard
+    /// driving this device's own desktop. The platform shell owns the
+    /// feature; this class only carries its messages and holds the gate,
+    /// the same one as for power: direct cable only until pairing exists.
+    /// Called on the main thread with the sender's messages that passed it.
+    var onPortalInput: (([String: Any]) -> Void)?
+    /// Called on the main thread when another connection becomes the
+    /// session: what the previous one was doing is over.
+    var onPortalSessionReplaced: (() -> Void)?
+    /// The shell's offer. Nil while it offers nothing, and then nothing is
+    /// sent or accepted.
+    private var portalOffer: [String: Any]?
+    private var portalRefusalLogged = false
+    /// The gate's verdict for the live connection, kept for a second: it
+    /// walks the interface list, and input arrives a thousand times a second.
+    private var portalGate: (direct: Bool, at: TimeInterval)?
     private var lastCursorSeq: UInt64 = 0
     // Cursor channel health for the HUD/stats: how many positions landed and
     // how many datagrams never did (sequence gaps + reordered drops). A
@@ -189,6 +205,17 @@ final class StreamReceiver: ObservableObject {
     // Metal renderer path (experimental, "metalRenderer" setting): we decode
     // explicitly and hand BGRA buffers out; called on the receiver queue.
     var onDecodedFrame: ((_ pixelBuffer: CVPixelBuffer, _ captureMs: Double?) -> Void)?
+    // AVSampleBufferDisplayLayer path: called on the receiver queue each time
+    // a frame is handed to the layer. The iOS video view uses it to tell a
+    // moving picture from a still one (iOS/PanelRateHold.swift). Read and
+    // written on the receiver queue only: frames are already flowing when a
+    // view installs or replaces it.
+    private var onFrameEnqueued: (() -> Void)?
+
+    /// Installs (or with nil removes) the frame hook. Any thread.
+    func setOnFrameEnqueued(_ handler: (() -> Void)?) {
+        queue.async { self.onFrameEnqueued = handler }
+    }
     private var decompressionSession: VTDecompressionSession?
     private var decodeWindow: [Double] = []
     private var photonWindow: [Double] = []
@@ -215,12 +242,10 @@ final class StreamReceiver: ObservableObject {
 
     let displayLayer: AVSampleBufferDisplayLayer
 
-    /// Native panel size in pixels + scale, announced to the Mac in a "hello"
-    /// message so it can size the virtual display. Orientation-dependent:
-    /// rotating the phone re-announces with swapped dimensions and the Mac
-    /// rebuilds the virtual display as a portrait/landscape monitor.
-    private var nativeLong = 0
-    private var nativeShort = 0
+    /// Panel size in pixels + scale, announced to the Mac in a "hello"
+    /// message so it can size the virtual display. Follows the window: a
+    /// rotation, a fold or a multitasking resize re-announces it and the Mac
+    /// rebuilds the virtual display to match.
     private(set) var devicePixelsWide = 0
     private(set) var devicePixelsHigh = 0
     var deviceScale: Double = 2
@@ -293,42 +318,30 @@ final class StreamReceiver: ObservableObject {
         }
     }
 
-    func setNativePanel(long: Int, short: Int, scale: Double) {
-        nativeLong = long
-        nativeShort = short
-        deviceScale = scale
-        if devicePixelsWide == 0 {   // default landscape until the view reports
-            devicePixelsWide = long
-            devicePixelsHigh = short
-        }
-    }
-
-    func setOrientation(portrait: Bool) {
-        guard nativeLong > 0 else { return }
-        setPanel(pixelsWide: portrait ? nativeShort : nativeLong,
-                 pixelsHigh: portrait ? nativeLong : nativeShort,
-                 scale: deviceScale)
-    }
-
     /// Announce the panel this receiver renders onto. Called before start()
-    /// and again whenever it changes (iOS rotation via setOrientation, macOS
+    /// and again whenever it changes (iOS window resizes, macOS
     /// display-mode changes) — a live connection re-sends hello so the sender
     /// rebuilds the virtual display for the new dimensions.
     /// `panel` is announced as `hello.panel` when the legacy fields are not
     /// the panel's facts (a Mac receiver); a change of any value re-sends.
     /// `limitsChanged` re-sends even when the panel did not change (see
-    /// `setDecodeLimits`).
+    /// `setDecodeLimits`). `displayMaxFrameRate` rides in the same hello, so
+    /// moving to a screen with another refresh rate (an iPhone Duo fold)
+    /// does not make the sender rebuild twice.
     func setPanel(pixelsWide w: Int, pixelsHigh h: Int, scale: Double,
-                  panel: PanelAnnouncement? = nil, limitsChanged: Bool = false) {
+                  panel: PanelAnnouncement? = nil, displayMaxFrameRate rate: Int? = nil,
+                  limitsChanged: Bool = false) {
+        let rate = rate.map { max(1, $0) } ?? displayMaxFrameRate
         guard w > 0, h > 0,
               w != devicePixelsWide || h != devicePixelsHigh || scale != deviceScale
-                || panel != panelOverride || limitsChanged
+                || panel != panelOverride || rate != displayMaxFrameRate || limitsChanged
         else { return }
         devicePixelsWide = w
         devicePixelsHigh = h
         deviceScale = scale
         panelOverride = panel
-        Log.info("panel changed -> \(w)x\(h) @\(scale)x"
+        displayMaxFrameRate = rate
+        Log.info("panel changed -> \(w)x\(h) @\(scale)x \(rate) fps"
             + (panel.map { " (panel \($0))" } ?? ""))
         if let connection { sendHello(on: connection) }
     }
@@ -715,6 +728,9 @@ final class StreamReceiver: ObservableObject {
         cursorConnection?.cancel()
         cursorConnection = nil
         resetStreamState()
+        portalRefusalLogged = false
+        portalGate = nil
+        DispatchQueue.main.async { self.onPortalSessionReplaced?() }
         lastCursorSeq = 0   // the sender restarts its cursor sequence per session
         cursorPortAnnounced = false
         // Hide the previous sender's cursor: replayed into a fresh video view
@@ -735,6 +751,7 @@ final class StreamReceiver: ObservableObject {
             }
             self.setConnected(true)
             self.sendHello(on: conn)
+            self.sendPortalOffer(on: conn)
         }
         conn.stateUpdateHandler = { [weak self] state in
             guard let self, conn === self.connection else { return }   // replaced: stay quiet
@@ -901,6 +918,18 @@ final class StreamReceiver: ObservableObject {
                 ?? "Update OpenDisplay from the App Store to keep using your second display."
             let store = (obj["store"] as? String).flatMap { URL(string: $0) } ?? AppStore.updateURL
             DispatchQueue.main.async { self.peerSignal = .updateReceiver(message: message, storeURL: store) }
+        case WireMessage.portalLeave, WireMessage.portalMove, WireMessage.portalButton,
+             WireMessage.portalScroll, WireMessage.portalKey, WireMessage.portalGesture,
+             WireMessage.portalCancel:
+            guard let conn = connection, acceptsPortal(on: conn) else {
+                // Once per session: input arrives at hundreds per second.
+                if !portalRefusalLogged {
+                    portalRefusalLogged = true
+                    Log.info("ignored \(type): not offered on this session")
+                }
+                return
+            }
+            DispatchQueue.main.async { self.onPortalInput?(obj) }
         default:
             break
         }
@@ -1015,6 +1044,39 @@ final class StreamReceiver: ObservableObject {
         let power = hello["power"] as? [String] ?? []
         Log.info("hello sent\(announcesCursorPort ? " (cursorPort \(cursorPort))" : "")"
                  + (power.isEmpty ? "" : " power \(power.joined(separator: ","))"))
+    }
+
+    /// The shell's current offer (a `portal` message), sent now and again
+    /// to every session adopted later. Nil forgets it.
+    func setPortalOffer(_ offer: [String: Any]?) {
+        queue.async {
+            self.portalOffer = offer
+            if let conn = self.connection { self.sendPortalOffer(on: conn) }
+        }
+    }
+
+    /// A portal reply to the sender, dropped unless the session passes the gate.
+    func sendPortal(_ message: [String: Any]) {
+        queue.async {
+            guard let conn = self.connection, self.acceptsPortal(on: conn) else { return }
+            self.sendControl(message, on: conn)
+        }
+    }
+
+    private func sendPortalOffer(on conn: NWConnection) {
+        guard let offer = portalOffer, acceptsPortal(on: conn) else { return }
+        sendControl(offer, on: conn)
+    }
+
+    /// The portal gate (PROTOCOL.md 6.8), judged like the power gate, for
+    /// the live connection.
+    private func acceptsPortal(on conn: NWConnection) -> Bool {
+        guard portalOffer != nil, conn === connection else { return false }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let gate = portalGate, now - gate.at < 1 { return gate.direct }
+        let direct = DirectCable.carries(conn)
+        portalGate = (direct, now)
+        return direct
     }
 
     /// The power gate (PROTOCOL.md 6.6): the session rides the direct
@@ -1389,6 +1451,7 @@ final class StreamReceiver: ObservableObject {
                 decodeFlushes += 1
                 displayLayer.flush()
             }
+            onFrameEnqueued?()
             displayLayer.enqueue(sample)
         }
 

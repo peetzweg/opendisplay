@@ -3,7 +3,7 @@ title: OpenDisplay documentation
 nav: Docs
 description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device or Linux machine into a second monitor.
 order: 0
-updated: 2026-10-23
+updated: 2026-12-10
 ---
 
 ## What OpenDisplay is
@@ -31,8 +31,8 @@ any receiver works with any sender.
 |---|---|---|
 | **macOS** | macOS 14+, download or Homebrew | OpenDisplay Receiver, macOS 12+ |
 | **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
-| **Android** | | Public beta on Google Play, Android 7.0+, over Wi-Fi |
-| **Linux** | Beta: [Linux sender](/docs/linux/) | Beta: [Linux receiver](/docs/linux/receiver/) |
+| **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
+| **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
 
 The Mac apps and the iPhone, iPad and Android apps are covered on the
 [home page](/), with download links and the FAQ. The Mac apps are also
@@ -44,9 +44,12 @@ brew install --cask opendisplay           # the sender
 brew install --cask opendisplay-receiver  # a Mac that should be the display
 ```
 
+With a spare Mac as the display, one mouse and keyboard can drive both Macs:
+see [One mouse and keyboard for two Macs](/docs/mac/).
+
 ## Linux
 
-The Linux sender and receiver are in beta. Start with the
+For the Linux sender and receiver, start with the
 [Linux overview](/docs/linux/), which lists the tested and experimental
 desktops, then:
 
@@ -61,11 +64,11 @@ desktops, then:
 ## Third-party apps
 
 Community projects speak the same protocol and cover devices the official
-apps do not, such as iPads and iPhones stuck on iOS 12, Linux X11 desktops
-and de-Googled Android. See [Third-party apps](/docs/third-party/):
+apps do not, such as iPads and iPhones stuck on iOS 12 and de-Googled
+Android, plus alternative Linux senders. See [Third-party apps](/docs/third-party/):
 
 - [Older iPhones and iPads (iOS 12)](/docs/third-party/older-ios/)
-- [Linux senders](/docs/third-party/linux/), including X11
+- [Linux senders](/docs/third-party/linux/), including a packaged X11 app
 - [Android receivers](/docs/third-party/android/), including GrapheneOS
 
 ## Help and feedback

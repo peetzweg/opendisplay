@@ -64,6 +64,13 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
             println!("  => adopt output {output}");
             true
         }
+        Decision::X11 { display, output } => {
+            match output {
+                Some(o) => println!("  => x11 ({display}), existing output {o}"),
+                None => println!("  => x11 ({display})"),
+            }
+            true
+        }
         Decision::Unsupported(m) => {
             println!("  => unsupported: {m}");
             false
@@ -76,7 +83,7 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
                 let snap = snapshot.as_ref().and_then(|s| s.as_ref().ok());
                 match detect::choose_capture(b.as_ref(), req.capture, snap) {
                     Ok(Some(sel)) => println!("  capture: {} ({})", sel.path, sel.reason),
-                    Ok(None) => println!("  capture: n/a (PipeWire)"),
+                    Ok(None) => println!("  capture: n/a ({})", b.capture_label()),
                     Err(e) => {
                         println!("  capture: none ({e:#})");
                         supported = false;
@@ -143,6 +150,11 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
         encoder::Backend::X264,
         encoder::Backend::Openh264,
     ] {
+        if b == encoder::Backend::V4l2m2m && !encoder::v4l2m2m_present() {
+            // Only some ARM SoCs have one; its absence is not a fault (#409).
+            println!("  {b:?}: not present (no V4L2 H.264 encoder device)");
+            continue;
+        }
         let s = encoder::EncoderSettings {
             backend: b,
             bitrate_bps: 2_000_000,
@@ -153,6 +165,31 @@ pub fn doctor(req: &Request, config_path: Option<&Path>) -> bool {
             Ok(e) => println!("  {}: ok", e.label()),
             Err(e) => println!("  {b:?}: unavailable ({e:#})"),
         }
+    }
+    println!("  (x264 and OpenH264 encode on the CPU; VA-API is not supported yet)");
+
+    println!("\nUSB cable to an iPhone or iPad (usbmuxd):");
+    // udev starts usbmuxd when a device is plugged in and it exits after the
+    // last one leaves: not running is normal with nothing on a cable.
+    match crate::usbmux::attached_blocking() {
+        Ok(None) if crate::usbmux::usbmuxd_installed() => {
+            println!("  no device on a cable (usbmuxd starts when one is plugged in)")
+        }
+        Ok(None) => {
+            println!("  usbmuxd not found: install usbmuxd (libimobiledevice) to use a cable")
+        }
+        Ok(Some(d)) if d.is_empty() => println!("  usbmuxd running; no device on a cable"),
+        Ok(Some(d)) => {
+            for (dev, name) in d {
+                println!(
+                    "  {} {} (--to usb:{})",
+                    name.as_deref().unwrap_or("device"),
+                    dev.udid,
+                    dev.udid
+                );
+            }
+        }
+        Err(e) => println!("  {e:#}"),
     }
 
     let dir: PathBuf = lock::dir();

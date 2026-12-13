@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 10,
+  "lang": "fr",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-23T14:00:05.000Z",
+  "display_text_range": [
+    0,
+    145
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/JODu9BhINH",
+        "expanded_url": "https://x.com/CamilleRoux/status/2080291868101812582/photo/1",
+        "indices": [
+          146,
+          169
+        ],
+        "url": "https://t.co/JODu9BhINH"
+      }
+    ]
+  },
+  "id_str": "2080291868101812582",
+  "text": "OpenDisplay : utilisez votre iPhone ou iPad comme second écran pour votre Mac, en USB ou WiFi. Open source, gratuit, sans compte, sans dongle. ⬇️ https://t.co/JODu9BhINH",
+  "user": {
+    "id_str": "1163191",
+    "name": "Camille Roux",
+    "screen_name": "CamilleRoux",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/992107459555840001/2AfEeSO9_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2080291868101812582"
+    ],
+    "editable_until_msecs": "1784818805000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/JODu9BhINH",
+      "expanded_url": "https://x.com/CamilleRoux/status/2080291868101812582/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        146,
+        169
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HN6ubgNWEAAQbdo.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1192,
+            "w": 2128,
+            "x": 0,
+            "y": 93
+          },
+          {
+            "h": 1340,
+            "w": 1340,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1340,
+            "w": 1175,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1340,
+            "w": 670,
+            "x": 36,
+            "y": 0
+          },
+          {
+            "h": 1340,
+            "w": 2128,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1340,
+        "width": 2128
+      },
+      "sizes": {
+        "large": {
+          "h": 1290,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 756,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 428,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/JODu9BhINH"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1192,
+          "w": 2128,
+          "x": 0,
+          "y": 93
+        },
+        {
+          "h": 1340,
+          "w": 1340,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1340,
+          "w": 1175,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1340,
+          "w": 670,
+          "x": 36,
+          "y": 0
+        },
+        {
+          "h": 1340,
+          "w": 2128,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/CamilleRoux/status/2080291868101812582/photo/1",
+      "url": "https://pbs.twimg.com/media/HN6ubgNWEAAQbdo.jpg",
+      "width": 2128,
+      "height": 1340
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}
