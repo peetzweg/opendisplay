@@ -84,9 +84,10 @@ More: https://opendisplay.app/docs/windows/sender/
 
 Uninstall
 ---------
-Quit OpenDisplay, run od-sender.exe uninstall-driver (removes the virtual
-monitor and the firewall rule), then delete this folder and
-C:\VirtualDisplayDriver. Settings are in %APPDATA%\OpenDisplay.
+Quit OpenDisplay, run od-sender.exe uninstall-driver (removes the firewall
+rule, and the virtual monitor if OpenDisplay installed it), then delete this
+folder. Leave C:\VirtualDisplayDriver: other apps may use it. Settings are
+in %APPDATA%\OpenDisplay.
 
 
 Licenses

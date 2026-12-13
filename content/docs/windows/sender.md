@@ -53,10 +53,16 @@ administrator prompt and Windows' question whether to install the device
 software. The installer:
 
 - copies the driver to `C:\VirtualDisplayDriver` and writes the display sizes
-  the receivers need to `vdd_settings.xml` there (an existing file from
-  another app is kept as `vdd_settings.xml.bak`);
+  the receivers need to `vdd_settings.xml` there (a differing earlier file is
+  kept as `vdd_settings.xml.bak`, and everything is put back if the install
+  fails);
 - creates the virtual display device;
 - adds the [firewall rule](#windows-firewall).
+
+OpenDisplay changes only the driver it installed. If another app already
+installed the same driver, the installer stops and leaves it alone; run
+`od-sender install-driver --adopt` to hand it over. Other apps' virtual
+displays, such as Parsec's, are never used, resized or removed.
 
 Run `od-sender install-driver` again after updating the sender, or when the
 virtual monitor stops working: it repairs the device and refreshes the
@@ -177,9 +183,10 @@ contents with the new zip's, start it again and run `od-sender
 install-driver` once to refresh the driver's sizes. The settings stay.
 
 To uninstall, quit the sender, run `od-sender uninstall-driver` (it removes
-the device and the firewall rule), then delete the folder,
-`C:\VirtualDisplayDriver`, `%APPDATA%\OpenDisplay` (settings) and
-`%LOCALAPPDATA%\OpenDisplay` (log). Turn off **Start with Windows** first if
+the firewall rule, and the device and driver if OpenDisplay installed them),
+then delete the folder, `%APPDATA%\OpenDisplay` (settings) and
+`%LOCALAPPDATA%\OpenDisplay` (log). Leave `C:\VirtualDisplayDriver`: other
+apps may use it. Turn off **Start with Windows** first if
 you used it.
 
 ## Limits

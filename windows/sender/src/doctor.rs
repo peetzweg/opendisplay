@@ -8,13 +8,18 @@ use crate::{adb, capture, display, driver, encoder, modes, usbmux};
 pub fn doctor() {
     println!("od-sender {}", crate::VERSION);
 
-    println!("\nVirtual display (extends the desktop; without it the sender mirrors):");
-    if driver::installed() {
+    println!("\nVirtual display (Extend needs it; Mirror does not):");
+    if driver::installed() && !driver::owned() {
+        println!(
+            "  driver: installed by another app; OpenDisplay leaves it alone \
+             (`od-sender install-driver --adopt` hands it over)"
+        );
+    } else if driver::installed() {
         println!("  driver: installed ({})", driver::HARDWARE_ID);
     } else {
         println!("  driver: not installed; run `od-sender install-driver`");
     }
-    match display::monitors().into_iter().find(display::looks_virtual) {
+    match crate::monitor::own_monitor(display::monitors()) {
         Some(m) => println!(
             "  monitor: {} {}x{} at {} Hz, {}% scaling",
             m.device_name,

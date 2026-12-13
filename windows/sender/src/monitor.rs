@@ -89,6 +89,19 @@ pub fn label(m: &Monitor) -> String {
     }
 }
 
+/// The bundled driver's monitor (its EDID id is MTT1337). The only virtual
+/// monitor this app attaches, resizes or detaches: Parsec's and other
+/// apps' virtual displays are theirs.
+pub fn is_ours(device_path: &str) -> bool {
+    device_path.to_ascii_lowercase().contains("mtt1337")
+}
+
+/// Our virtual monitor among the desktop's monitors.
+pub fn own_monitor(all: Vec<Monitor>) -> Option<Monitor> {
+    all.into_iter()
+        .find(|m| !m.primary && is_ours(&m.device_path))
+}
+
 /// Heuristic: monitors created by virtual display drivers (IddCx samples,
 /// MTT Virtual Display Driver, parsec-vdd, ...) rather than real panels.
 pub fn looks_virtual(m: &Monitor) -> bool {
@@ -136,5 +149,17 @@ mod tests {
         assert!(pick(all(), &gone).is_err());
         assert!(pick(all(), &Source::Name(r"\\.\DISPLAY7".into())).is_err());
         assert!(pick(vec![], &Source::Primary).is_err());
+    }
+
+    #[test]
+    fn another_apps_virtual_display_is_never_adopted() {
+        let mut parsec = monitor(r"\\.\DISPLAY2", r"\\?\DISPLAY#PSCCDD0#4&1", false);
+        parsec.friendly = "Parsec Virtual Display".into();
+        let mtt = monitor(r"\\.\DISPLAY3", r"\\?\DISPLAY#MTT1337#5&2", false);
+        let main = monitor(r"\\.\DISPLAY1", r"\\?\DISPLAY#MAIN#1", true);
+        assert!(looks_virtual(&parsec));
+        assert!(own_monitor(vec![main.clone(), parsec.clone()]).is_none());
+        let found = own_monitor(vec![main, parsec, mtt]).unwrap();
+        assert_eq!(found.device_name, r"\\.\DISPLAY3");
     }
 }

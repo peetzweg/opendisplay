@@ -11,7 +11,7 @@ use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
 pub use crate::monitor::{DisplayBackend, Monitor, Rect, Source, looks_virtual};
-use crate::monitor::{looks_virtual_path, pick};
+use crate::monitor::{is_ours, own_monitor, pick};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -361,18 +361,16 @@ pub fn set_scaling(device_name: &str, percent: u32) -> Result<u32> {
     }
 }
 
-/// Whether a virtual display driver's monitor is connected, even if it is
-/// not part of the desktop right now.
+/// Whether the bundled driver's monitor is connected, even if it is not
+/// part of the desktop right now.
 pub fn virtual_monitor_connected() -> bool {
     display_paths(QDC_ALL_PATHS)
         .iter()
-        .any(|p| looks_virtual_path(&p.friendly, &p.device_path))
+        .any(|p| is_ours(&p.device_path))
 }
 
 fn attached_virtual() -> Option<Monitor> {
-    monitors()
-        .into_iter()
-        .find(|m| !m.primary && looks_virtual(m))
+    own_monitor(monitors())
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
@@ -469,10 +467,8 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         modes.truncate(nm as usize);
         (paths, modes)
     };
-    let virt = |p: &DISPLAYCONFIG_PATH_INFO| {
-        let (f, d) = target_path_of(p);
-        looks_virtual_path(&f, &d)
-    };
+    // Only our monitor: every other path, virtual or not, stays as it is.
+    let virt = |p: &DISPLAYCONFIG_PATH_INFO| is_ours(&target_path_of(p).1);
     let same_source = |a: &DISPLAYCONFIG_PATH_INFO, b: &DISPLAYCONFIG_PATH_INFO| {
         a.sourceInfo.adapterId.LowPart == b.sourceInfo.adapterId.LowPart
             && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
@@ -575,8 +571,8 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
     }
 }
 
-/// A virtual display driver's monitor (MTT Virtual Display Driver,
-/// parsec-vdd, ...), attached to the desktop for the session: extended
+/// The bundled driver's monitor (MTT Virtual Display Driver, installed by
+/// `install-driver`), attached to the desktop for the session: extended
 /// (Win+P "Extend"), sized to the receiver's desktop and scaled like it, and
 /// taken off the desktop again when the session ends.
 pub struct VirtualMonitor {
@@ -670,6 +666,13 @@ impl DisplayBackend for VirtualMonitor {
             bail!(
                 "Extend needs the virtual display driver: install it (tray menu, or \
                  `od-sender install-driver`), or mirror a screen instead"
+            );
+        }
+        if !crate::driver::owned() {
+            bail!(
+                "the virtual display driver was installed by another app, and OpenDisplay \
+                 leaves it alone: mirror a screen, or hand it over with \
+                 `od-sender install-driver --adopt`"
             );
         }
         Ok(())
