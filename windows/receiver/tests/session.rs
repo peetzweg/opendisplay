@@ -1136,7 +1136,11 @@ fn a_direct_adoption_drops_parked_rivals() {
     wait_for(|| rx.shared.generation() > g);
     b.send(json!({"type": "ping"}));
     assert_eq!(b.recv_input()["type"], "hello", "B adopted");
+    // Gone before the next A connects: one that arrives while B is still live is parked (§1),
+    // and a silent newcomer leaving changes no generation.
+    let g = rx.shared.generation();
     drop(b);
+    wait_for(|| rx.shared.generation() > g);
 
     let mut a = Client::connect(rx.port);
     a.recv().unwrap();
