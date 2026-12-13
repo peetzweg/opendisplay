@@ -322,12 +322,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "od-receiver"
-version = "0.1.0"
+name = "od-windows-receiver"
+version = "1.33.0"
 dependencies = [
  "env_logger",
  "log",
  "mdns-sd",
+ "opendisplay-proto",
+ "opendisplay-session",
  "serde",
  "serde_json",
  "socket2",
@@ -347,6 +349,23 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opendisplay-proto"
+version = "1.33.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "opendisplay-session"
+version = "1.33.0"
+dependencies = [
+ "opendisplay-proto",
+ "serde_json",
+]
 
 [[package]]
 name = "pin-project-lite"

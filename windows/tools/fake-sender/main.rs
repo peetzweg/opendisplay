@@ -13,9 +13,9 @@
 //! Input messages carrying `t` are printed with their age (our clock minus `t`).
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use od_receiver::clock::now_ms;
-use od_receiver::framing::FrameReader;
-use od_receiver::h264::access_units;
+use od_windows_receiver::clock::now_ms;
+use od_windows_receiver::framing::FrameReader;
+use od_windows_receiver::h264::access_units;
 use serde_json::{Value, json};
 use std::error::Error;
 use std::io::{self, ErrorKind, Read, Write};

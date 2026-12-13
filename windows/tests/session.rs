@@ -1,9 +1,9 @@
 //! Drives the real listener over loopback: hello first, ping cadence, pong -> clock offset,
 //! connection replacement, liveness timeout, oversize frames, video/control routing.
 
-use od_receiver::control::{Hello, Incoming, Panel};
-use od_receiver::framing::FrameReader;
-use od_receiver::net::{self, Handler, Session};
+use od_windows_receiver::control::{Hello, Incoming, Panel};
+use od_windows_receiver::framing::FrameReader;
+use od_windows_receiver::net::{self, Handler, Session};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -129,7 +129,7 @@ fn hello_first_then_ping_and_clock_sync() {
     assert_eq!(ping["type"], "ping");
     let t = ping["t"].as_f64().unwrap();
     // Pretend the sender clock is 1000 ms ahead.
-    c.send(json!({"type": "pong", "t": t, "mt": od_receiver::clock::now_ms() + 1000.0}));
+    c.send(json!({"type": "pong", "t": t, "mt": od_windows_receiver::clock::now_ms() + 1000.0}));
     let s = rec.sessions.lock().unwrap()[0].clone();
     wait_for(|| s.clock.lock().unwrap().offset().is_some());
     let off = s.clock.lock().unwrap().offset().unwrap();

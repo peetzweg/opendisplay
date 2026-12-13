@@ -7,11 +7,26 @@ on:
   pull_request:
     paths:
       - "windows/**"
+      # The shared protocol crates and the workspace they inherit from.
+      - "linux/crates/opendisplay-proto/**"
+      - "linux/crates/opendisplay-session/**"
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "PROTOCOL.md"
+      - "COMPATIBILITY.md"
+      - "release-please-config.json"
       - ".github/workflows/windows.yml"
   push:
     branches: [main]
     paths:
       - "windows/**"
+      - "linux/crates/opendisplay-proto/**"
+      - "linux/crates/opendisplay-session/**"
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "PROTOCOL.md"
+      - "COMPATIBILITY.md"
+      - "release-please-config.json"
       - ".github/workflows/windows.yml"
   workflow_dispatch:
 
