@@ -920,11 +920,24 @@ fn connection(
                     match desktop::plan(&h, &opts.desktop) {
                         Ok(p) => {
                             info!("plan: {p}");
+                            // Other capabilities (a smaller decoder, say):
+                            // the old stream stops now, not after the
+                            // debounce; the new plan's pipeline starts with
+                            // a keyframe. The same plan again (provisional,
+                            // then full hello) keeps streaming.
+                            if current_plan.is_some_and(|c| c != p) && pipeline.take().is_some() {
+                                info!("video paused until the display for the new plan is ready");
+                            }
                             if let Some(p) = debounce.on_hello(p, Instant::now()) {
                                 plan_now = Some(p);
                             }
                         }
-                        Err(e) => error!("cannot stream to this receiver: {e}"),
+                        Err(e) => {
+                            error!("cannot stream to this receiver: {e}");
+                            break 'outer Outcome::NoScreen(format!(
+                                "cannot stream to this receiver: {e}"
+                            ));
+                        }
                     }
                 }
                 SenderAction::RequestKeyframe => force_idr.store(true, Ordering::Relaxed),
@@ -1129,6 +1142,11 @@ fn connection(
             Ok(Event::Resumed) => {
                 drop(pipeline.take());
                 prepare_again = Some(Instant::now());
+                Vec::new()
+            }
+            // Late frames of a pipeline that was stopped (an old plan).
+            Ok(Event::Encoded { .. }) if pipeline.is_none() => {
+                in_flight.fetch_sub(1, Ordering::Relaxed);
                 Vec::new()
             }
             Ok(Event::Encoded {
