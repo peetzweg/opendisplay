@@ -101,7 +101,7 @@ pub fn doctor() {
         }
     }
 
-    if capture::screen_locked() {
+    if crate::console::screen_locked() {
         println!(
             "\nWindows is locked or shows a secure prompt: receivers show black until it is back"
         );

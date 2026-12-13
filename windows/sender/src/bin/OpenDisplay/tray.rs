@@ -1,8 +1,4 @@
-//! OpenDisplay tray app: runs the sender in the background with an icon in
-//! the notification area (status, options, quit) instead of a console window.
-
-#![windows_subsystem = "windows"]
-#![allow(non_snake_case)]
+//! The tray icon, its menu and the sender on a controller thread.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -907,7 +903,7 @@ fn message_box(text: &str) {
     }
 }
 
-fn main() {
+pub fn main() {
     app::set_dpi_awareness();
     let _instance = match SingleInstance::acquire() {
         Ok(i) => i,

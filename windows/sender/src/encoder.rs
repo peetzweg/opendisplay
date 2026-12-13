@@ -18,6 +18,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMe
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, Interface};
 
+use crate::annexb::Encoded;
 use crate::capture::{Gpu, create_device, other_adapters};
 
 /// How many NV12 surfaces the converter rotates through, so the encoder can
@@ -262,11 +263,6 @@ pub struct EncoderConfig {
     pub prefer_software: bool,
     /// Battery saver: favour encoder speed (less GPU/CPU time per frame).
     pub low_power: bool,
-}
-
-pub struct Encoded {
-    pub annexb: Vec<u8>,
-    pub idr: bool,
 }
 
 pub struct Encoder {

@@ -1,6 +1,6 @@
 [package]
 # Matches od-windows-receiver; the CLI executable is od-sender.exe, like the
-# Linux sender, and the tray app OpenDisplay.exe (src/bin/OpenDisplay.rs).
+# Linux sender, and the tray app OpenDisplay.exe (src/bin/OpenDisplay/).
 name = "od-windows-sender"
 # Kept equal to the root release by release-please (release-please-config.json).
 version = "1.33.0"
@@ -22,15 +22,20 @@ opendisplay-session = { path = "../../linux/crates/opendisplay-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
-clap = { version = "4", features = ["derive"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 mdns-sd = "0.21"
-png = "0.18"
 base64 = "0.22"
 plist = "1"
 
-[dependencies.windows]
+# Everything above builds on any OS, where the session loop and the policy
+# modules are tested against stand-ins (src/fake.rs); the Win32 layer and the
+# front ends below build on Windows only.
+[target.'cfg(windows)'.dependencies]
+clap = { version = "4", features = ["derive"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+png = "0.18"
+
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62"
 features = [
     "Win32_Foundation",

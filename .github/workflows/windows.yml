@@ -79,7 +79,7 @@ jobs:
       - name: Build release binaries
         run: cargo build --locked --workspace --release
 
-  # The portable part (session owner, cursor, protocol glue) on a second OS.
+  # The portable part (session loops, cursor, protocol glue) on a second OS.
   portable:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -95,7 +95,5 @@ jobs:
         with:
           workspaces: windows
 
-      # The sender is Windows only (the windows crate throughout, no cfg
-      # gating), so it is tested in the rust job above and left out here.
       - name: Test
-        run: cargo test --locked --workspace --exclude od-windows-sender
+        run: cargo test --locked --workspace

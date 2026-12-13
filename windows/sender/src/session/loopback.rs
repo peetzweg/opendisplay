@@ -1,0 +1,275 @@
+//! The session loop end to end: a real `ReceiverSession` on a loopback socket
+//! against `session::run`, with Windows and the encoder played by `fake`.
+
+// Mirrors the real modules' surface; not every test uses all of it.
+#![allow(dead_code)]
+
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use opendisplay_proto::ControlMessage;
+use opendisplay_proto::control::{Hello, VideoCap};
+use opendisplay_session::Now;
+use opendisplay_session::receiver::{
+    ReceiverAction, ReceiverConfig, ReceiverEvent, ReceiverSession,
+};
+
+use super::{Options, Status, run};
+use crate::desktop::{DesktopOptions, OutputMode, ScalePolicy};
+use crate::discover::Target;
+use crate::fake::{SCRIPT, SERIAL};
+use crate::monitor::{DisplayBackend, Monitor, Rect};
+
+/// Counts what the session asks of the display.
+#[derive(Default)]
+pub struct Displays {
+    pub ensures: AtomicUsize,
+    pub releases: AtomicUsize,
+}
+
+struct FakeDisplay(Arc<Displays>);
+
+impl DisplayBackend for FakeDisplay {
+    fn ensure(&mut self, mode: &OutputMode) -> anyhow::Result<Monitor> {
+        self.0.ensures.fetch_add(1, SeqCst);
+        Ok(Monitor {
+            device_name: r"\\.\DISPLAY9".into(),
+            rect: Rect {
+                left: 1920,
+                top: 0,
+                right: 1920 + mode.width as i32,
+                bottom: mode.height as i32,
+            },
+            primary: false,
+            friendly: "Virtual".into(),
+            device_path: String::new(),
+            dpi: 192,
+        })
+    }
+    fn release(&mut self) {
+        self.0.releases.fetch_add(1, SeqCst);
+    }
+    fn name(&self) -> &'static str {
+        "fake display"
+    }
+}
+
+/// A receiver's `hello`: a 320x180 panel, pv 3, H.264 up to 60 fps.
+pub fn hello(id: &str) -> Hello {
+    Hello {
+        pixels_wide: 320,
+        pixels_high: 180,
+        scale: 1.0,
+        device: Some("lab".into()),
+        id: Some(id.into()),
+        pv: Some(3),
+        video_caps: Some(vec![VideoCap {
+            codec: "h264".into(),
+            max_frame_rate: Some(60),
+            max_width: None,
+            max_height: None,
+            max_pixels_per_second: None,
+        }]),
+        ..Default::default()
+    }
+}
+
+/// A running `session::run` and what it reported.
+pub struct Sender {
+    pub stop: Arc<AtomicBool>,
+    pub displays: Arc<Displays>,
+    pub statuses: Arc<std::sync::Mutex<Vec<Status>>>,
+    handle: Option<JoinHandle<anyhow::Result<()>>>,
+    _serial: std::sync::MutexGuard<'static, ()>,
+}
+
+impl Sender {
+    pub fn start(target: Target) -> Self {
+        Self::start_with(target, |_| {})
+    }
+
+    pub fn start_with(target: Target, tweak: impl FnOnce(&mut Options)) -> Self {
+        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        SCRIPT.reset();
+        let stop = Arc::new(AtomicBool::new(false));
+        let displays = Arc::new(Displays::default());
+        let statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let st = statuses.clone();
+        let mut opts = Options {
+            desktop: DesktopOptions {
+                scale: ScalePolicy::Mac,
+                max_fps: None,
+            },
+            bitrate: None,
+            software_encoder: false,
+            exit_on_close: false,
+            status: Some(Arc::new(move |s| st.lock().unwrap().push(s))),
+            power_saving: false,
+        };
+        tweak(&mut opts);
+        let (s, d) = (stop.clone(), displays.clone());
+        let handle = std::thread::spawn(move || run(target, Box::new(FakeDisplay(d)), opts, s));
+        Self {
+            stop,
+            displays,
+            statuses,
+            handle: Some(handle),
+            _serial: serial,
+        }
+    }
+
+    pub fn releases(&self) -> usize {
+        self.displays.releases.load(SeqCst)
+    }
+
+    /// Stop and wait for the run to end.
+    pub fn finish(mut self) -> anyhow::Result<()> {
+        self.stop.store(true, SeqCst);
+        self.handle.take().unwrap().join().unwrap()
+    }
+}
+
+impl Drop for Sender {
+    fn drop(&mut self) {
+        self.stop.store(true, SeqCst);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+pub fn listen() -> (TcpListener, SocketAddr) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let a = l.local_addr().unwrap();
+    (l, a)
+}
+
+/// The receiver end of one connection.
+pub struct Rx {
+    pub stream: TcpStream,
+    pub session: ReceiverSession,
+    /// Everything but `Send`, in order.
+    pub actions: Vec<ReceiverAction>,
+    begin: Instant,
+    pub closed: bool,
+}
+
+impl Rx {
+    /// Accept the sender's next dial within `within` and greet it.
+    pub fn accept(l: &TcpListener, hello: Hello, within: Duration) -> Option<Rx> {
+        l.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + within;
+        let stream = loop {
+            match l.accept() {
+                Ok((s, _)) => break s,
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+                Err(_) => return None,
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .unwrap();
+        let mut rx = Rx {
+            stream,
+            session: ReceiverSession::new(ReceiverConfig::new(hello)),
+            actions: Vec::new(),
+            begin: Instant::now(),
+            closed: false,
+        };
+        let a = rx.session.handle(rx.now(), ReceiverEvent::Connected);
+        rx.apply(a);
+        Some(rx)
+    }
+
+    fn now(&self) -> Now {
+        let e = self.begin.elapsed();
+        Now::new(e, 1.7e12 + e.as_secs_f64() * 1000.0)
+    }
+
+    fn apply(&mut self, actions: Vec<ReceiverAction>) {
+        for a in actions {
+            match a {
+                ReceiverAction::Send(b) => {
+                    if self.stream.write_all(&b).is_err() {
+                        self.closed = true;
+                    }
+                }
+                other => self.actions.push(other),
+            }
+        }
+    }
+
+    /// Serve the connection for `ms`.
+    pub fn pump(&mut self, ms: u64) {
+        let until = Instant::now() + Duration::from_millis(ms);
+        let mut buf = vec![0u8; 1 << 16];
+        while Instant::now() < until && !self.closed {
+            match self.stream.read(&mut buf) {
+                Ok(0) => self.closed = true,
+                Ok(n) => {
+                    let a = self
+                        .session
+                        .handle(self.now(), ReceiverEvent::Bytes(&buf[..n]));
+                    self.apply(a);
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) => {}
+                Err(_) => self.closed = true,
+            }
+            let a = self.session.handle(self.now(), ReceiverEvent::Tick);
+            self.apply(a);
+        }
+    }
+
+    pub fn send(&mut self, msg: &ControlMessage) {
+        let a = self.session.control(msg);
+        self.apply(vec![a]);
+    }
+
+    pub fn frames(&self) -> u64 {
+        self.session.counters.video_frames
+    }
+
+    pub fn keyframes(&self) -> usize {
+        self.actions
+            .iter()
+            .filter(|a| matches!(a, ReceiverAction::Video(v) if v.is_idr))
+            .count()
+    }
+
+    pub fn welcomed(&self) -> bool {
+        self.actions
+            .iter()
+            .any(|a| matches!(a, ReceiverAction::Welcome(_)))
+    }
+}
+
+#[test]
+fn streams_a_keyframe_after_hello() {
+    let (l, addr) = listen();
+    let sender = Sender::start(Target::Tcp(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.welcomed());
+    let first_video = rx
+        .actions
+        .iter()
+        .position(|a| matches!(a, ReceiverAction::Video(_)))
+        .expect("video");
+    let config = rx
+        .actions
+        .iter()
+        .position(|a| matches!(a, ReceiverAction::StreamConfig(c) if c.frames_per_second == 60))
+        .expect("streamConfig");
+    assert!(config < first_video, "streamConfig before video");
+    assert!(matches!(&rx.actions[first_video], ReceiverAction::Video(v) if v.is_idr));
+    sender.finish().unwrap();
+}

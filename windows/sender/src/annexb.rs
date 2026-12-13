@@ -5,6 +5,12 @@
 
 use opendisplay_proto::video::{NalType, START_CODE, nal_units};
 
+/// One access unit from the encoder, ready for the wire (§5.1).
+pub struct Encoded {
+    pub annexb: Vec<u8>,
+    pub idr: bool,
+}
+
 /// What breaks §5.1 in the access unit `au`; empty when it conforms.
 pub fn problems(au: &[u8]) -> Vec<&'static str> {
     let mut out = Vec::new();

@@ -4,7 +4,7 @@
 
 use opendisplay_proto::control::{Pencil, PencilPhase, Proximity, Scroll, Touch, TouchPhase};
 use tracing::{debug, warn};
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::Controls::{
     CreateSyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_DEFAULT,
     POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
@@ -15,11 +15,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, PT_PEN, SetCursorPos,
 };
 
+use crate::monitor::Rect;
+
 /// Wheel units per video pixel of finger travel (120 = one notch).
 const WHEEL_PER_PIXEL: f64 = 2.0;
 
 pub struct Injector {
-    rect: RECT,
+    rect: Rect,
     pen: Option<HSYNTHETICPOINTERDEVICE>,
     pen_tried: bool,
     pen_down: bool,
@@ -29,7 +31,7 @@ pub struct Injector {
 }
 
 impl Injector {
-    pub fn new(rect: RECT) -> Self {
+    pub fn new(rect: Rect) -> Self {
         Self {
             rect,
             pen: None,
@@ -41,7 +43,7 @@ impl Injector {
         }
     }
 
-    pub fn set_rect(&mut self, rect: RECT) {
+    pub fn set_rect(&mut self, rect: Rect) {
         self.rect = rect;
     }
 
