@@ -12,7 +12,7 @@ use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::net::IpAddr;
 use windows::Win32::Foundation::{
-    CloseHandle, E_FAIL, E_INVALIDARG, HANDLE, HWND, RECT, WAIT_OBJECT_0,
+    CloseHandle, E_FAIL, E_INVALIDARG, HANDLE, HWND, RECT, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
@@ -81,6 +81,25 @@ pub fn fit(video: (u32, u32), client: (u32, u32)) -> (u32, u32, u32, u32) {
     ((client.0 - w) / 2, (client.1 - h) / 2, w, h)
 }
 
+/// What the idle screen says about the connection.
+pub enum Status<'a> {
+    Waiting,
+    /// Connected, no video yet.
+    Connected(IpAddr),
+    /// No video for this sender, and why.
+    Failed(&'a str),
+}
+
+/// An owned kernel handle, closed once when dropped.
+struct Handle(HANDLE);
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours and closed only here.
+        let _ = unsafe { CloseHandle(self.0) };
+    }
+}
+
 /// Luma and chroma views on one slice of a decoder texture array.
 struct View {
     key: (usize, u32),
@@ -96,7 +115,7 @@ pub struct Presenter {
     flags: DXGI_SWAP_CHAIN_FLAG,
     tearing: bool,
     /// Signaled when the swap chain can take another frame (maximum frame latency 1).
-    waitable: HANDLE,
+    waitable: Handle,
     /// `wait` consumed the waitable's signal; the next `present` may go ahead.
     ready: bool,
     hwnd: HWND,
@@ -225,8 +244,9 @@ impl Presenter {
                 .CreateSwapChainForHwnd(&gpu.device, hwnd, &desc, None, None)?
                 .cast()?;
             factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER)?;
+            // Owned at once, so an early return below closes it.
+            let waitable = Handle(swap.GetFrameLatencyWaitableObject());
             swap.SetMaximumFrameLatency(1)?;
-            let waitable = swap.GetFrameLatencyWaitableObject();
 
             let (vs_blob, ps_blob) = (
                 compile(s!("vs"), s!("vs_5_0"))?,
@@ -408,7 +428,7 @@ impl Presenter {
                 shade,
                 splash,
             };
-            p.set_status(None);
+            p.set_status(Status::Waiting);
             p.bind()?;
             log::info!(
                 "swap chain {}x{}, flip discard, tearing {}",
@@ -420,8 +440,14 @@ impl Presenter {
         }
     }
 
-    /// Matches the swap chain to the window's client area.
-    pub fn resize(&mut self) -> Result<()> {
+    /// Matches the swap chain to the window's client area. Ok(false) while that area is empty
+    /// (minimized): nothing changes, try again once it has a size. After an error nothing is
+    /// bound ([`Presenter::bound`]) until a later resize succeeds.
+    pub fn resize(&mut self) -> Result<bool> {
+        let (w, h) = client_size(self.hwnd)?;
+        if w == 0 || h == 0 {
+            return Ok(false);
+        }
         self.rtv = None;
         self.target = None;
         // SAFETY: every reference to the back buffers (RTV, D2D target, context binding) is
@@ -433,7 +459,13 @@ impl Presenter {
             self.swap
                 .ResizeBuffers(0, 0, 0, DXGI_FORMAT_UNKNOWN, self.flags)?;
         }
-        self.bind()
+        self.bind()?;
+        Ok(true)
+    }
+
+    /// Back buffer targets are in place, so `present` can draw.
+    pub fn bound(&self) -> bool {
+        self.rtv.is_some() && self.target.is_some()
     }
 
     /// Forget cached views, e.g. after the decoder (and its surface pool) was replaced.
@@ -441,16 +473,41 @@ impl Presenter {
         self.views.clear();
     }
 
-    /// Blocks up to `ms` until the swap chain can take another frame.
-    pub fn wait(&mut self, ms: u32) {
-        // SAFETY: waiting on our own waitable handle.
-        self.ready |= unsafe { WaitForSingleObjectEx(self.waitable, ms, false) } == WAIT_OBJECT_0;
+    /// Blocks up to `ms` until the swap chain can take another frame. A failed wait is an error,
+    /// not a timeout, so a broken handle cannot turn the render loop into a spin.
+    pub fn wait(&mut self, ms: u32) -> Result<()> {
+        self.ready |= self.waited(ms)?;
+        Ok(())
     }
 
-    /// The idle screen's status line: waiting, or connected to `peer` with no video yet.
-    pub fn set_status(&mut self, peer: Option<IpAddr>) {
-        let (text, color) = match peer {
-            Some(ip) => (
+    /// Whether the waitable was signaled within `ms` ([WaitForSingleObjectEx]).
+    ///
+    /// [WaitForSingleObjectEx]: https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobjectex
+    fn waited(&self, ms: u32) -> Result<bool> {
+        // SAFETY: waiting on our own waitable handle.
+        match unsafe { WaitForSingleObjectEx(self.waitable.0, ms, false) } {
+            WAIT_OBJECT_0 => Ok(true),
+            WAIT_TIMEOUT => Ok(false),
+            WAIT_EVENT(r) => Err(Error::new(
+                Error::from_thread().code(),
+                format!("frame latency wait failed ({r:#x})"),
+            )),
+        }
+    }
+
+    /// The idle screen's status line.
+    pub fn set_status(&mut self, status: Status) {
+        let (text, color) = match status {
+            Status::Failed(why) => (
+                format!("No video: {why}"),
+                D2D1_COLOR_F {
+                    r: 0.94,
+                    g: 0.33,
+                    b: 0.31,
+                    a: 1.0,
+                },
+            ),
+            Status::Connected(ip) => (
                 format!("Connected to {ip}, starting video\u{2026}"),
                 D2D1_COLOR_F {
                     r: 0.13,
@@ -459,7 +516,7 @@ impl Presenter {
                     a: 1.0,
                 },
             ),
-            None => (
+            Status::Waiting => (
                 "Waiting for a sender to connect".into(),
                 D2D1_COLOR_F {
                     r: 0.98,
@@ -545,10 +602,7 @@ impl Presenter {
         cursor: Option<(f32, f32)>,
         overlay: Option<&[u16]>,
     ) -> Result<bool> {
-        // SAFETY: waiting with a zero timeout on our own waitable handle.
-        if !std::mem::take(&mut self.ready)
-            && unsafe { WaitForSingleObjectEx(self.waitable, 0, false) } != WAIT_OBJECT_0
-        {
+        if !std::mem::take(&mut self.ready) && !self.waited(0)? {
             return Ok(false);
         }
         let view = match frame {
@@ -559,6 +613,11 @@ impl Presenter {
             .rtv
             .clone()
             .ok_or_else(|| Error::new(E_FAIL, "no back buffer"))?;
+        // Everything that can fail happens before BeginDraw, so it is always paired with EndDraw.
+        let status = match frame {
+            None => Some(self.status_layout()?),
+            Some(_) => None,
+        };
         let ctx = &self.context;
         // SAFETY: D3D11 state and draw calls with views and buffers this struct owns.
         unsafe {
@@ -625,8 +684,8 @@ impl Presenter {
             if frame.is_none() || overlay.is_some() {
                 self.d2d.BeginDraw();
             }
-            if frame.is_none() {
-                self.draw_splash()?;
+            if let Some(status) = &status {
+                self.draw_splash(status);
             }
             if let Some(t) = overlay {
                 let lines = t.iter().filter(|&&c| c == '\n' as u16).count() as f32 + 1.0;
@@ -664,10 +723,31 @@ impl Presenter {
         Ok(true)
     }
 
-    /// Lays the idle screen out in a 1080-unit-high space scaled to the client height.
-    fn draw_splash(&self) -> Result<()> {
+    /// The idle screen's status line, laid out for the current client size, and its metrics.
+    fn status_layout(&self) -> Result<(IDWriteTextLayout, DWRITE_TEXT_METRICS)> {
+        let w = self.client.0 as f32 / self.splash_scale();
+        let s = &self.splash;
+        // SAFETY: DirectWrite calls on our own text and format; `m` is a local out-param.
+        unsafe {
+            let layout = s
+                .dwrite
+                .CreateTextLayout(&s.status, &s.status_font, w, 40.0)?;
+            let mut m = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut m)?;
+            Ok((layout, m))
+        }
+    }
+
+    /// The idle screen is laid out in a 1080-unit-high space scaled to the client height.
+    fn splash_scale(&self) -> f32 {
+        self.client.1.max(1) as f32 / 1080.0
+    }
+
+    /// Draws the idle screen with `status` from [`Presenter::status_layout`]. Cannot fail, so the
+    /// transform is always restored and the caller's EndDraw always reached.
+    fn draw_splash(&self, (layout, m): &(IDWriteTextLayout, DWRITE_TEXT_METRICS)) {
         let (s, d) = (&self.splash, &self.d2d);
-        let k = self.client.1.max(1) as f32 / 1080.0;
+        let k = self.splash_scale();
         let (w, cx) = (self.client.0 as f32 / k, self.client.0 as f32 / k / 2.0);
         let rect = |left, top, right, bottom| D2D_RECT_F {
             left,
@@ -709,11 +789,6 @@ impl Presenter {
                 rect(0.0, 400.0, w, 465.0),
                 &self.text,
             );
-            let layout = s
-                .dwrite
-                .CreateTextLayout(&s.status, &s.status_font, w, 40.0)?;
-            let mut m = DWRITE_TEXT_METRICS::default();
-            layout.GetMetrics(&mut m)?;
             let dot = D2D1_ELLIPSE {
                 point: windows_numerics::Vector2 {
                     X: m.left - 20.0,
@@ -725,7 +800,7 @@ impl Presenter {
             d.FillEllipse(&dot, &s.dot);
             d.DrawTextLayout(
                 windows_numerics::Vector2 { X: 0.0, Y: 480.0 },
-                &layout,
+                layout,
                 &s.muted,
                 D2D1_DRAW_TEXT_OPTIONS_NONE,
             );
@@ -759,7 +834,6 @@ impl Presenter {
                 ..Default::default()
             });
         }
-        Ok(())
     }
 
     /// (Re)creates the render target view and the D2D target on the current back buffer. In
@@ -788,10 +862,8 @@ impl Presenter {
                 .CreateBitmapFromDxgiSurface(&buf.cast::<IDXGISurface>()?, Some(&props))?;
             self.d2d.SetTarget(&target);
             self.target = Some(target);
-            let mut rc = RECT::default();
-            GetClientRect(self.hwnd, &mut rc)?;
-            self.client = ((rc.right - rc.left) as u32, (rc.bottom - rc.top) as u32);
         }
+        self.client = client_size(self.hwnd)?;
         Ok(())
     }
 
@@ -843,11 +915,15 @@ impl Presenter {
     }
 }
 
-impl Drop for Presenter {
-    fn drop(&mut self) {
-        // SAFETY: the waitable handle is ours and closed once.
-        let _ = unsafe { CloseHandle(self.waitable) };
-    }
+/// The window's client area, px.
+fn client_size(hwnd: HWND) -> Result<(u32, u32)> {
+    let mut rc = RECT::default();
+    // SAFETY: querying our own window into a local.
+    unsafe { GetClientRect(hwnd, &mut rc)? };
+    Ok((
+        (rc.right - rc.left).max(0) as u32,
+        (rc.bottom - rc.top).max(0) as u32,
+    ))
 }
 
 fn compile(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {

@@ -1,5 +1,5 @@
 use od_windows_receiver::mf::{Gpu, Runtime};
-use od_windows_receiver::video::{Pipeline, percentile};
+use od_windows_receiver::video::{Outcome, Pipeline, percentile};
 use opendisplay_proto::video::{ParameterSetChange, ParameterSetTracker, VideoFrame, access_units};
 use std::error::Error;
 use std::time::{Duration, Instant};
@@ -55,10 +55,14 @@ pub fn main() -> Result<(), Box<dyn Error>> {
                 pl.reset_decoder();
             }
             let t0 = Instant::now();
-            let (frame, l) = pl.frame(&au.annexb, au.is_idr);
-            lost += l as u32;
-            let Some(f) = frame else {
-                continue;
+            let f = match pl.frame(&au.annexb, au.is_idr) {
+                Outcome::Decoded(Some(f)) => f,
+                Outcome::Decoded(None) => continue,
+                Outcome::Lost => {
+                    lost += 1;
+                    continue;
+                }
+                Outcome::Failed(why) => return Err(why.into()),
             };
             cpu_us.push(t0.elapsed().as_micros() as u32);
             if *cpu_us.last().unwrap() > 4000 && slow.len() < 40 {

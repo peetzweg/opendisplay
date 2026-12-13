@@ -63,6 +63,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let shared = Arc::new(owner::Shared::default());
     let (cmd, cmds) = owner::channel();
     let (work, work_rx) = mpsc::channel();
+    // Returns once video works: nothing is advertised or accepted before that.
     video::spawn(name.clone(), cmd, shared.clone(), work_rx)?;
     let max = (cfg.max_encode_wide, cfg.max_encode_high);
     let advert = net::Advert::new(&name, &id, cfg.port)?;

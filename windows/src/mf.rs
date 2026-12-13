@@ -118,6 +118,16 @@ impl Gpu {
         }
     }
 
+    /// Why the device is gone (driver reset or update, adapter removed), if it is. Every later
+    /// call on it fails, so this is the one check that tells a lost device from a failed call
+    /// ([GetDeviceRemovedReason]).
+    ///
+    /// [GetDeviceRemovedReason]: https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-getdeviceremovedreason
+    pub fn removed(&self) -> Option<Error> {
+        // SAFETY: a query on our own device.
+        unsafe { self.device.GetDeviceRemovedReason() }.err()
+    }
+
     /// Blocks until the GPU has finished all submitted work. Measurement only; never in the live path.
     pub fn finish(&self) -> Result<()> {
         // SAFETY: event query on our own device; GetData writes a BOOL into `done` once ready.

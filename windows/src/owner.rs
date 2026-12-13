@@ -84,6 +84,12 @@ pub enum Cmd {
     Presented(u64),
     /// The render thread's measurements; the owner adds the link's and sends `stats`.
     Stats(u64, stats::Stats),
+    /// Video cannot be shown for that generation (the decoder path failed for its stream): stop
+    /// handing on its video, input and keyframe requests, and show why.
+    Halt(u64, String),
+    /// The video worker is gone (device lost, crashed): take the receiver off the network for
+    /// good, since a sender could only stream into nothing.
+    Down(String),
 }
 
 /// What the render thread is handed, in order, tagged with its generation. The render thread
@@ -101,6 +107,9 @@ pub enum Work {
     Sprite(u64, CursorImg),
     /// The cursor moved: redraw. At most one is queued ([`Cursor::woken`]).
     Cursor,
+    /// No video for this generation: show the reason instead (an update is required, the codec
+    /// is not supported, the decoder failed). Nothing more of its video follows.
+    Halt(u64, String),
 }
 
 /// One access unit for the decoder.
@@ -219,6 +228,8 @@ pub fn spawn(
         conn: None,
         deadline: None,
         locked: cfg.locked,
+        halted: false,
+        down: false,
         warned: 0,
         drops: 0,
     };
@@ -277,6 +288,10 @@ struct State {
     /// out: while frames flow, the decoder has work and the session paces its own requests.
     deadline: Option<Instant>,
     locked: bool,
+    /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
+    halted: bool,
+    /// Off the network until quit ([`Cmd::Down`]).
+    down: bool,
     warned: usize,
     drops: u64,
 }
@@ -469,7 +484,7 @@ impl State {
     }
 
     fn unlock(&mut self) {
-        if std::mem::replace(&mut self.locked, false) {
+        if std::mem::replace(&mut self.locked, false) && !self.down {
             log::info!("session unlocked");
             self.listen();
         }
@@ -521,6 +536,7 @@ impl State {
             None => log::info!("sender connected from {peer}"),
         }
         self.conn = Some(Conn { stream, peer });
+        self.halted = false;
         self.warned = 0;
         self.drops = 0;
         self.flows.new_connection();
@@ -587,17 +603,30 @@ impl State {
                     sender_pv,
                     required,
                 } => log::warn!("sender speaks pv {sender_pv}, this receiver needs {required}"),
+                // §6.2: the sender may keep streaming; blocking is ours to do.
                 ReceiverAction::UpdateRequired(u) => {
                     log::error!("sender requires an update of this receiver: {u:?}");
-                    (self.hooks.alert)(update_text(&u));
+                    let text = update_text(&u);
+                    (self.hooks.alert)(text.clone());
+                    self.halt(text);
                 }
-                ReceiverAction::StreamConfig(s) => log::info!(
-                    "streamConfig {} {}x{} @{}",
-                    s.codec,
-                    s.width,
-                    s.height,
-                    s.frames_per_second
-                ),
+                ReceiverAction::StreamConfig(s) => {
+                    log::info!(
+                        "streamConfig {} {}x{} @{}",
+                        s.codec,
+                        s.width,
+                        s.height,
+                        s.frames_per_second
+                    );
+                    // We never offer anything else in videoCaps (§6.4), so this is a sender bug;
+                    // without streamConfig the stream is H.264.
+                    if s.codec != "h264" {
+                        self.halt(format!(
+                            "The sender streams {}, which this receiver cannot decode.",
+                            s.codec
+                        ));
+                    }
+                }
                 ReceiverAction::SenderHealth(p) => self.shared.link.lock().unwrap().health = p,
                 ReceiverAction::Close(why) => self.disconnect(&format!("{why:?}")),
                 ReceiverAction::Warn(m) => {
@@ -615,6 +644,9 @@ impl State {
 
     /// Queues a frame for the decoder; returns whether the stream now has a gap.
     fn video(&mut self, v: VideoOut, gap: bool) -> bool {
+        if self.halted {
+            return false;
+        }
         if (gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
             self.drops += 1;
             return true;
@@ -635,6 +667,33 @@ impl State {
             self.shared.queued.fetch_sub(1, Ordering::AcqRel);
         }
         false
+    }
+
+    /// No more video, input or keyframe requests for the live connection; the render thread shows
+    /// `why` instead. The next connection starts afresh.
+    fn halt(&mut self, why: String) {
+        if self.conn.is_none() || std::mem::replace(&mut self.halted, true) {
+            return;
+        }
+        log::error!("no video for this sender: {why}");
+        self.deadline = None;
+        self.post(Work::Halt(self.generation, why));
+    }
+
+    /// The video worker died: nobody may connect to a receiver that cannot show anything. The
+    /// live sender hears `closing`, so it does not redial; listening stays off until quit.
+    async fn down(&mut self, why: String) {
+        if std::mem::replace(&mut self.down, true) {
+            return;
+        }
+        log::error!("video failed, no longer taking senders: {why}");
+        self.stop_listening();
+        (self.hooks.alert)(format!(
+            "od-receiver cannot show video any more:\n\n{why}\n\nQuit it from the tray icon and start it again."
+        ));
+        if let Some(s) = self.goodbye(ControlMessage::Closing, "video failed").await {
+            tokio::spawn(hang_up(s));
+        }
     }
 
     /// The picture is lost: the session asks for an IDR, paced by its limiter.
@@ -703,7 +762,7 @@ impl State {
     async fn command(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Input(generation, msg, at) => {
-                if self.conn.is_none() || generation != self.generation {
+                if self.conn.is_none() || self.halted || generation != self.generation {
                     return;
                 }
                 let t = self.sess.clock().to_sender(at);
@@ -715,7 +774,7 @@ impl State {
             Cmd::Lock(true) => self.lock().await,
             Cmd::Lock(false) => self.unlock(),
             Cmd::DecodeLost(generation) => {
-                if self.conn.is_some() && generation == self.generation {
+                if self.conn.is_some() && !self.halted && generation == self.generation {
                     self.deadline = Some(Instant::now() + RETRY_EVERY);
                     self.lost().await;
                 }
@@ -737,6 +796,12 @@ impl State {
                 s.drops = self.drops;
                 self.send(&s.message()).await;
             }
+            Cmd::Halt(generation, why) => {
+                if generation == self.generation {
+                    self.halt(why);
+                }
+            }
+            Cmd::Down(why) => self.down(why).await,
             // Handled by the loop, which stops after it.
             Cmd::Quit(_) => {}
         }
@@ -822,14 +887,15 @@ impl Flows {
     }
 }
 
-/// The alert text for `updateRequired` (§6.2).
+/// What to tell the user for `updateRequired` (§6.2). The sender's own words are used only when
+/// they are meant for Windows: today's Mac sends App Store directions to every receiver that is
+/// not a Mac (COMPATIBILITY.md).
 fn update_text(u: &UpdateRequired) -> String {
-    let mut text = match u.message.as_str() {
-        "" => "The sender requires an update of this receiver.".to_owned(),
-        m => m.to_owned(),
-    };
-    if !u.store.is_empty() {
-        text = format!("{text}\n\n{}", u.store);
+    if u.target != "windows" || u.message.is_empty() {
+        return "This sender needs a newer od-receiver. Update the OpenDisplay receiver for Windows, then reconnect.".into();
     }
-    text
+    match u.store.as_str() {
+        "" => u.message.clone(),
+        store => format!("{}\n\n{store}", u.message),
+    }
 }

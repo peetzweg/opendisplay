@@ -331,7 +331,7 @@ fn routes_video_cursor_and_control() {
     c.send(json!({"type": "someFutureThing"}));
     c.send(json!({"type": "ping", "capFps": 60}));
     c.send(
-        json!({"type": "updateRequired", "target": "receiver", "store": "", "message": "please"}),
+        json!({"type": "updateRequired", "target": "windows", "store": "", "message": "please"}),
     );
     let Work::Frame(f) = rx.next() else {
         panic!("frame first")
@@ -345,7 +345,11 @@ fn routes_video_cursor_and_control() {
     assert!((x - 0.5).abs() < 1e-6 && (y - 0.25).abs() < 1e-6);
     wait_for(|| rx.shared.link().health.cap_fps == Some(60.0));
     wait_for(|| !rx.alerts.lock().unwrap().is_empty());
-    assert_eq!(rx.alerts.lock().unwrap()[0], "please");
+    assert_eq!(
+        rx.alerts.lock().unwrap()[0],
+        "please",
+        "the sender's words, meant for Windows"
+    );
 }
 
 #[test]
@@ -992,4 +996,132 @@ fn quit_says_closing_and_drains() {
     assert!(eof, "half-close and drain, not a reset");
     assert_eq!(rx.adverts(), [true, false]);
     assert!(refused(rx.port));
+}
+
+/// The next work item that is not a frame, cursor wake-up or decoder reset.
+fn next_halt(rx: &Rx) -> (u64, String) {
+    loop {
+        match rx.next() {
+            Work::Halt(g, why) => return (g, why),
+            Work::Frame(_) | Work::ResetDecoder(_) => {}
+            Work::Session { .. } => panic!("session changed"),
+            Work::Sprite(..) | Work::Cursor => {}
+        }
+    }
+}
+
+/// `updateRequired` blocks this connection (§6.2): the sender may keep streaming, but no frame
+/// after it, in the same read or later, reaches the decoder, input stops, and nothing asks for a
+/// keyframe. The text is ours, not the App Store directions meant for an iPhone.
+#[test]
+fn update_required_blocks_video_and_input() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    let mut wire = encode_frame(idr());
+    wire.extend(encode_frame(
+        json!({"type": "updateRequired", "target": "ios", "store": "https://apps.apple.com/x",
+               "message": "Update OpenDisplay from the App Store to reconnect."})
+        .to_string()
+        .as_bytes(),
+    ));
+    wire.extend(encode_frame(p_frame(0)));
+    c.s.write_all(&wire).unwrap();
+    let mut frames = 0;
+    let why = loop {
+        match rx.next() {
+            Work::Frame(_) => frames += 1,
+            Work::Halt(_, why) => break why,
+            _ => {}
+        }
+    };
+    assert_eq!(frames, 1, "only the IDR before it");
+    assert!(
+        why.contains("od-receiver") && !why.contains("App Store"),
+        "{why}"
+    );
+    assert_eq!(rx.alerts.lock().unwrap().as_slice(), [why]);
+    for i in 1..5 {
+        c.video(p_frame(i));
+    }
+    c.video(idr());
+    rx.input(touch());
+    rx.cmd
+        .send(Cmd::DecodeLost(rx.shared.generation()))
+        .unwrap();
+    assert!(rx.frames(Duration::from_millis(300)).is_empty());
+    let got = c.types_for(Duration::from_millis(1300));
+    assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
+}
+
+/// The decoder failed for good: the owner stops handing on frames and asking for keyframes for
+/// that connection, and the next one starts afresh.
+#[test]
+fn a_failed_decoder_halts_its_connection_only() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    a.video(idr());
+    assert_eq!(rx.frames(Duration::from_millis(200)).len(), 1);
+    let g = rx.shared.generation();
+    rx.cmd.send(Cmd::Halt(g - 1, "stale".into())).unwrap();
+    rx.cmd.send(Cmd::Halt(g, "decoder broke".into())).unwrap();
+    assert_eq!(next_halt(&rx), (g, "decoder broke".to_owned()));
+    for i in 0..5 {
+        a.video(p_frame(i));
+    }
+    a.video(idr());
+    assert!(rx.frames(Duration::from_millis(300)).is_empty());
+    let got = a.types_for(Duration::from_millis(1300));
+    assert!(!got.iter().any(|(t, _)| t == "kf"), "{got:?}");
+    drop(a);
+
+    wait_for(|| rx.shared.generation() > g);
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.video(idr());
+    let got = rx.frames(Duration::from_millis(300));
+    assert_eq!(got.len(), 1, "a new connection decodes again");
+    assert!(got[0].generation > g);
+}
+
+/// Only H.264 is offered, so a sender that announces another codec gets a clear message, not an
+/// endless round of failed keyframes. An H.264 announcement changes nothing.
+#[test]
+fn an_unsupported_codec_halts() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    let config = |codec| {
+        json!({"type": "streamConfig", "codec": codec, "width": 1920,
+                                "height": 1080, "framesPerSecond": 60})
+    };
+    c.send(config("h264"));
+    c.video(idr());
+    assert_eq!(rx.frames(Duration::from_millis(200)).len(), 1);
+    c.send(config("hevc"));
+    let (_, why) = next_halt(&rx);
+    assert!(why.contains("hevc"), "{why}");
+}
+
+/// The video worker died: off the network for good. The sender hears `closing` (so it does not
+/// redial), Bonjour is withdrawn, nothing accepts, and unlocking does not re-arm it.
+#[test]
+fn a_dead_video_worker_takes_the_receiver_off_the_network() {
+    let rx = start(false);
+    wait_for(|| rx.adverts() == [true]);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    rx.cmd.send(Cmd::Down("device removed".into())).unwrap();
+    let (got, eof) = streaming_until_closed(&mut c);
+    assert_eq!(goodbyes(&got), ["closing"], "{got:?}");
+    assert!(eof);
+    assert_eq!(rx.adverts(), [true, false]);
+    assert!(refused(rx.port));
+    assert!(rx.alerts.lock().unwrap()[0].contains("device removed"));
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
+    rx.cmd.send(Cmd::Lock(false)).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(rx.adverts(), [true, false]);
+    assert!(refused(rx.port), "still down after an unlock");
 }

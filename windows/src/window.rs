@@ -52,7 +52,8 @@ pub enum Event {
     /// Input for the sender, `t` unset, against the picture of this session generation.
     /// Boxed: a `ControlMessage` can be a large `hello`.
     Input(u64, Box<ControlMessage>),
-    /// The user quit; the process exits when the handler returns.
+    /// The user quit. The window and tray icon are gone already; the app exits once the
+    /// sender heard goodbye.
     Quit,
     /// The Windows session was locked (true) or unlocked (false).
     Locked(bool),
@@ -104,6 +105,14 @@ impl Ui {
 
     fn shown(&self) -> Shown {
         *self.shown.lock().unwrap()
+    }
+
+    /// Hides the window from any thread without waiting for the UI thread ([ShowWindowAsync]).
+    ///
+    /// [ShowWindowAsync]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync
+    pub fn hide(&self) {
+        // SAFETY: posts a show request to our own window.
+        let _ = unsafe { ShowWindowAsync(self.hwnd(), SW_HIDE) };
     }
 }
 
@@ -478,10 +487,14 @@ fn emit(e: Event) {
     });
 }
 
+/// Hides the window and the tray icon at once, then asks the app to quit. Nothing here waits:
+/// the goodbye to the sender happens on the session owner's thread, and the app exits when
+/// that is done, while this thread keeps pumping messages (which DXGI may need meanwhile).
 fn quit(hwnd: HWND) {
-    emit(Event::Quit);
+    // SAFETY: hiding our own window on its own thread.
+    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
     tray(hwnd, NIM_DELETE);
-    std::process::exit(0);
+    emit(Event::Quit);
 }
 
 /// Adds or removes the tray icon.
