@@ -287,15 +287,18 @@ impl SenderSession {
         match msg {
             ControlMessage::Hello(h) => {
                 self.receiver_pv = version::effective_pv(h.pv);
-                self.udp_port = if self.cfg.use_cursor_udp {
+                let port = if self.cfg.use_cursor_udp {
                     h.cursor_port.and_then(|p| u16::try_from(p).ok())
                 } else {
                     None
                 };
-                if self.udp_port.is_none() {
+                // An ack was for the old port: datagrams to a new one start
+                // over (TCP mirror, ack timer). The same port keeps its ack.
+                if port != self.udp_port {
                     self.udp_started = None;
                     self.udp_acked = false;
                 }
+                self.udp_port = port;
                 // No cursor_seq reset here: the sequence is per TCP session
                 // (§6.3) and receivers keep their `s > last` floor across a
                 // re-sent hello (rotation, `addrs` change); restarting at 1
