@@ -22,6 +22,8 @@ pub struct Script {
     pub open_fails: AtomicBool,
     /// `Video::grab` fails (Desktop Duplication lost access).
     pub grab_fails: AtomicBool,
+    /// Capture never gets a first image of the screen.
+    pub no_image: AtomicBool,
     /// The next this many `encode` calls return nothing (an asynchronous
     /// encoder that holds its output back).
     pub withhold: AtomicU32,
@@ -44,6 +46,7 @@ pub static SCRIPT: Script = Script {
     hz: AtomicU32::new(60),
     open_fails: AtomicBool::new(false),
     grab_fails: AtomicBool::new(false),
+    no_image: AtomicBool::new(false),
     withhold: AtomicU32::new(0),
     ignore_force: AtomicBool::new(false),
     black_fails: AtomicBool::new(false),
@@ -65,6 +68,7 @@ impl Script {
             &self.inactive,
             &self.open_fails,
             &self.grab_fails,
+            &self.no_image,
             &self.ignore_force,
             &self.black_fails,
         ] {
@@ -255,7 +259,7 @@ pub mod video {
         }
 
         pub fn have_frame(&self) -> bool {
-            true
+            !SCRIPT.no_image.load(SeqCst)
         }
 
         pub fn wants_keyframe(&mut self) -> bool {

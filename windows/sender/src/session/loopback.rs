@@ -176,6 +176,18 @@ impl Sender {
         self.displays.releases.load(SeqCst)
     }
 
+    /// The run's result, if it ends by itself within `within`.
+    pub fn wait(&mut self, within: Duration) -> Option<anyhow::Result<()>> {
+        let deadline = Instant::now() + within;
+        while !self.handle.as_ref()?.is_finished() {
+            if Instant::now() > deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        Some(self.handle.take()?.join().unwrap())
+    }
+
     /// Stop and wait for the run to end.
     pub fn finish(mut self) -> anyhow::Result<()> {
         self.stop.store(true, SeqCst);
@@ -496,9 +508,9 @@ fn a_lock_that_cannot_be_covered_ends_the_session_until_unlock() {
 }
 
 #[test]
-fn a_capture_that_never_works_ends_the_session_with_the_reason() {
+fn a_capture_that_never_works_stops_the_run_with_the_reason() {
     let (l, addr) = listen();
-    let sender = Sender::start(at(addr));
+    let mut sender = Sender::start(at(addr));
     SCRIPT.open_fails.store(true, SeqCst);
     let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
     rx.pump(6000);
@@ -514,7 +526,25 @@ fn a_capture_that_never_works_ends_the_session_with_the_reason() {
         .iter()
         .any(|s| matches!(s, Status::Streaming { .. }));
     assert!(!streaming, "never reported as streaming");
-    sender.finish().unwrap();
+    // One more try, then the run ends instead of redialing forever.
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(6)).expect("a second try");
+    rx.pump(3000);
+    assert!(rx.closed);
+    let end = sender.wait(Duration::from_secs(3)).expect("the run ends");
+    assert!(format!("{:#}", end.unwrap_err()).contains("DXGI"));
+    assert!(Rx::accept(&l, hello("A"), Duration::from_secs(3)).is_none());
+}
+
+#[test]
+fn a_capture_without_any_image_ends_the_session() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    SCRIPT.no_image.store(true, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(9000);
+    assert!(rx.closed, "not left connected with no picture");
+    assert_eq!(rx.frames(), 0);
+    assert!(sender.saw(|s| matches!(s, Status::NoScreen(why) if why.contains("no image"))));
 }
 
 #[test]
