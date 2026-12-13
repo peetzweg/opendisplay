@@ -5,6 +5,10 @@
 //!
 //! A connection that arrives while a sender is live is parked until it sends bytes (§1).
 //!
+//! While the Windows session is locked the owner does not listen: no accepts, no UDP cursor port,
+//! no Bonjour record, like the Apple receivers (Shared/StreamReceiver.swift `enterSleep`). The
+//! live sender hears `sleeping` once; unlocking re-arms everything.
+//!
 //! Every adoption and every disconnect starts a new generation. Work, commands and the window's
 //! input carry the generation they belong to, so nothing queued for one sender reaches the
 //! screen or the socket of the next.
@@ -51,6 +55,13 @@ const RETRY_EVERY: Duration = Duration::from_secs(1);
 const WARNINGS: usize = 32;
 /// Superseded UDP flows remembered, so a late datagram cannot take the channel back.
 const RETIRED_FLOWS: usize = 8;
+/// `sleeping` and `closing` are best-effort (§6.1): a sender that does not take them this soon
+/// gets none.
+const GOODBYE_WITHIN: Duration = Duration::from_millis(500);
+/// After a goodbye, how long to drain the sender's data while it hangs up.
+const HANG_UP_WITHIN: Duration = Duration::from_millis(500);
+/// Listening again after an unlock failed (port taken meanwhile): retry this often.
+const RELISTEN_EVERY: Duration = Duration::from_secs(2);
 /// How long a newcomer may stay silent before it is dropped (silence this long is death, §8.2).
 const NEWCOMER_PROVES_WITHIN: Duration = Duration::from_secs(5);
 /// Newcomers parked at once; the oldest goes first.
@@ -142,6 +153,8 @@ pub struct Config {
     /// TCP port; 0 picks one (tests). The UDP cursor port is the next one (§6.3).
     pub port: u16,
     pub cursor_udp: bool,
+    /// The Windows session is locked at start: wait for [`Cmd::Lock`]`(false)` to listen.
+    pub locked: bool,
 }
 
 /// The app's side of things, called on the owner thread.
@@ -150,6 +163,8 @@ pub struct Hooks {
     pub hello: Box<dyn FnMut() -> Hello + Send>,
     /// The sender says this receiver must be updated (§6.2).
     pub alert: Box<dyn FnMut(String) + Send>,
+    /// Advertise (true) or withdraw (false) the Bonjour service (§2.1): on while listening.
+    pub advertise: Box<dyn FnMut(bool) + Send>,
 }
 
 pub struct Owner {
@@ -169,7 +184,8 @@ pub fn channel() -> (UnboundedSender<Cmd>, UnboundedReceiver<Cmd>) {
     unbounded_channel()
 }
 
-/// Binds the listener (so a busy port fails here) and starts the owner thread.
+/// Binds the listener (so a busy port fails here, even when starting locked) and starts the
+/// owner thread.
 pub fn spawn(
     cfg: Config,
     hooks: Hooks,
@@ -180,7 +196,8 @@ pub fn spawn(
     let listener = net::listen(cfg.port)?;
     listener.set_nonblocking(true)?;
     let addr = listener.local_addr()?;
-    let udp = cfg.cursor_udp.then(|| bind_udp(addr.port())).flatten();
+    // Locked: not even the kernel's backlog takes a connection.
+    let listener = (!cfg.locked).then_some(listener);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -190,30 +207,35 @@ pub fn spawn(
         shared,
         work,
         hooks,
-        cursor_port: udp.as_ref().map(|_| addr.port() + 1),
+        port: addr.port(),
+        cursor_udp: cfg.cursor_udp,
+        listener: None,
+        udp: None,
+        cursor_port: None,
+        relisten: None,
+        parked: Vec::new(),
         generation: 0,
         flows: Flows::default(),
         conn: None,
         deadline: None,
-        locked: false,
+        locked: cfg.locked,
         warned: 0,
         drops: 0,
     };
-    let thread = thread::Builder::new().name("net".into()).spawn(move || {
-        rt.block_on(async move {
-            let listener = TcpListener::from_std(listener).expect("listener into the runtime");
-            let udp = udp.and_then(|u| UdpSocket::from_std(u).ok());
-            run(st, listener, udp, cmds).await
-        })
-    })?;
+    let thread = thread::Builder::new()
+        .name("net".into())
+        .spawn(move || rt.block_on(run(st, listener, cmds)))?;
     Ok(Owner { addr, thread })
 }
 
 /// The UDP cursor socket on `port + 1`; None (cursor over TCP only) if it cannot be bound.
-fn bind_udp(port: u16) -> Option<std::net::UdpSocket> {
+fn bind_udp(port: u16) -> Option<UdpSocket> {
     let p = port.checked_add(1)?;
     net::bind_udp(p)
-        .and_then(|u| u.set_nonblocking(true).map(|()| u))
+        .and_then(|u| {
+            u.set_nonblocking(true)?;
+            UdpSocket::from_std(u)
+        })
         .inspect_err(|e| log::warn!("UDP {p} unavailable ({e}): cursor over TCP only"))
         .ok()
 }
@@ -236,7 +258,17 @@ struct State {
     shared: Arc<Shared>,
     work: mpsc::Sender<Work>,
     hooks: Hooks,
+    /// TCP port, fixed at start; UDP is the next one.
+    port: u16,
+    cursor_udp: bool,
+    /// None while locked (and until listening again works).
+    listener: Option<TcpListener>,
+    udp: Option<UdpSocket>,
     cursor_port: Option<u16>,
+    /// Try listening again at this point.
+    relisten: Option<Instant>,
+    /// Newcomers waiting to prove themselves (§1).
+    parked: Vec<Newcomer>,
     /// The live generation, mirrored in [`Shared::generation`].
     generation: u64,
     flows: Flows,
@@ -251,13 +283,14 @@ struct State {
 
 async fn run(
     mut st: State,
-    listener: TcpListener,
-    mut udp: Option<UdpSocket>,
+    listener: Option<std::net::TcpListener>,
     mut cmds: UnboundedReceiver<Cmd>,
 ) {
-    let hello = st.hello();
-    st.sess.update_hello(hello);
-    let mut newcomers: Vec<Newcomer> = Vec::new();
+    match listener.map(TcpListener::from_std) {
+        Some(Ok(l)) => st.listening(l),
+        Some(Err(e)) => st.listen_failed(e),
+        None => log::info!("session locked: not listening until it is unlocked"),
+    }
     let mut buf = vec![0u8; 1 << 20];
     let mut first = vec![0u8; 64 * 1024];
     let mut udp_buf = [0u8; 2048];
@@ -276,17 +309,17 @@ async fn run(
                 Some(c) => st.command(c).await,
                 None => return st.quit().await,
             },
-            accepted = listener.accept() => match accepted {
-                Ok((stream, peer)) => st.accept(stream, peer, &mut newcomers).await,
+            accepted = accept(&st.listener) => match accepted {
+                Ok((stream, peer)) => st.accept(stream, peer).await,
                 Err(e) => log::warn!("accept failed: {e}"),
             },
-            (i, read) = read_newcomers(&mut newcomers, &mut first) => {
-                let n = newcomers.swap_remove(i);
+            (i, read) = read_newcomers(&mut st.parked, &mut first) => {
+                let n = st.parked.remove(i);
                 match read {
                     Ok(len) if len > 0 => {
                         // The race is decided: rivals go, and the bytes that proved it are the
                         // new session's first.
-                        newcomers.clear();
+                        st.parked.clear();
                         st.adopt(n.stream, n.peer, &first[..len]).await;
                     }
                     _ => log::debug!("newcomer {} left without a word", n.peer),
@@ -300,28 +333,26 @@ async fn run(
                 }
                 Err(e) => st.disconnect(&e.to_string()),
             },
-            dgram = recv_udp(&udp, &mut udp_buf) => match dgram {
+            dgram = recv_udp(&st.udp, &mut udp_buf) => match dgram {
                 Ok((n, from)) => st.datagram(&udp_buf[..n], from).await,
                 // WSAEMSGSIZE: larger than any cursor message, and already discarded.
                 Err(e) if e.raw_os_error() == Some(10040) => {}
                 Err(e) => {
                     log::error!("UDP cursor listener failed ({e}); withdrawing cursorPort");
-                    udp = None;
+                    st.udp = None;
                     st.cursor_port = None;
                     st.rehello("cursor listener stopped").await;
                 }
             },
-            _ = tick.tick() => {
-                newcomers.retain(|n| {
-                    let keep = n.since.elapsed() < NEWCOMER_PROVES_WITHIN;
-                    if !keep {
-                        log::debug!("newcomer {} stayed silent; dropped", n.peer);
-                    }
-                    keep
-                });
-                st.tick().await;
-            }
+            _ = tick.tick() => st.tick().await,
         }
+    }
+}
+
+async fn accept(listener: &Option<TcpListener>) -> io::Result<(TcpStream, SocketAddr)> {
+    match listener {
+        Some(l) => l.accept().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -387,21 +418,75 @@ impl State {
         });
     }
 
-    async fn accept(&mut self, stream: TcpStream, peer: SocketAddr, parked: &mut Vec<Newcomer>) {
-        let _ = stream.set_nodelay(true);
-        if self.locked {
-            log::info!("session locked: turning {peer} away with sleeping");
-            let mut stream = stream;
-            for m in [
-                ControlMessage::Hello(self.sess.hello().clone()),
-                ControlMessage::Sleeping,
-            ] {
-                if let ReceiverAction::Send(b) = self.sess.control(&m) {
-                    let _ = timeout(WRITE_WITHIN, stream.write_all(&b)).await;
-                }
-            }
+    /// Listening: the UDP cursor port too, `hello` updated, Bonjour on (§2.1, §6.3).
+    fn listening(&mut self, listener: TcpListener) {
+        self.listener = Some(listener);
+        self.relisten = None;
+        self.udp = if self.cursor_udp {
+            bind_udp(self.port)
+        } else {
+            None
+        };
+        self.cursor_port = self.udp.as_ref().map(|_| self.port + 1);
+        let hello = self.hello();
+        self.sess.update_hello(hello);
+        (self.hooks.advertise)(true);
+        log::info!(
+            "listening on TCP {} (cursor UDP {:?})",
+            self.port,
+            self.cursor_port
+        );
+    }
+
+    fn listen_failed(&mut self, e: io::Error) {
+        log::error!("cannot listen on TCP {} ({e}); retrying", self.port);
+        self.relisten = Some(Instant::now() + RELISTEN_EVERY);
+    }
+
+    fn listen(&mut self) {
+        match net::listen(self.port).and_then(|l| {
+            l.set_nonblocking(true)?;
+            TcpListener::from_std(l)
+        }) {
+            Ok(l) => self.listening(l),
+            Err(e) => self.listen_failed(e),
+        }
+    }
+
+    /// Nobody can see the screen: stop taking senders before the live one hears `sleeping`.
+    async fn lock(&mut self) {
+        if std::mem::replace(&mut self.locked, true) {
             return;
         }
+        log::info!("session locked: not listening, Bonjour withdrawn");
+        self.stop_listening();
+        if let Some(s) = self
+            .goodbye(ControlMessage::Sleeping, "session locked")
+            .await
+        {
+            tokio::spawn(hang_up(s));
+        }
+    }
+
+    fn unlock(&mut self) {
+        if std::mem::replace(&mut self.locked, false) {
+            log::info!("session unlocked");
+            self.listen();
+        }
+    }
+
+    fn stop_listening(&mut self) {
+        if self.listener.take().is_some() {
+            (self.hooks.advertise)(false);
+        }
+        self.relisten = None;
+        self.parked.clear();
+        self.udp = None;
+        self.cursor_port = None;
+    }
+
+    async fn accept(&mut self, stream: TcpStream, peer: SocketAddr) {
+        let _ = stream.set_nodelay(true);
         if self.conn.is_none() {
             return self.adopt(stream, peer, &[]).await;
         }
@@ -417,10 +502,10 @@ impl State {
             && let Ok(Ok(())) = timeout(WRITE_WITHIN, stream.write_all(&b)).await
         {
             log::debug!("newcomer {peer} waits for its first bytes");
-            if parked.len() == NEWCOMERS {
-                parked.remove(0);
+            if self.parked.len() == NEWCOMERS {
+                self.parked.remove(0);
             }
-            parked.push(Newcomer {
+            self.parked.push(Newcomer {
                 stream,
                 peer,
                 since: Instant::now(),
@@ -448,11 +533,17 @@ impl State {
     }
 
     fn disconnect(&mut self, why: &str) {
-        let Some(c) = self.conn.take() else { return };
+        drop(self.end(why));
+    }
+
+    /// Ends the live connection and hands back its socket.
+    fn end(&mut self, why: &str) -> Option<TcpStream> {
+        let c = self.conn.take()?;
         log::info!("sender {} disconnected: {why}", c.peer);
         self.sess.handle(self.now(), ReceiverEvent::Disconnected);
         self.deadline = None;
         self.next_generation(None);
+        Some(c.stream)
     }
 
     async fn write(&mut self, bytes: &[u8]) {
@@ -585,6 +676,14 @@ impl State {
     }
 
     async fn tick(&mut self) {
+        let silent = |n: &Newcomer| n.since.elapsed() >= NEWCOMER_PROVES_WITHIN;
+        for n in self.parked.iter().filter(|n| silent(n)) {
+            log::debug!("newcomer {} stayed silent; dropped", n.peer);
+        }
+        self.parked.retain(|n| !silent(n));
+        if self.relisten.is_some_and(|t| Instant::now() >= t) {
+            self.listen();
+        }
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Tick);
         if self.conn.is_some() && self.deadline.is_some_and(|d| Instant::now() >= d) {
@@ -613,13 +712,8 @@ impl State {
                 }
             }
             Cmd::Rehello => self.rehello("display changed").await,
-            Cmd::Lock(on) => {
-                self.locked = on;
-                if on {
-                    self.courtesy(ControlMessage::Sleeping, "session locked")
-                        .await;
-                }
-            }
+            Cmd::Lock(true) => self.lock().await,
+            Cmd::Lock(false) => self.unlock(),
             Cmd::DecodeLost(generation) => {
                 if self.conn.is_some() && generation == self.generation {
                     self.deadline = Some(Instant::now() + RETRY_EVERY);
@@ -657,19 +751,38 @@ impl State {
         self.apply(a).await;
     }
 
-    /// Sends `sleeping` or `closing` (§6.1) and ends the live connection.
-    async fn courtesy(&mut self, msg: ControlMessage, why: &str) {
-        if self.conn.is_none() {
-            return;
+    /// Sends `sleeping` or `closing` (§6.1) with a short deadline and ends the live connection;
+    /// returns its socket for [`hang_up`].
+    async fn goodbye(&mut self, msg: ControlMessage, why: &str) -> Option<TcpStream> {
+        let c = self.conn.as_mut()?;
+        log::info!("{why}: saying {} to {}", msg.kind(), c.peer);
+        if let ReceiverAction::Send(b) = self.sess.control(&msg) {
+            let _ = timeout(GOODBYE_WITHIN, c.stream.write_all(&b)).await;
         }
-        log::info!("{why}: closing the session");
-        self.send(&msg).await;
-        self.disconnect(why);
+        self.end(why)
     }
 
+    /// Quitting: Bonjour withdrawn and no more accepts first, then `closing`, delivered before
+    /// the connection goes.
     async fn quit(&mut self) {
-        self.courtesy(ControlMessage::Closing, "quitting").await;
+        self.stop_listening();
+        if let Some(s) = self.goodbye(ControlMessage::Closing, "quitting").await {
+            hang_up(s).await;
+        }
     }
+}
+
+/// Closes after a goodbye without losing it. Dropping a socket with unread video in it sends RST,
+/// and a sender that writes a frame before reading the goodbye then fails on that write and never
+/// sees it. Half-close instead and drain until the sender hangs up, for a bounded time (as the
+/// Linux receiver does).
+async fn hang_up(mut s: TcpStream) {
+    let _ = s.shutdown().await;
+    let mut buf = vec![0u8; 64 * 1024];
+    let _ = timeout(HANG_UP_WITHIN, async {
+        while matches!(s.read(&mut buf).await, Ok(n) if n > 0) {}
+    })
+    .await;
 }
 
 /// UDP flows (source address hashes) seen on the cursor port (§6.3). The session follows the

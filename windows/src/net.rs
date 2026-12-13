@@ -90,6 +90,11 @@ pub fn for_sender(
 pub fn listen(port: u16) -> io::Result<TcpListener> {
     let sock = Socket::new(Domain::IPV6, Type::STREAM, None)?;
     sock.set_only_v6(false)?;
+    // Unlock listens again on the port whose last connection we closed, still in TIME_WAIT;
+    // Linux refuses that bind without this. Never on Windows, where it lets another socket
+    // take over a port in use.
+    #[cfg(unix)]
+    sock.set_reuse_address(true)?;
     sock.bind(&SocketAddr::from(([0u16; 8], port)).into())?;
     sock.listen(8)?;
     Ok(sock.into())
@@ -103,36 +108,53 @@ pub fn bind_udp(port: u16) -> io::Result<UdpSocket> {
     Ok(sock.into())
 }
 
-/// Registers `_opensidecar._tcp` with TXT `id` and `pv` (§2.1). Keep the daemon alive to stay advertised.
-pub fn advertise(
-    name: &str,
-    id: &str,
-    port: u16,
-) -> Result<mdns_sd::ServiceDaemon, mdns_sd::Error> {
-    let daemon = mdns_sd::ServiceDaemon::new()?;
-    // A sender resolving our ::1 would dial its own loopback.
-    daemon.disable_interface(vec![
-        mdns_sd::IfKind::LoopbackV4,
-        mdns_sd::IfKind::LoopbackV6,
-    ])?;
-    let host = format!(
-        "{}.local.",
-        std::env::var("COMPUTERNAME")
-            .unwrap_or_else(|_| "od-receiver".into())
-            .to_lowercase()
-    );
-    let pv = version::PV.to_string();
-    let info = mdns_sd::ServiceInfo::new(
-        &format!("{SERVICE_TYPE}.local."),
-        name,
-        &host,
-        "",
-        port,
-        &[("id", id), ("pv", pv.as_str())][..],
-    )?
-    .enable_addr_auto();
-    daemon.register(info)?;
-    Ok(daemon)
+/// The `_opensidecar._tcp` service with TXT `id` and `pv` (§2.1). Registered while the receiver
+/// listens, withdrawn while it does not (locked, quitting).
+pub struct Advert {
+    daemon: mdns_sd::ServiceDaemon,
+    info: mdns_sd::ServiceInfo,
+}
+
+impl Advert {
+    /// Starts the mDNS daemon; nothing is advertised until [`Advert::set`].
+    pub fn new(name: &str, id: &str, port: u16) -> Result<Self, mdns_sd::Error> {
+        let daemon = mdns_sd::ServiceDaemon::new()?;
+        // A sender resolving our ::1 would dial its own loopback.
+        daemon.disable_interface(vec![
+            mdns_sd::IfKind::LoopbackV4,
+            mdns_sd::IfKind::LoopbackV6,
+        ])?;
+        let host = format!(
+            "{}.local.",
+            std::env::var("COMPUTERNAME")
+                .unwrap_or_else(|_| "od-receiver".into())
+                .to_lowercase()
+        );
+        let pv = version::PV.to_string();
+        let info = mdns_sd::ServiceInfo::new(
+            &format!("{SERVICE_TYPE}.local."),
+            name,
+            &host,
+            "",
+            port,
+            &[("id", id), ("pv", pv.as_str())][..],
+        )?
+        .enable_addr_auto();
+        Ok(Self { daemon, info })
+    }
+
+    /// Registers (true) or withdraws (false) the service; failures are logged.
+    pub fn set(&self, on: bool) {
+        let r = if on {
+            self.daemon.register(self.info.clone())
+        } else {
+            self.daemon.unregister(self.info.get_fullname()).map(drop)
+        };
+        match r {
+            Ok(()) => log::info!("Bonjour {}", if on { "advertised" } else { "withdrawn" }),
+            Err(e) => log::warn!("Bonjour {}: {e}", if on { "advertise" } else { "withdraw" }),
+        }
+    }
 }
 
 #[cfg(test)]

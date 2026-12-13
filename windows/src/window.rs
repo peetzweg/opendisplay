@@ -20,7 +20,9 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+    NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
+    WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSRegisterSessionNotification,
+    WTSSessionInfoEx,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_F2};
 use windows::Win32::UI::Input::Pointer::{
@@ -31,7 +33,7 @@ use windows::Win32::UI::Shell::{
     Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, PWSTR, w};
 
 /// Window pixels one wheel notch (120 units) scrolls: 3 lines of 16 px, like a default
 /// Windows text view at 100% scale.
@@ -213,6 +215,34 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
         }
     })?;
     rx.recv().map_err(io::Error::other)?
+}
+
+/// Whether the Windows session is locked right now. Unknown counts as unlocked (and is logged).
+pub fn session_locked() -> bool {
+    let mut buf = PWSTR::null();
+    let mut len = 0;
+    // SAFETY: WTS allocates `buf`; it is read as the documented WTSINFOEXW and freed below.
+    unsafe {
+        if let Err(e) = WTSQuerySessionInformationW(
+            Some(WTS_CURRENT_SERVER_HANDLE),
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut buf,
+            &mut len,
+        ) {
+            log::warn!("session lock state unknown: {e}");
+            return false;
+        }
+        let locked = len as usize >= size_of::<WTSINFOEXW>()
+            && (*buf.0.cast::<WTSINFOEXW>()).Level == 1
+            && (*buf.0.cast::<WTSINFOEXW>())
+                .Data
+                .WTSInfoExLevel1
+                .SessionFlags
+                == WTS_SESSIONSTATE_LOCK as i32;
+        WTSFreeMemory(buf.0.cast());
+        locked
+    }
 }
 
 /// Shows a fatal error and waits until it is dismissed (there is no console to print to).

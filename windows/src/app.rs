@@ -65,25 +65,29 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (work, work_rx) = mpsc::channel();
     video::spawn(name.clone(), cmd, shared.clone(), work_rx)?;
     let max = (cfg.max_encode_wide, cfg.max_encode_high);
+    let advert = net::Advert::new(&name, &id, cfg.port)?;
     let hooks = owner::Hooks {
         hello: Box::new({
             let id = id.clone();
             move || hello(&id, max)
         }),
         alert: Box::new(window::alert),
+        advertise: Box::new(move |on| advert.set(on)),
     };
+    // Asked after the window registered for lock notifications, so no change is missed.
+    let locked = window::session_locked();
     let config = owner::Config {
         port: cfg.port,
         cursor_udp: true,
+        locked,
     };
-    let owner = owner::spawn(config, hooks, cmds, shared, work)?;
-    let _mdns = net::advertise(&name, &id, cfg.port)?;
     log::info!(
-        "listening on TCP {} as {name:?}, id {id}, display {:?}",
+        "TCP {} as {name:?}, id {id}, display {:?}{}",
         cfg.port,
-        monitor::current().map(|m| m.name())
+        monitor::current().map(|m| m.name()),
+        if locked { ", session locked" } else { "" }
     );
-    owner.join();
+    owner::spawn(config, hooks, cmds, shared, work)?.join();
     Ok(())
 }
 

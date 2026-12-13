@@ -52,22 +52,31 @@ struct Rx {
     shared: Arc<Shared>,
     work: mpsc::Receiver<Work>,
     alerts: Arc<Mutex<Vec<String>>>,
+    /// Bonjour calls, in order: advertise (true), withdraw (false).
+    adverts: Arc<Mutex<Vec<bool>>>,
     owner: Option<owner::Owner>,
 }
 
 fn start(cursor_udp: bool) -> Rx {
+    start_with(cursor_udp, false)
+}
+
+fn start_with(cursor_udp: bool, locked: bool) -> Rx {
     let shared = Arc::new(Shared::default());
     let (cmd, cmds) = owner::channel();
     let (work_tx, work) = mpsc::channel();
     let alerts = Arc::new(Mutex::new(Vec::new()));
-    let a = alerts.clone();
+    let adverts = Arc::new(Mutex::new(Vec::new()));
+    let (a, b) = (alerts.clone(), adverts.clone());
     let hooks = Hooks {
         hello: Box::new(|| net::hello("test-id", (2560, 1440, 1.5), 144, (4096, 2304), 0)),
         alert: Box::new(move |t| a.lock().unwrap().push(t)),
+        advertise: Box::new(move |on| b.lock().unwrap().push(on)),
     };
     let cfg = Config {
         port: 0,
         cursor_udp,
+        locked,
     };
     let o = owner::spawn(cfg, hooks, cmds, shared.clone(), work_tx).unwrap();
     Rx {
@@ -76,6 +85,7 @@ fn start(cursor_udp: bool) -> Rx {
         shared,
         work,
         alerts,
+        adverts,
         owner: Some(o),
     }
 }
@@ -120,6 +130,10 @@ impl Rx {
         self.cmd
             .send(Cmd::Input(g, Box::new(m), net::now_ms()))
             .unwrap();
+    }
+
+    fn adverts(&self) -> Vec<bool> {
+        self.adverts.lock().unwrap().clone()
     }
 
     /// Quits and waits for the owner to finish.
@@ -844,12 +858,138 @@ fn a_late_udp_flow_cannot_take_the_cursor_back() {
     assert!(!rest.iter().any(|(t, _)| t == "cursorAck"), "{rest:?}");
 }
 
+/// A sender that streams until the receiver hangs up: a writer thread keeps sending P-frames
+/// while the test reads. Returns every message type up to EOF, and whether the stream ended in
+/// an orderly EOF rather than a reset (a reset would have discarded the goodbye).
+fn streaming_until_closed(c: &mut Client) -> (Vec<String>, bool) {
+    let mut w = c.s.try_clone().unwrap();
+    let writer = thread::spawn(move || {
+        let mut i = 0;
+        while w.write_all(&encode_frame(p_frame(i % 20))).is_ok() {
+            i += 1;
+            thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let mut got = Vec::new();
+    let mut buf = [0; 4096];
+    let eof = loop {
+        if let Some(p) = c.frames.next_frame().unwrap() {
+            let v: Value = serde_json::from_slice(&p).unwrap();
+            got.push(v["type"].as_str().unwrap().to_owned());
+            continue;
+        }
+        match c.s.read(&mut buf) {
+            Ok(0) => break true,
+            Ok(n) => c.frames.push(&buf[..n]),
+            Err(e) if e.kind() == ErrorKind::TimedOut || e.kind() == ErrorKind::WouldBlock => {
+                panic!("not closed")
+            }
+            Err(_) => break false,
+        }
+    };
+    let _ = c.s.shutdown(std::net::Shutdown::Both);
+    writer.join().unwrap();
+    (got, eof)
+}
+
+/// What a sender heard besides pings and keyframe requests.
+fn goodbyes(got: &[String]) -> Vec<&str> {
+    got.iter()
+        .map(String::as_str)
+        .filter(|t| *t != "ping" && *t != "kf")
+        .collect()
+}
+
+fn refused(port: u16) -> bool {
+    matches!(
+        TcpStream::connect(("127.0.0.1", port)),
+        Err(e) if e.kind() == ErrorKind::ConnectionRefused
+    )
+}
+
+/// Locking: Bonjour withdrawn, no accepts, no UDP port, and the live sender hears `sleeping`
+/// once, intact even while it keeps streaming. Unlocking re-arms all of it (§6.1, §2.1).
 #[test]
-fn quit_says_closing() {
+fn lock_stops_listening_and_says_sleeping_once() {
+    let rx = start(true);
+    wait_for(|| rx.adverts() == [true]);
+    let mut a = Client::connect(rx.port);
+    let udp = a.recv().unwrap().get("cursorPort").is_some();
+    a.video(idr());
+    rx.frames(Duration::from_millis(100));
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
+    rx.cmd.send(Cmd::Lock(true)).unwrap(); // a repeat changes nothing
+    let (got, eof) = streaming_until_closed(&mut a);
+    assert_eq!(goodbyes(&got), ["sleeping"], "{got:?}");
+    assert!(eof, "half-close and drain, not a reset");
+    assert_eq!(rx.adverts(), [true, false]);
+    assert!(refused(rx.port), "no accepts while locked");
+    if udp {
+        UdpSocket::bind(("::", rx.port + 1)).expect("UDP port released while locked");
+    }
+
+    rx.cmd.send(Cmd::Lock(false)).unwrap();
+    wait_for(|| rx.adverts() == [true, false, true]);
+    let mut b = Client::connect(rx.port);
+    let hello = b.recv().unwrap();
+    assert_eq!(hello["type"], "hello");
+    assert_eq!(hello.get("cursorPort").is_some(), udp, "{hello}");
+    rx.input(touch());
+    assert_eq!(b.recv_input()["type"], "touch");
+}
+
+/// A lock while a newcomer waits: it is dropped with the listener and never adopted, whatever
+/// it sends next.
+#[test]
+fn lock_drops_a_waiting_newcomer() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
+    assert_eq!(a.recv_input()["type"], "sleeping");
+    assert!(b.wait_closed() < Duration::from_secs(1));
+    let _ = b.s.write_all(&encode_frame(idr()));
+    thread::sleep(Duration::from_millis(200));
+    let mut sessions = Vec::new();
+    while let Ok(w) = rx.work.try_recv() {
+        if let Work::Session { peer, .. } = w {
+            sessions.push(peer.is_some());
+        }
+    }
+    assert_eq!(sessions, [false], "only A's end, no adoption");
+}
+
+/// Started while the session is locked: nothing listens or is advertised until unlock.
+#[test]
+fn starts_locked() {
+    let rx = start_with(true, true);
+    assert!(refused(rx.port));
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(rx.adverts(), Vec::<bool>::new());
+    rx.cmd.send(Cmd::Lock(false)).unwrap();
+    wait_for(|| rx.adverts() == [true]);
+    let mut c = Client::connect(rx.port);
+    assert_eq!(c.recv().unwrap()["type"], "hello");
+}
+
+/// Quitting: Bonjour withdrawn, then one `closing` that a streaming sender actually reads.
+#[test]
+fn quit_says_closing_and_drains() {
     let mut rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    rx.quit();
-    assert_eq!(c.recv_input()["type"], "closing");
-    assert!(c.wait_closed() < Duration::from_secs(1));
+    let quit = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        rx.quit();
+        rx
+    });
+    let (got, eof) = streaming_until_closed(&mut c);
+    let rx = quit.join().unwrap();
+    assert_eq!(goodbyes(&got), ["closing"], "{got:?}");
+    assert!(eof, "half-close and drain, not a reset");
+    assert_eq!(rx.adverts(), [true, false]);
+    assert!(refused(rx.port));
 }
