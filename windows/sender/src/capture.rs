@@ -70,6 +70,14 @@ fn hardware_adapters() -> Vec<(IDXGIAdapter1, String, LUID)> {
     out.into_iter().map(|(_, a, n, l)| (a, n, l)).collect()
 }
 
+/// Hardware adapters as (name, LUID), integrated first.
+pub fn adapters() -> Vec<(String, LUID)> {
+    hardware_adapters()
+        .into_iter()
+        .map(|(_, n, l)| (n, l))
+        .collect()
+}
+
 /// Hardware adapters other than `except`, integrated first (hybrid laptops).
 pub fn other_adapters(except: LUID) -> Vec<IDXGIAdapter1> {
     hardware_adapters()

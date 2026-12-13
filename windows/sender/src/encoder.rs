@@ -379,6 +379,14 @@ fn hardware_encoders(luid: LUID) -> Vec<(String, IMFActivate)> {
     out
 }
 
+/// The names of the hardware H.264 encoders on the adapter `luid`, best first.
+pub fn hardware_encoder_names(luid: LUID) -> Vec<String> {
+    hardware_encoders(luid)
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
+}
+
 /// The software encoder's frame-rate cap: it costs whole CPU cores, and at
 /// 60 fps on large Retina panels it cannot keep up anyway.
 pub const SOFTWARE_MAX_FPS: u32 = 30;

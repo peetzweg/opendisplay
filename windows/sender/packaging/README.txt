@@ -82,6 +82,10 @@ Troubleshooting
   which shows a live log in that window.
 - List what the sender can see (devices on Wi-Fi/USB, monitors):
       od-sender.exe list
+- Check the setup (virtual display driver and its modes, firewall rule,
+  Apple and Android USB support, graphics chips and their video encoders),
+  and paste the output into a bug report:
+      od-sender.exe doctor
 - Device not found on Wi-Fi: make sure OpenDisplay is open in the foreground,
   allowed under iPad Settings > Privacy & Security > Local Network, that
   Windows Firewall allows od-sender (`od-sender.exe install-driver` adds

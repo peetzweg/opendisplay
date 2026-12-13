@@ -15,6 +15,7 @@ pub mod cursor;
 pub use opendisplay_session::desktop;
 pub mod discover;
 pub mod display;
+pub mod doctor;
 pub mod driver;
 pub mod encoder;
 pub mod input;

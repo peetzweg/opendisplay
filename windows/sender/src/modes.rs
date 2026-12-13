@@ -158,6 +158,19 @@ pub fn settings_xml() -> String {
     .replace('\n', "\r\n")
 }
 
+/// The sizes in a `vdd_settings.xml`, ours or another tool's.
+pub fn parse(xml: &str) -> Vec<(u32, u32)> {
+    let value = |s: &str, tag: &str| {
+        let start = s.find(&format!("<{tag}>"))? + tag.len() + 2;
+        let end = start + s[start..].find('<')?;
+        s[start..end].trim().parse().ok()
+    };
+    xml.split("<resolution>")
+        .skip(1)
+        .filter_map(|r| Some((value(r, "width")?, value(r, "height")?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -237,7 +250,7 @@ mod tests {
     #[test]
     fn the_settings_list_every_mode_once() {
         let xml = settings_xml();
-        assert_eq!(xml.matches("<resolution>").count(), modes().len());
+        assert_eq!(parse(&xml), modes());
         assert!(xml.contains("<width>2556</width>\r\n            <height>1176</height>"));
         assert!(xml.contains("<friendlyname>default</friendlyname>"));
         assert!(!xml.replace("\r\n", "").contains('\n'));
