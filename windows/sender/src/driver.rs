@@ -125,7 +125,14 @@ fn run_elevated(args: &str) -> Result<u32> {
         ..Default::default()
     };
     unsafe {
-        ShellExecuteExW(&mut info).context("administrator rights were not granted")?;
+        ShellExecuteExW(&mut info).map_err(|e| {
+            // ERROR_CANCELLED: the UAC prompt was declined.
+            if e.code().0 as u32 == 0x8007_04C7 {
+                anyhow::anyhow!("administrator rights were not granted")
+            } else {
+                anyhow::anyhow!("starting the elevated installer: {e}")
+            }
+        })?;
         let mut code = 1u32;
         if !info.hProcess.is_invalid() {
             WaitForSingleObject(info.hProcess, INFINITE);
@@ -347,51 +354,103 @@ pub const FIREWALL_RULE: &str = "OpenDisplay sender";
 /// Let Bonjour replies in. The sender only dials out, but mDNS answers
 /// arrive as inbound UDP, and an unsigned app otherwise gets Windows'
 /// first-run prompt: "Cancel", or a network marked Public, and discovery
-/// silently finds nothing. Private and domain networks only, like the
-/// receivers' own rules. Replaces earlier rules, so a repair adds no copies.
+/// silently finds nothing. mDNS (UDP 5353) on private and domain networks
+/// only, like the receivers' own rules. Replaces this copy's earlier rules,
+/// so a repair adds no copies; rules of copies elsewhere stay.
 fn allow_discovery() -> Result<()> {
-    let dir = exe_dir()?;
-    netsh(&format!("delete rule name=\"{FIREWALL_RULE}\""));
-    for exe in ["od-sender.exe", "OpenDisplay.exe"] {
-        let program = dir.join(exe);
+    remove_firewall_rules();
+    for program in our_programs() {
         if !program.exists() {
             continue;
         }
         let added = netsh(&format!(
             "add rule name=\"{FIREWALL_RULE}\" dir=in action=allow enable=yes \
-             profile=private,domain program=\"{}\"",
+             profile=private,domain protocol=udp localport=5353 program=\"{}\"",
             program.display()
         ));
         if !added {
             remove_firewall_rules();
-            bail!("adding the Windows Firewall rule for {exe} failed");
+            bail!(
+                "adding the Windows Firewall rule for {} failed",
+                program.display()
+            );
         }
-        println!("Windows Firewall: {exe} may receive discovery replies on private networks");
+        println!(
+            "Windows Firewall: {} may receive discovery replies on private networks",
+            program.display()
+        );
     }
     Ok(())
 }
 
+/// This copy's exes, which its firewall rules name.
+fn our_programs() -> Vec<PathBuf> {
+    let Ok(dir) = exe_dir() else {
+        return Vec::new();
+    };
+    ["od-sender.exe", "OpenDisplay.exe"]
+        .iter()
+        .map(|e| dir.join(e))
+        .collect()
+}
+
+/// Whether this copy's exes have their rules. netsh's output is
+/// localized; the program paths in it are not.
 pub fn firewall_rule_present() -> bool {
-    netsh(&format!("show rule name=\"{FIREWALL_RULE}\""))
+    let Some(out) = netsh_output(&format!("show rule name=\"{FIREWALL_RULE}\" verbose")) else {
+        return false;
+    };
+    let out = out.to_lowercase();
+    our_programs()
+        .iter()
+        .filter(|p| p.exists())
+        .all(|p| out.contains(&p.to_string_lossy().to_lowercase()))
 }
 
 fn remove_firewall_rules() {
-    if netsh(&format!("delete rule name=\"{FIREWALL_RULE}\"")) {
-        println!("removed the Windows Firewall rules");
+    for program in our_programs() {
+        netsh(&format!(
+            "delete rule name=\"{FIREWALL_RULE}\" program=\"{}\"",
+            program.display()
+        ));
     }
 }
 
-/// `netsh advfirewall firewall <args>`, quoted as typed: Rust's own argument
-/// quoting would wrap `name="..."` as a whole, which netsh does not take.
-fn netsh(args: &str) -> bool {
+/// `netsh` from System32, never one found next to the exe (the folder is
+/// writable, and this runs elevated).
+fn netsh_command(args: &str) -> std::process::Command {
     use std::os::windows::process::CommandExt;
+    use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("netsh")
-        .raw_arg(format!("advfirewall firewall {args}"))
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetSystemDirectoryW(Some(&mut buf)) } as usize;
+    let system32 = if n > 0 && n < buf.len() {
+        String::from_utf16_lossy(&buf[..n])
+    } else {
+        r"C:\Windows\System32".to_string()
+    };
+    let mut cmd = std::process::Command::new(Path::new(&system32).join("netsh.exe"));
+    // Quoted as typed: Rust's own argument quoting would wrap `name="..."`
+    // as a whole, which netsh does not take.
+    cmd.raw_arg(format!("advfirewall firewall {args}"))
         .creation_flags(CREATE_NO_WINDOW)
+        .stdin(std::process::Stdio::null());
+    cmd
+}
+
+fn netsh(args: &str) -> bool {
+    netsh_command(args)
         .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
         .status()
         .is_ok_and(|s| s.success())
+}
+
+fn netsh_output(args: &str) -> Option<String> {
+    let out = netsh_command(args).output().ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// DIF_PROPERTYCHANGE / DICS_PROPCHANGE: stop and start each device.
@@ -461,14 +520,22 @@ fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
         if let Err(e) = &r {
             // The elevated window closes on exit: keep the error readable.
             eprintln!("error: {e:#}");
-            if !NO_PAUSE.load(std::sync::atomic::Ordering::Relaxed) {
+            // Only a person at a console can press Enter.
+            if !NO_PAUSE.load(std::sync::atomic::Ordering::Relaxed)
+                && std::io::IsTerminal::is_terminal(&std::io::stdin())
+            {
                 pause();
             }
         }
         return r;
     }
     println!("asking for administrator rights...");
-    let code = run_elevated(args)?;
+    let args = if NO_PAUSE.load(std::sync::atomic::Ordering::Relaxed) {
+        format!("{args} --no-pause")
+    } else {
+        args.to_string()
+    };
+    let code = run_elevated(&args)?;
     if code != 0 {
         bail!("the elevated installer failed (exit code {code})");
     }
