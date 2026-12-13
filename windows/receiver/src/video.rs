@@ -605,14 +605,14 @@ fn run(
                 presenter.set_status(p.map_or(Status::Waiting, Status::Connected));
                 peer = p;
             }
-            Ok(Work::ResetDecoder(g)) if g == generation => {
-                pl.reset_decoder();
-                pending = None;
-            }
             Ok(Work::Frame(f)) => {
                 shared.queued.fetch_sub(1, Ordering::AcqRel);
                 if f.generation != generation {
                     continue;
+                }
+                if f.reset {
+                    pl.reset_decoder();
+                    pending = None;
                 }
                 if let Some(n) = f.net_ms {
                     pl.stats.net_ms.push(n as f32);
@@ -675,12 +675,17 @@ fn run(
                 presenter.set_status(Status::Failed(&why));
                 ui.set_video(presenter.video_rect, None, generation);
             }
-            Ok(Work::Sprite(g, img)) if g == generation => {
-                if let Err(e) = presenter.set_cursor(&img) {
-                    log::warn!("cursor sprite rejected: {e}");
+            Ok(Work::Sprite) => {
+                let newest = shared.sprite.lock().unwrap().take();
+                if let Some((g, img)) = newest
+                    && g == generation
+                {
+                    if let Err(e) = presenter.set_cursor(&img) {
+                        log::warn!("cursor sprite rejected: {e}");
+                    }
+                    sprite = Some(img);
+                    dirty = true;
                 }
-                sprite = Some(img);
-                dirty = true;
             }
             Ok(Work::Cursor) => shared.cursor.woken.store(false, Ordering::Release),
             // Of an older generation.

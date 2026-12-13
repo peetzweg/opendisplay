@@ -104,18 +104,17 @@ pub enum Cmd {
 
 /// What the render thread is handed, in order, tagged with its generation. The render thread
 /// compares against [`Shared::generation`] and drops what is stale before it is decoded or shown.
+/// However far behind it falls, this stays bounded: at most [`QUEUE`] frames, one sprite and one
+/// cursor wake-up, and what each sender change or halt brings.
 pub enum Work {
     /// A generation began: a sender was adopted (`Some`) or the last one left (`None`).
     Session {
         generation: u64,
         peer: Option<IpAddr>,
     },
-    /// Drop the decoder and any picture not yet shown (new connection, §5.2 stream change, frames
-    /// dropped before an IDR).
-    ResetDecoder(u64),
     Frame(Frame),
-    /// A new cursor sprite (§6.2).
-    Sprite(u64, CursorImg),
+    /// A new cursor sprite (§6.2) is in [`Shared::sprite`]. At most one is queued.
+    Sprite,
     /// The cursor moved: redraw. At most one is queued ([`Cursor::woken`]).
     Cursor,
     /// No video for this generation: show the reason instead (an update is required, the codec
@@ -134,6 +133,9 @@ pub struct Frame {
     /// queued. The render thread reports the first picture of each epoch, so an older picture
     /// that shows up late cannot end the recovery from a newer loss.
     pub epoch: u64,
+    /// Drop the decoder and any picture not yet shown first (new connection, §5.2 stream change,
+    /// frames dropped before this IDR). Carried by the next frame, so resets cannot pile up.
+    pub reset: bool,
     /// Sender capture time on our clock (ms), once the clock offset is known.
     pub cap: Option<f64>,
     /// Sender send to our socket read, ms, once the clock offset is known.
@@ -148,6 +150,8 @@ pub struct Shared {
     /// Frames posted as [`Work::Frame`] and not yet taken.
     pub queued: AtomicUsize,
     pub cursor: Cursor,
+    /// The newest cursor sprite and its generation, until the render thread takes it.
+    pub sprite: Mutex<Option<(u64, CursorImg)>>,
     link: Mutex<Link>,
     /// Set by the render thread: video decodes in software, so `hello` announces a lower
     /// ceiling ([`crate::path::ceiling`]). A change comes with [`Cmd::Rehello`].
@@ -252,6 +256,7 @@ pub fn spawn(
         deadline: None,
         epoch: 0,
         gap: false,
+        reset: false,
         locked: cfg.locked,
         halted: false,
         stroke: None,
@@ -321,6 +326,8 @@ struct State {
     epoch: u64,
     /// A frame was dropped here: only an IDR may follow (§5.3), on a fresh decoder.
     gap: bool,
+    /// The next frame starts on a fresh decoder ([`Frame::reset`]).
+    reset: bool,
     locked: bool,
     /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
     halted: bool,
@@ -693,7 +700,18 @@ impl State {
                         self.wake();
                     }
                 }
-                ReceiverAction::CursorImage(img) => self.post(Work::Sprite(self.generation, img)),
+                ReceiverAction::CursorImage(img) => {
+                    let slot = self
+                        .shared
+                        .sprite
+                        .lock()
+                        .unwrap()
+                        .replace((self.generation, img));
+                    // A wake-up still queued takes this one instead.
+                    if slot.is_none() {
+                        self.post(Work::Sprite);
+                    }
+                }
                 ReceiverAction::Welcome(w) => {
                     log::info!("welcome: sender pv {}, min {}", w.pv, w.min)
                 }
@@ -754,13 +772,11 @@ impl State {
             }
             return true;
         }
-        if std::mem::take(&mut self.gap) {
-            // A decoder may still hold pictures from before the gap ([ProcessInput]); one of
-            // them would pass for the IDR's and end the recovery with an old picture.
-            //
-            // [ProcessInput]: https://learn.microsoft.com/en-us/windows/win32/api/mftransform/nf-mftransform-imftransform-processinput
-            self.post(Work::ResetDecoder(self.generation));
-        }
+        // A decoder may still hold pictures from before the gap ([ProcessInput]); one of them
+        // would pass for the IDR's and end the recovery with an old picture.
+        //
+        // [ProcessInput]: https://learn.microsoft.com/en-us/windows/win32/api/mftransform/nf-mftransform-imftransform-processinput
+        self.reset |= std::mem::take(&mut self.gap);
         if let Some(d) = &mut self.deadline {
             *d = Instant::now() + RETRY_EVERY;
         }
@@ -771,6 +787,7 @@ impl State {
             annexb: v.annexb,
             is_idr: v.is_idr,
             epoch: self.epoch,
+            reset: std::mem::take(&mut self.reset),
             cap: v.captured_local_ms,
             net_ms,
         };
@@ -821,7 +838,7 @@ impl State {
     /// The decoder starts over (new connection, new parameter sets, §5.2): what it shows next
     /// is a new epoch, and a decoder that holds the IDR back on a quiet screen is asked again.
     fn reset_decoder(&mut self) {
-        self.post(Work::ResetDecoder(self.generation));
+        self.reset = true;
         self.epoch += 1;
         if !self.halted {
             self.deadline = Some(Instant::now() + PICTURE_WITHIN);

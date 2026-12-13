@@ -327,7 +327,6 @@ fn routes_video_cursor_and_control() {
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     assert!(matches!(rx.next(), Work::Session { peer: Some(ip), .. } if ip.is_loopback()));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     let mut prefixed = br#"{"cap":1,"snd":2}"#.to_vec();
     prefixed.extend_from_slice(idr());
     c.send_raw(&prefixed);
@@ -343,10 +342,14 @@ fn routes_video_cursor_and_control() {
     let Work::Frame(f) = rx.next() else {
         panic!("frame first")
     };
-    assert!(f.is_idr);
+    assert!(
+        f.is_idr && f.reset,
+        "a new connection starts on a fresh decoder"
+    );
     assert_eq!(f.annexb, idr(), "telemetry prefix removed, nothing else");
     assert_eq!(f.cap, None, "no clock offset yet");
-    assert!(matches!(rx.next(), Work::Sprite(_, i) if i.png == "AA=="));
+    assert!(matches!(rx.next(), Work::Sprite));
+    assert!(matches!(&*rx.shared.sprite.lock().unwrap(), Some((_, i)) if i.png == "AA=="));
     wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
     let (x, y) = Cursor::unpack(rx.shared.cursor.raw()).unwrap();
     assert!((x - 0.5).abs() < 1e-6 && (y - 0.25).abs() < 1e-6);
@@ -572,7 +575,6 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     // Nobody takes frames meanwhile: IDR, P0, P1 fit, P2..P4 do not.
     let mut wire = encode_frame(idr());
     for i in 0..5 {
@@ -591,6 +593,42 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     let got = rx.frames(Duration::from_millis(300));
     assert_eq!(got.len(), 2, "IDR and the P-frame after it");
     assert!(got[0].is_idr && got[1].annexb == p_frame(0));
+}
+
+/// A render thread that takes nothing meanwhile is owed at most a full queue and the newest
+/// sprite behind one wake-up, however many sprites and stream restarts the sender sends.
+#[test]
+fn a_stalled_render_thread_is_owed_bounded_work() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session { .. }));
+    let png = "A".repeat(30_000);
+    for i in 0..512 {
+        c.send(
+            json!({"type": "cursorImg", "nw": 0.1, "nh": 0.1, "ax": 0.0, "ay": 0.0,
+                      "png": format!("{i:03}{png}")}),
+        );
+    }
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../linux/testdata/clip-640x360-30.h264"
+    );
+    let bigger = &access_units(&std::fs::read(path).unwrap())[0];
+    for _ in 0..50 {
+        c.video(&bigger.annexb);
+        c.video(idr());
+    }
+    c.send(json!({"type": "ping", "capFps": 44}));
+    wait_for(|| rx.shared.link().health.cap_fps == Some(44.0));
+    let work: Vec<Work> = rx.work.try_iter().collect();
+    let frames = work.iter().filter(|w| matches!(w, Work::Frame(_))).count();
+    let sprites = work.iter().filter(|w| matches!(w, Work::Sprite)).count();
+    assert_eq!(
+        (frames, sprites, work.len()),
+        (owner::QUEUE, 1, owner::QUEUE + 1)
+    );
+    assert!(matches!(&*rx.shared.sprite.lock().unwrap(), Some((_, i)) if i.png.starts_with("511")));
 }
 
 /// The IDR sent for a full queue meets the still-full queue too, and then the sender is quiet (a
@@ -684,15 +722,12 @@ fn a_reset_decoder_is_asked_again_until_it_shows_a_picture() {
     let bigger = &access_units(&std::fs::read(path).unwrap())[0];
     assert!(bigger.is_idr);
     c.video(&bigger.annexb);
-    let mut reset = false;
     let f = loop {
-        match rx.next() {
-            Work::ResetDecoder(_) => reset = true,
-            Work::Frame(f) => break f,
-            _ => {}
+        if let Work::Frame(f) = rx.next() {
+            break f;
         }
     };
-    assert!(reset && f.epoch > first[0].epoch);
+    assert!(f.reset && f.epoch > first[0].epoch);
     let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
     let quiet = c.types_for(Duration::from_millis(1500));
     assert!(kf(&quiet) >= 1, "no keyframe asked for: {quiet:?}");
@@ -709,7 +744,6 @@ fn silent_and_closed_newcomers_leave_the_live_sender_alone() {
     let mut a = Client::connect(rx.port);
     let full = a.recv().unwrap();
     assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     a.video(idr());
 
     let mut probe = Client::connect(rx.port);
@@ -751,7 +785,6 @@ fn first_bytes_win_and_are_delivered_once() {
     let mut a = Client::connect(rx.port);
     let udp = a.recv().unwrap().get("cursorPort").is_some();
     assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
 
     let mut b = Client::connect(rx.port);
     let mut c = Client::connect_to(&format!("[::1]:{}", rx.port));
@@ -776,7 +809,6 @@ fn first_bytes_win_and_are_delivered_once() {
     c.s.write_all(&wire[1..]).unwrap();
 
     assert!(matches!(rx.next(), Work::Session { peer: Some(ip), .. } if ip.is_loopback()));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     let got = rx.frames(Duration::from_millis(300));
     assert_eq!(got.len(), 1, "the proving bytes, once");
     assert_eq!(got[0].annexb, idr());
@@ -824,7 +856,6 @@ fn nothing_of_one_sender_reaches_the_next() {
         panic!()
     };
     assert_eq!(ga, rx.shared.generation());
-    assert!(matches!(rx.next(), Work::ResetDecoder(g) if g == ga));
     a.video(idr());
     a.send(
         json!({"type": "cursorImg", "png": "AA==", "nw": 0.01, "nh": 0.02, "ax": 0.0, "ay": 0.0}),
@@ -832,7 +863,8 @@ fn nothing_of_one_sender_reaches_the_next() {
     a.send(json!({"type": "cursor", "x": 0.5, "y": 0.5, "v": 1}));
     let Work::Frame(f) = rx.next() else { panic!() };
     assert_eq!(f.generation, ga);
-    assert!(matches!(rx.next(), Work::Sprite(g, _) if g == ga));
+    assert!(matches!(rx.next(), Work::Sprite));
+    assert!(matches!(*rx.shared.sprite.lock().unwrap(), Some((g, _)) if g == ga));
     wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
     // A frame of A still waiting in the queue when B takes over.
     a.video(p_frame(0));
@@ -857,9 +889,8 @@ fn nothing_of_one_sender_reaches_the_next() {
         "queued before; the render thread drops it"
     );
     assert!(matches!(rx.next(), Work::Session { generation, peer: Some(_) } if generation == gb));
-    assert!(matches!(rx.next(), Work::ResetDecoder(g) if g == gb));
     let Work::Frame(f) = rx.next() else { panic!() };
-    assert_eq!(f.generation, gb);
+    assert!(f.generation == gb && f.reset);
 
     // A's input, loss report and stats, still in flight, do nothing to B.
     rx.cmd
@@ -903,7 +934,6 @@ fn silent_sender_is_dropped_after_5s() {
         "{took:?}"
     );
     assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
-    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     assert!(
         matches!(rx.next(), Work::Session { peer: None, .. }),
         "back to idle"
@@ -1268,14 +1298,13 @@ fn quit_says_closing_and_drains() {
     assert!(refused(rx.port));
 }
 
-/// The next work item that is not a frame, cursor wake-up or decoder reset.
+/// The next work item that is not a frame, sprite or cursor wake-up.
 fn next_halt(rx: &Rx) -> (u64, String) {
     loop {
         match rx.next() {
             Work::Halt(g, why) => return (g, why),
-            Work::Frame(_) | Work::ResetDecoder(_) => {}
+            Work::Frame(_) | Work::Sprite | Work::Cursor => {}
             Work::Session { .. } => panic!("session changed"),
-            Work::Sprite(..) | Work::Cursor => {}
         }
     }
 }

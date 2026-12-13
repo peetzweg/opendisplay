@@ -326,14 +326,19 @@ impl Render {
 
     /// An access unit of the live generation, queued at the owner's loss `epoch`.
     pub fn frame(&self, is_idr: bool, epoch: u64) {
-        self.post(Work::Frame(owner::Frame {
+        self.post(Work::Frame(self.au(is_idr, epoch)));
+    }
+
+    pub fn au(&self, is_idr: bool, epoch: u64) -> owner::Frame {
+        owner::Frame {
             generation: self.shared.generation(),
             annexb: vec![0, 0, 0, 1, if is_idr { 0x65 } else { 0x41 }],
             is_idr,
             epoch,
+            reset: false,
             cap: None,
             net_ms: None,
-        }));
+        }
     }
 
     /// The next command within `within`, skipping `stats`.
@@ -446,8 +451,10 @@ fn reports_the_first_picture_of_each_epoch() {
     r.frame(true, 3);
     assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 3)) if p == g));
     r.frame(false, 3);
-    r.post(Work::ResetDecoder(g));
-    r.frame(true, 4);
+    r.post(Work::Frame(owner::Frame {
+        reset: true,
+        ..r.au(true, 4)
+    }));
     assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p, 4)) if p == g));
     r.frame(false, 4);
     r.drawn_until(|d| d.iter().filter(|x| *x == "video").count() == 4);
