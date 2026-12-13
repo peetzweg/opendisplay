@@ -692,7 +692,6 @@ pub struct AutoDisplay {
     virt: VirtualMonitor,
     mirror: ExistingMonitor,
     driver_installed: fn() -> bool,
-    using_virtual: bool,
 }
 
 impl AutoDisplay {
@@ -701,7 +700,6 @@ impl AutoDisplay {
             virt: VirtualMonitor::new(),
             mirror: ExistingMonitor::new(Source::Primary, false),
             driver_installed,
-            using_virtual: false,
         }
     }
 }
@@ -710,10 +708,7 @@ impl DisplayBackend for AutoDisplay {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
         if (self.driver_installed)() || virtual_monitor_connected() {
             match self.virt.ensure(mode) {
-                Ok(m) => {
-                    self.using_virtual = true;
-                    return Ok(m);
-                }
+                Ok(m) => return Ok(m),
                 Err(e) => {
                     tracing::warn!(
                         "virtual monitor unavailable ({e:#}); mirroring the primary monitor this time"
@@ -732,7 +727,6 @@ impl DisplayBackend for AutoDisplay {
                  Run `od-sender install-driver` to use the device as a second screen"
             );
         }
-        self.using_virtual = false;
         self.mirror.ensure(mode)
     }
     fn release(&mut self) {
