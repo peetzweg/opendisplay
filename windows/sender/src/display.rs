@@ -434,9 +434,10 @@ fn source_name_of(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
 /// Add the virtual monitor to the desktop next to the current monitors.
 /// Tries, in order: an explicit configuration (the current active paths plus
 /// the virtual one on a free source, which also undoes a duplicate/clone),
-/// the legacy attach (giving its source a size and position), and the
-/// "Extend" topology from the database. Failures are logged (`loud`: as
-/// warnings); the caller polls for the monitor.
+/// then the legacy attach (giving its source a size and position). Never
+/// the global "Extend" topology: it also turns on monitors that are not
+/// ours. Failures are logged (`loud`: as warnings); the caller polls for
+/// the monitor.
 fn attach_virtual(mode: &OutputMode, loud: bool) {
     let report = |what: &str, r: String| {
         if loud {
@@ -556,19 +557,9 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
     // 2. Legacy attach: give the virtual source a size and a position.
     if let Some(gdi) = source_name_of(candidate) {
         let right = monitors().iter().map(|m| m.rect.right).max().unwrap_or(0);
-        match set_mode(&gdi, mode.width, mode.height, 0, Some((right, 0))) {
-            Ok(()) => return,
-            Err(e) => report("attach (ChangeDisplaySettingsEx)", format!("{e:#}")),
+        if let Err(e) = set_mode(&gdi, mode.width, mode.height, 0, Some((right, 0))) {
+            report("attach (ChangeDisplaySettingsEx)", format!("{e:#}"));
         }
-    }
-
-    // 3. "Extend" from the topology database.
-    let r = unsafe { SetDisplayConfig(None, None, SDC_APPLY | SDC_TOPOLOGY_EXTEND) };
-    if r != 0 {
-        report(
-            "attach (extend topology)",
-            format!("SetDisplayConfig error {r}"),
-        );
     }
 }
 

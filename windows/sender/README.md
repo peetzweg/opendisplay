@@ -247,7 +247,7 @@ other frames, a keyframe first); it fails if any frame breaks them.
 | Capture | DXGI Desktop Duplication (pointer excluded, sent as `cursor`/`cursorImg`) |
 | Encode | D3D11 video processor (scale, BGRA→NV12, BT.709 limited) → Media Foundation H.264 hardware MFT (async, D3D11), Microsoft software MFT as fallback; High profile, low-latency, no B-frames, IDR only on demand, SPS/PPS on every IDR, 4-byte start codes |
 | Flow control | at most 2 encoded frames queued; a slow link lowers the capture rate instead of dropping encoded frames |
-| Virtual monitor | any IddCx virtual display driver; attach via `SetDisplayConfig(SDC_TOPOLOGY_EXTEND)`, mode via `ChangeDisplaySettingsEx`, scaling via the (undocumented) DisplayConfig DPI-scale info that Settings uses, detach on session end |
+| Virtual monitor | any IddCx virtual display driver; attach via `SetDisplayConfig` with its path added to the active ones (else `ChangeDisplaySettingsEx`), mode via `ChangeDisplaySettingsEx`, scaling via the (undocumented) DisplayConfig DPI-scale info that Settings uses, detach on session end |
 | Input | `SetCursorPos` + `SendInput` (touch, wheel), `InjectSyntheticPointerInput` `PT_PEN` (Pencil) |
 | Battery saver | `desktop.max_fps` capped at 30, bitrate x0.6, `CODECAPI_AVEncCommonQualityVsSpeed` 0, cursor polled every 16 ms; the tray's Automatic mode follows `GetSystemPowerStatus` (on battery or energy saver) and `WM_POWERBROADCAST` |
 
