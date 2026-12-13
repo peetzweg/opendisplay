@@ -20,8 +20,8 @@ use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK,
-    WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW, WTSRegisterSessionNotification,
-    WTSSessionInfoEx,
+    WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW, WTSQuerySessionInformationW,
+    WTSRegisterSessionNotification, WTSSessionInfoEx, WTSUnRegisterSessionNotification,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_F2};
 use windows::Win32::UI::Input::Pointer::{
@@ -204,7 +204,14 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
                 if locked.is_none() {
                     log::warn!("session lock state unknown: not taking senders until it is known");
                     // SAFETY: a timer on our own window.
-                    unsafe { SetTimer(Some(hwnd), LOCK_TIMER, 1000, None) };
+                    if unsafe { SetTimer(Some(hwnd), LOCK_TIMER, 1000, None) } == 0 {
+                        // SAFETY: our own window, registered above.
+                        let _ = unsafe { WTSUnRegisterSessionNotification(hwnd) };
+                        let _ = tx.send(Err(io::Error::other(
+                            "Windows cannot say yet whether the screen is locked. Start od-receiver again in a moment.",
+                        )));
+                        return;
+                    }
                 }
                 let ui = Arc::new(Ui {
                     hwnd: hwnd.0 as isize,
@@ -251,6 +258,21 @@ fn watch_lock(hwnd: HWND) -> windows::core::Result<()> {
     }
 }
 
+/// What a complete [WTSINFOEXW] of `level` with `flags` says about the lock: Some only for a
+/// level-1 record that says locked or unlocked. Windows may also say it does not know.
+///
+/// [WTSINFOEXW]: https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ns-wtsapi32-wtsinfoex_level1_w
+fn lock_state(level: u32, flags: i32) -> Option<bool> {
+    if level != 1 {
+        return None;
+    }
+    match flags as u32 {
+        WTS_SESSIONSTATE_LOCK => Some(true),
+        WTS_SESSIONSTATE_UNLOCK => Some(false),
+        _ => None,
+    }
+}
+
 /// Whether the Windows session is locked right now; None if Windows cannot say.
 pub fn session_locked() -> Option<bool> {
     let mut buf = PWSTR::null();
@@ -267,15 +289,13 @@ pub fn session_locked() -> Option<bool> {
             log::warn!("session lock state unknown: {e}");
             return None;
         }
-        let locked = len as usize >= size_of::<WTSINFOEXW>()
-            && (*buf.0.cast::<WTSINFOEXW>()).Level == 1
-            && (*buf.0.cast::<WTSINFOEXW>())
-                .Data
-                .WTSInfoExLevel1
-                .SessionFlags
-                == WTS_SESSIONSTATE_LOCK as i32;
+        let info = (len as usize >= size_of::<WTSINFOEXW>()).then(|| &*buf.0.cast::<WTSINFOEXW>());
+        let locked = info.and_then(|i| lock_state(i.Level, i.Data.WTSInfoExLevel1.SessionFlags));
         WTSFreeMemory(buf.0.cast());
-        Some(locked)
+        if locked.is_none() {
+            log::warn!("session lock state unknown");
+        }
+        locked
     }
 }
 
@@ -553,8 +573,12 @@ fn emit(e: Event) {
 /// the goodbye to the sender happens on the session owner's thread, and the app exits when
 /// that is done, while this thread keeps pumping messages (which DXGI may need meanwhile).
 fn quit(hwnd: HWND) {
-    // SAFETY: hiding our own window on its own thread.
-    let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+    // SAFETY: hiding our own window on its own thread, and ending the lock notifications
+    // `spawn` registered it for.
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let _ = WTSUnRegisterSessionNotification(hwnd);
+    }
     tray(hwnd, NIM_DELETE);
     emit(Event::Quit);
 }
@@ -866,6 +890,17 @@ mod tests {
                 unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), data.len()) };
             assert_eq!(bytes, data, "{s} px kept byte for byte");
         }
+    }
+
+    /// Only a level-1 record that says locked or unlocked is an answer; unknown (-1), any other
+    /// value or level leaves the receiver offline until Windows knows.
+    #[test]
+    fn lock_state_needs_a_definite_answer() {
+        assert_eq!(lock_state(1, 0), Some(true));
+        assert_eq!(lock_state(1, 1), Some(false));
+        assert_eq!(lock_state(1, -1), None, "WTS_SESSIONSTATE_UNKNOWN");
+        assert_eq!(lock_state(1, 2), None);
+        assert_eq!(lock_state(2, 1), None, "another level");
     }
 
     #[test]
