@@ -10,7 +10,12 @@ This is a beta. It has had little testing on real PCs so far, so expect rough
 edges and please report what you find, working or not:
 https://github.com/peetzweg/opendisplay/issues
 
-Requirements: Windows 10 (1903 or later) or Windows 11.
+Requirements: Windows 10 (1903 or later) or Windows 11, with a graphics
+driver (the stream is captured and converted on the GPU).
+
+Windows on Arm (aarch64): this build mirrors a screen only and has no
+"driver" folder, because Windows on Arm currently refuses the virtual display
+driver's signature. Skip step 3. It is untested on real Arm hardware.
 
 
 Setup (once)
@@ -27,8 +32,9 @@ Setup (once)
    "Install virtual display driver...". Confirm the administrator prompt and
    the question whether to install the device software. Or, in a command
    prompt in this folder: od-sender.exe install-driver
-   This adds a virtual monitor, so the device becomes an EXTRA screen;
-   without it, the device mirrors your main screen. It also adds the
+   This adds a virtual monitor, so the device becomes an EXTRA screen
+   (Extend); without it, choose a screen to mirror in the tray menu. It also
+   adds the
    "OpenDisplay sender" rule to Windows Firewall, so receivers can be found
    on private networks. Your network must be set to Private.
 
@@ -95,8 +101,8 @@ Licenses
 OpenDisplay is free software under the GPL-3.0 (see LICENSE). Notices for the
 Rust crates linked into the exes and for the driver:
 THIRD-PARTY-LICENSES.txt. The virtual display driver is "Virtual Display
-Driver" 25.7.23 by VirtualDrivers/MikeTheTech, MIT licence
-(driver\LICENSE.txt): https://github.com/VirtualDrivers/Virtual-Display-Driver
+Driver" 25.7.23 by VirtualDrivers/MikeTheTech, MIT licence (x64 only,
+driver\LICENSE.txt): https://github.com/VirtualDrivers/Virtual-Display-Driver
 
 The sender started as opendisplay-win by vhdlmike, with Android over adb and
 the Intel Quick Sync fix by Arif Burhan TARHAN.

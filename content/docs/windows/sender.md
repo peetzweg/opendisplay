@@ -18,7 +18,12 @@ Download the zip for your PC from the
 | PC | File |
 |---|---|
 | Most PCs (Intel or AMD, x64) | [`od-sender-x86_64-pc-windows-msvc.zip`](https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-x86_64-pc-windows-msvc.zip) |
-| Windows on Arm (Snapdragon) | [`od-sender-aarch64-pc-windows-msvc.zip`](https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-aarch64-pc-windows-msvc.zip) |
+| Windows on Arm (Snapdragon), mirror only | [`od-sender-aarch64-pc-windows-msvc.zip`](https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-aarch64-pc-windows-msvc.zip) |
+
+On Windows on Arm the sender mirrors a screen but cannot extend the desktop:
+Windows on Arm currently refuses the virtual display driver's signature, so
+that zip has no driver and no Extend. The Arm build is untested on real
+hardware.
 
 Each zip has a `.sha256` file next to it on the release page. Unzip it to a
 folder you keep, for example in your Documents folder. There is no
@@ -29,7 +34,7 @@ settings and never run at the same time:
 - `od-sender.exe`, the same sender on the command line, for setup,
   diagnosis and scripts.
 
-Keep the `driver` folder next to them. The exes are **not signed** yet, so
+Keep the `driver` folder (x64 only) next to them. The exes are **not signed** yet, so
 Windows warns before the first start:
 
 - **SmartScreen** says "Windows protected your PC". Click **More info**, then

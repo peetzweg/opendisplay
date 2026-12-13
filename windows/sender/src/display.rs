@@ -662,6 +662,9 @@ impl DisplayBackend for VirtualMonitor {
         }
     }
     fn available(&self) -> Result<()> {
+        if !crate::driver::EXTEND {
+            bail!("{}", crate::driver::NO_EXTEND_WHY);
+        }
         if !virtual_monitor_connected() {
             bail!(
                 "Extend needs the virtual display driver: install it (tray menu, or \
