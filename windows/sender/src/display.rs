@@ -708,8 +708,7 @@ impl DisplayBackend for AutoDisplay {
                     if !virtual_monitor_connected() {
                         tracing::warn!(
                             "the virtual display driver is installed but provides no monitor; run \
-                             `Install virtual display.cmd` (od-sender install-driver) again to \
-                             repair its settings and restart it"
+                             `od-sender install-driver` again to repair its settings and restart it"
                         );
                     }
                 }

@@ -21,10 +21,13 @@ Setup (once)
 1. Unzip this folder somewhere permanent, e.g. C:\Program Files\OpenDisplay
    or your Documents folder. Keep the "driver" folder next to the exe.
 
-2. Double-click "Install virtual display.cmd" and confirm the Windows prompts
-   (administrator rights, and "Install this device software? Publisher:
-   SignPath Foundation"). This adds a virtual monitor so the device becomes an
-   EXTRA screen. Without it, the device just mirrors your main screen.
+2. Double-click OpenDisplay.exe, click its icon in the notification area and
+   choose "Install virtual display driver...", then confirm the Windows
+   prompts (administrator rights, and "Install this device software?
+   Publisher: SignPath Foundation"). From a command prompt the same is
+   `od-sender.exe install-driver`. This adds a virtual monitor so the device
+   becomes an EXTRA screen. Without it, the device just mirrors your main
+   screen.
 
    Windows may warn that od-sender.exe is from an unknown publisher
    (it is not code-signed). Choose "More info" > "Run anyway".
@@ -73,8 +76,9 @@ two can run at a time.
 Troubleshooting
 ---------------
 - See what is happening: tick "Write log file" in the tray menu, then
-  "Open log file". Or quit the tray app and run "OpenDisplay (with log).cmd",
-  which shows a live log in a console window.
+  "Open log file". Or quit the tray app and run, in a command prompt,
+      od-sender.exe run --wait --stay --log
+  which shows a live log in that window.
 - List what the sender can see (devices on Wi-Fi/USB, monitors):
       od-sender.exe list
 - Device not found on Wi-Fi: make sure OpenDisplay is open in the foreground,
@@ -90,7 +94,7 @@ Troubleshooting
   not), other PCs and Macs.
 - The device keeps disconnecting every 15 seconds or so, or the log says
   "the screen being streamed renders on <NVIDIA ...>": on a laptop with two
-  graphics chips, run "Install virtual display.cmd" again. It moves the
+  graphics chips, run `od-sender.exe install-driver` again. It moves the
   virtual screen to the integrated (power-saving) chip, where the hardware
   video encoder works and the discrete one can stay asleep.
 - You set Windows to "Duplicate" the device's screen with another one and
@@ -109,7 +113,8 @@ Troubleshooting
 
 Uninstall
 ---------
-Double-click "Uninstall virtual display.cmd", then delete this folder.
+Quit OpenDisplay, run `od-sender.exe uninstall-driver`, then delete this
+folder.
 The driver's settings folder C:\VirtualDisplayDriver can be deleted afterwards.
 
 
