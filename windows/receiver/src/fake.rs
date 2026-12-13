@@ -704,3 +704,52 @@ fn a_picture_from_before_a_full_queue_does_not_end_the_recovery() {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// A frame dropped and the IDR after it in one read, with room for the IDR by then: no request
+/// went out for the drop, and a decoder that holds the IDR's picture back shows nothing of the
+/// new epoch. The receiver still asks again while the sender is quiet.
+#[test]
+fn an_idr_that_fits_after_a_drop_in_the_same_read_is_still_followed_up() {
+    let mut l = live(Script {
+        delayed: AtomicBool::new(true),
+        ..Script::default()
+    });
+    let clip = clip();
+    let (idr, p) = (&clip[0].annexb[..], |i: usize| &clip[1 + i].annexb[..]);
+    let wait = |what: &str, cond: &dyn Fn() -> bool| {
+        let t = Instant::now();
+        while !cond() {
+            assert!(t.elapsed() < SOON, "{what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    // A picture of the first epoch is up: no request is due.
+    l.send(&[idr, p(0)]);
+    wait("first picture", &|| {
+        !l.script.pictures.lock().unwrap().is_empty()
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    // One P-frame in the slow decoder, three waiting: the queue is full.
+    l.script.decode_ms.store(300, Ordering::Release);
+    l.send(&[p(1)]);
+    std::thread::sleep(Duration::from_millis(50));
+    l.send(&[p(2), p(3), p(4)]);
+    wait("queue full", &|| {
+        l.shared.queued.load(Ordering::Acquire) == owner::QUEUE
+    });
+    // The owner drops P5, then stops at the cursor image until the decoder took the next frame.
+    let held = l.shared.sprite.lock().unwrap();
+    let img = br#"{"type":"cursorImg","nw":0.1,"nh":0.1,"ax":0.0,"ay":0.0,"png":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAYElEQVR42u3XMQrAQAwDQf3/0wopDw5CEuzVgRfcD+osSRZcBMADIBGmERmAOwqRA6AQC4BA5AG6EVtAJyIX0IXIBnQgHgHViDMAlYgvACOAqhVeASoQ/nE4AP8ppun8LqWZ+xMAOnehAAAAAElFTkSuQmCC"}"#;
+    let mut burst = opendisplay_proto::encode_frame(p(5));
+    burst.extend(opendisplay_proto::encode_frame(img));
+    burst.extend(opendisplay_proto::encode_frame(idr));
+    std::io::Write::write_all(&mut l.sender, &burst).unwrap();
+    wait("room", &|| {
+        l.shared.queued.load(Ordering::Acquire) < owner::QUEUE
+    });
+    drop(held);
+    l.script.decode_ms.store(0, Ordering::Release);
+    let quiet = l.types(Duration::from_millis(2300));
+    assert_eq!(l.shared.link().drops, 1, "the IDR fitted");
+    assert!(quiet.contains(&"kf".into()), "recovery stalled: {quiet:?}");
+}

@@ -790,9 +790,11 @@ impl State {
         }
         if (self.gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
             self.drops += 1;
-            // A new loss from the first drop on, also for an IDR that still fits in this read.
+            // A new loss from the first drop on, also for an IDR that still fits in this read:
+            // ask again unless a picture of it shows up, even when that IDR needs no request.
             if !std::mem::replace(&mut self.gap, true) {
                 self.epoch += 1;
+                self.deadline = Some(Instant::now() + RETRY_EVERY);
             }
             return true;
         }
