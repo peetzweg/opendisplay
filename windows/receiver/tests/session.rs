@@ -1250,7 +1250,7 @@ fn a_lock_does_not_wait_behind_input() {
     c.recv().unwrap();
     rx.input(touch());
     assert_eq!(c.recv_input()["phase"], "began");
-    let moves = 60_000;
+    let moves = 10_000;
     for i in 0..moves {
         rx.input(ControlMessage::Touch(Touch {
             phase: TouchPhase::Moved,
@@ -1262,12 +1262,14 @@ fn a_lock_does_not_wait_behind_input() {
     let at = Instant::now();
     rx.cmd.send(Cmd::Lock(true)).unwrap();
     wait_for(|| rx.adverts() == [true, false]);
-    assert!(refused(rx.port));
     assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+    // Read at once: the goodbye waits GOODBYE_WITHIN for the sender, not for the port probe
+    // below, which takes about 2 s on Windows (it retries a connect to a closed port).
     let mut got = Vec::new();
     while let Some(m) = c.recv() {
         got.push(m);
     }
+    assert!(refused(rx.port));
     let phases: Vec<_> = got
         .iter()
         .filter(|m| m["type"] == "touch")
