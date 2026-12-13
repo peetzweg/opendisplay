@@ -919,6 +919,7 @@ fn connection(
     let connected_at = Instant::now();
     let mut hellos = 0u32;
     let mut active_checked = Instant::now();
+    let mut lock_checked = Instant::now();
 
     // Reader.
     let mut reader = stream.try_clone()?;
@@ -1414,6 +1415,19 @@ fn connection(
             (false, true) => input_released = false,
             _ => {}
         }
+        // A running pipeline watches the lock and blanks the receiver;
+        // between pipelines (a display being prepared, a retry) nothing
+        // could, so a receiver that shows the desktop is let go.
+        if pipeline.is_none()
+            && !screen_locked.load(Ordering::Relaxed)
+            && lock_checked.elapsed() >= LOCK_POLL
+        {
+            lock_checked = Instant::now();
+            if console::screen_locked() {
+                info!("Windows locked while the video was paused; disconnecting");
+                break Outcome::Locked;
+            }
+        }
         if active_checked.elapsed() >= Duration::from_secs(1) {
             active_checked = Instant::now();
             if !console::session_is_active() {
@@ -1424,6 +1438,8 @@ fn connection(
     };
 
     session.handle(clock.now(), SenderEvent::Disconnected);
+    // The receiver lets go now, not after the display work below.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
     if let Some(h) = display_job {
         let _ = h.join();
     }
@@ -1433,7 +1449,6 @@ fn connection(
         let _ = h.join();
     }
     drop(injector);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
     drop(wtx);
     let _ = writer_thread.join();
     Ok(outcome)
