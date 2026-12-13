@@ -514,6 +514,31 @@ fn unknown_types_and_garbage_are_ignored_and_warned_once() {
     assert!(h.tx.is_connected());
 }
 
+/// A sender that sends endless distinct junk gets a bounded number of warnings, each short.
+#[test]
+fn junk_warnings_are_bounded() {
+    let mut h = Harness::new(hello());
+    h.connect();
+    let mut bytes = Vec::new();
+    for i in 0..1000 {
+        let kind = format!("junk{i}{}", "x".repeat(4000));
+        bytes.extend(encode_frame(format!(r#"{{"type":"{kind}"}}"#).as_bytes()));
+    }
+    let now = h.rx_now();
+    let r = h.rx.handle(now, ReceiverEvent::Bytes(&bytes));
+    let warnings: Vec<_> = r
+        .iter()
+        .filter_map(|a| match a {
+            ReceiverAction::Warn(w) => Some(w),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(warnings.len(), 64);
+    assert!(warnings.iter().all(|w| w.len() <= 203), "{:?}", warnings[0]);
+    assert_eq!(h.rx.counters.control_ignored, 1000);
+    assert!(h.rx.is_connected());
+}
+
 #[test]
 fn framing_error_closes() {
     let mut h = Harness::new(hello());
