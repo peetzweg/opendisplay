@@ -9,14 +9,35 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::{env, io};
+use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::core::w;
 
 pub fn main() {
-    init_log();
-    if let Err(e) = run() {
+    // Before anything else: a second start would replace the running one's log and cover its
+    // picture with a window of its own.
+    let started = single_instance().and_then(|()| {
+        init_log();
+        run()
+    });
+    if let Err(e) = started {
         log::error!("{e}");
         window::error_box(&format!("od-receiver could not start:\n\n{e}"));
         std::process::exit(1);
     }
+}
+
+/// One receiver per Windows session. The mutex stays held until the process exits.
+fn single_instance() -> Result<(), Box<dyn Error>> {
+    // SAFETY: a named mutex with default security; its handle is never closed. GetLastError is
+    // read right after the call that set it.
+    unsafe {
+        CreateMutexW(None, false, w!("Local\\od-receiver"))?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Err("od-receiver is already running (see its tray icon).".into());
+        }
+    }
+    Ok(())
 }
 
 /// `%LOCALAPPDATA%\od-receiver`, created if missing.

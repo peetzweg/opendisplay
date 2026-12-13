@@ -12,7 +12,8 @@ Win32/D3D11/Media Foundation, licensed GPL-3.0-only like the rest of the reposit
   [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407)
   for Media Foundation. Without it the receiver cannot decode, and it may not start at all
   (untested).
-- One receiver per Windows session. A second instance on the same PC is not supported.
+- One receiver per Windows session. Starting a second one in the same session shows an error
+  and exits. Separate sessions on one PC are not supported.
 - H.264 only, at most 60 fps (the receiver sends no `videoCaps`). No windowed mode.
 - Trusted networks only. At `pv` 3 the protocol has no encryption and no authentication
   (PROTOCOL.md §1): anyone on the LAN who can reach the port can stream to the screen and
