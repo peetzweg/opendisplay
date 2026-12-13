@@ -3,9 +3,11 @@
 
 use base64::Engine;
 use opendisplay_proto::control::CursorImg;
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+use crate::monitor::Rect;
 
 /// Base64 must stay under the §4 control-message limit.
 const MAX_PNG: usize = 24_000;
@@ -18,7 +20,7 @@ pub struct CursorPos {
 }
 
 /// Where the pointer is relative to `rect`, and the current cursor handle.
-pub fn poll(rect: &RECT) -> (CursorPos, Option<HCURSOR>) {
+pub fn poll(rect: &Rect) -> (CursorPos, Option<HCURSOR>) {
     unsafe {
         let mut ci = CURSORINFO {
             cbSize: size_of::<CURSORINFO>() as u32,
@@ -92,7 +94,7 @@ unsafe fn bitmap_bgra(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
 }
 
 /// The sprite of `cursor` as a `cursorImg` message for a display of `rect`.
-pub fn sprite(cursor: HCURSOR, rect: &RECT) -> Option<CursorImg> {
+pub fn sprite(cursor: HCURSOR, rect: &Rect) -> Option<CursorImg> {
     unsafe {
         let mut ii = ICONINFO::default();
         GetIconInfo(cursor.into(), &mut ii).ok()?;

@@ -10,7 +10,6 @@
 
 use std::io::ErrorKind;
 use std::net::{SocketAddr, TcpStream};
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,9 +19,19 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use opendisplay_proto::DEFAULT_PORT;
 
-/// Keep `adb.exe` (a console program) from flashing a window when the tray
+/// `adb.exe` (a console program), without flashing a window when the tray
 /// app, which has none, runs it.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+fn command(exe: &Path) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    c
+}
 
 /// How long a forwarded connection may stay silent before we decide no
 /// receiver is listening behind it. `hello` is the receiver's first message
@@ -116,9 +125,8 @@ fn server_running() -> bool {
 fn adb(args: &[&str]) -> Result<String> {
     let exe = adb_path().context("adb.exe not found")?;
     CHECKED_SERVER.get_or_init(|| STARTED_SERVER.store(!server_running(), Ordering::Relaxed));
-    let out = Command::new(exe)
+    let out = command(exe)
         .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .with_context(|| format!("running {}", exe.display()))?;
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();

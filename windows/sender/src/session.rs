@@ -15,17 +15,16 @@ use opendisplay_proto::control::{CursorImg, Ping, StreamConfig};
 use opendisplay_session::sender::{SenderAction, SenderConfig, SenderEvent, SenderSession};
 use opendisplay_session::{CloseReason, Now};
 use tracing::{debug, error, info, warn};
-use windows::Win32::Foundation::RECT;
 
-use crate::capture::{self, Capturer, Grab};
+use crate::console;
 use crate::cursor::{self, CursorPos};
 use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
 use crate::discover::{self, Target};
-use crate::display::{DisplayBackend, Monitor};
-use crate::encoder::{self, Converter, Encoder, EncoderConfig};
 use crate::input::Injector;
+use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
 use crate::pause::{Pause, Step};
 use crate::redial::{self, UsbGate};
+use crate::video::{self, EncoderConfig, Video};
 
 /// Encoded frames allowed in the writer queue before capture waits. Frames
 /// are never dropped after encoding (that would break P-frame references);
@@ -91,7 +90,7 @@ enum Event {
     /// The display for `plan` is ready (or could not be prepared).
     Display {
         plan: DesktopPlan,
-        result: Result<(Monitor, bool), String>,
+        result: Result<Monitor, String>,
     },
 }
 
@@ -110,26 +109,6 @@ enum Outcome {
     Closing,
     /// Another Windows session took over the screen (fast user switching).
     Inactive,
-}
-
-/// Whether this process runs in the Windows session at the physical screen.
-/// With several users signed in, each may run OpenDisplay ("Start with
-/// Windows" is per user); the per-session lock can't stop them, and the
-/// receiver always adopts the newest connection, so only the session at the
-/// screen may stream.
-pub fn session_is_active() -> bool {
-    use windows::Win32::System::RemoteDesktop::{
-        ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
-    };
-    use windows::Win32::System::Threading::GetCurrentProcessId;
-    unsafe {
-        let mut mine = 0u32;
-        if ProcessIdToSessionId(GetCurrentProcessId(), &mut mine).is_err() {
-            return true;
-        }
-        // 0xFFFFFFFF: between sessions (switching users); wait it out.
-        WTSGetActiveConsoleSessionId() == mine
-    }
 }
 
 pub struct Clock(Instant);
@@ -175,7 +154,7 @@ pub fn run(
     let mut contested = 0u32;
     let mut waiting_for_screen = false;
     while !stop.load(Ordering::Relaxed) {
-        if !session_is_active() {
+        if !console::session_is_active() {
             if !waiting_for_screen {
                 info!(
                     "another Windows user is at the screen; waiting until this session is active again"
@@ -324,7 +303,7 @@ impl Pipeline {
         let handle = std::thread::Builder::new()
             .name("pipeline".into())
             .spawn(move || {
-                if let Err(e) = encoder::mf_startup() {
+                if let Err(e) = video::mf_startup() {
                     error!("{e:#}");
                     return;
                 }
@@ -338,7 +317,7 @@ impl Pipeline {
                 };
                 let mut pause = Pause::default();
                 while !s.load(Ordering::Relaxed) {
-                    let locked = capture::screen_locked();
+                    let locked = console::screen_locked();
                     match pause.step(locked, force_idr.load(Ordering::Relaxed)) {
                         Step::Blank => {
                             if !screen_locked.swap(true, Ordering::Relaxed) {
@@ -370,7 +349,7 @@ impl Pipeline {
                                 force_idr.store(true, Ordering::Relaxed);
                                 // Duplication fails when the secure desktop
                                 // comes up; the next step pauses.
-                                if !capture::screen_locked() {
+                                if !console::screen_locked() {
                                     warn!("capture/encode restarting: {e:#}");
                                     std::thread::sleep(Duration::from_millis(500));
                                 }
@@ -404,31 +383,9 @@ fn pipeline_loop(
     in_flight: &AtomicUsize,
     events: &Sender<Event>,
 ) -> Result<()> {
-    let mut cap = Capturer::new(device_name)?;
-    let mut conv = Converter::new(
-        &cap.gpu,
-        cap.width,
-        cap.height,
-        cfg.width,
-        cfg.height,
-        cfg.fps,
-        cap.rotation,
-    )?;
-    warn_if_discrete(&cap.gpu);
-    let mut enc = Encoder::new(&cap.gpu, cfg)?;
-    let _ = events.send(Event::EncoderReady { fps: enc.fps });
-    info!(
-        "capturing {device_name} {}x{} on {} -> {} {}x{} @{} {:.1} Mbit/s",
-        cap.width,
-        cap.height,
-        cap.gpu.adapter,
-        enc.name,
-        cfg.width,
-        cfg.height,
-        enc.fps,
-        cfg.bitrate as f64 / 1e6
-    );
-    let interval = Duration::from_secs_f64(1.0 / enc.fps as f64);
+    let mut video = Video::open(device_name, cfg)?;
+    let _ = events.send(Event::EncoderReady { fps: video.fps });
+    let interval = Duration::from_secs_f64(1.0 / video.fps as f64);
     let mut next_due = Instant::now();
     let mut dirty = false;
     let mut cap_ms = wall_ms();
@@ -437,21 +394,18 @@ fn pipeline_loop(
     while !stop.load(Ordering::Relaxed) {
         if lock_checked.elapsed() >= LOCK_POLL {
             lock_checked = Instant::now();
-            if capture::screen_locked() {
+            if console::screen_locked() {
                 return Ok(()); // the caller pauses
             }
         }
         let wait = next_due
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1));
-        match cap.grab(wait.as_millis().min(50) as u32)? {
-            Grab::New => {
-                dirty = true;
-                cap_ms = wall_ms();
-            }
-            Grab::Idle => {}
+        if video.grab(wait.as_millis().min(50) as u32)? {
+            dirty = true;
+            cap_ms = wall_ms();
         }
-        if !cap.have_frame {
+        if !video.have_frame() {
             continue;
         }
         let idr = force_idr.load(Ordering::Relaxed);
@@ -466,8 +420,7 @@ fn pipeline_loop(
         }
         dirty = false;
         next_due = Instant::now().max(next_due) + interval;
-        let nv12 = conv.convert(&cap.frame)?;
-        for e in enc.encode(&nv12, idr)? {
+        for e in video.encode(idr)? {
             in_flight.fetch_add(1, Ordering::Relaxed);
             frames += 1;
             if events
@@ -505,62 +458,29 @@ fn send_black(
     in_flight: &AtomicUsize,
     events: &Sender<Event>,
 ) -> Result<()> {
-    let gpu = capture::output_gpu(device_name)?;
-    let black = capture::black_frame(&gpu, cfg.width, cfg.height)?;
-    let mut conv = Converter::new(
-        &gpu,
-        cfg.width,
-        cfg.height,
-        cfg.width,
-        cfg.height,
-        cfg.fps,
-        windows::Win32::Graphics::Dxgi::Common::DXGI_MODE_ROTATION_IDENTITY,
-    )?;
-    let mut enc = Encoder::new(&gpu, cfg)?;
-    let _ = events.send(Event::EncoderReady { fps: enc.fps });
-    // An asynchronous hardware encoder can hold the first frames back.
-    for i in 0..8 {
-        let nv12 = conv.convert(&black)?;
-        let mut keyframe = false;
-        for e in enc.encode(&nv12, i == 0)? {
-            keyframe |= e.idr;
-            in_flight.fetch_add(1, Ordering::Relaxed);
-            let frame = Event::Encoded {
-                annexb: e.annexb,
-                idr: e.idr,
-                cap_ms: wall_ms(),
-            };
-            if events.send(frame).is_err() {
-                return Ok(());
-            }
-        }
-        if keyframe {
+    let (fps, frames) = video::black_keyframe(device_name, cfg)?;
+    let _ = events.send(Event::EncoderReady { fps });
+    let keyframe = frames.iter().any(|e| e.idr);
+    for e in frames {
+        in_flight.fetch_add(1, Ordering::Relaxed);
+        let frame = Event::Encoded {
+            annexb: e.annexb,
+            idr: e.idr,
+            cap_ms: wall_ms(),
+        };
+        if events.send(frame).is_err() {
             return Ok(());
         }
-        std::thread::sleep(Duration::from_secs_f64(1.0 / enc.fps as f64));
     }
-    anyhow::bail!("{} produced no keyframe", enc.name)
-}
-
-/// A virtual monitor rendered on the discrete GPU keeps it awake (and the
-/// driver picks the GPU with the most memory unless told otherwise).
-fn warn_if_discrete(gpu: &crate::capture::Gpu) {
-    static WARNED: AtomicBool = AtomicBool::new(false);
-    if let Some((name, luid)) = crate::capture::power_saving_adapter()
-        && !crate::capture::same_luid(luid, gpu.luid)
-        && !WARNED.swap(true, Ordering::Relaxed)
-    {
-        warn!(
-            "the screen being streamed renders on {}, not on the power-saving {name}; \
-                 run `od-sender install-driver` again to move the virtual monitor to {name}",
-            gpu.adapter
-        );
+    if !keyframe {
+        anyhow::bail!("the encoder produced no keyframe");
     }
+    Ok(())
 }
 
 /// Polls the pointer and sprite for the streamed monitor.
 fn cursor_thread(
-    rect: Arc<Mutex<RECT>>,
+    rect: Arc<Mutex<Rect>>,
     resend: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     screen_locked: Arc<AtomicBool>,
@@ -645,10 +565,7 @@ fn prepare_display(backend: SharedDisplay, plan: DesktopPlan, tx: Sender<Event>)
             scale: windows_scale(&plan),
             ..plan.output
         };
-        let result = b
-            .ensure(&mode)
-            .map(|m| (m, b.follows_plan()))
-            .map_err(|e| format!("{}: {e:#}", b.name()));
+        let result = b.ensure(&mode).map_err(|e| format!("{}: {e:#}", b.name()));
         let _ = tx.send(Event::Display { plan, result });
     })
 }
@@ -727,7 +644,7 @@ fn connection(
         ..Default::default()
     });
     let force_idr = Arc::new(AtomicBool::new(true));
-    let cursor_rect = Arc::new(Mutex::new(RECT::default()));
+    let cursor_rect = Arc::new(Mutex::new(Rect::default()));
     let cursor_resend = Arc::new(AtomicBool::new(false));
     let cursor_stop = Arc::new(AtomicBool::new(false));
     let screen_locked = Arc::new(AtomicBool::new(false));
@@ -855,7 +772,7 @@ fn connection(
                 if let Some(h) = display_job.take() {
                     let _ = h.join();
                 }
-                let (monitor, follows_plan) = match result {
+                let monitor = match result {
                     Ok(r) => r,
                     Err(e) => {
                         error!("display: {e}");
@@ -867,15 +784,11 @@ fn connection(
                     display_job = Some(prepare_display(backend.clone(), next, tx.clone()));
                     continue;
                 }
-                let (sw, sh) = if follows_plan {
-                    (plan.stream.width, plan.stream.height)
-                } else {
-                    fit_stream(monitor.size(), (plan.stream.width, plan.stream.height))
-                };
+                let (sw, sh) = fit_stream(monitor.size(), (plan.stream.width, plan.stream.height));
                 let fps = crate::rate::stream_fps(
                     plan.stream.fps,
                     crate::display::refresh_hz(&monitor.device_name),
-                    opts.software_encoder.then_some(encoder::SOFTWARE_MAX_FPS),
+                    opts.software_encoder.then_some(video::SOFTWARE_MAX_FPS),
                 );
                 if fps < plan.stream.fps {
                     info!(
@@ -909,7 +822,7 @@ fn connection(
                     f(Status::Streaming {
                         device: device_name.clone(),
                         usb,
-                        extended: crate::display::looks_virtual(&monitor),
+                        extended: looks_virtual(&monitor),
                         width: monitor.size().0,
                         height: monitor.size().1,
                     });
@@ -1030,7 +943,7 @@ fn connection(
         pending.append(&mut t);
         if active_checked.elapsed() >= Duration::from_secs(1) {
             active_checked = Instant::now();
-            if !session_is_active() {
+            if !console::session_is_active() {
                 info!("another Windows user is at the screen; disconnecting");
                 break Outcome::Inactive;
             }
@@ -1052,6 +965,9 @@ fn connection(
     let _ = writer_thread.join();
     Ok(outcome)
 }
+
+#[cfg(all(test, not(windows)))]
+mod loopback;
 
 #[cfg(test)]
 mod tests {

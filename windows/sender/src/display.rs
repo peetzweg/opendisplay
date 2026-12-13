@@ -10,29 +10,8 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
-
-#[derive(Debug, Clone)]
-pub struct Monitor {
-    /// GDI name, `\\.\DISPLAYn`: what DXGI and ChangeDisplaySettings use.
-    pub device_name: String,
-    /// Desktop coordinates in physical pixels (the process is per-monitor DPI aware).
-    pub rect: RECT,
-    pub primary: bool,
-    pub friendly: String,
-    /// `\\?\DISPLAY#<PnP id>#...`, identifies virtual monitors.
-    pub device_path: String,
-    /// Effective DPI (96 = 100% scaling).
-    pub dpi: u32,
-}
-
-impl Monitor {
-    pub fn size(&self) -> (u32, u32) {
-        (
-            (self.rect.right - self.rect.left) as u32,
-            (self.rect.bottom - self.rect.top) as u32,
-        )
-    }
-}
+use crate::monitor::looks_virtual_path;
+pub use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -168,7 +147,15 @@ pub fn monitors() -> Vec<Monitor> {
             if GetMonitorInfoW(h, &mut mi.monitorInfo).as_bool() {
                 list.push(Monitor {
                     device_name: from_wide(&mi.szDevice),
-                    rect: mi.monitorInfo.rcMonitor,
+                    rect: {
+                        let r = mi.monitorInfo.rcMonitor;
+                        Rect {
+                            left: r.left,
+                            top: r.top,
+                            right: r.right,
+                            bottom: r.bottom,
+                        }
+                    },
                     primary: mi.monitorInfo.dwFlags & 1 != 0,
                     friendly: String::new(),
                     device_path: String::new(),
@@ -681,9 +668,6 @@ impl DisplayBackend for VirtualMonitor {
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
     }
-    fn follows_plan(&self) -> bool {
-        false
-    }
 }
 
 /// `--display auto`: the virtual monitor whenever its driver is installed,
@@ -743,35 +727,6 @@ impl DisplayBackend for AutoDisplay {
     fn name(&self) -> &'static str {
         "virtual monitor when available, else mirror"
     }
-    fn follows_plan(&self) -> bool {
-        false
-    }
-}
-
-/// Something that provides the monitor to stream.
-pub trait DisplayBackend: Send {
-    /// Make sure a monitor for `mode` exists and return it. Called on every
-    /// (debounced) plan change; must be cheap when nothing changed.
-    fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor>;
-    /// Remove whatever was created (session over, or exit).
-    fn release(&mut self);
-    fn name(&self) -> &'static str;
-    /// Whether the stream raster follows `mode` (a virtual monitor) or the
-    /// monitor's own size (an existing monitor).
-    fn follows_plan(&self) -> bool;
-}
-
-/// Heuristic: monitors created by virtual display drivers (IddCx samples,
-/// MTT Virtual Display Driver, parsec-vdd, ...) rather than real panels.
-pub fn looks_virtual(m: &Monitor) -> bool {
-    looks_virtual_path(&m.friendly, &m.device_path)
-}
-
-fn looks_virtual_path(friendly: &str, device_path: &str) -> bool {
-    let hay = format!("{friendly} {device_path}").to_lowercase();
-    ["virtual", "vdd", "mtt1337", "idd", "parsec", "psccdd"]
-        .iter()
-        .any(|k| hay.contains(k))
 }
 
 /// Stream an existing monitor. With `resize`, switch it to the planned
@@ -892,9 +847,6 @@ impl DisplayBackend for ExistingMonitor {
         } else {
             "existing monitor (mirror)"
         }
-    }
-    fn follows_plan(&self) -> bool {
-        false
     }
 }
 

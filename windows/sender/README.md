@@ -127,7 +127,7 @@ through the upstream sans-I/O crates, so the stock receiver apps need no changes
 
 ### Architecture overview
 
-**Tray app:** `OpenDisplay.exe` (`src/bin/OpenDisplay.rs`, GUI subsystem) runs
+**Tray app:** `OpenDisplay.exe` (`src/bin/OpenDisplay/`, GUI subsystem) runs
 the sender in the background with a notification-area icon showing the state
 (grey waiting, blue streaming, amber mirroring/problem). Its menu covers
 Extend/Mirror, connection (auto/USB/Wi-Fi), start with Windows, an optional
