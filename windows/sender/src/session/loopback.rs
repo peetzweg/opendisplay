@@ -541,10 +541,31 @@ fn a_capture_without_any_image_ends_the_session() {
     let sender = Sender::start(at(addr));
     SCRIPT.no_image.store(true, SeqCst);
     let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
-    rx.pump(9000);
+    rx.pump(1000);
+    touch(&mut rx, opendisplay_proto::control::TouchPhase::Began);
+    rx.pump(8000);
+    assert_eq!(
+        SCRIPT.input.load(SeqCst),
+        0,
+        "no input onto an unseen desktop"
+    );
     assert!(rx.closed, "not left connected with no picture");
     assert_eq!(rx.frames(), 0);
     assert!(sender.saw(|s| matches!(s, Status::NoScreen(why) if why.contains("no image"))));
+}
+
+#[test]
+fn no_input_before_the_first_picture() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    SCRIPT.open_fails.store(true, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(240);
+    touch(&mut rx, opendisplay_proto::control::TouchPhase::Began);
+    rx.pump(150);
+    assert_eq!(rx.frames(), 0);
+    assert_eq!(SCRIPT.input.load(SeqCst), 0);
+    sender.finish().unwrap();
 }
 
 #[test]
@@ -710,6 +731,33 @@ fn lower_capabilities_stop_the_old_stream_at_once() {
         config < video,
         "no video of the old size after the new hello"
     );
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_plan_change_taken_back_at_once_restarts_the_video() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(300);
+    let before = rx.frames();
+    // Smaller limits, restored within the debounce.
+    let mut small = hello("A");
+    small.video_caps = caps("h264", Some(160), Some(90));
+    let a = rx.session.update_hello(small);
+    rx.apply(a);
+    rx.pump(165);
+    let a = rx.session.update_hello(hello("A"));
+    rx.apply(a);
+    rx.pump(1000);
+    assert!(rx.frames() > before, "streaming again");
+    // And input stops at the lock as ever.
+    SCRIPT.locked.store(true, SeqCst);
+    rx.pump(700);
+    let input = SCRIPT.input.load(SeqCst);
+    touch(&mut rx, opendisplay_proto::control::TouchPhase::Began);
+    rx.pump(300);
+    assert_eq!(SCRIPT.input.load(SeqCst), input);
     sender.finish().unwrap();
 }
 
