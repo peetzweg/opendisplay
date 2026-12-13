@@ -11,9 +11,14 @@ Covers everything linked into the package's binary:
   * with a static FFmpeg prefix (od-sender): FFmpeg and x264 (GPL), from the
     licence files build-static.sh installs under <prefix>/share/licenses.
 
-  third-party-licenses.py <workspace dir> <package> [<static ffmpeg prefix>] > THIRD-PARTY-LICENSES.txt
+  third-party-licenses.py <workspace dir> [<static ffmpeg prefix>] [--package <name>] > THIRD-PARTY-LICENSES.txt
+
+The package defaults to od-sender. Keep that call working: a recovery run of
+linux-release.yml on main checks out an older tag and runs that tag's copy of
+this script as `<workspace dir> <static ffmpeg prefix>`.
 """
 
+import argparse
 import json
 import pathlib
 import subprocess
@@ -67,8 +72,12 @@ def section(title: str) -> str:
 
 
 def main() -> int:
-    workspace, package = pathlib.Path(sys.argv[1]), sys.argv[2]
-    prefix = pathlib.Path(sys.argv[3]) if len(sys.argv) > 3 else None
+    parser = argparse.ArgumentParser()
+    parser.add_argument("workspace", type=pathlib.Path)
+    parser.add_argument("prefix", type=pathlib.Path, nargs="?")
+    parser.add_argument("--package", default="od-sender")
+    args = parser.parse_args()
+    workspace, package, prefix = args.workspace, args.package, args.prefix
     meta = metadata(workspace)
     own = {p["name"] for p in meta["packages"] if p["source"] is None}
     out = [f"Third-party software in this {package} binary\n"]

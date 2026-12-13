@@ -160,7 +160,7 @@ jobs:
             "${{ matrix.app.dir }}/packaging/README.txt" > "$stage/README.txt"
           # Every Rust crate linked into the exe, with its licence texts.
           # The runner is the target, so the host filter picks its crates.
-          python -I -X utf8 ../linux/packaging/third-party-licenses.py . "$PACKAGE" \
+          python -I -X utf8 ../linux/packaging/third-party-licenses.py . --package "$PACKAGE" \
             > "$stage/THIRD-PARTY-LICENSES.txt"
           # .NET writes `/` separators (Compress-Archive in Windows
           # PowerShell 5 does not) and keeps the folder as the top entry.
