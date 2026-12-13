@@ -6,6 +6,7 @@
 //! presentation, the window and monitor queries are Win32 and build on Windows only.
 
 pub mod config;
+pub mod contact;
 pub mod cursor;
 #[cfg(windows)]
 pub mod mf;

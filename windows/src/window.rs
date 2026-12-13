@@ -6,10 +6,9 @@
 //! The decode thread presents into the window (DXGI allows presenting from any thread) and polls
 //! the flags in [`Ui`].
 
+use crate::contact::{Act, At, Contacts, Pointer};
 use crate::monitor::{self, MonitorInfo};
-use opendisplay_proto::control::{
-    ControlMessage, Pencil, PencilPhase, Proximity, Scroll, Touch, TouchPhase,
-};
+use opendisplay_proto::control::{ControlMessage, Pencil, PencilPhase, Proximity, Scroll, Touch};
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
@@ -26,7 +25,8 @@ use windows::Win32::System::RemoteDesktop::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_F2};
 use windows::Win32::UI::Input::Pointer::{
-    GetPointerInfo, GetPointerPenInfo, GetPointerType, POINTER_INFO, POINTER_PEN_INFO,
+    GetPointerInfo, GetPointerPenInfo, GetPointerType, POINTER_FLAG_CANCELED, POINTER_FLAG_PRIMARY,
+    POINTER_FLAGS, POINTER_INFO, POINTER_PEN_INFO,
 };
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFY_ICON_MESSAGE, NOTIFYICONDATAW,
@@ -42,6 +42,8 @@ const NOTCH_PX: f64 = 48.0;
 const ICO: &[u8] = include_bytes!("../assets/logo.ico");
 /// Tray icon notifications.
 const WM_TRAY: u32 = WM_APP + 1;
+/// The video rect changed: show or hide the arrow even if the pointer does not move.
+const WM_VIDEO: u32 = WM_APP + 2;
 const MENU_QUIT: usize = 1;
 
 /// What the UI thread reports to the app. The handler runs on the UI thread and must not block
@@ -96,11 +98,18 @@ impl Ui {
                 | (rect.3 as u64) << 48;
             (r, s.0 as u64 | (s.1 as u64) << 32)
         });
-        *self.shown.lock().unwrap() = Shown {
-            rect,
-            size,
-            generation,
-        };
+        let old = std::mem::replace(
+            &mut *self.shown.lock().unwrap(),
+            Shown {
+                rect,
+                size,
+                generation,
+            },
+        );
+        if old.rect != rect {
+            // SAFETY: posting to our own window; nothing waits for it.
+            let _ = unsafe { PostMessageW(Some(self.hwnd()), WM_VIDEO, WPARAM(0), LPARAM(0)) };
+        }
     }
 
     fn shown(&self) -> Shown {
@@ -146,38 +155,10 @@ pub fn tilt(tx: f64, ty: f64) -> (f64, f64) {
     (if r == 0.0 { 0.0 } else { b.atan2(a) }, 1f64.atan2(r))
 }
 
-/// What owns the current contact; the other source's messages are ignored meanwhile.
-#[derive(Clone, Copy, PartialEq)]
-enum Contact {
-    Mouse,
-    Touch,
-}
-
 struct State {
     monitor: Option<MonitorInfo>,
     on_event: Box<dyn FnMut(Event)>,
-    /// The session generation the contacts below belong to.
-    generation: u64,
-    /// Mouse button or primary touch that began inside the video and is still down.
-    touching: Option<Contact>,
-    /// Last normalized contact position, for `cancelled`.
-    last: (f64, f64),
-    pen_down: bool,
-    /// We told the sender the pen is in range.
-    pen_near: bool,
-}
-
-impl State {
-    /// A new session's picture is up: contacts of the previous one are forgotten, never
-    /// continued against the new sender.
-    fn follow(&mut self, generation: u64) {
-        if self.generation != generation {
-            self.generation = generation;
-            self.touching = None;
-            self.pen_down = false;
-            self.pen_near = false;
-        }
-    }
+    contacts: Contacts,
 }
 
 thread_local! {
@@ -202,11 +183,7 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
                 STATE.set(Some(State {
                     monitor: m,
                     on_event: Box::new(on_event),
-                    generation: 0,
-                    touching: None,
-                    last: (0.0, 0.0),
-                    pen_down: false,
-                    pen_near: false,
+                    contacts: Contacts::default(),
                 }));
                 tray(hwnd, NIM_ADD);
                 // SAFETY: registering our own window for lock/unlock notifications.
@@ -355,26 +332,37 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             display_changed(hwnd);
             LRESULT(0)
         }
+        // The sender's cursor is drawn over the video, so the arrow is hidden there only; the
+        // idle screen, the black bars and everything else keep it.
+        WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT && over_video(hwnd) => {
+            // SAFETY: hiding the cursor while it is over our own client area.
+            unsafe { SetCursor(None) };
+            LRESULT(1)
+        }
+        WM_VIDEO => {
+            refresh_cursor(hwnd);
+            LRESULT(0)
+        }
         WM_LBUTTONDOWN => {
-            if touch(Contact::Mouse, TouchPhase::Began, mx, my) {
+            if touch(Pointer::Mouse, Act::Down, Some((mx, my))) {
                 // SAFETY: capturing the mouse for our own window.
                 unsafe { SetCapture(hwnd) };
             }
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            touch(Contact::Mouse, TouchPhase::Moved, mx, my);
+            touch(Pointer::Mouse, Act::Move, Some((mx, my)));
             LRESULT(0)
         }
         WM_LBUTTONUP => {
-            touch(Contact::Mouse, TouchPhase::Ended, mx, my);
-            // SAFETY: releasing our own capture. After `ended` the resulting WM_CAPTURECHANGED
-            // sends nothing; if `ended` could not be sent (video gone) it sends `cancelled`.
+            touch(Pointer::Mouse, Act::Up, Some((mx, my)));
+            // SAFETY: releasing our own capture. The contact already ended, so the resulting
+            // WM_CAPTURECHANGED sends nothing.
             let _ = unsafe { ReleaseCapture() };
             LRESULT(0)
         }
         WM_CAPTURECHANGED => {
-            touch(Contact::Mouse, TouchPhase::Cancelled, 0, 0);
+            touch(Pointer::Mouse, Act::Cancel, None);
             LRESULT(0)
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
@@ -417,25 +405,18 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
-/// Mouse / touch contact at client pixel (px, py). A contact that begins outside the video is
-/// ignored until it ends. Returns true if the phase was sent.
-fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
+/// Mouse / touch contact `act` at client pixel `px` (None: position unknown). A contact that
+/// begins outside the video is ignored until it ends. Returns true if a phase was sent.
+fn touch(p: Pointer, act: Act, px: Option<(i32, i32)>) -> bool {
     let Some(v) = shown() else {
         return false;
     };
     STATE.with_borrow_mut(|s| {
         let Some(s) = s else { return false };
-        s.follow(v.generation);
-        let (x, y) = match (phase, normalize(v.rect, px, py)) {
-            (TouchPhase::Began, Some((x, y, true))) if s.touching.is_none() => (x, y),
-            (TouchPhase::Moved | TouchPhase::Ended, Some((x, y, _))) if s.touching == Some(src) => {
-                (x, y)
-            }
-            (TouchPhase::Cancelled, _) if s.touching == Some(src) => s.last,
-            _ => return false,
+        let at = px.and_then(|(x, y)| normalize(v.rect, x, y));
+        let Some((phase, x, y)) = s.contacts.touch(v.generation, p, act, at) else {
+            return false;
         };
-        s.touching = matches!(phase, TouchPhase::Began | TouchPhase::Moved).then_some(src);
-        s.last = (x, y);
         (s.on_event)(Event::Input(
             v.generation,
             Box::new(ControlMessage::Touch(Touch {
@@ -447,6 +428,31 @@ fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
         ));
         true
     })
+}
+
+/// Whether the pointer is over the live video in our client area.
+fn over_video(hwnd: HWND) -> bool {
+    let Some(v) = shown() else { return false };
+    let mut p = POINT::default();
+    // SAFETY: cursor position into a local, converted for our own window.
+    let known = unsafe { GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd, &mut p).as_bool() };
+    known && matches!(normalize(v.rect, p.x, p.y), Some((_, _, true)))
+}
+
+/// Video appeared, moved or went away under a pointer that may not move: set the cursor now
+/// rather than at the next WM_SETCURSOR.
+fn refresh_cursor(hwnd: HWND) {
+    let mut p = POINT::default();
+    // SAFETY: cursor queries; the cursor is set only while it is over our own window.
+    unsafe {
+        if GetCursorPos(&mut p).is_ok() && WindowFromPoint(p) == hwnd {
+            SetCursor(if over_video(hwnd) {
+                None
+            } else {
+                LoadCursorW(None, IDC_ARROW).ok()
+            });
+        }
+    }
 }
 
 /// Wheel delta (120 per notch) -> `scroll` in video pixels with natural sign (§6.1): wheel
@@ -570,8 +576,25 @@ fn tray_menu(hwnd: HWND) -> bool {
     }
 }
 
+/// What a pointer message means for the contact: None for messages that change nothing.
+fn act(msg: u32, flags: POINTER_FLAGS) -> Option<Act> {
+    match msg {
+        WM_POINTERDOWN => Some(Act::Down),
+        WM_POINTERUPDATE | WM_POINTERENTER => Some(Act::Move),
+        WM_POINTERUP if flags.contains(POINTER_FLAG_CANCELED) => Some(Act::Cancel),
+        WM_POINTERUP => Some(Act::Up),
+        WM_POINTERLEAVE => Some(Act::Leave),
+        _ => None,
+    }
+}
+
 /// Handles a touch or pen pointer message; returns false for other pointer types.
 fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
+    // Capture loss ends the contact by id alone: the pointer may be gone, so no query.
+    if msg == WM_POINTERCAPTURECHANGED {
+        let touched = touch(Pointer::Touch(id), Act::Cancel, None);
+        return pen_event(id, Act::Cancel, None, None) || touched;
+    }
     let mut ty = POINTER_INPUT_TYPE::default();
     // SAFETY: querying a pointer id from the current message.
     if unsafe { GetPointerType(id, &mut ty) }.is_err() {
@@ -581,30 +604,26 @@ fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
         let mut p = info.ptPixelLocation;
         // SAFETY: converting a point for our own window.
         let _ = unsafe { ScreenToClient(hwnd, &mut p) };
-        p
+        (p.x, p.y)
     };
     if ty == PT_TOUCH {
         let mut info = POINTER_INFO::default();
         // SAFETY: as above, with a local out-param.
         if unsafe { GetPointerInfo(id, &mut info) }.is_err() {
+            // Nothing known but that it ended: end it where it was last seen.
+            if msg == WM_POINTERUP {
+                touch(Pointer::Touch(id), Act::Up, None);
+            }
             return true;
         }
-        // The protocol carries one finger: only the primary contact counts.
-        if msg != WM_POINTERCAPTURECHANGED
-            && !info
-                .pointerFlags
-                .contains(windows::Win32::UI::Input::Pointer::POINTER_FLAG_PRIMARY)
-        {
-            return true;
+        match act(msg, info.pointerFlags) {
+            // The protocol carries one finger: only the primary contact begins one.
+            Some(Act::Down) if !info.pointerFlags.contains(POINTER_FLAG_PRIMARY) => {}
+            Some(Act::Leave) | None => {}
+            Some(a) => {
+                touch(Pointer::Touch(id), a, Some(client(&info)));
+            }
         }
-        let POINT { x, y } = client(&info);
-        match msg {
-            WM_POINTERDOWN => touch(Contact::Touch, TouchPhase::Began, x, y),
-            WM_POINTERUPDATE => touch(Contact::Touch, TouchPhase::Moved, x, y),
-            WM_POINTERUP => touch(Contact::Touch, TouchPhase::Ended, x, y),
-            WM_POINTERCAPTURECHANGED => touch(Contact::Touch, TouchPhase::Cancelled, x, y),
-            _ => false,
-        };
         return true;
     }
     if ty != PT_PEN {
@@ -613,30 +632,47 @@ fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
     let mut pen = POINTER_PEN_INFO::default();
     // SAFETY: as above, with a local out-param.
     if unsafe { GetPointerPenInfo(id, &mut pen) }.is_err() {
+        if msg == WM_POINTERUP {
+            pen_event(id, Act::Up, None, None);
+        }
         return true;
     }
-    let POINT { x: px, y: py } = client(&pen.pointerInfo);
-    pen_event(msg, px, py, &pen);
+    if let Some(a) = act(msg, pen.pointerInfo.pointerFlags) {
+        pen_event(id, a, Some(client(&pen.pointerInfo)), Some(&pen));
+    }
     true
 }
 
-fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
+/// Pen pointer `id` did `act` at client pixel `px` (None: unknown); `pen` has its pressure and
+/// tilt. Returns true if anything was sent.
+fn pen_event(id: u32, act: Act, px: Option<(i32, i32)>, pen: Option<&POINTER_PEN_INFO>) -> bool {
     let Some(v) = shown() else {
-        return;
+        return false;
     };
-    let Some((x, y, inside)) = normalize(v.rect, px, py) else {
-        return;
-    };
-    let has = |m| pen.penMask & m != 0;
-    let (azimuth, altitude) = if has(PEN_MASK_TILT_X | PEN_MASK_TILT_Y) {
-        tilt(pen.tiltX as f64, pen.tiltY as f64)
-    } else {
-        (0.0, std::f64::consts::FRAC_PI_2)
+    let at: At = px.and_then(|(x, y)| normalize(v.rect, x, y));
+    // Each axis only if Windows says it is valid.
+    let has = |m| pen.is_some_and(|p| p.penMask & m != 0);
+    let axis = |m, d: i32| if has(m) { d.clamp(-90, 90) as f64 } else { 0.0 };
+    let (tx, ty) = pen.map_or((0.0, 0.0), |p| {
+        (
+            axis(PEN_MASK_TILT_X, p.tiltX),
+            axis(PEN_MASK_TILT_Y, p.tiltY),
+        )
+    });
+    let (azimuth, altitude) = tilt(tx, ty);
+    let pressure = match pen {
+        Some(p) if has(PEN_MASK_PRESSURE) => (p.pressure as f64 / 1024.0).min(1.0),
+        _ => 1.0,
     };
     STATE.with_borrow_mut(|s| {
-        let Some(s) = s else { return };
-        s.follow(v.generation);
-        let mut send = |phase, pressure| {
+        let Some(s) = s else { return false };
+        let out = s.contacts.pen(v.generation, id, act, at);
+        let (x, y) = (out.x, out.y);
+        if let Some(phase) = out.pencil {
+            let pressure = match phase {
+                PencilPhase::Down | PencilPhase::Move => pressure,
+                PencilPhase::Up | PencilPhase::Hover => 0.0,
+            };
             (s.on_event)(Event::Input(
                 v.generation,
                 Box::new(ControlMessage::Pencil(Pencil {
@@ -649,39 +685,16 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
                     rotation: 0.0,
                     t: None,
                 })),
-            ))
-        };
-        let pressure = if has(PEN_MASK_PRESSURE) {
-            pen.pressure as f64 / 1024.0
-        } else {
-            1.0
-        };
-        match msg {
-            WM_POINTERDOWN if inside && !s.pen_down => {
-                s.pen_down = true;
-                send(PencilPhase::Down, pressure);
-            }
-            WM_POINTERUPDATE if s.pen_down => send(PencilPhase::Move, pressure),
-            WM_POINTERUPDATE if inside => send(PencilPhase::Hover, 0.0),
-            WM_POINTERUP | WM_POINTERCAPTURECHANGED if s.pen_down => {
-                s.pen_down = false;
-                send(PencilPhase::Up, 0.0);
-            }
-            _ => {}
-        }
-        let near = msg != WM_POINTERLEAVE && inside;
-        if near != s.pen_near && !s.pen_down {
-            s.pen_near = near;
-            (s.on_event)(Event::Input(
-                v.generation,
-                Box::new(ControlMessage::Proximity(Proximity {
-                    entering: near,
-                    x,
-                    y,
-                })),
             ));
         }
-    });
+        if let Some(entering) = out.proximity {
+            (s.on_event)(Event::Input(
+                v.generation,
+                Box::new(ControlMessage::Proximity(Proximity { entering, x, y })),
+            ));
+        }
+        out.pencil.is_some() || out.proximity.is_some()
+    })
 }
 
 fn display_changed(hwnd: HWND) {

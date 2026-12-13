@@ -1125,3 +1125,40 @@ fn a_dead_video_worker_takes_the_receiver_off_the_network() {
     assert_eq!(rx.adverts(), [true, false]);
     assert!(refused(rx.port), "still down after an unlock");
 }
+
+/// A stroke keeps the form it began with: a sender that turns out to speak pv 3 mid-stroke still
+/// gets that stroke as `touch`, and the next stroke as `pencil` (§6.1 pencil fallback).
+#[test]
+fn a_stroke_keeps_its_form_when_welcome_arrives_late() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    let pencil = |phase| {
+        ControlMessage::Pencil(Pencil {
+            phase,
+            x: 0.25,
+            y: 0.5,
+            pressure: 0.5,
+            azimuth: 0.0,
+            altitude: 1.0,
+            rotation: 0.0,
+            t: None,
+        })
+    };
+    let kind = |m: Value| {
+        format!(
+            "{} {}",
+            m["type"].as_str().unwrap(),
+            m["phase"].as_str().unwrap()
+        )
+    };
+    rx.input(pencil(PencilPhase::Down));
+    assert_eq!(kind(c.recv_input()), "touch began");
+    welcome(&rx, &mut c, json!({"type": "welcome", "pv": 3, "min": 1}));
+    rx.input(pencil(PencilPhase::Move));
+    rx.input(pencil(PencilPhase::Up));
+    assert_eq!(kind(c.recv_input()), "touch moved");
+    assert_eq!(kind(c.recv_input()), "touch ended");
+    rx.input(pencil(PencilPhase::Down));
+    assert_eq!(kind(c.recv_input()), "pencil down");
+}

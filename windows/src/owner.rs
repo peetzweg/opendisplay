@@ -19,7 +19,9 @@
 use crate::cursor::{self, Cursor};
 use crate::net::{self, now_ms};
 use crate::stats;
-use opendisplay_proto::control::{ControlMessage, CursorImg, Hello, Ping, UpdateRequired};
+use opendisplay_proto::control::{
+    ControlMessage, CursorImg, Hello, PencilPhase, Ping, UpdateRequired,
+};
 use opendisplay_session::Now;
 use opendisplay_session::receiver::{
     ReceiverAction, ReceiverConfig, ReceiverEvent, ReceiverSession, VideoOut,
@@ -230,6 +232,7 @@ pub fn spawn(
         locked: cfg.locked,
         halted: false,
         down: false,
+        stroke: None,
         warned: 0,
         drops: 0,
     };
@@ -292,6 +295,9 @@ struct State {
     halted: bool,
     /// Off the network until quit ([`Cmd::Down`]).
     down: bool,
+    /// Whether the stylus stroke in progress goes out as `pencil` (decided at its `down`), so a
+    /// `welcome` that arrives mid-stroke cannot switch it to another message type.
+    stroke: Option<bool>,
     warned: usize,
     drops: u64,
 }
@@ -537,6 +543,7 @@ impl State {
         }
         self.conn = Some(Conn { stream, peer });
         self.halted = false;
+        self.stroke = None;
         self.warned = 0;
         self.drops = 0;
         self.flows.new_connection();
@@ -766,7 +773,17 @@ impl State {
                     return;
                 }
                 let t = self.sess.clock().to_sender(at);
-                if let Some(m) = net::for_sender(*msg, self.sess.sender_accepts_pencil(), t) {
+                let now = self.sess.sender_accepts_pencil();
+                let pencil = match &*msg {
+                    ControlMessage::Pencil(p) => match p.phase {
+                        PencilPhase::Down => *self.stroke.insert(now),
+                        PencilPhase::Move => self.stroke.unwrap_or(now),
+                        PencilPhase::Up => self.stroke.take().unwrap_or(now),
+                        PencilPhase::Hover => now,
+                    },
+                    _ => now,
+                };
+                if let Some(m) = net::for_sender(*msg, pencil, t) {
                     self.send(&m).await;
                 }
             }
