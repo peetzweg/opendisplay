@@ -133,7 +133,7 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Shared {
     /// The live generation; bumped before anything of the new one is posted.
-    generation: AtomicU64,
+    pub(crate) generation: AtomicU64,
     /// Frames posted as [`Work::Frame`] and not yet taken.
     pub queued: AtomicUsize,
     pub cursor: Cursor,

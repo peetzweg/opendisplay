@@ -22,7 +22,13 @@ pub mod path;
 #[cfg(windows)]
 pub mod present;
 pub mod stats;
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub mod video;
 #[cfg(windows)]
 pub mod window;
+
+// Elsewhere the render loop is tested against stand-ins for the Win32 modules.
+#[cfg(all(test, not(windows)))]
+mod fake;
+#[cfg(all(test, not(windows)))]
+use fake::{mf, monitor, present, window};
