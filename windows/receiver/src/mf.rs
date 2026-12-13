@@ -459,7 +459,7 @@ pub struct Decoder {
     coded: (u32, u32),
     stride: i32,
     info: MFT_OUTPUT_STREAM_INFO,
-    /// Software: our output sample, which the MFT writes into; reused.
+    /// Software: an output sample the MFT has not written into yet.
     out: Option<IMFSample>,
     /// Hardware: whether the presenter can sample decoder surfaces, known from the first picture.
     direct: Option<bool>,
@@ -615,7 +615,13 @@ impl Decoder {
                         newest = Some(f);
                     }
                 }
-                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(newest),
+                Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => {
+                    // Nothing was written: keep the sample for the next call.
+                    if self.software {
+                        self.out = sample;
+                    }
+                    return Ok(newest);
+                }
                 Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => self.set_output_type()?,
                 Err(e) => return Err(e),
             }
@@ -639,7 +645,9 @@ impl Decoder {
                 self.out = Some(s);
             }
         }
-        Ok(self.out.clone().unwrap())
+        // Never one the MFT already wrote into: handed that back, Microsoft's software H.264
+        // decoder fails every frame (CopyDecodedFrame, E_FAIL; seen on Windows 11 ARM64).
+        Ok(self.out.take().unwrap())
     }
 
     fn picture(&mut self, sample: IMFSample) -> Result<Option<Frame>> {
