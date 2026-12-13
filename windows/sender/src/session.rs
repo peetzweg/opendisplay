@@ -306,7 +306,6 @@ pub fn run(
                 continue;
             }
         };
-        failures = 0;
         let peer = stream.peer_addr().ok().map(|a| a.ip());
         info!("connected over {}", if usb { "USB" } else { "Wi-Fi/LAN" });
         let started = Instant::now();
@@ -331,7 +330,12 @@ pub fn run(
             capture_failed = 0;
         }
         match &greeted {
-            Some(id) => target.learn(id.as_deref()),
+            // Only a hello makes a dial good: a host that accepts and hangs
+            // up is still a reason to look for the receiver elsewhere.
+            Some(id) => {
+                target.learn(id.as_deref());
+                failures = 0;
+            }
             // Closed before its hello: as good as a failed dial (the address
             // may belong to something else now).
             None if matches!(outcome, Ok(Outcome::Lost)) => {
@@ -749,6 +753,10 @@ const WRITE_STALL: Duration = Duration::from_secs(5);
 const MAX_QUEUED: usize = 8 << 20;
 /// Queued bytes beyond which cursor positions are skipped.
 const CURSOR_SKIP: usize = 64 << 10;
+
+/// How long a receiver may take to say hello, pings or not (receivers
+/// greet on connect, §1).
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How often the pipeline checks for the lock screen.
 const LOCK_POLL: Duration = Duration::from_millis(250);
@@ -1425,6 +1433,10 @@ fn connection(
                 info!("Windows locked while the video was paused; disconnecting");
                 break Outcome::Locked;
             }
+        }
+        if greeted.is_none() && connected_at.elapsed() >= HELLO_TIMEOUT {
+            warn!("no hello within {HELLO_TIMEOUT:?}; hanging up");
+            break Outcome::Lost;
         }
         if active_checked.elapsed() >= Duration::from_secs(1) {
             active_checked = Instant::now();
