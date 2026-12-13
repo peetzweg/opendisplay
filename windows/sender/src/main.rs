@@ -159,7 +159,9 @@ static CLEANED_UP: AtomicBool = AtomicBool::new(false);
 /// sender. For a closing window Windows kills the process once this returns,
 /// so wait (briefly) until the virtual monitor has been taken down.
 unsafe extern "system" fn on_console_event(kind: u32) -> windows::core::BOOL {
-    use windows::Win32::System::Console::{CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT};
+    use windows::Win32::System::Console::{
+        CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
+    };
     if let Some(s) = STOP.get() {
         s.store(true, Ordering::Relaxed);
     }
@@ -178,10 +180,11 @@ fn init_logging(cli: &Cli) -> Result<()> {
         return Ok(()); // silent by default
     }
     let filter = || tracing_subscriber::EnvFilter::new(cli.log.as_deref().unwrap_or("info"));
-    let console = cli
-        .log
-        .is_some()
-        .then(|| tracing_subscriber::fmt::layer().with_target(false).with_filter(filter()));
+    let console = cli.log.is_some().then(|| {
+        tracing_subscriber::fmt::layer()
+            .with_target(false)
+            .with_filter(filter())
+    });
     let file = match &cli.log_file {
         Some(p) => {
             let f = std::fs::OpenOptions::new()
@@ -199,7 +202,10 @@ fn init_logging(cli: &Cli) -> Result<()> {
         }
         None => None,
     };
-    tracing_subscriber::registry().with(console).with(file).init();
+    tracing_subscriber::registry()
+        .with(console)
+        .with(file)
+        .init();
     Ok(())
 }
 
@@ -208,7 +214,12 @@ fn show_error(e: &anyhow::Error) {
     let text: Vec<u16> = format!("{e:#}").encode_utf16().chain([0]).collect();
     let title: Vec<u16> = "OpenDisplay".encode_utf16().chain([0]).collect();
     unsafe {
-        MessageBoxW(None, windows::core::PCWSTR(text.as_ptr()), windows::core::PCWSTR(title.as_ptr()), MB_OK | MB_ICONERROR);
+        MessageBoxW(
+            None,
+            windows::core::PCWSTR(text.as_ptr()),
+            windows::core::PCWSTR(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
     }
 }
 
@@ -226,16 +237,34 @@ fn main() {
 }
 
 fn run(args: RunArgs, silent: bool) -> Result<()> {
-    let RunArgs { to, display, resize, scale, max_fps, bitrate, software_encoder, stay, wait, battery_saver, duration } = args;
-    let stop = STOP.get_or_init(|| Arc::new(AtomicBool::new(false))).clone();
+    let RunArgs {
+        to,
+        display,
+        resize,
+        scale,
+        max_fps,
+        bitrate,
+        software_encoder,
+        stay,
+        wait,
+        battery_saver,
+        duration,
+    } = args;
+    let stop = STOP
+        .get_or_init(|| Arc::new(AtomicBool::new(false)))
+        .clone();
     unsafe {
-        let _ = windows::Win32::System::Console::SetConsoleCtrlHandler(Some(on_console_event), true);
+        let _ =
+            windows::Win32::System::Console::SetConsoleCtrlHandler(Some(on_console_event), true);
         if silent {
-            let title: Vec<u16> = "OpenDisplay - extending this PC to your tablet/phone. Close this window to stop."
-                .encode_utf16()
-                .chain([0])
-                .collect();
-            let _ = windows::Win32::System::Console::SetConsoleTitleW(windows::core::PCWSTR(title.as_ptr()));
+            let title: Vec<u16> =
+                "OpenDisplay - extending this PC to your tablet/phone. Close this window to stop."
+                    .encode_utf16()
+                    .chain([0])
+                    .collect();
+            let _ = windows::Win32::System::Console::SetConsoleTitleW(windows::core::PCWSTR(
+                title.as_ptr(),
+            ));
         }
     }
     if let Some(secs) = duration {
@@ -277,7 +306,13 @@ fn real_main(cli: Cli) -> Result<()> {
                 Ok(found) if found.is_empty() => println!("  (none)"),
                 Ok(found) => {
                     for r in found {
-                        println!("  {}  {}  id {}  pv {}", r.name, r.addr, r.id.as_deref().unwrap_or("-"), r.pv);
+                        println!(
+                            "  {}  {}  id {}  pv {}",
+                            r.name,
+                            r.addr,
+                            r.id.as_deref().unwrap_or("-"),
+                            r.pv
+                        );
                     }
                 }
                 Err(e) => println!("  mDNS failed: {e:#}"),
@@ -287,7 +322,12 @@ fn real_main(cli: Cli) -> Result<()> {
                 Ok(d) if d.is_empty() => println!("  (none)"),
                 Ok(d) => {
                     for d in d {
-                        println!("  usb:{}  device {}  product {:#x}", d.serial, d.device_id, d.product_id.unwrap_or(0));
+                        println!(
+                            "  usb:{}  device {}  product {:#x}",
+                            d.serial,
+                            d.device_id,
+                            d.product_id.unwrap_or(0)
+                        );
                     }
                 }
                 Err(e) => println!("  {e:#}"),
@@ -295,7 +335,9 @@ fn real_main(cli: Cli) -> Result<()> {
             println!("Android devices on USB (adb):");
             match (adb::adb_path(), adb::list_devices()) {
                 (None, _) => println!("  adb.exe not found (install Android SDK Platform-Tools)"),
-                (Some(_), Ok(d)) if d.is_empty() => println!("  (none; turn on USB debugging on the device)"),
+                (Some(_), Ok(d)) if d.is_empty() => {
+                    println!("  (none; turn on USB debugging on the device)")
+                }
                 (Some(_), Ok(d)) => {
                     for d in d {
                         println!("  adb:{}  {}", d.serial, d.model.as_deref().unwrap_or("-"));
@@ -313,14 +355,32 @@ fn real_main(cli: Cli) -> Result<()> {
             }
         }
         Command::Run(args) => run(args, false)?,
-        Command::VirtualDisplay { state, width, height, scale } => {
+        Command::VirtualDisplay {
+            state,
+            width,
+            height,
+            scale,
+        } => {
             println!("driver installed: {}", driver::installed());
             let mut v = display::VirtualMonitor::new();
             if state == "on" {
-                let m = v.ensure(&desktop::OutputMode { width, height, hz: 60, scale })?;
-                println!("on: {} {}x{} at ({}, {}), {}% scaling", m.device_name, m.size().0, m.size().1, m.rect.left, m.rect.top, m.dpi * 100 / 96);
+                let m = v.ensure(&desktop::OutputMode {
+                    width,
+                    height,
+                    hz: 60,
+                    scale,
+                })?;
+                println!(
+                    "on: {} {}x{} at ({}, {}), {}% scaling",
+                    m.device_name,
+                    m.size().0,
+                    m.size().1,
+                    m.rect.left,
+                    m.rect.top,
+                    m.dpi * 100 / 96
+                );
             } else {
-                match display::monitors().into_iter().find(|m| display::looks_virtual(m)) {
+                match display::monitors().into_iter().find(display::looks_virtual) {
                     Some(m) => {
                         display::detach(&m.device_name)?;
                         println!("off: {} detached", m.device_name);
@@ -339,7 +399,14 @@ fn real_main(cli: Cli) -> Result<()> {
         }
         Command::DriverInstalled => std::process::exit(if driver::installed() { 0 } else { 1 }),
         Command::Screenshot { display, out } => screenshot(&display, &out)?,
-        Command::Probe { display, width, height, frames, out, software_encoder } => {
+        Command::Probe {
+            display,
+            width,
+            height,
+            frames,
+            out,
+            software_encoder,
+        } => {
             probe(&display, width, height, frames, &out, software_encoder)?;
         }
     }
@@ -374,8 +441,13 @@ fn print_monitors(with_modes: bool) {
 
 fn screenshot(display: &str, out: &str) -> Result<()> {
     use windows::Win32::Graphics::Direct3D11::*;
-    let monitor = ExistingMonitor::new(app::monitor_name(display), false)
-        .ensure(&desktop::OutputMode { width: 0, height: 0, hz: 0, scale: 1.0 })?;
+    let monitor =
+        ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode {
+            width: 0,
+            height: 0,
+            hz: 0,
+            scale: 1.0,
+        })?;
     let mut cap = capture::Capturer::new(&monitor.device_name)?;
     // The first duplicated frame can be empty; take the latest real update
     // within a short window (a static desktop still delivers one at start).
@@ -399,13 +471,20 @@ fn screenshot(display: &str, out: &str) -> Result<()> {
             ..desc
         };
         let mut staging = None;
-        cap.gpu.device.CreateTexture2D(&desc, None, Some(&mut staging))?;
+        cap.gpu
+            .device
+            .CreateTexture2D(&desc, None, Some(&mut staging))?;
         let staging = staging.context("no staging texture")?;
         cap.gpu.context.CopyResource(&staging, &cap.frame);
         let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-        cap.gpu.context.Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+        cap.gpu
+            .context
+            .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
         for y in 0..h as usize {
-            let row = std::slice::from_raw_parts((map.pData as *const u8).add(y * map.RowPitch as usize), w as usize * 4);
+            let row = std::slice::from_raw_parts(
+                (map.pData as *const u8).add(y * map.RowPitch as usize),
+                w as usize * 4,
+            );
             for (x, px) in row.chunks(4).enumerate() {
                 let o = (y * w as usize + x) * 4;
                 rgba[o..o + 4].copy_from_slice(&[px[2], px[1], px[0], 255]);
@@ -418,20 +497,54 @@ fn screenshot(display: &str, out: &str) -> Result<()> {
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     enc.write_header()?.write_image_data(&rgba)?;
-    println!("{out}: {w}x{h} of {} at ({}, {})", monitor.device_name, monitor.rect.left, monitor.rect.top);
+    println!(
+        "{out}: {w}x{h} of {} at ({}, {})",
+        monitor.device_name, monitor.rect.left, monitor.rect.top
+    );
     Ok(())
 }
 
-fn probe(display: &str, width: u32, height: u32, frames: u32, out: &str, software: bool) -> Result<()> {
+fn probe(
+    display: &str,
+    width: u32,
+    height: u32,
+    frames: u32,
+    out: &str,
+    software: bool,
+) -> Result<()> {
     encoder::mf_startup()?;
-    let monitor = ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode { width, height, hz: 60, scale: 1.0 })?;
+    let monitor =
+        ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode {
+            width,
+            height,
+            hz: 60,
+            scale: 1.0,
+        })?;
     let mut cap = capture::Capturer::new(&monitor.device_name)?;
-    let mut conv = encoder::Converter::new(&cap.gpu, cap.width, cap.height, width, height, 60, cap.rotation)?;
+    let mut conv = encoder::Converter::new(
+        &cap.gpu,
+        cap.width,
+        cap.height,
+        width,
+        height,
+        60,
+        cap.rotation,
+    )?;
     let mut enc = encoder::Encoder::new(
         &cap.gpu,
-        &encoder::EncoderConfig { width, height, fps: 60, bitrate: 8_000_000, prefer_software: software, low_power: false },
+        &encoder::EncoderConfig {
+            width,
+            height,
+            fps: 60,
+            bitrate: 8_000_000,
+            prefer_software: software,
+            low_power: false,
+        },
     )?;
-    println!("capturing {} ({}x{}) with {}", monitor.device_name, cap.width, cap.height, enc.name);
+    println!(
+        "capturing {} ({}x{}) with {}",
+        monitor.device_name, cap.width, cap.height, enc.name
+    );
     let mut file = std::fs::File::create(out).with_context(|| format!("creating {out}"))?;
     let (mut n, mut bytes, mut idrs) = (0u32, 0usize, 0u32);
     let start = Instant::now();

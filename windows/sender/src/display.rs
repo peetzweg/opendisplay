@@ -5,8 +5,8 @@ use anyhow::{Context, Result, bail};
 use tracing::info;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{LPARAM, LUID, RECT};
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
@@ -27,7 +27,10 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn size(&self) -> (u32, u32) {
-        ((self.rect.right - self.rect.left) as u32, (self.rect.bottom - self.rect.top) as u32)
+        (
+            (self.rect.right - self.rect.left) as u32,
+            (self.rect.bottom - self.rect.top) as u32,
+        )
     }
 }
 
@@ -60,7 +63,16 @@ pub fn debug_paths() -> Vec<String> {
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
-        if let Err(e) = QueryDisplayConfig(QDC_ALL_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).ok() {
+        if let Err(e) = QueryDisplayConfig(
+            QDC_ALL_PATHS,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            None,
+        )
+        .ok()
+        {
             return vec![format!("QueryDisplayConfig: {e}")];
         }
         for p in &paths[..np as usize] {
@@ -104,11 +116,20 @@ fn display_paths(flags: QUERY_DISPLAY_CONFIG_FLAGS) -> Vec<PathInfo> {
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
-        if QueryDisplayConfig(flags, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_err() {
+        if QueryDisplayConfig(
+            flags,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            None,
+        )
+        .is_err()
+        {
             return out;
         }
         for p in &paths[..np as usize] {
-            if p.targetInfo.targetAvailable.as_bool() == false {
+            if !p.targetInfo.targetAvailable.as_bool() {
                 continue;
             }
             let mut src = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
@@ -167,7 +188,10 @@ pub fn monitors() -> Vec<Monitor> {
     }
     let paths = display_paths(QDC_ONLY_ACTIVE_PATHS);
     for m in &mut list {
-        if let Some(p) = paths.iter().find(|p| p.gdi.eq_ignore_ascii_case(&m.device_name)) {
+        if let Some(p) = paths
+            .iter()
+            .find(|p| p.gdi.eq_ignore_ascii_case(&m.device_name))
+        {
             m.friendly = p.friendly.clone();
             m.device_path = p.device_path.clone();
         }
@@ -178,10 +202,19 @@ pub fn monitors() -> Vec<Monitor> {
 
 /// Select `mode` on `device_name`; with `right_of_primary` also place it to
 /// the right of the primary monitor, top-aligned.
-pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i32, i32)>) -> Result<()> {
+pub fn set_mode(
+    device_name: &str,
+    w: u32,
+    h: u32,
+    hz: u32,
+    position: Option<(i32, i32)>,
+) -> Result<()> {
     unsafe {
         let name = wide(device_name);
-        let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+        let mut dm = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
         dm.dmPelsWidth = w;
         dm.dmPelsHeight = h;
         dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
@@ -203,12 +236,24 @@ pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i3
         if r != DISP_CHANGE_SUCCESSFUL && hz > 0 {
             // The mode list may not carry this exact rate; take any.
             dm.dmFields &= !DM_DISPLAYFREQUENCY;
-            let r2 = ChangeDisplaySettingsExW(PCWSTR(name.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY | CDS_NORESET, None);
+            let r2 = ChangeDisplaySettingsExW(
+                PCWSTR(name.as_ptr()),
+                Some(&dm),
+                None,
+                CDS_UPDATEREGISTRY | CDS_NORESET,
+                None,
+            );
             if r2 != DISP_CHANGE_SUCCESSFUL {
-                bail!("ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}", r2.0);
+                bail!(
+                    "ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}",
+                    r2.0
+                );
             }
         } else if r != DISP_CHANGE_SUCCESSFUL {
-            bail!("ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}", r.0);
+            bail!(
+                "ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}",
+                r.0
+            );
         }
         // Apply the batched change.
         let r = ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None);
@@ -226,8 +271,17 @@ pub fn modes(device_name: &str) -> Vec<(u32, u32, u32)> {
     let mut out = Vec::new();
     unsafe {
         for i in 0.. {
-            let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
-            if !EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(i), &mut dm).as_bool() {
+            let mut dm = DEVMODEW {
+                dmSize: size_of::<DEVMODEW>() as u16,
+                ..Default::default()
+            };
+            if !EnumDisplaySettingsW(
+                PCWSTR(name.as_ptr()),
+                ENUM_DISPLAY_SETTINGS_MODE(i),
+                &mut dm,
+            )
+            .as_bool()
+            {
                 break;
             }
             let m = (dm.dmPelsWidth, dm.dmPelsHeight, dm.dmDisplayFrequency);
@@ -282,12 +336,16 @@ pub fn set_scaling(device_name: &str, percent: u32) -> Result<u32> {
         }
         let recommended = (-get.min_rel).max(0) as usize;
         let max = (recommended as i32 + get.max_rel).clamp(0, DPI_STEPS.len() as i32 - 1) as usize;
-        let want = DPI_STEPS.iter().rposition(|&s| s <= percent).unwrap_or(0).min(max);
+        let want = DPI_STEPS
+            .iter()
+            .rposition(|&s| s <= percent)
+            .unwrap_or(0)
+            .min(max);
         let current = DPI_STEPS[(recommended as i32 + get.cur_rel).clamp(0, 11) as usize];
         if DPI_STEPS[want] == current {
             return Ok(current);
         }
-        let mut set = DpiScaleSet {
+        let set = DpiScaleSet {
             header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
                 r#type: DISPLAYCONFIG_DEVICE_INFO_TYPE(-4),
                 size: size_of::<DpiScaleSet>() as u32,
@@ -296,7 +354,7 @@ pub fn set_scaling(device_name: &str, percent: u32) -> Result<u32> {
             },
             rel: want as i32 - recommended as i32,
         };
-        if DisplayConfigSetDeviceInfo(&mut set.header) != 0 {
+        if DisplayConfigSetDeviceInfo(&set.header) != 0 {
             bail!("setting the scaling of {device_name} failed");
         }
         info!("{device_name}: scaling {current}% -> {}%", DPI_STEPS[want]);
@@ -313,16 +371,27 @@ pub fn virtual_monitor_connected() -> bool {
 }
 
 fn attached_virtual() -> Option<Monitor> {
-    monitors().into_iter().find(|m| !m.primary && looks_virtual(m))
+    monitors()
+        .into_iter()
+        .find(|m| !m.primary && looks_virtual(m))
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
 pub fn detach(device_name: &str) -> Result<()> {
     unsafe {
         let name = wide(device_name);
-        let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+        let mut dm = DEVMODEW {
+            dmSize: size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
         dm.dmFields = DM_POSITION | DM_PELSWIDTH | DM_PELSHEIGHT;
-        let r = ChangeDisplaySettingsExW(PCWSTR(name.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY | CDS_NORESET, None);
+        let r = ChangeDisplaySettingsExW(
+            PCWSTR(name.as_ptr()),
+            Some(&dm),
+            None,
+            CDS_UPDATEREGISTRY | CDS_NORESET,
+            None,
+        );
         if r != DISP_CHANGE_SUCCESSFUL {
             bail!("detaching {device_name} failed: {}", r.0);
         }
@@ -345,7 +414,10 @@ fn target_path_of(p: &DISPLAYCONFIG_PATH_INFO) -> (String, String) {
         if DisplayConfigGetDeviceInfo(&mut tgt.header) != 0 {
             return (String::new(), String::new());
         }
-        (from_wide(&tgt.monitorFriendlyDeviceName), from_wide(&tgt.monitorDevicePath))
+        (
+            from_wide(&tgt.monitorFriendlyDeviceName),
+            from_wide(&tgt.monitorDevicePath),
+        )
     }
 }
 
@@ -356,7 +428,8 @@ fn source_name_of(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
         src.header.size = size_of_val(&src) as u32;
         src.header.adapterId = p.sourceInfo.adapterId;
         src.header.id = p.sourceInfo.id;
-        (DisplayConfigGetDeviceInfo(&mut src.header) == 0).then(|| from_wide(&src.viewGdiDeviceName))
+        (DisplayConfigGetDeviceInfo(&mut src.header) == 0)
+            .then(|| from_wide(&src.viewGdiDeviceName))
     }
 }
 
@@ -381,7 +454,16 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         }
         let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize];
         let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize];
-        if QueryDisplayConfig(QDC_ALL_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).is_err() {
+        if QueryDisplayConfig(
+            QDC_ALL_PATHS,
+            &mut np,
+            paths.as_mut_ptr(),
+            &mut nm,
+            modes.as_mut_ptr(),
+            None,
+        )
+        .is_err()
+        {
             return;
         }
         paths.truncate(np as usize);
@@ -404,23 +486,33 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         .collect();
     let free = paths
         .iter()
-        .find(|p| p.targetInfo.targetAvailable.as_bool() && virt(p) && !active.iter().any(|a| same_source(a, p)))
+        .find(|p| {
+            p.targetInfo.targetAvailable.as_bool()
+                && virt(p)
+                && !active.iter().any(|a| same_source(a, p))
+        })
         .copied();
     // Duplicate mode: the virtual monitor shares another monitor's source and
     // Windows lists no other path for it. Move it to a free source of the same
     // adapter, which turns "duplicate" into "extend".
     let cloned = || {
-        let p = *paths.iter().find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p))?;
+        let p = *paths
+            .iter()
+            .find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p))?;
         let used: Vec<u32> = active
             .iter()
-            .filter(|a| a.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
-                && a.sourceInfo.adapterId.HighPart == p.sourceInfo.adapterId.HighPart)
+            .filter(|a| {
+                a.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
+                    && a.sourceInfo.adapterId.HighPart == p.sourceInfo.adapterId.HighPart
+            })
             .map(|a| a.sourceInfo.id)
             .collect();
         let mut ids: Vec<u32> = paths
             .iter()
-            .filter(|q| q.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
-                && q.sourceInfo.adapterId.HighPart == p.sourceInfo.adapterId.HighPart)
+            .filter(|q| {
+                q.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
+                    && q.sourceInfo.adapterId.HighPart == p.sourceInfo.adapterId.HighPart
+            })
             .map(|q| q.sourceInfo.id)
             .filter(|id| !used.contains(id))
             .collect();
@@ -434,7 +526,10 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         Some(q)
     };
     let Some(candidate) = free.or_else(cloned) else {
-        report("attach", "Windows does not list the virtual monitor as available yet".into());
+        report(
+            "attach",
+            "Windows does not list the virtual monitor as available yet".into(),
+        );
         return;
     };
     let candidate = &candidate;
@@ -457,7 +552,10 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         info!("virtual monitor attached");
         return;
     }
-    report("attach (supplied configuration)", format!("SetDisplayConfig error {r}"));
+    report(
+        "attach (supplied configuration)",
+        format!("SetDisplayConfig error {r}"),
+    );
 
     // 2. Legacy attach: give the virtual source a size and a position.
     if let Some(gdi) = source_name_of(candidate) {
@@ -471,7 +569,10 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
     // 3. "Extend" from the topology database.
     let r = unsafe { SetDisplayConfig(None, None, SDC_APPLY | SDC_TOPOLOGY_EXTEND) };
     if r != 0 {
-        report("attach (extend topology)", format!("SetDisplayConfig error {r}"));
+        report(
+            "attach (extend topology)",
+            format!("SetDisplayConfig error {r}"),
+        );
     }
 }
 
@@ -486,6 +587,12 @@ pub struct VirtualMonitor {
 impl VirtualMonitor {
     pub fn new() -> Self {
         Self { attached: None }
+    }
+}
+
+impl Default for VirtualMonitor {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -531,7 +638,11 @@ impl DisplayBackend for VirtualMonitor {
         if (w, h) != (mode.width, mode.height) {
             tracing::warn!(
                 "{} has no {}x{} mode; using {w}x{h}. Add <resolution> {}x{} to C:\\VirtualDisplayDriver\\vdd_settings.xml for a pixel-exact desktop",
-                m.device_name, mode.width, mode.height, mode.width, mode.height
+                m.device_name,
+                mode.width,
+                mode.height,
+                mode.width,
+                mode.height
             );
         }
         if m.size() != (w, h) {
@@ -547,10 +658,10 @@ impl DisplayBackend for VirtualMonitor {
             .context("the virtual monitor went away")
     }
     fn release(&mut self) {
-        if let Some(name) = self.attached.take() {
-            if let Err(e) = detach(&name) {
-                tracing::warn!("{e:#}");
-            }
+        if let Some(name) = self.attached.take()
+            && let Err(e) = detach(&name)
+        {
+            tracing::warn!("{e:#}");
         }
     }
     fn name(&self) -> &'static str {
@@ -591,7 +702,9 @@ impl DisplayBackend for AutoDisplay {
                     return Ok(m);
                 }
                 Err(e) => {
-                    tracing::warn!("virtual monitor unavailable ({e:#}); mirroring the primary monitor this time");
+                    tracing::warn!(
+                        "virtual monitor unavailable ({e:#}); mirroring the primary monitor this time"
+                    );
                     if !virtual_monitor_connected() {
                         tracing::warn!(
                             "the virtual display driver is installed but provides no monitor; run \
@@ -643,7 +756,9 @@ pub fn looks_virtual(m: &Monitor) -> bool {
 
 fn looks_virtual_path(friendly: &str, device_path: &str) -> bool {
     let hay = format!("{friendly} {device_path}").to_lowercase();
-    ["virtual", "vdd", "mtt1337", "idd", "parsec", "psccdd"].iter().any(|k| hay.contains(k))
+    ["virtual", "vdd", "mtt1337", "idd", "parsec", "psccdd"]
+        .iter()
+        .any(|k| hay.contains(k))
 }
 
 /// Stream an existing monitor. With `resize`, switch it to the planned
@@ -660,28 +775,47 @@ pub struct ExistingMonitor {
 
 impl ExistingMonitor {
     pub fn new(device_name: Option<String>, resize: bool) -> Self {
-        Self { device_name, device_path: None, resize, original: None }
+        Self {
+            device_name,
+            device_path: None,
+            resize,
+            original: None,
+        }
     }
 
     pub fn by_path(device_path: String) -> Self {
-        Self { device_name: None, device_path: Some(device_path), resize: false, original: None }
+        Self {
+            device_name: None,
+            device_path: Some(device_path),
+            resize: false,
+            original: None,
+        }
     }
 
     fn find(&self) -> Result<Monitor> {
         let all = monitors();
         if let Some(path) = &self.device_path {
-            if let Some(m) = all.iter().find(|m| m.device_path.eq_ignore_ascii_case(path)) {
+            if let Some(m) = all
+                .iter()
+                .find(|m| m.device_path.eq_ignore_ascii_case(path))
+            {
                 return Ok(m.clone());
             }
             tracing::warn!("the chosen screen is not connected; mirroring the main screen instead");
-            return all.into_iter().find(|m| m.primary).context("no primary monitor");
+            return all
+                .into_iter()
+                .find(|m| m.primary)
+                .context("no primary monitor");
         }
         match &self.device_name {
             Some(n) => all
                 .into_iter()
                 .find(|m| m.device_name.eq_ignore_ascii_case(n))
                 .with_context(|| format!("no monitor {n}")),
-            None => all.into_iter().find(|m| m.primary).context("no primary monitor"),
+            None => all
+                .into_iter()
+                .find(|m| m.primary)
+                .context("no primary monitor"),
         }
     }
 }
@@ -721,7 +855,9 @@ impl DisplayBackend for ExistingMonitor {
             if (w, h) != (mode.width, mode.height) {
                 tracing::warn!(
                     "{} has no {}x{} mode; using {w}x{h} (add the mode to the virtual display driver's settings for a pixel-exact desktop)",
-                    m.device_name, mode.width, mode.height
+                    m.device_name,
+                    mode.width,
+                    mode.height
                 );
             }
             set_mode(&m.device_name, w, h, mode.hz, None)?;
@@ -731,14 +867,18 @@ impl DisplayBackend for ExistingMonitor {
         Ok(m)
     }
     fn release(&mut self) {
-        if let Some((name, w, h)) = self.original.take() {
-            if let Err(e) = set_mode(&name, w, h, 0, None) {
-                tracing::warn!("restoring {name}: {e:#}");
-            }
+        if let Some((name, w, h)) = self.original.take()
+            && let Err(e) = set_mode(&name, w, h, 0, None)
+        {
+            tracing::warn!("restoring {name}: {e:#}");
         }
     }
     fn name(&self) -> &'static str {
-        if self.resize { "monitor resized to the receiver" } else { "existing monitor (mirror)" }
+        if self.resize {
+            "monitor resized to the receiver"
+        } else {
+            "existing monitor (mirror)"
+        }
     }
     fn follows_plan(&self) -> bool {
         false
@@ -756,18 +896,30 @@ mod tests {
             return; // no desktop (service session)
         }
         for m in all.iter().filter(|m| !m.device_path.is_empty()) {
-            let found = ExistingMonitor::by_path(m.device_path.to_uppercase()).find().unwrap();
+            let found = ExistingMonitor::by_path(m.device_path.to_uppercase())
+                .find()
+                .unwrap();
             assert_eq!(found.device_name, m.device_name);
         }
-        let fallback = ExistingMonitor::by_path(r"\\?\DISPLAY#NOPE#1".into()).find().unwrap();
+        let fallback = ExistingMonitor::by_path(r"\\?\DISPLAY#NOPE#1".into())
+            .find()
+            .unwrap();
         assert!(fallback.primary);
     }
 
     #[test]
     fn picks_exact_then_same_aspect_that_fits() {
-        let modes = [(1920, 1080, 60), (1600, 1200, 60), (2224, 1668, 60), (1024, 768, 60)];
+        let modes = [
+            (1920, 1080, 60),
+            (1600, 1200, 60),
+            (2224, 1668, 60),
+            (1024, 768, 60),
+        ];
         assert_eq!(best_mode(&modes, 2224, 1668), Some((2224, 1668)));
         assert_eq!(best_mode(&modes[..2], 2224, 1668), Some((1600, 1200)));
-        assert_eq!(best_mode(&[(1920, 1080, 60), (1080, 1920, 60)], 1668, 2224), Some((1080, 1920)));
+        assert_eq!(
+            best_mode(&[(1920, 1080, 60), (1080, 1920, 60)], 1668, 2224),
+            Some((1080, 1920))
+        );
     }
 }

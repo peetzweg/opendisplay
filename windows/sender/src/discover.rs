@@ -27,8 +27,12 @@ pub fn browse(timeout: Duration) -> Result<Vec<WifiReceiver>> {
     let deadline = Instant::now() + timeout;
     let mut out: Vec<WifiReceiver> = Vec::new();
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        let Ok(event) = rx.recv_timeout(left) else { break };
-        let ServiceEvent::ServiceResolved(info) = event else { continue };
+        let Ok(event) = rx.recv_timeout(left) else {
+            break;
+        };
+        let ServiceEvent::ServiceResolved(info) = event else {
+            continue;
+        };
         let name = info
             .get_fullname()
             .trim_end_matches(&format!(".{ty}"))
@@ -72,7 +76,10 @@ pub enum Target {
     /// The cable when a device answers on it, else Wi-Fi. `id` is the
     /// receiver's Bonjour/`hello` id: a USB session whose `hello.id` differs
     /// is a different device (§2.1: `id` is the device identity).
-    Auto { wifi: Option<SocketAddr>, id: Option<String> },
+    Auto {
+        wifi: Option<SocketAddr>,
+        id: Option<String>,
+    },
 }
 
 impl Target {
@@ -112,12 +119,15 @@ impl Target {
     fn dial_cable() -> Result<TcpStream> {
         match Self::dial_usb(None) {
             Ok(s) => Ok(s),
-            Err(apple) => adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}")),
+            Err(apple) => {
+                adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}"))
+            }
         }
     }
 
     fn dial_tcp(addr: &SocketAddr) -> Result<TcpStream> {
-        TcpStream::connect_timeout(addr, Duration::from_secs(5)).with_context(|| format!("connecting to {addr}"))
+        TcpStream::connect_timeout(addr, Duration::from_secs(5))
+            .with_context(|| format!("connecting to {addr}"))
     }
 
     /// Dial the receiver; returns the socket and whether it runs over USB.
@@ -154,7 +164,8 @@ impl Target {
 /// Whether any device is on a cable: an iPhone/iPad, or an Android device
 /// with USB debugging on.
 fn cabled() -> bool {
-    usbmux::list_devices().is_ok_and(|d| !d.is_empty()) || adb::list_devices().is_ok_and(|d| !d.is_empty())
+    usbmux::list_devices().is_ok_and(|d| !d.is_empty())
+        || adb::list_devices().is_ok_and(|d| !d.is_empty())
 }
 
 /// Turn `--to` into a dial target: `usb` (iPhone/iPad or Android, whichever
@@ -162,7 +173,12 @@ fn cabled() -> bool {
 /// `ip[:port]`, or a Bonjour name/id fragment.
 pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
     match to {
-        Some("usb") => return Ok(Target::Auto { wifi: None, id: None }),
+        Some("usb") => {
+            return Ok(Target::Auto {
+                wifi: None,
+                id: None,
+            });
+        }
         Some("adb") => return Ok(Target::Adb(None)),
         Some(t) if t.starts_with("adb:") => return Ok(Target::Adb(Some(t[4..].to_string()))),
         Some(t) if t.starts_with("usb:") => {
@@ -207,12 +223,18 @@ pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
         // Prefer the cable whenever this receiver is also plugged in.
         1 => {
             let r = matching.remove(0);
-            Ok(Target::Auto { wifi: Some(r.addr), id: r.id.clone() })
+            Ok(Target::Auto {
+                wifi: Some(r.addr),
+                id: r.id.clone(),
+            })
         }
         0 if to.is_none() => {
             // Nothing on Wi-Fi: a cabled device is the next best guess.
             if cabled() {
-                return Ok(Target::Auto { wifi: None, id: None });
+                return Ok(Target::Auto {
+                    wifi: None,
+                    id: None,
+                });
             }
             bail!(
                 "no receiver found within {timeout:?}. Is OpenDisplay open in the foreground \
@@ -223,14 +245,26 @@ pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
         0 => {
             // A busy receiver can miss a browse window; the cable is still worth a try.
             if cabled() {
-                tracing::warn!("{:?} not seen on Wi-Fi; trying the USB device", to.unwrap_or_default());
-                return Ok(Target::Auto { wifi: None, id: None });
+                tracing::warn!(
+                    "{:?} not seen on Wi-Fi; trying the USB device",
+                    to.unwrap_or_default()
+                );
+                return Ok(Target::Auto {
+                    wifi: None,
+                    id: None,
+                });
             }
             bail!("no receiver matching {:?}", to.unwrap_or_default())
         }
         _ => {
-            let names: Vec<_> = matching.iter().map(|r| format!("{} ({})", r.name, r.addr)).collect();
-            bail!("several receivers found, pick one with --to: {}", names.join(", "))
+            let names: Vec<_> = matching
+                .iter()
+                .map(|r| format!("{} ({})", r.name, r.addr))
+                .collect();
+            bail!(
+                "several receivers found, pick one with --to: {}",
+                names.join(", ")
+            )
         }
     }
 }

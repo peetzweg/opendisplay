@@ -106,7 +106,11 @@ fn mirror_screens() -> Vec<(String, String)> {
         .into_iter()
         .filter(|m| !display::looks_virtual(m) && !m.device_path.is_empty())
         .map(|m| {
-            let name = if m.friendly.is_empty() { m.device_name.trim_start_matches(r"\\.\").to_string() } else { m.friendly.clone() };
+            let name = if m.friendly.is_empty() {
+                m.device_name.trim_start_matches(r"\\.\").to_string()
+            } else {
+                m.friendly.clone()
+            };
             let (w, h) = m.size();
             let main = if m.primary { ", main" } else { "" };
             (m.device_path.clone(), format!("{name} ({w}x{h}{main})"))
@@ -128,7 +132,9 @@ struct Settings {
 }
 
 fn data_dir(var: &str) -> PathBuf {
-    let base = std::env::var_os(var).map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let base = std::env::var_os(var)
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
     base.join("OpenDisplay")
 }
 
@@ -202,7 +208,11 @@ impl Write for GatedLog {
                 if std::fs::metadata(&p).is_ok_and(|m| m.len() > 5 << 20) {
                     let _ = std::fs::remove_file(&p);
                 }
-                *f = std::fs::OpenOptions::new().create(true).append(true).open(p).ok();
+                *f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(p)
+                    .ok();
             }
             if let Some(f) = f.as_mut() {
                 let _ = f.write_all(buf);
@@ -338,33 +348,65 @@ impl Ui {
         match &self.last {
             TrayStatus::Starting | TrayStatus::Status(Status::Searching) => (
                 match self.settings.connection {
-                    Connection::Usb => "Waiting for an iPad, iPhone or Android device on USB".into(),
-                    Connection::Wifi => "Looking for an iPad, iPhone or Android device on Wi-Fi".into(),
-                    Connection::Auto => "Waiting for an iPad, iPhone or Android device (open OpenDisplay on it)".into(),
+                    Connection::Usb => {
+                        "Waiting for an iPad, iPhone or Android device on USB".into()
+                    }
+                    Connection::Wifi => {
+                        "Looking for an iPad, iPhone or Android device on Wi-Fi".into()
+                    }
+                    Connection::Auto => {
+                        "Waiting for an iPad, iPhone or Android device (open OpenDisplay on it)"
+                            .into()
+                    }
                 },
                 1,
             ),
-            TrayStatus::Status(Status::Streaming { device, usb, extended, width, height }) => {
+            TrayStatus::Status(Status::Streaming {
+                device,
+                usb,
+                extended,
+                width,
+                height,
+            }) => {
                 let link = if *usb { "USB" } else { "Wi-Fi" };
                 if *extended {
-                    (format!("{device} over {link}: second screen {width}x{height}"), 2)
+                    (
+                        format!("{device} over {link}: second screen {width}x{height}"),
+                        2,
+                    )
                 } else {
                     let what = match (&self.settings.mirror_screen, mirror_chosen) {
-                        (Some(_), true) if !self.settings.mirror_label.is_empty() => self.settings.mirror_label.clone(),
+                        (Some(_), true) if !self.settings.mirror_label.is_empty() => {
+                            self.settings.mirror_label.clone()
+                        }
                         _ => "the main screen".into(),
                     };
-                    (format!("{device} over {link}: mirroring {what}"), if mirror_chosen { 2 } else { 3 })
+                    (
+                        format!("{device} over {link}: mirroring {what}"),
+                        if mirror_chosen { 2 } else { 3 },
+                    )
                 }
             }
-            TrayStatus::Status(Status::DeviceAsleep) => ("Device locked; reconnects when unlocked".into(), 1),
-            TrayStatus::Status(Status::AppClosed) => ("OpenDisplay app closed on the device; waiting".into(), 1),
+            TrayStatus::Status(Status::DeviceAsleep) => {
+                ("Device locked; reconnects when unlocked".into(), 1)
+            }
+            TrayStatus::Status(Status::AppClosed) => {
+                ("OpenDisplay app closed on the device; waiting".into(), 1)
+            }
             TrayStatus::Status(Status::Stopped) => ("Stopped".into(), 1),
             TrayStatus::Error(e) => (format!("Error: {e}"), 3),
         }
     }
 
     fn icon(&self, id: u16) -> HICON {
-        unsafe { LoadIconMetric(Some(self.hinst), PCWSTR(id as usize as *const u16), LIM_SMALL).unwrap_or_default() }
+        unsafe {
+            LoadIconMetric(
+                Some(self.hinst),
+                PCWSTR(id as usize as *const u16),
+                LIM_SMALL,
+            )
+            .unwrap_or_default()
+        }
     }
 
     fn notify(&self, msg: NOTIFY_ICON_MESSAGE, balloon: Option<(&str, &str)>) {
@@ -401,7 +443,10 @@ impl Ui {
             }
             _ => None,
         };
-        self.notify(NIM_MODIFY, balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())));
+        self.notify(
+            NIM_MODIFY,
+            balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())),
+        );
     }
 
     fn apply(&mut self) {
@@ -410,7 +455,9 @@ impl Ui {
         LOG_ON.store(self.settings.log_file, Ordering::Relaxed);
         self.last = TrayStatus::Starting;
         self.notify(NIM_MODIFY, None);
-        let _ = self.control.send(Control::Apply(self.settings.run_config()));
+        let _ = self
+            .control
+            .send(Control::Apply(self.settings.run_config()));
     }
 
     /// The tray menu for the current state; the caller tracks and destroys it.
@@ -422,21 +469,45 @@ impl Ui {
                 let t = wide(text);
                 let _ = AppendMenuW(m, flags, id, PCWSTR(t.as_ptr()));
             };
-            add(menu, MF_STRING | MF_GRAYED, ID_STATUS, &self.status_text().0);
+            add(
+                menu,
+                MF_STRING | MF_GRAYED,
+                ID_STATUS,
+                &self.status_text().0,
+            );
             add(menu, MF_SEPARATOR, 0, "");
 
-            add(menu, MF_STRING | check(self.settings.display == DisplayMode::Extend), ID_EXTEND, "&Extend: use as a second screen");
+            add(
+                menu,
+                MF_STRING | check(self.settings.display == DisplayMode::Extend),
+                ID_EXTEND,
+                "&Extend: use as a second screen",
+            );
             if let Ok(mirror) = CreatePopupMenu() {
                 let mirroring = self.settings.display == DisplayMode::Mirror;
                 let chosen = self.settings.mirror_screen.as_deref();
-                add(mirror, MF_STRING | check(mirroring && chosen.is_none()), ID_MIRROR, "&Main screen");
+                add(
+                    mirror,
+                    MF_STRING | check(mirroring && chosen.is_none()),
+                    ID_MIRROR,
+                    "&Main screen",
+                );
                 let screens = mirror_screens();
                 for (i, (path, label)) in screens.iter().enumerate() {
                     let on = mirroring && chosen.is_some_and(|c| c.eq_ignore_ascii_case(path));
-                    add(mirror, MF_STRING | check(on), ID_MIRROR_SCREEN + i, &format!("{label}"));
+                    add(
+                        mirror,
+                        MF_STRING | check(on),
+                        ID_MIRROR_SCREEN + i,
+                        &label.to_string(),
+                    );
                 }
                 *MIRROR_CHOICES.lock().unwrap_or_else(|e| e.into_inner()) = screens;
-                let label = if mirroring { "&Mirror a screen (active)" } else { "&Mirror a screen" };
+                let label = if mirroring {
+                    "&Mirror a screen (active)"
+                } else {
+                    "&Mirror a screen"
+                };
                 let t = wide(label);
                 let _ = AppendMenuW(menu, MF_POPUP, mirror.0 as usize, PCWSTR(t.as_ptr()));
             }
@@ -444,29 +515,78 @@ impl Ui {
 
             if let Ok(conn) = CreatePopupMenu() {
                 let c = self.settings.connection;
-                add(conn, MF_STRING | check(c == Connection::Auto), ID_CONN_AUTO, "&Automatic (USB, else Wi-Fi)");
-                add(conn, MF_STRING | check(c == Connection::Usb), ID_CONN_USB, "&USB cable only");
-                add(conn, MF_STRING | check(c == Connection::Wifi), ID_CONN_WIFI, "&Wi-Fi only");
+                add(
+                    conn,
+                    MF_STRING | check(c == Connection::Auto),
+                    ID_CONN_AUTO,
+                    "&Automatic (USB, else Wi-Fi)",
+                );
+                add(
+                    conn,
+                    MF_STRING | check(c == Connection::Usb),
+                    ID_CONN_USB,
+                    "&USB cable only",
+                );
+                add(
+                    conn,
+                    MF_STRING | check(c == Connection::Wifi),
+                    ID_CONN_WIFI,
+                    "&Wi-Fi only",
+                );
                 let t = wide("&Connection");
                 let _ = AppendMenuW(menu, MF_POPUP, conn.0 as usize, PCWSTR(t.as_ptr()));
             }
             if let Ok(saver) = CreatePopupMenu() {
                 let b = self.settings.battery_saver;
-                add(saver, MF_STRING | check(b == BatterySaver::Off), ID_SAVER_OFF, "O&ff: smoothest (up to 60 fps)");
-                add(saver, MF_STRING | check(b == BatterySaver::On), ID_SAVER_ON, "&On: 30 fps, less GPU and battery use");
-                add(saver, MF_STRING | check(b == BatterySaver::Auto), ID_SAVER_AUTO, "&Automatic: on when running on battery");
-                let label = if self.settings.saver_active() { "&Battery saver (active)" } else { "&Battery saver" };
+                add(
+                    saver,
+                    MF_STRING | check(b == BatterySaver::Off),
+                    ID_SAVER_OFF,
+                    "O&ff: smoothest (up to 60 fps)",
+                );
+                add(
+                    saver,
+                    MF_STRING | check(b == BatterySaver::On),
+                    ID_SAVER_ON,
+                    "&On: 30 fps, less GPU and battery use",
+                );
+                add(
+                    saver,
+                    MF_STRING | check(b == BatterySaver::Auto),
+                    ID_SAVER_AUTO,
+                    "&Automatic: on when running on battery",
+                );
+                let label = if self.settings.saver_active() {
+                    "&Battery saver (active)"
+                } else {
+                    "&Battery saver"
+                };
                 let t = wide(label);
                 let _ = AppendMenuW(menu, MF_POPUP, saver.0 as usize, PCWSTR(t.as_ptr()));
             }
-            add(menu, MF_STRING | check(autostart_enabled()), ID_AUTOSTART, "&Start with Windows");
-            add(menu, MF_STRING | check(self.settings.log_file), ID_LOG, "Write &log file");
+            add(
+                menu,
+                MF_STRING | check(autostart_enabled()),
+                ID_AUTOSTART,
+                "&Start with Windows",
+            );
+            add(
+                menu,
+                MF_STRING | check(self.settings.log_file),
+                ID_LOG,
+                "Write &log file",
+            );
             if log_path().exists() {
                 add(menu, MF_STRING, ID_OPEN_LOG, "O&pen log file");
             }
             if !driver::installed() {
                 add(menu, MF_SEPARATOR, 0, "");
-                add(menu, MF_STRING, ID_INSTALL_DRIVER, "&Install virtual display driver...");
+                add(
+                    menu,
+                    MF_STRING,
+                    ID_INSTALL_DRIVER,
+                    "&Install virtual display driver...",
+                );
             }
             add(menu, MF_SEPARATOR, 0, "");
             add(menu, MF_STRING, ID_QUIT, "&Quit OpenDisplay");
@@ -488,19 +608,20 @@ impl Ui {
                 s.mirror_label.clear();
                 self.apply();
             }
-            id if id >= ID_MIRROR_SCREEN && id < ID_MIRROR_SCREEN + 64 => {
+            id if (ID_MIRROR_SCREEN..ID_MIRROR_SCREEN + 64).contains(&id) => {
                 let choice = MIRROR_CHOICES
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
                     .get(id - ID_MIRROR_SCREEN)
                     .cloned();
-                if let Some((path, label)) = choice {
-                    if s.display != DisplayMode::Mirror || s.mirror_screen.as_deref() != Some(path.as_str()) {
-                        s.display = DisplayMode::Mirror;
-                        s.mirror_screen = Some(path);
-                        s.mirror_label = label;
-                        self.apply();
-                    }
+                if let Some((path, label)) = choice
+                    && (s.display != DisplayMode::Mirror
+                        || s.mirror_screen.as_deref() != Some(path.as_str()))
+                {
+                    s.display = DisplayMode::Mirror;
+                    s.mirror_screen = Some(path);
+                    s.mirror_label = label;
+                    self.apply();
                 }
             }
             ID_CONN_AUTO | ID_CONN_USB | ID_CONN_WIFI => {
@@ -550,14 +671,24 @@ impl Ui {
 fn open_path(p: &std::path::Path) {
     let p = wide(&p.to_string_lossy());
     unsafe {
-        ShellExecuteW(None, w!("open"), PCWSTR(p.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(p.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
     }
 }
 
 /// Run `od-sender install-driver` (it asks for admin rights itself and
 /// shows the result), then restart the sender to pick the driver up.
 fn install_driver(cfg: RunConfig, control: Sender<Control>) {
-    let Some(cli) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("od-sender.exe"))) else {
+    let Some(cli) = std::env::current_exe()
+        .ok()
+        .and_then(|e| Some(e.parent()?.join("od-sender.exe")))
+    else {
         return;
     };
     std::thread::spawn(move || {
@@ -584,14 +715,25 @@ fn install_driver(cfg: RunConfig, control: Sender<Control>) {
 fn autostart_enabled() -> bool {
     unsafe {
         let mut len = 0u32;
-        RegGetValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE, RRF_RT_REG_SZ, None, None, Some(&mut len)).is_ok()
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN_KEY,
+            RUN_VALUE,
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            Some(&mut len),
+        )
+        .is_ok()
     }
 }
 
 fn set_autostart(on: bool) {
     unsafe {
         if on {
-            let Ok(exe) = std::env::current_exe() else { return };
+            let Ok(exe) = std::env::current_exe() else {
+                return;
+            };
             let cmd = wide(&format!("\"{}\"", exe.display()));
             let _ = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
@@ -633,24 +775,35 @@ fn icon_anchor(hwnd: HWND) -> Option<POINT> {
         ..Default::default()
     };
     let r = unsafe { Shell_NotifyIconGetRect(&id).ok()? };
-    Some(POINT { x: (r.left + r.right) / 2, y: r.top })
+    Some(POINT {
+        x: (r.left + r.right) / 2,
+        y: r.top,
+    })
 }
 
 /// Show the tray menu (at the cursor, or above the icon) and run the chosen command.
 fn show_menu(hwnd: HWND, at_icon: bool) {
-    let Some(menu) = with_ui(|ui| ui.build_menu()).flatten() else { return };
+    let Some(menu) = with_ui(|ui| ui.build_menu()).flatten() else {
+        return;
+    };
     let cmd = unsafe {
         let mut pt = POINT::default();
         let _ = GetCursorPos(&mut pt);
-        if at_icon {
-            if let Some(p) = icon_anchor(hwnd) {
-                pt = p;
-            }
+        if at_icon && let Some(p) = icon_anchor(hwnd) {
+            pt = p;
         }
         // Required so the menu closes when clicking elsewhere.
         let _ = SetForegroundWindow(hwnd);
         // Modal: pumps messages, so no UI borrow may be held here.
-        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, pt.x, pt.y, Some(0), hwnd, None);
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY,
+            pt.x,
+            pt.y,
+            Some(0),
+            hwnd,
+            None,
+        );
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         let _ = DestroyMenu(menu);
         cmd.0 as usize
@@ -698,8 +851,13 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
         WM_POWERBROADCAST => {
             if wparam.0 == PBT_APMPOWERSTATUSCHANGE as usize {
                 with_ui(|ui| {
-                    if ui.settings.battery_saver == BatterySaver::Auto && ui.settings.saver_active() != ui.saver_applied {
-                        tracing::info!("power source changed; battery saver {}", if on_battery() { "on" } else { "off" });
+                    if ui.settings.battery_saver == BatterySaver::Auto
+                        && ui.settings.saver_active() != ui.saver_applied
+                    {
+                        tracing::info!(
+                            "power source changed; battery saver {}",
+                            if on_battery() { "on" } else { "off" }
+                        );
                         ui.apply();
                     }
                 });
@@ -737,7 +895,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 fn message_box(text: &str) {
     let t = wide(text);
     unsafe {
-        MessageBoxW(None, PCWSTR(t.as_ptr()), w!("OpenDisplay"), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(
+            None,
+            PCWSTR(t.as_ptr()),
+            w!("OpenDisplay"),
+            MB_OK | MB_ICONINFORMATION,
+        );
     }
 }
 
@@ -783,7 +946,10 @@ fn main() {
             return;
         };
         HWND_TRAY.store(hwnd.0 as isize, Ordering::Relaxed);
-        TASKBAR_CREATED.store(RegisterWindowMessageW(w!("TaskbarCreated")), Ordering::Relaxed);
+        TASKBAR_CREATED.store(
+            RegisterWindowMessageW(w!("TaskbarCreated")),
+            Ordering::Relaxed,
+        );
 
         let (tx, rx) = mpsc::channel();
         let ctl = std::thread::Builder::new()

@@ -8,7 +8,9 @@ use anyhow::{Context, Result, bail};
 use windows::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject};
-use windows::Win32::UI::Shell::{IsUserAnAdmin, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
+use windows::Win32::UI::Shell::{
+    IsUserAnAdmin, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW,
+};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{GUID, PCWSTR};
 
@@ -26,7 +28,10 @@ fn bundled_dir() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let dir = exe.parent().context("no exe directory")?.join("driver");
     if !dir.join("MttVDD.inf").exists() {
-        bail!("{} not found; keep the `driver` folder next to od-sender.exe", dir.display());
+        bail!(
+            "{} not found; keep the `driver` folder next to od-sender.exe",
+            dir.display()
+        );
     }
     Ok(dir)
 }
@@ -37,17 +42,35 @@ fn for_each_device(mut f: impl FnMut(HDEVINFO, &SP_DEVINFO_DATA)) -> Result<usiz
         let set = SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_ALLCLASSES)?;
         let mut found = 0;
         for i in 0.. {
-            let mut did = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            let mut did = SP_DEVINFO_DATA {
+                cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
             if SetupDiEnumDeviceInfo(set, i, &mut did).is_err() {
                 break;
             }
             let mut buf = [0u8; 1024];
-            if SetupDiGetDeviceRegistryPropertyW(set, &did, SPDRP_HARDWAREID, None, Some(&mut buf), None).is_err() {
+            if SetupDiGetDeviceRegistryPropertyW(
+                set,
+                &did,
+                SPDRP_HARDWAREID,
+                None,
+                Some(&mut buf),
+                None,
+            )
+            .is_err()
+            {
                 continue;
             }
-            let ids: Vec<u16> = buf.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let ids: Vec<u16> = buf
+                .chunks(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .collect();
             let ids = String::from_utf16_lossy(&ids);
-            if ids.split('\0').any(|id| id.eq_ignore_ascii_case(HARDWARE_ID)) {
+            if ids
+                .split('\0')
+                .any(|id| id.eq_ignore_ascii_case(HARDWARE_ID))
+            {
                 found += 1;
                 f(set, &did);
             }
@@ -102,14 +125,18 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
         }
         // The bundled settings are known to work (the driver creates no
         // monitor with too many modes); keep a differing old file as .bak.
-        let bundled = std::fs::read_to_string(from.join(f)).with_context(|| format!("reading {f}"))?;
+        let bundled =
+            std::fs::read_to_string(from.join(f)).with_context(|| format!("reading {f}"))?;
         let new = with_render_gpu(&bundled);
         if dst.exists() {
             let old = std::fs::read(&dst).unwrap_or_default();
             if old != new.as_bytes() {
                 let bak = to.join("vdd_settings.xml.bak");
                 let _ = std::fs::write(&bak, old);
-                println!("replaced vdd_settings.xml (previous one saved as {})", bak.display());
+                println!(
+                    "replaced vdd_settings.xml (previous one saved as {})",
+                    bak.display()
+                );
             }
         }
         std::fs::write(&dst, new).with_context(|| format!("writing {f}"))?;
@@ -125,7 +152,10 @@ fn with_render_gpu(settings: &str) -> String {
         return settings.to_string();
     };
     println!("virtual monitor renders on: {name}");
-    let escaped = name.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let escaped = name
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
     settings.replace(
         "<friendlyname>default</friendlyname>",
         &format!("<friendlyname>{escaped}</friendlyname>"),
@@ -140,11 +170,23 @@ fn install_elevated() -> Result<()> {
         if !installed() {
             let mut guid = GUID::zeroed();
             let mut class = [0u16; 64];
-            SetupDiGetINFClassW(PCWSTR(inf_w.as_ptr()), &mut guid, &mut class, None).context("reading the INF class")?;
+            SetupDiGetINFClassW(PCWSTR(inf_w.as_ptr()), &mut guid, &mut class, None)
+                .context("reading the INF class")?;
             let set = SetupDiCreateDeviceInfoList(Some(&guid), None)?;
-            let mut did = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            let mut did = SP_DEVINFO_DATA {
+                cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
+                ..Default::default()
+            };
             let r = (|| -> Result<()> {
-                SetupDiCreateDeviceInfoW(set, PCWSTR(class.as_ptr()), &guid, PCWSTR::null(), None, DICD_GENERATE_ID, Some(&mut did))?;
+                SetupDiCreateDeviceInfoW(
+                    set,
+                    PCWSTR(class.as_ptr()),
+                    &guid,
+                    PCWSTR::null(),
+                    None,
+                    DICD_GENERATE_ID,
+                    Some(&mut did),
+                )?;
                 // REG_MULTI_SZ: the id, then an empty string.
                 let ids: Vec<u8> = HARDWARE_ID
                     .encode_utf16()
@@ -152,7 +194,8 @@ fn install_elevated() -> Result<()> {
                     .flat_map(|c| c.to_le_bytes())
                     .collect();
                 SetupDiSetDeviceRegistryPropertyW(set, &mut did, SPDRP_HARDWAREID, Some(&ids))?;
-                SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, Some(&did)).context("registering the device")?;
+                SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, Some(&did))
+                    .context("registering the device")?;
                 Ok(())
             })();
             let _ = SetupDiDestroyDeviceInfoList(set);
@@ -171,7 +214,14 @@ fn install_elevated() -> Result<()> {
         // Restart the device so it reads the new settings (and recovers from
         // a failed state such as Code 43).
         restart_devices();
-        println!("virtual display driver installed{}", if reboot.as_bool() { "; restart Windows to finish" } else { "" });
+        println!(
+            "virtual display driver installed{}",
+            if reboot.as_bool() {
+                "; restart Windows to finish"
+            } else {
+                ""
+            }
+        );
     }
     Ok(())
 }
@@ -212,7 +262,9 @@ fn uninstall_elevated() -> Result<()> {
     let inf = Path::new(INSTALL_DIR).join("MttVDD.inf");
     if inf.exists() {
         let w = wide(&inf.to_string_lossy());
-        match unsafe { DiUninstallDriverW(None, PCWSTR(w.as_ptr()), DIUNINSTALLDRIVER_FLAGS(0), None) } {
+        match unsafe {
+            DiUninstallDriverW(None, PCWSTR(w.as_ptr()), DIUNINSTALLDRIVER_FLAGS(0), None)
+        } {
             Ok(()) => println!("removed the driver package"),
             Err(e) => println!("removing the driver package: {e}"),
         }
@@ -250,7 +302,9 @@ fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
 pub fn install() -> Result<()> {
     elevate_or("install-driver", install_elevated)?;
     if installed() {
-        println!("Virtual display driver is installed. Start od-sender.exe to use the device as a second screen.");
+        println!(
+            "Virtual display driver is installed. Start od-sender.exe to use the device as a second screen."
+        );
         Ok(())
     } else {
         bail!("the virtual display device was not created")

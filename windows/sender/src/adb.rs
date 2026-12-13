@@ -83,20 +83,28 @@ fn find_adb() -> Option<PathBuf> {
         candidates.push(local.join(r"Microsoft\WinGet\Links\adb.exe"));
         if let Ok(entries) = std::fs::read_dir(local.join(r"Microsoft\WinGet\Packages")) {
             for e in entries.flatten() {
-                if e.file_name().to_string_lossy().starts_with("Google.PlatformTools") {
+                if e.file_name()
+                    .to_string_lossy()
+                    .starts_with("Google.PlatformTools")
+                {
                     candidates.push(e.path().join(r"platform-tools\adb.exe"));
                 }
             }
         }
     }
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(Path::to_path_buf))
+    {
         candidates.push(dir.join("adb").join("adb.exe"));
         candidates.push(dir.join("platform-tools").join("adb.exe"));
     }
     let found = candidates.into_iter().find(|p| p.is_file());
     match &found {
         Some(p) => tracing::debug!("adb: {}", p.display()),
-        None => tracing::debug!("adb: not found (install Android SDK Platform-Tools for USB to Android)"),
+        None => tracing::debug!(
+            "adb: not found (install Android SDK Platform-Tools for USB to Android)"
+        ),
     }
     found
 }
@@ -132,7 +140,11 @@ pub fn list_devices() -> Result<Vec<AdbDevice>> {
 
 fn parse_devices(out: &str) -> Vec<AdbDevice> {
     let mut devices = Vec::new();
-    for line in out.lines().skip_while(|l| !l.starts_with("List of devices")).skip(1) {
+    for line in out
+        .lines()
+        .skip_while(|l| !l.starts_with("List of devices"))
+        .skip(1)
+    {
         let mut fields = line.split_whitespace();
         let (Some(serial), Some(state)) = (fields.next(), fields.next()) else {
             continue;
@@ -151,7 +163,10 @@ fn parse_devices(out: &str) -> Vec<AdbDevice> {
         let model = fields
             .find_map(|f| f.strip_prefix("model:"))
             .map(|m| m.replace('_', " "));
-        devices.push(AdbDevice { serial: serial.to_string(), model });
+        devices.push(AdbDevice {
+            serial: serial.to_string(),
+            model,
+        });
     }
     devices
 }
@@ -160,10 +175,10 @@ fn parse_devices(out: &str) -> Vec<AdbDevice> {
 /// forward that already exists so reconnects do not pile them up.
 fn forward(serial: &str) -> Result<u16> {
     let remote = format!("tcp:{DEFAULT_PORT}");
-    if let Ok(list) = adb(&["forward", "--list"]) {
-        if let Some(port) = parse_forward_list(&list, serial, &remote) {
-            return Ok(port);
-        }
+    if let Ok(list) = adb(&["forward", "--list"])
+        && let Some(port) = parse_forward_list(&list, serial, &remote)
+    {
+        return Ok(port);
     }
     let out = adb(&["-s", serial, "forward", "tcp:0", &remote])?;
     out.trim()
@@ -201,10 +216,10 @@ pub fn shutdown() {
 /// the connection even when the app is closed, then drops it.
 pub fn connect(serial: Option<&str>) -> Result<TcpStream> {
     let mut last = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, why)) = last.as_ref() {
-        if at.elapsed() < RETRY_AFTER {
-            bail!("{why}");
-        }
+    if let Some((at, why)) = last.as_ref()
+        && at.elapsed() < RETRY_AFTER
+    {
+        bail!("{why}");
     }
     let r = connect_now(serial);
     *last = match &r {
@@ -222,7 +237,9 @@ fn connect_now(serial: Option<&str>) -> Result<TcpStream> {
     };
     if candidates.is_empty() {
         match serial {
-            Some(s) => bail!("Android device {s} is not attached over USB (or USB debugging is off)"),
+            Some(s) => {
+                bail!("Android device {s} is not attached over USB (or USB debugging is off)")
+            }
             None => bail!("no Android device attached over USB with USB debugging on"),
         }
     }
@@ -272,8 +289,14 @@ mod tests {
         assert_eq!(
             parse_devices(out),
             vec![
-                AdbDevice { serial: "HA1WCWY2".into(), model: Some("LAVIE Tab 102K1".into()) },
-                AdbDevice { serial: "0123456789ABCDEF".into(), model: None },
+                AdbDevice {
+                    serial: "HA1WCWY2".into(),
+                    model: Some("LAVIE Tab 102K1".into())
+                },
+                AdbDevice {
+                    serial: "0123456789ABCDEF".into(),
+                    model: None
+                },
             ]
         );
         assert!(parse_devices("List of devices attached\n\n").is_empty());
@@ -281,7 +304,8 @@ mod tests {
 
     #[test]
     fn reuses_existing_forward() {
-        let list = "HA1WCWY2 tcp:9100 tcp:9000\nHA1WCWY2 tcp:5555 tcp:8080\nOTHER tcp:9200 tcp:9000\n";
+        let list =
+            "HA1WCWY2 tcp:9100 tcp:9000\nHA1WCWY2 tcp:5555 tcp:8080\nOTHER tcp:9200 tcp:9000\n";
         assert_eq!(parse_forward_list(list, "HA1WCWY2", "tcp:9000"), Some(9100));
         assert_eq!(parse_forward_list(list, "OTHER", "tcp:9000"), Some(9200));
         assert_eq!(parse_forward_list(list, "NOPE", "tcp:9000"), None);
