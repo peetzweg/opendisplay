@@ -11,9 +11,10 @@ Requirements
 - The OpenDisplay app on the iPad/iPhone (App Store).
 - For USB: Apple's device support, which comes with the "Apple Devices" app
   (Microsoft Store) or iTunes. Not needed for Wi-Fi.
-- For Wi-Fi: the PC and the device on the same network. When Windows asks
-  whether od-sender may use the network, allow it (private networks
-  at least), otherwise the device cannot be found automatically.
+- For Wi-Fi: the PC and the device on the same network. Installing the
+  virtual display (below) also lets OpenDisplay through Windows Firewall on
+  private networks; without it, allow it when Windows asks (private
+  networks at least), otherwise the device cannot be found automatically.
 
 
 Setup (once)
@@ -82,8 +83,9 @@ Troubleshooting
 - List what the sender can see (devices on Wi-Fi/USB, monitors):
       od-sender.exe list
 - Device not found on Wi-Fi: make sure OpenDisplay is open in the foreground,
-  allowed under iPad Settings > Privacy & Security > Local Network, and that
-  Windows Firewall allows od-sender. You can also connect directly:
+  allowed under iPad Settings > Privacy & Security > Local Network, that
+  Windows Firewall allows od-sender (`od-sender.exe install-driver` adds
+  the rule), and that Windows calls this network Private, not Public. You can also connect directly:
       od-sender.exe run --to 192.168.1.50      (the device's IP)
       od-sender.exe run --to usb
 - The device keeps disconnecting (every few seconds, or every 15 seconds or

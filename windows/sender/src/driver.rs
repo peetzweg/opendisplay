@@ -24,10 +24,14 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+fn exe_dir() -> Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(exe.parent().context("no exe directory")?.to_path_buf())
+}
+
 /// `driver\` next to the executable.
 fn bundled_dir() -> Result<PathBuf> {
-    let exe = std::env::current_exe()?;
-    let dir = exe.parent().context("no exe directory")?.join("driver");
+    let dir = exe_dir()?.join("driver");
     if !dir.join("MttVDD.inf").exists() {
         bail!(
             "{} not found; keep the `driver` folder next to od-sender.exe",
@@ -164,6 +168,7 @@ fn with_render_gpu(settings: &str) -> String {
 }
 
 fn install_elevated() -> Result<()> {
+    allow_discovery();
     let inf = copy_files(&bundled_dir()?)?;
     let inf_w = wide(&inf.to_string_lossy());
     let hwid_w = wide(HARDWARE_ID);
@@ -227,6 +232,54 @@ fn install_elevated() -> Result<()> {
     Ok(())
 }
 
+/// Windows Firewall rules, one per exe, named like this.
+const FIREWALL_RULE: &str = "OpenDisplay sender";
+
+/// Let Bonjour replies in. The sender only dials out, but mDNS answers
+/// arrive as inbound UDP, and an unsigned app otherwise gets Windows'
+/// first-run prompt: "Cancel", or a network marked Public, and discovery
+/// silently finds nothing. Private and domain networks only, like the
+/// receivers' own rules. Replaces earlier rules, so a repair adds no copies.
+fn allow_discovery() {
+    let Ok(dir) = exe_dir() else { return };
+    netsh(&format!("delete rule name=\"{FIREWALL_RULE}\""));
+    for exe in ["od-sender.exe", "OpenDisplay.exe"] {
+        let program = dir.join(exe);
+        if !program.exists() {
+            continue;
+        }
+        let added = netsh(&format!(
+            "add rule name=\"{FIREWALL_RULE}\" dir=in action=allow enable=yes \
+             profile=private,domain program=\"{}\"",
+            program.display()
+        ));
+        if added {
+            println!("Windows Firewall: {exe} may receive discovery replies on private networks");
+        } else {
+            println!("Windows Firewall: adding the rule for {exe} failed");
+        }
+    }
+}
+
+fn remove_firewall_rules() {
+    if netsh(&format!("delete rule name=\"{FIREWALL_RULE}\"")) {
+        println!("removed the Windows Firewall rules");
+    }
+}
+
+/// `netsh advfirewall firewall <args>`, quoted as typed: Rust's own argument
+/// quoting would wrap `name="..."` as a whole, which netsh does not take.
+fn netsh(args: &str) -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("netsh")
+        .raw_arg(format!("advfirewall firewall {args}"))
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
 /// DIF_PROPERTYCHANGE / DICS_PROPCHANGE: stop and start each device.
 fn restart_devices() {
     let _ = for_each_device(|set, did| unsafe {
@@ -254,6 +307,7 @@ fn restart_devices() {
 }
 
 fn uninstall_elevated() -> Result<()> {
+    remove_firewall_rules();
     let removed = for_each_device(|set, did| unsafe {
         if let Err(e) = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(did)) {
             println!("removing a device failed: {e}");
