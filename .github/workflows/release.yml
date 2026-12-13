@@ -107,13 +107,13 @@ jobs:
           # builds only the apps the tag has by the same rule.
           windows=false
           for app in receiver sender; do
-            if out="$(gh api "repos/$GITHUB_REPOSITORY/contents/windows/$app/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null)"; then
-              has=true windows=true
-            elif [ "$(jq -r .message <<<"$out" 2>/dev/null)" = "Not Found" ]; then
-              has=false
-            else
-              echo "::error::cannot read $TAG: $out"; exit 1
-            fi
+            # The HTTP status line; empty when the request failed outright.
+            status="$(gh api -i "repos/$GITHUB_REPOSITORY/contents/windows/$app/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null | head -n1 | cut -d' ' -f2)"
+            case "$status" in
+              200) has=true windows=true ;;
+              404) has=false ;;
+              *) echo "::error::cannot read windows/$app at $TAG (HTTP ${status:-no answer})"; exit 1 ;;
+            esac
             echo "$app=$has" >> "$GITHUB_OUTPUT"
             echo "$TAG has a Windows $app: $has"
           done
