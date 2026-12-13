@@ -523,6 +523,8 @@ fn run(
     let mut shown: Option<Decoded> = None;
     // Redraw `shown` (resize, overlay toggle) even without a new frame.
     let mut dirty = true;
+    // A present failed: try again then, with whatever is newest by then.
+    let mut retry: Option<Instant> = None;
     // The window changed size and the swap chain has not followed yet.
     let mut resize = false;
     let (mut present_failures, mut resize_failures) = (0, 0);
@@ -532,7 +534,9 @@ fn run(
     let (mut text, mut wide) = (String::with_capacity(1024), Vec::<u16>::with_capacity(1024));
     loop {
         let wait = if (pending.is_some() || dirty) && presenter.bound() {
-            Duration::ZERO
+            retry.map_or(Duration::ZERO, |t| {
+                t.saturating_duration_since(Instant::now())
+            })
         } else {
             IDLE_WAIT
         };
@@ -675,8 +679,10 @@ fn run(
         if shared.generation() != generation {
             continue;
         }
-        if (pending.is_some() || dirty) && presenter.bound() {
-            drawn_cursor = c;
+        if (pending.is_some() || dirty)
+            && presenter.bound()
+            && retry.is_none_or(|t| Instant::now() >= t)
+        {
             let t0 = Instant::now();
             let overlay = overlay_on.then(|| {
                 let link = shared.link();
@@ -697,7 +703,7 @@ fn run(
             let size = frame.map(Frame::size);
             match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
-                    dirty = false;
+                    (dirty, drawn_cursor, retry) = (false, c, None);
                     present_failures = 0;
                     // Input is taken against this picture, for this generation only.
                     ui.set_video(presenter.video_rect, size, generation);
@@ -720,9 +726,9 @@ fn run(
                     if pl.gpu.removed().is_some() || present_failures >= GIVE_UP_AFTER {
                         return Err(fatal(&pl, "presenting", &e));
                     }
-                    // Not marked shown: the owner keeps asking for a picture meanwhile.
-                    dirty = false;
-                    pending = None;
+                    // Nothing changed on screen, which may still show the last sender: draw again
+                    // at the idle pace. Not marked shown, so the owner keeps asking for a picture.
+                    retry = Some(Instant::now() + IDLE_WAIT);
                 }
             }
         }

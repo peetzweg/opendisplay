@@ -354,3 +354,58 @@ fn shows_and_reports_the_first_picture() {
     r.session(None);
     r.drawn_until(|d| d.last().is_some_and(|x| x == "waiting"));
 }
+
+/// Waits until the last thing drawn is `what`.
+fn last_is(what: &str) -> impl Fn(&[String]) -> bool + '_ {
+    move |d| d.last().is_some_and(|x| x == what)
+}
+
+/// A failed present is tried again until it works: the idle screen after a sender left or was
+/// halted, and a decoded picture. Otherwise the previous sender's desktop stays up, since
+/// nothing else may ever ask for a redraw.
+#[test]
+fn a_failed_present_is_tried_again() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+    r.script.failing.store(1, Ordering::Release);
+    r.session(None);
+    let d = r.drawn_until(last_is("waiting"));
+    assert!(d.ends_with(&["error".into(), "waiting".into()]), "{d:?}");
+
+    let g = r.session(Some(LOCAL));
+    r.script.failing.store(1, Ordering::Release);
+    r.frame(true);
+    let d = r.drawn_until(last_is("video"));
+    assert!(d.ends_with(&["error".into(), "video".into()]), "{d:?}");
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+
+    r.script.failing.store(1, Ordering::Release);
+    r.post(Work::Halt(g, "no decoder".into()));
+    r.drawn_until(last_is("failed: no decoder"));
+}
+
+/// A present that keeps failing is retried at the idle pace, not in a spin, and then ends video
+/// visibly: the window hides and the owner takes the receiver off the network.
+#[test]
+fn a_present_that_keeps_failing_ends_video() {
+    let mut r = render(Script::default()).unwrap();
+    let g = r.session(Some(LOCAL));
+    r.frame(true);
+    assert!(matches!(r.cmd(SOON), Some(Cmd::Presented(p)) if p == g));
+    let t = Instant::now();
+    r.script.failing.store(u32::MAX, Ordering::Release);
+    r.session(None);
+    match r.cmd(SOON) {
+        Some(Cmd::Down(why)) => assert!(why.contains("presenting"), "{why}"),
+        _ => panic!("video did not end"),
+    }
+    assert!(
+        t.elapsed() >= Duration::from_millis(150),
+        "{:?}",
+        t.elapsed()
+    );
+    let errors = r.script.drawn().iter().filter(|d| *d == "error").count();
+    assert_eq!(errors, 3);
+}
