@@ -361,9 +361,9 @@ pub fn set_scaling(device_name: &str, percent: u32) -> Result<u32> {
     }
 }
 
-/// How many of the bundled driver's monitors are connected, part of the
-/// desktop right now or not.
-pub fn virtual_monitors() -> usize {
+/// The device paths of the bundled driver's connected monitors, part of
+/// the desktop right now or not.
+pub fn virtual_monitors() -> Vec<String> {
     let mut ours: Vec<String> = display_paths(QDC_ALL_PATHS)
         .into_iter()
         .map(|p| p.device_path)
@@ -371,7 +371,7 @@ pub fn virtual_monitors() -> usize {
         .collect();
     ours.sort();
     ours.dedup();
-    ours.len()
+    ours
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
@@ -585,12 +585,13 @@ impl Screens for Win32 {
     fn detach(&self, device_name: &str) -> Result<()> {
         detach(device_name)
     }
+    fn owner(&self, device_path: &str) -> Option<String> {
+        crate::driver::owner_of(device_path)
+    }
     fn gate(&self) -> Result<()> {
-        crate::monitor::virtual_gate(
-            crate::driver::EXTEND,
-            virtual_monitors(),
-            crate::driver::owned(),
-        )
+        let connected = virtual_monitors();
+        let owned = connected.iter().all(|p| self.owner(p).is_some());
+        crate::monitor::virtual_gate(crate::driver::EXTEND, connected.len(), owned)
     }
 }
 

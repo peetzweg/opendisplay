@@ -131,6 +131,26 @@ pub fn owned() -> bool {
     !ours().is_empty()
 }
 
+/// The device a monitor (its device interface path) belongs to, if
+/// OpenDisplay installed it: the monitor's parent in the device tree.
+pub fn owner_of(monitor_path: &str) -> Option<String> {
+    let id = wide(&crate::monitor::monitor_instance(monitor_path)?);
+    let mut parent = [0u16; MAX_DEVICE_ID_LEN as usize];
+    unsafe {
+        let (mut node, mut up) = (0u32, 0u32);
+        if CM_Locate_DevNodeW(&mut node, PCWSTR(id.as_ptr()), CM_LOCATE_DEVNODE_NORMAL)
+            != CR_SUCCESS
+            || CM_Get_Parent(&mut up, node, 0) != CR_SUCCESS
+            || CM_Get_Device_IDW(up, &mut parent, 0) != CR_SUCCESS
+        {
+            return None;
+        }
+    }
+    let end = parent.iter().position(|&c| c == 0)?;
+    let parent = String::from_utf16_lossy(&parent[..end]);
+    ours().into_iter().find(|o| o.eq_ignore_ascii_case(&parent))
+}
+
 fn is_admin() -> bool {
     unsafe { IsUserAnAdmin().as_bool() }
 }
@@ -281,6 +301,9 @@ fn install_elevated() -> Result<()> {
     }
     // Ours: the device created here, the ones we had, or all when adopting.
     let ids = if present && !adopt { had } else { instances() };
+    // Restart them so they read the new settings (and recover from a failed
+    // state such as Code 43); another app's device is left running.
+    restart_devices(&ids);
     let marker = std::iter::once(NAME_VERSION.trim_end().to_string())
         .chain(ids)
         .map(|l| l + "\n")
@@ -352,9 +375,6 @@ fn bind(inf: &Path, present: bool) -> Result<()> {
             let _ = SetupDiDestroyDeviceInfoList(set);
         }
         r.map_err(|e| anyhow::anyhow!("installing the driver: {}", trust_error(&e)))?;
-        // Restart the device so it reads the new settings (and recovers from
-        // a failed state such as Code 43).
-        restart_devices();
         println!(
             "virtual display driver installed{}",
             if reboot.as_bool() {
@@ -501,9 +521,12 @@ fn netsh_output(args: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// DIF_PROPERTYCHANGE / DICS_PROPCHANGE: stop and start each device.
-fn restart_devices() {
+/// DIF_PROPERTYCHANGE / DICS_PROPCHANGE: stop and start the devices `ids`.
+fn restart_devices(ids: &[String]) {
     let _ = for_each_device(true, |set, did| unsafe {
+        if !instance_id(set, did).is_some_and(|i| ids.iter().any(|o| o.eq_ignore_ascii_case(&i))) {
+            return;
+        }
         let params = SP_PROPCHANGE_PARAMS {
             ClassInstallHeader: SP_CLASSINSTALL_HEADER {
                 cbSize: size_of::<SP_CLASSINSTALL_HEADER>() as u32,
