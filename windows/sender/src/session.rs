@@ -98,6 +98,9 @@ enum Event {
         plan: DesktopPlan,
         result: Result<Monitor, String>,
     },
+    /// Windows locked and no black frame could replace the desktop image:
+    /// the receiver must drop this session rather than keep showing it.
+    LockUncovered,
 }
 
 /// The display backend, shared with the thread that prepares displays:
@@ -117,6 +120,9 @@ enum Outcome {
     Inactive,
     /// The display could not be prepared; why.
     NoScreen(String),
+    /// Disconnected to hide the desktop of a locked Windows (see
+    /// `Event::LockUncovered`); dial again once it is unlocked.
+    Locked,
 }
 
 pub struct Clock(Instant);
@@ -163,7 +169,15 @@ pub fn run(
     let mut waiting_for_screen = false;
     // Why there was nothing to stream, while that lasts.
     let mut no_screen: Option<String> = None;
+    let mut wait_unlock = false;
     while !stop.load(Ordering::Relaxed) {
+        if wait_unlock {
+            if console::screen_locked() {
+                std::thread::sleep(LOCK_POLL);
+                continue;
+            }
+            wait_unlock = false;
+        }
         if !console::session_is_active() {
             if !waiting_for_screen {
                 info!(
@@ -310,6 +324,11 @@ pub fn run(
                 // The loop above waits for the screen to come back.
                 report(Status::Searching);
             }
+            Ok(Outcome::Locked) => {
+                info!("waiting for Windows to be unlocked");
+                report(Status::Searching);
+                wait_unlock = true;
+            }
             Ok(Outcome::NoScreen(why)) => {
                 report(Status::NoScreen(why.clone()));
                 no_screen = Some(why);
@@ -397,15 +416,18 @@ impl Pipeline {
                                 );
                             }
                             force_idr.store(false, Ordering::Relaxed);
-                            if let Err(e) = send_black(&device_name, &cfg, &in_flight, &events) {
-                                warn!("black screen for the lock: {e:#}");
+                            if let Err(e) = blank(&device_name, &cfg, &in_flight, &events, &s) {
+                                error!("no black screen for the lock ({e:#}); disconnecting");
+                                let _ = events.send(Event::LockUncovered);
+                                return;
                             }
                         }
                         Step::Wait => std::thread::sleep(LOCK_POLL),
                         step @ (Step::Stream | Step::Resume) => {
+                            // Positive evidence of an unlocked desktop.
+                            screen_locked.store(false, Ordering::Relaxed);
                             if step == Step::Resume {
                                 info!("Windows is unlocked: streaming the desktop again");
-                                screen_locked.store(false, Ordering::Relaxed);
                                 force_idr.store(true, Ordering::Relaxed);
                             }
                             if let Err(e) = pipeline_loop(
@@ -518,6 +540,30 @@ fn pipeline_loop(
 /// How often the pipeline checks for the lock screen.
 const LOCK_POLL: Duration = Duration::from_millis(250);
 
+/// How long the lock may show the desktop image before the session ends.
+const BLACK_DEADLINE: Duration = Duration::from_millis(1500);
+
+/// `send_black`, retried until `BLACK_DEADLINE`.
+fn blank(
+    device_name: &str,
+    cfg: &EncoderConfig,
+    in_flight: &AtomicUsize,
+    events: &Sender<Event>,
+    stop: &AtomicBool,
+) -> Result<()> {
+    let deadline = Instant::now() + BLACK_DEADLINE;
+    loop {
+        match send_black(device_name, cfg, in_flight, events) {
+            Ok(()) => return Ok(()),
+            Err(e) if Instant::now() >= deadline || stop.load(Ordering::Relaxed) => return Err(e),
+            Err(e) => {
+                debug!("black screen: {e:#}; again");
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+}
+
 /// One black keyframe at the stream size, so the receiver stops showing the
 /// last desktop image while Windows is locked (credit: the pause mode of
 /// martinhoess/opendisplay-win by Michael Sciscenti). Built without Desktop
@@ -529,9 +575,11 @@ fn send_black(
     events: &Sender<Event>,
 ) -> Result<()> {
     let (fps, frames) = video::black_keyframe(device_name, cfg)?;
+    let Some(first) = frames.iter().position(|e| e.idr) else {
+        anyhow::bail!("the encoder produced no keyframe");
+    };
     let _ = events.send(Event::EncoderReady { fps });
-    let keyframe = frames.iter().any(|e| e.idr);
-    for e in frames {
+    for e in frames.into_iter().skip(first) {
         in_flight.fetch_add(1, Ordering::Relaxed);
         let frame = Event::Encoded {
             annexb: e.annexb,
@@ -541,9 +589,6 @@ fn send_black(
         if events.send(frame).is_err() {
             return Ok(());
         }
-    }
-    if !keyframe {
-        anyhow::bail!("the encoder produced no keyframe");
     }
     Ok(())
 }
@@ -718,7 +763,9 @@ fn connection(
     let cursor_rect = Arc::new(Mutex::new(Rect::default()));
     let cursor_resend = Arc::new(AtomicBool::new(false));
     let cursor_stop = Arc::new(AtomicBool::new(false));
-    let screen_locked = Arc::new(AtomicBool::new(false));
+    // Locked until the pipeline has positive evidence of the opposite.
+    let screen_locked = Arc::new(AtomicBool::new(true));
+    let mut input_released = false;
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
     let mut pipeline: Option<Pipeline> = None;
@@ -786,22 +833,34 @@ fn connection(
                 }
                 SenderAction::RequestKeyframe => force_idr.store(true, Ordering::Relaxed),
                 SenderAction::Touch(t) => {
-                    if let Some(i) = injector.as_mut() {
+                    if let Some(i) = injector
+                        .as_mut()
+                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
+                    {
                         i.touch(&t)
                     }
                 }
                 SenderAction::Scroll(s) => {
-                    if let Some(i) = injector.as_mut() {
+                    if let Some(i) = injector
+                        .as_mut()
+                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
+                    {
                         i.scroll(&s)
                     }
                 }
                 SenderAction::Pencil(p) => {
-                    if let Some(i) = injector.as_mut() {
+                    if let Some(i) = injector
+                        .as_mut()
+                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
+                    {
                         i.pencil(&p)
                     }
                 }
                 SenderAction::Proximity(p) => {
-                    if let Some(i) = injector.as_mut() {
+                    if let Some(i) = injector
+                        .as_mut()
+                        .filter(|_| !screen_locked.load(Ordering::Relaxed))
+                    {
                         i.proximity(&p)
                     }
                 }
@@ -950,6 +1009,7 @@ fn connection(
                 info!("link closed: {why}");
                 break Outcome::Lost;
             }
+            Ok(Event::LockUncovered) => break Outcome::Locked,
             Ok(Event::Encoded {
                 annexb,
                 idr,
@@ -1017,6 +1077,17 @@ fn connection(
         // the liveness check stay on schedule (the session pings only when due).
         let mut t = session.handle(clock.now(), SenderEvent::Tick);
         pending.append(&mut t);
+        // No input reaches a locked or secure desktop; lift held contacts.
+        match (screen_locked.load(Ordering::Relaxed), input_released) {
+            (true, false) => {
+                if let Some(i) = injector.as_mut() {
+                    i.release();
+                }
+                input_released = true;
+            }
+            (false, true) => input_released = false,
+            _ => {}
+        }
         if active_checked.elapsed() >= Duration::from_secs(1) {
             active_checked = Instant::now();
             if !console::session_is_active() {

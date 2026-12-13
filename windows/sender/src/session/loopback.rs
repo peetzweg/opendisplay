@@ -403,3 +403,93 @@ fn a_typed_address_keeps_its_first_receiver() {
     assert_eq!(rx.received, 0);
     sender.finish().unwrap();
 }
+
+fn touch(rx: &mut Rx, phase: opendisplay_proto::control::TouchPhase) {
+    let t = opendisplay_proto::control::Touch {
+        phase,
+        x: 0.5,
+        y: 0.5,
+        t: None,
+    };
+    rx.send(&ControlMessage::Touch(t));
+}
+
+#[test]
+fn a_lock_blanks_the_receiver_and_stops_input() {
+    use opendisplay_proto::control::TouchPhase::*;
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    touch(&mut rx, Began);
+    rx.pump(100);
+    let before = SCRIPT.input.load(SeqCst);
+    assert!(before >= 1, "input works while unlocked");
+    let kf = rx.keyframes();
+    SCRIPT.locked.store(true, SeqCst);
+    rx.pump(600);
+    assert!(rx.keyframes() > kf, "a black keyframe replaces the desktop");
+    assert!(
+        SCRIPT.input_released.load(SeqCst) >= 1,
+        "the held contact is lifted"
+    );
+    touch(&mut rx, Moved);
+    touch(&mut rx, Ended);
+    rx.pump(200);
+    assert_eq!(
+        SCRIPT.input.load(SeqCst),
+        before,
+        "nothing reaches a locked desktop"
+    );
+    let opens = SCRIPT.opens.load(SeqCst);
+    let kf = rx.keyframes();
+    SCRIPT.locked.store(false, SeqCst);
+    rx.pump(600);
+    assert!(SCRIPT.opens.load(SeqCst) > opens, "capture comes back");
+    assert!(rx.keyframes() > kf, "with a fresh keyframe");
+    touch(&mut rx, Began);
+    rx.pump(100);
+    assert!(SCRIPT.input.load(SeqCst) > before);
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_session_that_starts_locked_never_shows_the_desktop() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    SCRIPT.locked.store(true, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(600);
+    assert!(rx.keyframes() >= 1, "black");
+    assert_eq!(
+        SCRIPT.opens.load(SeqCst),
+        0,
+        "the desktop is never captured"
+    );
+    touch(&mut rx, opendisplay_proto::control::TouchPhase::Began);
+    rx.pump(100);
+    assert_eq!(SCRIPT.input.load(SeqCst), 0);
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_lock_that_cannot_be_covered_ends_the_session_until_unlock() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    SCRIPT.black_fails.store(true, SeqCst);
+    SCRIPT.locked.store(true, SeqCst);
+    rx.pump(3000);
+    assert!(rx.closed, "the receiver must leave the last desktop image");
+    assert!(SCRIPT.black_attempts.load(SeqCst) > 1, "retried first");
+    assert!(
+        Rx::accept(&l, hello("A"), Duration::from_millis(1500)).is_none(),
+        "no redial while locked"
+    );
+    SCRIPT.locked.store(false, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(4)).expect("a redial");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
+    sender.finish().unwrap();
+}
