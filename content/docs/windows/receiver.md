@@ -20,6 +20,8 @@ Download the zip for your PC from the
 | Most PCs (Intel or AMD, x64) | [`od-receiver-x86_64-pc-windows-msvc.zip`](https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip) |
 | Windows on Arm (Snapdragon) | [`od-receiver-aarch64-pc-windows-msvc.zip`](https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip) |
 
+Check the [requirements](/docs/windows/#requirements) first.
+
 Each zip has a `.sha256` file next to it on the release page. Unzip it
 anywhere, for example into your user folder, and run `od-receiver.exe`. There
 is no installer: the folder is the app.
@@ -49,7 +51,7 @@ Then, on the sending computer:
   only receiver on the network.
 
 The picture fills the monitor, and the mouse, touch and pen on the PC work on
-the sender's desktop.
+the sender's desktop. The Linux sender ignores pen input for now.
 
 - **Quit:** the tray icon's **Quit od-receiver**, or **Alt+F4**.
 - **F2** shows a timing overlay: network, decode and present times, dropped
@@ -65,12 +67,19 @@ the sender's desktop.
 | UDP 9001 | The cursor. Without it the sender sends the cursor over TCP. |
 | UDP 5353 (mDNS) | Finding the PC. Windows' built-in mDNS rule normally allows it on private networks. |
 
-If you dismissed the prompt, add the rules from an elevated Command Prompt:
+If you dismissed the prompt, Windows may have added rules that block
+`od-receiver.exe`, and a block rule wins over any allow rule. Open an elevated
+Command Prompt, change to the receiver's folder and run:
 
 ```
-netsh advfirewall firewall add rule name="od-receiver TCP" dir=in action=allow protocol=TCP localport=9000 profile=private
-netsh advfirewall firewall add rule name="od-receiver UDP" dir=in action=allow protocol=UDP localport=9001 profile=private
+netsh advfirewall firewall delete rule name=all dir=in program="%CD%\od-receiver.exe"
+netsh advfirewall firewall add rule name="od-receiver TCP" dir=in action=allow program="%CD%\od-receiver.exe" protocol=TCP localport=9000 profile=private
+netsh advfirewall firewall add rule name="od-receiver UDP" dir=in action=allow program="%CD%\od-receiver.exe" protocol=UDP localport=9001 profile=private
 ```
+
+The first line removes every inbound rule for that exe, blocking ones
+included. The rules name the exe by its path, so run them again if you move
+the folder.
 
 Check that your network is set to **Private** in Settings > Network &
 internet. The receiver never changes firewall settings itself.
@@ -123,8 +132,9 @@ rules you added.
 - H.264 only, at most 60 fps.
 - No encryption or pairing yet: anyone on the network who can reach the port
   can stream to the screen and receive its input.
-- Only one receiver runs per Windows user. A second monitor needs a second
-  instance with its own data folders, which is untested on the current code.
+- One receiver runs per data folder (`%LOCALAPPDATA%\od-receiver`); a second
+  start shows an error. A second monitor needs a second instance with its own
+  `APPDATA` and `LOCALAPPDATA`, which is untested on the current code.
 - While decoding in software, the receiver asks for at most 1920x1080.
 
 ## Troubleshooting

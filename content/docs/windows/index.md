@@ -12,7 +12,8 @@ updated: 2026-12-13
 Mac running the OpenDisplay app, or a Linux desktop running `od-sender`,
 extends its desktop onto the PC like onto a second monitor. The PC shows the
 picture fullscreen on one monitor, draws the sender's cursor, and sends mouse,
-touch and pen input back.
+touch and pen input back (pen input reaches the Mac only; the Linux sender
+ignores it for now).
 
 It is a small tray app without an installer, decoding H.264 on the GPU
 through Media Foundation, with a software fallback. It ships in every
@@ -39,8 +40,10 @@ A report that it works on your PC is as useful as a bug report; see
 
 ## Requirements
 
-- Windows 10 or 11, x64 or Arm64. Arm64 builds have not been tried on a real
-  Windows on Arm PC yet.
+- Windows 10 version 1703 or later, or Windows 11, x64 or Arm64. Arm64 builds
+  have not been tried on a real Windows on Arm PC yet.
+- A graphics driver with Direct3D 11 feature level 11.0. The receiver needs it
+  even when it decodes in software.
 - Windows N editions need the
   [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407).
 - A sender on the same network: the

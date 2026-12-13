@@ -9,8 +9,9 @@ This is a beta. It has had little testing on real PCs so far, so expect rough
 edges and please report what you find, working or not:
 https://github.com/peetzweg/opendisplay/issues
 
-Requirements: Windows 10 or 11. Windows N editions also need the Media
-Feature Pack.
+Requirements: Windows 10 version 1703 or later, or Windows 11, and a graphics
+driver with Direct3D 11 (feature level 11.0). Windows N editions also need the
+Media Feature Pack.
 
 Start it
 - Unzip this folder anywhere and run od-receiver.exe. There is no installer.

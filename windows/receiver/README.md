@@ -7,7 +7,9 @@ Win32/D3D11/Media Foundation, licensed GPL-3.0-only like the rest of the reposit
 
 ## Scope and requirements
 
-- Windows 10 or 11, x64. arm64 is type-checked in CI and cross-builds, but has not been run.
+- Windows 10 1703 or later, or Windows 11, x64. arm64 is type-checked in CI and cross-builds,
+  but has not been run.
+- Direct3D 11 feature level 11.0, also for software decoding: the window is a D3D11 swap chain.
 - Windows N editions need the
   [Media Feature Pack](https://support.microsoft.com/en-us/windows/media-feature-pack-for-windows-n-8622b390-4ce6-43c9-9b42-549e5328e407)
   for Media Foundation. Without it the receiver cannot decode, and it may not start at all
@@ -139,11 +141,14 @@ Missing keys take their defaults. Unknown keys (typos) are an error.
   allows it on private networks.
 
 When the receiver first listens, Windows may ask whether to allow it; accepting creates the
-rules. To add them by hand from an elevated prompt (private networks only):
+rules. Dismissing it may create rules that block the exe, and a block rule overrides any allow
+rule. To replace them by hand from an elevated prompt in the receiver's folder (private
+networks only):
 
 ```
-netsh advfirewall firewall add rule name="od-receiver TCP" dir=in action=allow protocol=TCP localport=9000 profile=private
-netsh advfirewall firewall add rule name="od-receiver UDP" dir=in action=allow protocol=UDP localport=9001 profile=private
+netsh advfirewall firewall delete rule name=all dir=in program="%CD%\od-receiver.exe"
+netsh advfirewall firewall add rule name="od-receiver TCP" dir=in action=allow program="%CD%\od-receiver.exe" protocol=TCP localport=9000 profile=private
+netsh advfirewall firewall add rule name="od-receiver UDP" dir=in action=allow program="%CD%\od-receiver.exe" protocol=UDP localport=9001 profile=private
 ```
 
 The receiver never changes firewall settings itself.
@@ -284,7 +289,7 @@ fake-sender over loopback at 60 fps, 1080p, overlay off.
   that ends always sends `ended` or `cancelled`. A contact that began on the video and moves
   off it is clamped to its edge. The wheel sends `scroll` (one notch is 48
   window pixels, scaled to video pixels). A pen sends `pencil` and `proximity`, and `touch`
-  instead to a sender below pv 3, decided per stroke. A press that begins in the letterbox bars
+  instead to a sender below pv 3, decided per stroke. The Linux sender drops `pencil` for now. A press that begins in the letterbox bars
   is ignored until it ends. Input `t` is stamped when the window handles the event and omitted
   until the clock offset is known.
 - **`stats` fields** (none are normative): `transport` is always `"wifi"`, as on the Linux
