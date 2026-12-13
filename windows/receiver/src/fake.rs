@@ -19,6 +19,8 @@ pub struct Script {
     /// Access units each new decoder takes before its first picture (a decoder that buffers);
     /// `u32::MAX`: never one.
     pub buffered: AtomicU32,
+    /// Every this many access units, a decoder fails one (0: never).
+    pub error_every: AtomicU32,
     /// The next this many presents find the swap chain busy (`u32::MAX`: for good).
     pub busy: AtomicU32,
     /// The next this many presents fail (`u32::MAX`: for good).
@@ -108,12 +110,13 @@ pub mod mf {
         }
 
         pub fn decode(&mut self, _annexb: &[u8]) -> Result<Option<Frame>, String> {
+            use std::sync::atomic::Ordering::Acquire;
             self.taken = self.taken.saturating_add(1);
-            let buffered = self
-                .script
-                .buffered
-                .load(std::sync::atomic::Ordering::Acquire);
-            Ok((self.taken > buffered).then_some(Frame))
+            let every = self.script.error_every.load(Acquire);
+            if every > 0 && self.taken.is_multiple_of(every) {
+                return Err("decode failed".into());
+            }
+            Ok((self.taken > self.script.buffered.load(Acquire)).then_some(Frame))
         }
     }
 }
@@ -429,4 +432,88 @@ fn reports_the_first_picture_of_each_epoch() {
         r.cmd(Duration::from_millis(100)).is_none(),
         "once per epoch"
     );
+}
+
+/// Starting up waits a bounded time for the swap chain to take the idle screen: a busy moment is
+/// fine, a swap chain that never takes a frame is not a working path.
+#[test]
+fn starting_needs_a_splash_on_screen() {
+    let r = render(Script {
+        busy: AtomicU32::new(20),
+        ..Script::default()
+    })
+    .unwrap();
+    assert_eq!(r.script.drawn()[0], "waiting", "on screen before ready");
+    let failed = render(Script {
+        busy: AtomicU32::new(u32::MAX),
+        ..Script::default()
+    });
+    let why = failed.err().expect("started without a picture").to_string();
+    assert!(why.contains("took no frame"), "{why}");
+}
+
+/// The commands until none follows for a while.
+fn cmds(r: &mut Render) -> Vec<Cmd> {
+    std::iter::from_fn(|| r.cmd(Duration::from_millis(300))).collect()
+}
+
+/// A decoder that takes frames but never gives a picture is left for the next path, and once no
+/// path is left the sender is let go (Halt). Frames held back for a while are normal.
+#[test]
+fn a_decoder_without_pictures_is_left() {
+    let mut r = render(Script {
+        buffered: AtomicU32::new(10),
+        ..Script::default()
+    })
+    .unwrap();
+    let g = r.session(Some(LOCAL));
+    for i in 0..30 {
+        r.frame(i == 0, 0);
+    }
+    let got = cmds(&mut r);
+    assert!(
+        matches!(got[..], [Cmd::Presented(p, 0)] if p == g),
+        "buffering is fine"
+    );
+
+    r.script.buffered.store(u32::MAX, Ordering::Release);
+    let g = r.session(Some(LOCAL));
+    for i in 0..200 {
+        r.frame(i % 100 == 0, 0);
+    }
+    let got = cmds(&mut r);
+    assert!(
+        matches!(got[..2], [Cmd::Rehello, Cmd::DecodeLost(p)] if p == g),
+        "next path"
+    );
+    assert!(r.shared.software_decode.load(Ordering::Acquire));
+    match &got[2..] {
+        [Cmd::Halt(p, why)] if *p == g => assert!(why.contains("no picture"), "{why}"),
+        _ => panic!("no path left, yet no halt"),
+    }
+}
+
+/// Keyframes that decode while every later frame fails make a broken path too: frames accepted
+/// without a picture do not count as decoding.
+#[test]
+fn frames_that_fail_after_each_keyframe_leave_the_path() {
+    let mut r = render(Script {
+        buffered: AtomicU32::new(u32::MAX),
+        error_every: AtomicU32::new(3),
+        ..Script::default()
+    })
+    .unwrap();
+    let g = r.session(Some(LOCAL));
+    for _ in 0..3 {
+        r.frame(true, 0);
+        r.frame(false, 0);
+        r.frame(false, 0);
+    }
+    let got = cmds(&mut r);
+    let lost = got
+        .iter()
+        .filter(|c| matches!(c, Cmd::DecodeLost(p) if *p == g))
+        .count();
+    assert_eq!(lost, 3, "two losses, then the next path asks for an IDR");
+    assert!(got.iter().any(|c| matches!(c, Cmd::Rehello)), "next path");
 }

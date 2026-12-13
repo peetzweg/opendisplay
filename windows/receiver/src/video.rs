@@ -29,6 +29,11 @@ const GIVE_UP_AFTER: u32 = 3;
 const PRESENT_WAIT: u32 = 4;
 /// How long the render loop waits for work while it has nothing to draw.
 const IDLE_WAIT: Duration = Duration::from_millis(100);
+/// A new swap chain must take the idle screen this soon, or its path counts as not working.
+const SPLASH_WITHIN: Duration = Duration::from_secs(1);
+/// Access units decoded in a row without a picture after which the decoder counts as broken.
+/// Far above what a decoder holds back for reordering (at most 16 reference frames in H.264).
+const NO_PICTURE_AFTER: u32 = 64;
 
 #[derive(Default)]
 pub struct Stats {
@@ -84,10 +89,12 @@ pub struct Pipeline {
     pub builds: u64,
     /// Only an IDR decodes: after a reset or a decode error (§5.3).
     await_idr: bool,
-    /// Decode errors since the last decoded frame that was not a keyframe: a decoder whose
+    /// Decode errors since the last picture of a frame that was not a keyframe: a decoder whose
     /// keyframes decode but whose next frame always fails counts as broken too, instead of
     /// asking for a keyframe on every loss forever.
     decode_failures: u32,
+    /// Access units decoded since the last picture came out.
+    no_picture: u32,
     /// Given up on this stream; nothing decodes until [`Pipeline::reset`].
     failed: bool,
     pub stats: Stats,
@@ -111,6 +118,7 @@ impl Pipeline {
             builds: 0,
             await_idr: true,
             decode_failures: 0,
+            no_picture: 0,
             failed: false,
             stats,
         }
@@ -136,6 +144,7 @@ impl Pipeline {
         self.decoder = None;
         self.await_idr = true;
         self.decode_failures = 0;
+        self.no_picture = 0;
         self.failed = false;
     }
 
@@ -145,6 +154,7 @@ impl Pipeline {
         (self.gpu, self.software, self.label) = (gpu, software, label);
         self.await_idr = true;
         self.decode_failures = 0;
+        self.no_picture = 0;
         self.failed = false;
     }
 
@@ -157,9 +167,10 @@ impl Pipeline {
         self.await_idr = true;
     }
 
-    /// Decodes one access unit. A decoder that cannot be created, or frames that keep failing to
-    /// decode (`decode_failures`), mean the decoder path does not work for this stream; anything else is
-    /// a lost picture that the next IDR repairs.
+    /// Decodes one access unit. A decoder that cannot be created, frames that keep failing to
+    /// decode (`decode_failures`) or a decoder that takes frames but gives no pictures
+    /// (`no_picture`) mean the decoder path does not work for this stream; anything else is a
+    /// lost picture that the next IDR repairs.
     pub fn frame(&mut self, annexb: &[u8], is_idr: bool) -> Outcome {
         self.stats.frames_in += 1;
         self.stats.bytes += annexb.len() as u64;
@@ -201,10 +212,21 @@ impl Pipeline {
             }
         };
         self.await_idr = false;
-        if !is_idr {
-            self.decode_failures = 0;
+        if out.is_none() {
+            self.no_picture += 1;
+            if self.no_picture >= NO_PICTURE_AFTER {
+                return self.give_up(format!(
+                    "the decoder gave no picture for {} frames",
+                    self.no_picture
+                ));
+            }
         }
         if let Some(f) = &out {
+            self.no_picture = 0;
+            // Only a picture proves the frames after a keyframe decode.
+            if !is_idr {
+                self.decode_failures = 0;
+            }
             self.stats.frames_out += 1;
             self.stats.dec_us.push(t0.elapsed().as_micros() as u32);
             if f.size() != self.stats.size {
@@ -454,17 +476,15 @@ fn open(
             Path::Hardware(_) => "hardware decode",
             Path::Software => "software decode",
         };
-        let presenter = Presenter::new(&gpu, ui.hwnd(), name, decoding).and_then(|mut p| {
-            p.present(None, None, None)?;
-            Ok(p)
-        });
+        let presenter = Presenter::new(&gpu, ui.hwnd(), name, decoding)
+            .map_err(|e| format!("the swap chain could not be set up ({e})"))
+            .and_then(|mut p| splash(&mut p).map(|()| p));
         match presenter {
             Ok(p) => {
                 log::info!("video: {label}");
                 return Ok((path, gpu, p));
             }
-            Err(e) => {
-                let why = format!("the swap chain could not be set up ({e})");
+            Err(why) => {
                 log::warn!("{label}: {why}");
                 paths.fail(why);
             }
@@ -472,6 +492,23 @@ fn open(
     }
     let why = paths.last_failure().unwrap_or("no graphics device");
     Err(format!("no way to decode works here: {why}"))
+}
+
+/// Shows the idle screen on a new presenter, waiting a bounded time for the swap chain to take
+/// it: a swap chain that never takes a frame would otherwise pass for one that works.
+fn splash(p: &mut Presenter) -> Result<(), String> {
+    let until = Instant::now() + SPLASH_WITHIN;
+    let failed = |e: &dyn std::fmt::Display| format!("the swap chain could not be set up ({e})");
+    while !p.present(None, None, None).map_err(|e| failed(&e))? {
+        if Instant::now() >= until {
+            return Err(format!(
+                "the swap chain took no frame within {} s",
+                SPLASH_WITHIN.as_secs()
+            ));
+        }
+        p.wait(PRESENT_WAIT).map_err(|e| failed(&e))?;
+    }
+    Ok(())
 }
 
 /// The decode+present thread: decodes every frame of the live session generation, presents only
