@@ -941,3 +941,59 @@ fn a_receiver_that_only_pings_is_hung_up_on() {
     assert!(hung_up < Duration::from_millis(6000), "{hung_up:?}");
     sender.finish().unwrap();
 }
+
+fn limit(rx: &mut Rx, width: Option<u32>) {
+    let mut h = hello("A");
+    if let Some(w) = width {
+        h.video_caps = caps("h264", Some(w), Some(w * 9 / 16));
+    }
+    let a = rx.session.update_hello(h);
+    rx.apply(a);
+}
+
+/// Keep asking for keyframes so a stalled stream cannot pass as an idle one.
+fn pump_asking(rx: &mut Rx, ms: u64) {
+    for _ in 0..ms / 250 {
+        rx.pump(250);
+        rx.send(&ControlMessage::Kf);
+    }
+}
+
+#[test]
+fn reverting_to_a_plan_discarded_while_preparing_streams_it() {
+    let (l, addr) = listen();
+    let sender = Sender::start_with_display(at(addr), |d| d.ensure_ms.store(220, SeqCst));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    // 320 is being prepared; 160 at 70 ms discards it; 320 again at 285 ms.
+    rx.pump(70);
+    limit(&mut rx, Some(160));
+    rx.pump(215);
+    limit(&mut rx, None);
+    pump_asking(&mut rx, 2000);
+    assert!(rx.frames() > 0, "{:?}", stream_events(&rx));
+    sender.finish().unwrap();
+}
+
+#[test]
+fn reverting_during_a_rotation_keeps_the_video_going() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(350);
+    sender.displays.ensure_ms.store(220, SeqCst);
+    limit(&mut rx, Some(160));
+    let wait = Instant::now();
+    while sender.displays.ensures.load(SeqCst) < 2 {
+        rx.pump(10);
+        assert!(wait.elapsed() < Duration::from_secs(2));
+    }
+    // 70 ms into preparing 160, back to 320, then 160 again.
+    rx.pump(70);
+    limit(&mut rx, None);
+    rx.pump(210);
+    limit(&mut rx, Some(160));
+    let before = rx.frames();
+    pump_asking(&mut rx, 2000);
+    assert!(rx.frames() > before, "{:?}", stream_events(&rx));
+    sender.finish().unwrap();
+}

@@ -18,7 +18,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::console;
 use crate::cursor::{self, CursorPos};
-use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
+use crate::desktop::{self, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
 use crate::discover::{self, Cable, Net, Target};
 use crate::input::Injector;
 use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
@@ -1007,21 +1007,13 @@ fn connection(
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
     let mut pipeline: Option<Pipeline> = None;
-    let mut debounce: Debounce<DesktopPlan> = Debounce::new(HELLO_DEBOUNCE);
+    let mut plans: Plans<DesktopPlan> = Plans::new(HELLO_DEBOUNCE);
     let mut capture_fps = 0.0;
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
-    let mut queued_plan: Option<DesktopPlan> = None;
     // What the current pipeline streams, and what `streamConfig` last said.
     let mut stream_cfg: Option<StreamConfig> = None;
     let mut announced: Option<StreamConfig> = None;
-    // The plan the display was last prepared for, to prepare it again after
-    // a capture failure or an unlock.
-    let mut current_plan: Option<DesktopPlan> = None;
-    // The plan of the latest hello: a display prepared for another one is
-    // not streamed.
-    let mut latest_plan: Option<DesktopPlan> = None;
-    let mut prepare_again: Option<Instant> = None;
     // Pipeline failures since the last keyframe went out.
     let mut failures = 0u32;
     // Reported once the first keyframe is written.
@@ -1033,7 +1025,6 @@ fn connection(
             break Outcome::Stopped;
         }
         // Execute what the session asked for.
-        let mut plan_now: Option<DesktopPlan> = None;
         for action in pending.drain(..) {
             match action {
                 // Nothing reaches a receiver before its hello passed: any
@@ -1080,26 +1071,8 @@ fn connection(
                             // debounce; the new plan's pipeline starts with
                             // a keyframe. The same plan again (provisional,
                             // then full hello) keeps streaming.
-                            latest_plan = Some(p);
-                            if current_plan.is_some_and(|c| c != p) {
-                                prepare_again = None;
-                                if pipeline.take().is_some() {
-                                    info!(
-                                        "video paused until the display for the new plan is ready"
-                                    );
-                                }
-                            }
-                            if let Some(p) = debounce.on_hello(p, Instant::now()) {
-                                plan_now = Some(p);
-                            } else if current_plan == Some(p)
-                                && pipeline.is_none()
-                                && display_job.is_none()
-                                && prepare_again.is_none()
-                            {
-                                // Back to the running plan before the
-                                // debounce settled: the stopped video starts
-                                // again.
-                                prepare_again = Some(Instant::now());
+                            if plans.hello(p, Instant::now()) && pipeline.take().is_some() {
+                                info!("video paused until the display for the new plan is ready");
                             }
                         }
                         Err(e) => {
@@ -1146,29 +1119,17 @@ fn connection(
             warn!("the receiver stopped reading; reconnecting");
             break Outcome::Lost;
         }
-        if plan_now.is_none() {
-            plan_now = debounce.poll(Instant::now());
-        }
-        if plan_now.is_none()
-            && prepare_again.is_some_and(|t| Instant::now() >= t)
-            && display_job.is_none()
+        // Prepare the display off this thread (see SharedDisplay), one plan
+        // at a time.
+        if display_job.is_none()
+            && let Some(plan) = plans.next(Instant::now())
         {
-            prepare_again = None;
-            plan_now = current_plan;
-        }
-
-        // A new plan: prepare its display off this thread (see SharedDisplay).
-        if let Some(plan) = plan_now {
-            if display_job.is_some() {
-                queued_plan = Some(plan);
-            } else {
-                drop(pipeline.take());
-                display_job = Some(prepare_display(backend.clone(), plan, tx.clone()));
-            }
+            drop(pipeline.take());
+            display_job = Some(prepare_display(backend.clone(), plan, tx.clone()));
             continue;
         }
 
-        let timeout = debounce
+        let timeout = plans
             .deadline()
             .map(|d| d.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_millis(100))
@@ -1181,13 +1142,9 @@ fn connection(
                     let _ = h.join();
                 }
                 // Superseded while it was being prepared (e.g. rotation, a
-                // lower decoder limit): the newer plan is up next.
-                if let Some(next) = queued_plan.take() {
-                    display_job = Some(prepare_display(backend.clone(), next, tx.clone()));
-                    continue;
-                }
-                if latest_plan != Some(plan) {
-                    debug!("display ready for a superseded plan; waiting for the new one");
+                // lower decoder limit): the wanted plan is prepared next.
+                if !plans.prepared(plan) {
+                    debug!("display ready for a superseded plan; preparing the wanted one");
                     continue;
                 }
                 let monitor = match result {
@@ -1200,7 +1157,6 @@ fn connection(
                         };
                     }
                 };
-                current_plan = Some(plan);
                 let (sw, sh) = fit_stream(monitor.size(), (plan.stream.width, plan.stream.height));
                 let fps = crate::rate::stream_fps(
                     plan.stream.fps,
@@ -1308,12 +1264,12 @@ fn connection(
                     };
                 }
                 warn!("capture/encode: {why}; preparing the display again");
-                prepare_again = Some(Instant::now() + Duration::from_millis(500) * failures);
+                plans.stopped(Instant::now() + Duration::from_millis(500) * failures);
                 Vec::new()
             }
             Ok(Event::Resumed) => {
                 drop(pipeline.take());
-                prepare_again = Some(Instant::now());
+                plans.stopped(Instant::now());
                 Vec::new()
             }
             // Late frames of a pipeline that was stopped (an old plan).
@@ -1468,6 +1424,8 @@ fn connection(
 
 #[cfg(all(test, not(windows)))]
 mod loopback;
+mod plans;
+use plans::Plans;
 
 #[cfg(test)]
 mod tests {
