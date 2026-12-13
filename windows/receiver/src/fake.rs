@@ -8,7 +8,7 @@ use crate::owner::{self, Cmd, Shared, Work};
 use crate::video;
 use std::io;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -21,6 +21,14 @@ pub struct Script {
     pub buffered: AtomicU32,
     /// Every this many access units, a decoder fails one (0: never).
     pub error_every: AtomicU32,
+    /// Each decoder gives the picture of the access unit before the one it was just given.
+    pub delayed: AtomicBool,
+    /// How long each access unit takes to decode, ms.
+    pub decode_ms: AtomicU32,
+    /// Access units given to any decoder; each picture is numbered by its access unit (from 1).
+    pub fed: AtomicU32,
+    /// The pictures presented, by number.
+    pub pictures: Mutex<Vec<u32>>,
     /// The next this many presents find the swap chain busy (`u32::MAX`: for good).
     pub busy: AtomicU32,
     /// The next this many presents fail (`u32::MAX`: for good).
@@ -88,7 +96,7 @@ pub mod mf {
         }
     }
 
-    pub struct Frame;
+    pub struct Frame(pub(super) u32);
 
     impl Frame {
         pub fn size(&self) -> (u32, u32) {
@@ -99,6 +107,8 @@ pub mod mf {
     pub struct Decoder {
         script: Arc<Script>,
         taken: u32,
+        /// Held back by a delayed decoder.
+        held: Option<Frame>,
     }
 
     impl Decoder {
@@ -106,17 +116,26 @@ pub mod mf {
             Ok(Self {
                 script: gpu.0.clone(),
                 taken: 0,
+                held: None,
             })
         }
 
         pub fn decode(&mut self, _annexb: &[u8]) -> Result<Option<Frame>, String> {
-            use std::sync::atomic::Ordering::Acquire;
+            use std::sync::atomic::Ordering::{AcqRel, Acquire};
+            let s = &self.script;
+            std::thread::sleep(std::time::Duration::from_millis(
+                s.decode_ms.load(Acquire).into(),
+            ));
+            let picture = Frame(s.fed.fetch_add(1, AcqRel) + 1);
             self.taken = self.taken.saturating_add(1);
-            let every = self.script.error_every.load(Acquire);
+            let every = s.error_every.load(Acquire);
             if every > 0 && self.taken.is_multiple_of(every) {
                 return Err("decode failed".into());
             }
-            Ok((self.taken > self.script.buffered.load(Acquire)).then_some(Frame))
+            if s.delayed.load(Acquire) {
+                return Ok(self.held.replace(picture));
+            }
+            Ok((self.taken > s.buffered.load(Acquire)).then_some(picture))
         }
     }
 }
@@ -179,7 +198,10 @@ pub mod present {
                 return Err("present failed".into());
             }
             drawn.push(match frame {
-                Some(_) => "video".into(),
+                Some(f) => {
+                    self.script.pictures.lock().unwrap().push(f.0);
+                    "video".into()
+                }
                 None => self.status.clone(),
             });
             Ok(true)
@@ -517,4 +539,136 @@ fn frames_that_fail_after_each_keyframe_leave_the_path() {
         .count();
     assert_eq!(lost, 3, "two losses, then the next path asks for an IDR");
     assert!(got.iter().any(|c| matches!(c, Cmd::Rehello)), "next path");
+}
+
+/// The session owner and the real render loop together, as the app runs them, with a sender
+/// connected over loopback.
+struct Live {
+    script: Arc<Script>,
+    shared: Arc<Shared>,
+    cmd: tokio::sync::mpsc::UnboundedSender<Cmd>,
+    owner: Option<owner::Owner>,
+    sender: std::net::TcpStream,
+    frames: opendisplay_proto::Deframer,
+}
+
+fn live(script: Script) -> Live {
+    let _one = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    let script = Arc::new(script);
+    *NEXT.lock().unwrap() = Some(script.clone());
+    let shared = Arc::new(Shared::default());
+    let (cmd, cmds) = owner::channel();
+    let (work, rx) = mpsc::channel();
+    video::spawn("test".into(), None, cmd.clone(), shared.clone(), rx).unwrap();
+    let hooks = owner::Hooks {
+        hello: Box::new(|| crate::net::hello("test", (1920, 1080, 1.0), 60, (1920, 1080), 0)),
+        alert: Box::new(|_| {}),
+        advertise: Box::new(|_| {}),
+    };
+    let cfg = owner::Config {
+        port: 0,
+        cursor_udp: false,
+        locked: false,
+    };
+    let owner = owner::spawn(cfg, hooks, cmds, shared.clone(), work).unwrap();
+    let sender = std::net::TcpStream::connect((LOCAL, owner.addr.port())).unwrap();
+    Live {
+        script,
+        shared,
+        cmd,
+        owner: Some(owner),
+        sender,
+        frames: opendisplay_proto::Deframer::for_sender(),
+    }
+}
+
+impl Live {
+    fn send(&mut self, aus: &[&[u8]]) {
+        use std::io::Write;
+        let wire: Vec<u8> = aus
+            .iter()
+            .flat_map(|au| opendisplay_proto::encode_frame(au))
+            .collect();
+        self.sender.write_all(&wire).unwrap();
+    }
+
+    /// The types of the messages the sender reads within `within`.
+    fn types(&mut self, within: Duration) -> Vec<String> {
+        use std::io::Read;
+        let (t, mut got, mut buf) = (Instant::now(), Vec::new(), [0; 4096]);
+        while let Some(left) = within.checked_sub(t.elapsed()) {
+            while let Some(p) = self.frames.next_frame().unwrap() {
+                let v: serde_json::Value = serde_json::from_slice(&p).unwrap();
+                got.push(v["type"].as_str().unwrap_or_default().to_owned());
+            }
+            let wait = left.max(Duration::from_millis(1));
+            self.sender.set_read_timeout(Some(wait)).unwrap();
+            match self.sender.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => self.frames.push(&buf[..n]),
+                Err(_) => {}
+            }
+        }
+        got
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        let _ = self.cmd.send(Cmd::Quit(None));
+        if let Some(o) = self.owner.take() {
+            o.join();
+        }
+    }
+}
+
+/// The access units of the Linux receiver's test clip: an IDR, then P-frames.
+fn clip() -> Vec<opendisplay_proto::video::AccessUnit> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../linux/testdata/clip-320x180-30.h264"
+    );
+    opendisplay_proto::video::access_units(&std::fs::read(path).unwrap())
+}
+
+/// A decoder that holds one picture back still has one from before a full queue when the IDR
+/// asked for arrives. That picture must not pass for the IDR's: the IDR starts on a fresh
+/// decoder, so the receiver keeps asking until a picture from after the loss is up.
+#[test]
+fn a_picture_from_before_a_full_queue_does_not_end_the_recovery() {
+    let mut l = live(Script {
+        delayed: AtomicBool::new(true),
+        decode_ms: AtomicU32::new(150),
+        ..Script::default()
+    });
+    let clip = clip();
+    let (idr, p) = (&clip[0].annexb[..], |i: usize| &clip[1 + i].annexb[..]);
+    assert!(clip[0].is_idr);
+    // The decoder takes the IDR and is slow: three P-frames wait and the next does not fit.
+    l.send(&[idr, p(0), p(1), p(2), p(3)]);
+    let t = Instant::now();
+    while l.shared.link().drops == 0 {
+        assert!(t.elapsed() < SOON, "nothing dropped");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    l.script.decode_ms.store(0, Ordering::Release);
+    while l.shared.queued.load(Ordering::Acquire) > 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(l.types(Duration::from_millis(300)).contains(&"kf".into()));
+    let before = l.script.fed.load(Ordering::Acquire);
+    l.send(&[idr]);
+    let quiet = l.types(Duration::from_millis(2300));
+    assert!(quiet.contains(&"kf".into()), "recovery ended: {quiet:?}");
+    l.send(&[idr]);
+    let recovered = before + 1;
+    let t = Instant::now();
+    while l.script.pictures.lock().unwrap().last() != Some(&recovered) {
+        assert!(
+            t.elapsed() < SOON,
+            "{:?}",
+            l.script.pictures.lock().unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

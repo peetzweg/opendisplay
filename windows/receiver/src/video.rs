@@ -158,10 +158,11 @@ impl Pipeline {
         self.failed = false;
     }
 
-    /// The stream restarts with new parameter sets (§5.2): a new decoder for the next IDR.
+    /// The stream restarts (new parameter sets, §5.2, or frames dropped before the decoder):
+    /// a new decoder for the next IDR, without pictures it still held.
     pub fn reset_decoder(&mut self) {
         if self.decoder.take().is_some() {
-            log::info!("parameter sets changed: rebuilding decoder");
+            log::info!("stream restarts: rebuilding decoder");
             self.stats.rebuilds += 1;
         }
         self.await_idr = true;

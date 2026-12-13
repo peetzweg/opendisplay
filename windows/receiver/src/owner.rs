@@ -110,7 +110,8 @@ pub enum Work {
         generation: u64,
         peer: Option<IpAddr>,
     },
-    /// Drop the decoder and any picture not yet shown (new connection, §5.2 stream change).
+    /// Drop the decoder and any picture not yet shown (new connection, §5.2 stream change, frames
+    /// dropped before an IDR).
     ResetDecoder(u64),
     Frame(Frame),
     /// A new cursor sprite (§6.2).
@@ -250,6 +251,7 @@ pub fn spawn(
         out: Out::default(),
         deadline: None,
         epoch: 0,
+        gap: false,
         locked: cfg.locked,
         halted: false,
         stroke: None,
@@ -317,6 +319,8 @@ struct State {
     /// Losses so far: frames dropped here, the decoder losing the picture, a decoder reset.
     /// Only a picture of the latest epoch ends the retries ([`Cmd::Presented`]).
     epoch: u64,
+    /// A frame was dropped here: only an IDR may follow (§5.3), on a fresh decoder.
+    gap: bool,
     locked: bool,
     /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
     halted: bool,
@@ -622,6 +626,7 @@ impl State {
         self.held = Held::default();
         self.warned = 0;
         self.drops = 0;
+        self.gap = false;
         self.flows.new_connection();
         self.next_generation(Some(peer.ip().to_canonical()));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
@@ -673,8 +678,7 @@ impl State {
     /// Carries out the session's actions in order. Stops at a disconnect: whatever followed
     /// belonged to the connection that just ended.
     fn apply(&mut self, actions: Vec<ReceiverAction>) {
-        // A frame was dropped: only an IDR may follow (§5.3).
-        let mut gap = false;
+        let mut dropped = false;
         for a in actions {
             if self.conn.is_none() {
                 break;
@@ -683,7 +687,7 @@ impl State {
                 ReceiverAction::Send(b) if self.halted && b == self.kf => {}
                 ReceiverAction::Send(b) => self.write(&b),
                 ReceiverAction::ResetDecoder => self.reset_decoder(),
-                ReceiverAction::Video(v) => gap = self.video(v, gap),
+                ReceiverAction::Video(v) => dropped |= self.video(v),
                 ReceiverAction::Cursor { x, y, visible } => {
                     if self.shared.cursor.set(x, y, visible) {
                         self.wake();
@@ -731,19 +735,31 @@ impl State {
                 }
             }
         }
-        if gap {
-            self.lost();
+        // No IDR made it after the drop.
+        if dropped && self.gap {
+            self.want_idr();
         }
     }
 
-    /// Queues a frame for the decoder; returns whether the stream now has a gap.
-    fn video(&mut self, v: VideoOut, gap: bool) -> bool {
+    /// Queues a frame for the decoder; returns whether it was dropped instead.
+    fn video(&mut self, v: VideoOut) -> bool {
         if self.halted {
             return false;
         }
-        if (gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
+        if (self.gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
             self.drops += 1;
+            // A new loss from the first drop on, also for an IDR that still fits in this read.
+            if !std::mem::replace(&mut self.gap, true) {
+                self.epoch += 1;
+            }
             return true;
+        }
+        if std::mem::take(&mut self.gap) {
+            // A decoder may still hold pictures from before the gap ([ProcessInput]); one of
+            // them would pass for the IDR's and end the recovery with an old picture.
+            //
+            // [ProcessInput]: https://learn.microsoft.com/en-us/windows/win32/api/mftransform/nf-mftransform-imftransform-processinput
+            self.post(Work::ResetDecoder(self.generation));
         }
         if let Some(d) = &mut self.deadline {
             *d = Instant::now() + RETRY_EVERY;
@@ -817,6 +833,11 @@ impl State {
     /// dropped too) and no picture of this epoch is up.
     fn lost(&mut self) {
         self.epoch += 1;
+        self.want_idr();
+    }
+
+    /// Asks for an IDR for the current loss.
+    fn want_idr(&mut self) {
         self.deadline = Some(Instant::now() + RETRY_EVERY);
         for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
             if let ReceiverAction::Send(b) = a {
