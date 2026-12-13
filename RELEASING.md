@@ -18,7 +18,7 @@ release workflow handles these artifacts:
 | iPhone and iPad receiver | `OpenSidecariOS` | One universal build uploaded to TestFlight |
 | Linux sender | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
 | Linux receiver | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
-| Windows sender (beta) | `windows/sender` | `od-sender-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `OpenDisplay.exe` and `od-sender.exe`, the signed MTT virtual display driver in `driver\`, `README.txt`, licences) on the same GitHub release |
+| Windows sender (beta) | `windows/sender` | `od-sender-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `OpenDisplay.exe` and `od-sender.exe`, the signed MTT virtual display driver in `driver\` on x64 only, `README.txt`, licences) on the same GitHub release |
 | Windows receiver (beta) | `windows/receiver` | `od-receiver-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `od-receiver.exe`, `README.txt`, licences) on the same GitHub release |
 | Android receiver | `Android/` (Gradle) | Signed `OpenDisplay-Android.apk` plus its `.sha256` on GitHub Releases, and an App Bundle uploaded to a Google Play testing track |
 
@@ -76,11 +76,12 @@ testers. A pull request that touches either app builds them; for `main`,
 run **Windows release** by hand without a tag. Such a run never touches a
 release.
 
-The sender zip carries the MTT Virtual Display Driver 25.7.23, pinned in
+The x64 sender zip carries the MTT Virtual Display Driver 25.7.23, pinned in
 `windows-release.yml` by URL and SHA-256 together with its licence. The job
-fails unless `Get-AuthenticodeSignature` reports the driver's catalog as
-`Valid`. Moving to another driver release means new pins there and a
-hardware test of the new driver first.
+fails unless the driver's catalog is validly signed and covers every driver
+file. The Arm64 zip has no driver: Windows on Arm refuses its signature.
+Moving to another driver release means new pins there and a hardware test
+of the new driver first.
 
 ## One version for every platform
 
