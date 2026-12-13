@@ -352,6 +352,110 @@ fn is_claimed(list: &[String], key: &str) -> bool {
     list.iter().any(|c| c.eq_ignore_ascii_case(key))
 }
 
+// --- where the user put the virtual monitors -----------------------------------
+//
+// Windows does not keep a virtual monitor's place: attached again, it lands
+// to the right of everything. So the arrangement is remembered here, per set
+// of attached monitors, and put back when that set is on the desktop again.
+
+/// Virtual monitor device path (lower case) -> top-left corner on the desktop.
+type Layout = std::collections::BTreeMap<String, (i32, i32)>;
+
+fn layouts_file() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("OpenDisplay").join("screens.json"))
+}
+
+/// The saved arrangements, by `topology`.
+fn load_layouts() -> std::collections::BTreeMap<String, Layout> {
+    layouts_file()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// The set of monitors on the desktop, as a key.
+fn topology(all: &[Monitor]) -> String {
+    let mut paths: Vec<String> = all.iter().map(|m| m.device_path.to_lowercase()).collect();
+    paths.sort();
+    paths.join("|")
+}
+
+fn virtual_positions(all: &[Monitor]) -> Layout {
+    all.iter()
+        .filter(|m| !m.primary && looks_virtual(m) && !m.device_path.is_empty())
+        .map(|m| (m.device_path.to_lowercase(), (m.rect.left, m.rect.top)))
+        .collect()
+}
+
+/// What `track_layout` saw last: (topology, positions).
+static LAST_LAYOUT: std::sync::Mutex<Option<(String, Layout)>> = std::sync::Mutex::new(None);
+
+/// Remember where the virtual monitors are when the user moved one
+/// (Settings > Display). Call it now and then while streaming. A change
+/// that comes with a monitor joining or leaving the desktop is Windows'
+/// doing and is not remembered.
+pub fn track_layout() {
+    // Not while a monitor is being attached and put back in place.
+    let _guard = match ATTACHING.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return,
+    };
+    let all = monitors();
+    let now = (topology(&all), virtual_positions(&all));
+    let mut last = LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    let moved = matches!(&*last, Some((t, p)) if *t == now.0 && *p != now.1);
+    if moved && !now.1.is_empty() {
+        let mut layouts = load_layouts();
+        layouts.insert(now.0.clone(), now.1.clone());
+        if let (Some(file), Ok(json)) = (layouts_file(), serde_json::to_vec_pretty(&layouts)) {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")));
+            match std::fs::write(&file, json) {
+                Ok(()) => info!("remembered the arrangement of the virtual monitors"),
+                Err(e) => tracing::warn!("saving {}: {e}", file.display()),
+            }
+        }
+    }
+    *last = Some(now);
+}
+
+/// Put the virtual monitors back where the user arranged them for the set
+/// of monitors now on the desktop. Call it with `ATTACHING` held.
+fn restore_layout() {
+    let all = monitors();
+    let Some(saved) = load_layouts().remove(&topology(&all)) else { return };
+    let mut staged = false;
+    for m in all.iter().filter(|m| !m.primary && looks_virtual(m)) {
+        let Some(&(x, y)) = saved.get(&m.device_path.to_lowercase()) else { continue };
+        if (m.rect.left, m.rect.top) == (x, y) {
+            continue;
+        }
+        unsafe {
+            let name = wide(&m.device_name);
+            let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+            dm.Anonymous1.Anonymous2.dmPosition = windows::Win32::Foundation::POINTL { x, y };
+            dm.dmFields = DM_POSITION;
+            let r = ChangeDisplaySettingsExW(PCWSTR(name.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY | CDS_NORESET, None);
+            if r == DISP_CHANGE_SUCCESSFUL {
+                staged = true;
+            } else {
+                tracing::warn!("moving {} back to ({x}, {y}) failed: {}", m.device_name, r.0);
+            }
+        }
+    }
+    if staged {
+        // All of them at once: one at a time they could overlap on the way.
+        let r = unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
+        if r == DISP_CHANGE_SUCCESSFUL {
+            info!("virtual monitors put back where they were arranged");
+        } else {
+            tracing::warn!("putting the virtual monitors back in place failed: {}", r.0);
+        }
+    }
+    // The next `track_layout` starts over from what is on the desktop now.
+    *LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
 /// What identifies a virtual monitor across display changes: its device
 /// path, or the GDI name when Windows reports no path.
 fn claim_key(m: &Monitor) -> String {
@@ -595,9 +699,11 @@ impl Drop for VirtualMonitor {
 impl DisplayBackend for VirtualMonitor {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
         let _one_at_a_time = ATTACHING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = false;
         let m = match self.find() {
             Some(m) => m,
             None => {
+                fresh = true;
                 let mine = self.claim.clone();
                 let others: Vec<String> =
                     claimed().into_iter().filter(|c| !mine.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(c))).collect();
@@ -651,6 +757,12 @@ impl DisplayBackend for VirtualMonitor {
         if m.size() != (w, h) {
             set_mode(&m.device_name, w, h, mode.hz, None)?;
         }
+        if fresh {
+            // Windows put it to the right of everything: back where it was.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            restore_layout();
+        }
+        // After the move: Windows picks a scaling of its own for a moved monitor.
         if let Err(e) = set_scaling(&m.device_name, (mode.scale * 100.0).round() as u32) {
             tracing::warn!("{e:#}");
         }

@@ -548,6 +548,13 @@ fn connection(
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
     let mut device_id: Option<String> = None;
+    // The monitor being streamed: its name, its place on the desktop, and
+    // the scaling it is to have (a virtual monitor's).
+    let mut streamed: Option<(String, RECT, Option<u32>)> = None;
+    // Times in a row its scaling had to be set again.
+    let mut scale_fixes = 0u32;
+    // The scaling Windows settled on when it was last set.
+    let mut scale_applied: Option<u32> = None;
     let mut queued_plan: Option<DesktopPlan> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
@@ -709,6 +716,13 @@ fn connection(
                     height: sh,
                     frames_per_second: fps,
                 }));
+                scale_fixes = 0;
+                scale_applied = None;
+                streamed = Some((
+                    monitor.device_name.clone(),
+                    monitor.rect,
+                    crate::display::looks_virtual(&monitor).then(|| (plan.output.scale * 100.0).round() as u32),
+                ));
                 *cursor_rect.lock().unwrap() = monitor.rect;
                 cursor_resend.store(true, Ordering::Relaxed);
                 match injector.as_mut() {
@@ -783,6 +797,42 @@ fn connection(
             if !session_is_active() {
                 info!("another Windows user is at the screen; disconnecting");
                 break Outcome::Inactive;
+            }
+            // The user may move the streamed monitor (Settings > Display):
+            // the pointer and touches then belong at its new place.
+            crate::display::track_layout();
+            if let Some((name, rect, scale)) = streamed.as_mut() {
+                let now = crate::display::monitors().into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
+                if let Some(m) = now.as_ref().filter(|m| m.rect != *rect) {
+                    info!("{name} is now at {:?}", (m.rect.left, m.rect.top));
+                    *rect = m.rect;
+                    *cursor_rect.lock().unwrap() = m.rect;
+                    cursor_resend.store(true, Ordering::Relaxed);
+                    if let Some(i) = injector.as_mut() {
+                        i.set_rect(m.rect);
+                    }
+                }
+                // Windows keeps one scaling for all of the driver's monitors
+                // (they look alike to it) and falls back to it when a monitor
+                // moves or another one joins: hold on to this one's.
+                if let (Some(percent), Some(m)) = (*scale, &now) {
+                    let actual = m.dpi * 100 / 96;
+                    if actual == percent || scale_applied == Some(actual) {
+                        scale_fixes = 0;
+                    } else if scale_fixes < 5 {
+                        scale_fixes += 1;
+                        match crate::display::set_scaling(name, percent) {
+                            // The step Windows offers for this monitor, at or below `percent`.
+                            Ok(step) => {
+                                scale_applied = Some(step);
+                                if step != actual {
+                                    info!("{name}: scaling set back to {step}% (was {actual}%)");
+                                }
+                            }
+                            Err(e) => debug!("{e:#}"),
+                        }
+                    }
+                }
             }
         }
     };

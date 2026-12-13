@@ -14,15 +14,16 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use opendisplay_win::app::{self, RunConfig, SingleInstance};
+use opendisplay_win::desktop::ScalePolicy;
 use opendisplay_win::session::Status;
 use opendisplay_win::{discover, display, driver, usbmux};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontIndirectW, CreateSolidBrush, DT_END_ELLIPSIS,
-    DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetStockObject,
-    HBRUSH, HDC, HFONT, InvalidateRect, NULL_PEN, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-    WHITE_BRUSH,
+    DT_NOPREFIX, DT_SINGLELINE, DT_WORDBREAK, DeleteDC, DeleteObject, DrawTextW, Ellipse, EndPaint, FillRect, GetMonitorInfoW,
+    GetStockObject, HBRUSH, HDC, HFONT, InvalidateRect, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, NULL_PEN,
+    PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT, WHITE_BRUSH,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
@@ -57,6 +58,8 @@ const IDC_LOGS: usize = 206;
 const IDC_QUIT: usize = 207;
 /// Connect / Disconnect of device row n: IDC_ROW + n.
 const IDC_ROW: usize = 300;
+/// Display size of device row n: IDC_SIZE + n.
+const IDC_SIZE: usize = 400;
 /// Rescans for devices.
 const SCAN_TIMER: usize = 1;
 
@@ -165,6 +168,9 @@ struct Settings {
     /// `SavedDevice::to` and the device's other names). Kept for good, so
     /// that a device keeps its place in Windows' display arrangement.
     screens: BTreeMap<String, usize>,
+    /// The Windows scaling picked for a device, in percent (by the same names
+    /// as `screens`). Without one, the device's own scale decides.
+    scales: BTreeMap<String, u32>,
     battery_saver: BatterySaver,
     log_file: bool,
 }
@@ -243,10 +249,15 @@ impl Settings {
         };
         let spec = |key: &str, to: Option<String>| {
             let screen = self.screens.get(key).copied();
+            let scale = self.scales.get(key).copied();
+            let mut desktop = base.desktop;
+            if let Some(percent) = scale {
+                desktop.scale = ScalePolicy::Fixed(percent as f64 / 100.0);
+            }
             SessionSpec {
                 key: key.to_string(),
-                signature: format!("{to:?} {} {} {screen:?}", base.display, base.battery_saver),
-                config: RunConfig { to, screen, ..base.clone() },
+                signature: format!("{to:?} {} {} {screen:?} {scale:?}", base.display, base.battery_saver),
+                config: RunConfig { to, screen, desktop, ..base.clone() },
             }
         };
         if self.devices.is_empty() {
@@ -591,6 +602,8 @@ struct Window {
     connect_all: HWND,
     /// Connect / Disconnect of each device row.
     row_buttons: [HWND; MAX_ROWS],
+    /// Display size of each connected device.
+    size_buttons: [HWND; MAX_ROWS],
     extend: HWND,
     mirror: HWND,
     arrange: HWND,
@@ -1030,6 +1043,42 @@ impl Ui {
             .collect()
     }
 
+    /// Every name the device of a picked entry goes by: what it was picked
+    /// as, its cable, its Wi-Fi id.
+    fn names_of(&self, to: &str) -> Vec<String> {
+        let mut names = vec![to.to_string()];
+        if let Some(r) = row_of(&self.rows, &self.settings.install_ids, to).map(|i| &self.rows[i]) {
+            for n in [Some(r.key.clone()), r.usb.clone(), r.wifi.as_ref().map(|w| w.to.clone())].into_iter().flatten() {
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+        }
+        names
+    }
+
+    /// The Windows scaling picked for the device in row `i` (`None`: the
+    /// device's own).
+    fn scale_of(&self, i: usize) -> Option<u32> {
+        let saved = self.picked(i)?;
+        self.names_of(&saved.to).iter().find_map(|n| self.settings.scales.get(n).copied())
+    }
+
+    fn set_scale(&mut self, i: usize, percent: Option<u32>) {
+        let Some(to) = self.picked(i).map(|s| s.to.clone()) else { return };
+        for n in self.names_of(&to) {
+            match percent {
+                Some(p) => {
+                    self.settings.scales.insert(n, p);
+                }
+                None => {
+                    self.settings.scales.remove(&n);
+                }
+            }
+        }
+        self.apply();
+    }
+
     /// The button of row `i`: disconnect a connected device, else connect it.
     fn toggle_row(&mut self, i: usize) {
         let Some(row) = self.rows.get(i).cloned() else { return };
@@ -1157,8 +1206,11 @@ impl Ui {
                     let _ = SetWindowTextW(button, PCWSTR(t.as_ptr()));
                 }
                 place(button, right - BUTTON_W, ROWS_TOP + i as i32 * ROW_H + 10, BUTTON_W, 28);
+                place(w.size_buttons[i], right - BUTTON_W - 8 - SIZE_W, ROWS_TOP + i as i32 * ROW_H + 10, SIZE_W, 28);
             }
             show(button, i < self.shown_rows());
+            // The size is a connected device's.
+            show(w.size_buttons[i], i < self.shown_rows() && !self.paused && self.picked(i).is_some());
         }
         let running = !self.paused && (!self.settings.devices.is_empty() || !self.sessions.is_empty());
         let unconnected = (0..self.rows.len()).any(|i| {
@@ -1182,7 +1234,14 @@ impl Ui {
             SendMessageW(w.mirror, BM_SETCHECK, Some(WPARAM(mirror as usize)), None);
             let mut r = RECT { left: 0, top: 0, right: s(WIN_W), bottom: s(top + BODY_H + FOOTER_H) };
             let _ = AdjustWindowRectExForDpi(&mut r, WINDOW_STYLE_MAIN, false, WINDOW_EX_STYLE_MAIN, self.dpi);
-            let _ = SetWindowPos(w.hwnd, None, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let (width, height) = (r.right - r.left, r.bottom - r.top);
+            // It sits above the taskbar: grow and shrink upwards.
+            let mut now = RECT::default();
+            if GetWindowRect(w.hwnd, &mut now).is_ok() && now.bottom - now.top != height && IsWindowVisible(w.hwnd).as_bool() {
+                let _ = SetWindowPos(w.hwnd, None, now.left, now.bottom - height, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+            } else {
+                let _ = SetWindowPos(w.hwnd, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            }
             let _ = InvalidateRect(Some(w.hwnd), None, false);
         }
     }
@@ -1214,7 +1273,7 @@ impl Ui {
                 }
             }
             let buttons = [w.disconnect_all, w.connect_all, w.extend, w.mirror, w.arrange, w.logs, w.quit];
-            for c in buttons.iter().chain(w.row_buttons.iter()) {
+            for c in buttons.iter().chain(w.row_buttons.iter()).chain(w.size_buttons.iter()) {
                 SendMessageW(*c, WM_SETFONT, Some(WPARAM(self.font.0 as usize)), Some(LPARAM(1)));
             }
             let size = self.scaled(44);
@@ -1265,7 +1324,7 @@ impl Ui {
 
         // Devices.
         text(self.font, SECONDARY, "Devices", PAD, HEADER_H + 11, 200, HEADER_H + 31, false);
-        let text_right = right - BUTTON_W - 10;
+        let text_right = right - BUTTON_W - 8 - SIZE_W - 10;
         for i in 0..self.shown_rows() {
             let y = ROWS_TOP + i as i32 * ROW_H;
             let (color, caption, _) = self.row_view(i);
@@ -1604,6 +1663,7 @@ const USB_NOTE_H: i32 = 24;
 const BODY_H: i32 = 90;
 const FOOTER_H: i32 = 44;
 const BUTTON_W: i32 = 96;
+const SIZE_W: i32 = 52;
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
@@ -1673,20 +1733,49 @@ fn create_window(hinst: HINSTANCE) -> Window {
         let disconnect_all = button(w!("Disconnect All"), 0, IDC_DISCONNECT_ALL);
         let connect_all = button(w!("Connect All"), 0, IDC_CONNECT_ALL);
         let mut row_buttons = [HWND::default(); MAX_ROWS];
-        for (i, slot) in row_buttons.iter_mut().enumerate() {
-            *slot = button(w!("Connect"), 0, IDC_ROW + i);
+        let mut size_buttons = [HWND::default(); MAX_ROWS];
+        for i in 0..MAX_ROWS {
+            size_buttons[i] = button(w!("Size"), 0, IDC_SIZE + i);
+            row_buttons[i] = button(w!("Connect"), 0, IDC_ROW + i);
         }
         Window {
             hwnd,
             disconnect_all,
             connect_all,
             row_buttons,
+            size_buttons,
             extend: button(w!("Extend"), segment | WS_GROUP.0, IDC_EXTEND),
             mirror: button(w!("Mirror"), segment, IDC_MIRROR),
             arrange: button(w!("Arrange Displays..."), visible | WS_GROUP.0, IDC_ARRANGE),
             logs: button(w!("Logs"), visible, IDC_LOGS),
             quit: button(w!("Quit"), visible, IDC_QUIT),
         }
+    }
+}
+
+/// Put the window next to the notification area, like a flyout: above the
+/// tray icon when Windows tells where it is (not while it sits in the
+/// overflow), else in the corner of the main screen next to the taskbar.
+fn place_near_tray(window: HWND) {
+    unsafe {
+        let mut rect = RECT::default();
+        if GetWindowRect(window, &mut rect).is_err() {
+            return;
+        }
+        let (w, h) = (rect.right - rect.left, rect.bottom - rect.top);
+        let icon = icon_anchor(HWND(HWND_TRAY.load(Ordering::Relaxed) as _));
+        let monitor = MonitorFromPoint(icon.unwrap_or_default(), MONITOR_DEFAULTTOPRIMARY);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return;
+        }
+        // The work area leaves the taskbar out, wherever it is docked.
+        let work = info.rcWork;
+        let at = icon.unwrap_or(POINT { x: work.right, y: work.bottom });
+        let margin = 12 * GetDpiForWindow(window) as i32 / 96;
+        let x = (at.x - w / 2).min(work.right - w - margin).max(work.left + margin);
+        let y = (at.y - h - margin).min(work.bottom - h - margin).max(work.top + margin);
+        let _ = SetWindowPos(window, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -1702,6 +1791,9 @@ fn open_window() {
         return;
     }
     unsafe {
+        if !IsWindowVisible(window.hwnd).as_bool() {
+            place_near_tray(window.hwnd);
+        }
         // Shows, or restores a minimised window.
         let _ = ShowWindow(window.hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(window.hwnd);
@@ -1732,6 +1824,48 @@ fn paint_window(hwnd: HWND) {
         let _ = DeleteObject(bitmap.into());
         let _ = DeleteDC(mem);
         let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// The scalings offered for a device's screen, in percent.
+const SIZES: [u32; 7] = [100, 125, 150, 175, 200, 250, 300];
+
+/// The "Size" button of row `i`: how large things are on that device's
+/// screen (its Windows scaling), as the Mac app's display size.
+fn choose_size(window: HWND, i: usize) {
+    let Some((current, button)) = with_ui(|ui| (ui.scale_of(i), ui.window.size_buttons[i])) else { return };
+    let choice = unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return };
+        let add = |id: usize, text: &str, on: bool| {
+            let t = wide(text);
+            let _ = AppendMenuW(menu, MF_STRING | if on { MF_CHECKED } else { MF_UNCHECKED }, id, PCWSTR(t.as_ptr()));
+        };
+        add(1, "Default: as the device asks", current.is_none());
+        let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+        for (n, percent) in SIZES.iter().enumerate() {
+            let hint = match *percent {
+                100 => "  (most space, smallest text)",
+                300 => "  (largest text)",
+                _ => "",
+            };
+            add(2 + n, &format!("{percent}%{hint}"), current == Some(*percent));
+        }
+        let mut r = RECT::default();
+        let _ = GetWindowRect(button, &mut r);
+        let _ = SetForegroundWindow(window);
+        // Modal: pumps messages, so no UI borrow may be held here.
+        let cmd = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, r.left, r.bottom, Some(0), window, None);
+        let _ = DestroyMenu(menu);
+        cmd.0 as usize
+    };
+    match choice {
+        0 => {}
+        1 => {
+            with_ui(|ui| ui.set_scale(i, None));
+        }
+        n => {
+            with_ui(|ui| ui.set_scale(i, SIZES.get(n - 2).copied()));
+        }
     }
 }
 
@@ -1779,6 +1913,7 @@ fn window_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option
                     }
                 }
                 IDC_QUIT => quit(),
+                id if (IDC_SIZE..IDC_SIZE + MAX_ROWS).contains(&id) => choose_size(hwnd, id - IDC_SIZE),
                 id if (IDC_ROW..IDC_ROW + MAX_ROWS).contains(&id) => {
                     with_ui(|ui| ui.toggle_row(id - IDC_ROW));
                 }

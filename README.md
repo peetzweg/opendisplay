@@ -63,6 +63,14 @@ moves to Wi-Fi when the cable is pulled, and back. Below the devices: Extend
 or Mirror, a shortcut to Windows' display arrangement, the log files, Quit.
 Starting OpenDisplay again also opens the window.
 
+A connected device also has a **Size** button: how large things are on its
+screen (its Windows scaling), from 100% (most space) to 300%. Without a
+choice the device's own scale is used, 200% on a Retina iPad.
+
+Each device keeps its own virtual screen, and the place you give it in
+**Settings > System > Display** is remembered and put back when it connects
+again (Windows itself would put it to the right of everything each time).
+
 Several devices can be connected at the same time, each as its own screen:
 press **Connect** on another device, or **Connect All**. The first time,
 Windows asks for administrator rights once, to add a screen per device to

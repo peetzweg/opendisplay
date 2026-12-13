@@ -121,6 +121,17 @@ enum Command {
         #[arg(value_parser = clap::value_parser!(u32).range(1..=4))]
         count: u32,
     },
+    /// Move a monitor on the desktop, like dragging it in Settings > Display
+    /// (for testing that a device's screen keeps its place).
+    #[command(hide = true)]
+    Place {
+        /// A monitor such as `DISPLAY2`.
+        display: String,
+        #[arg(allow_hyphen_values = true)]
+        x: i32,
+        #[arg(allow_hyphen_values = true)]
+        y: i32,
+    },
     /// Save a monitor as a lossless PNG (pointer not included), e.g. for docs.
     #[command(hide = true)]
     Screenshot {
@@ -316,6 +327,16 @@ fn real_main(cli: Cli) -> Result<()> {
         Command::InstallDriver => driver::install()?,
         Command::UninstallDriver => driver::uninstall()?,
         Command::SetMonitors { count } => driver::set_monitor_count(count)?,
+        Command::Place { display, x, y } => {
+            let name = app::monitor_name(&display).context("name a monitor such as DISPLAY2")?;
+            let m = display::monitors()
+                .into_iter()
+                .find(|m| m.device_name.eq_ignore_ascii_case(&name))
+                .with_context(|| format!("no monitor {name}"))?;
+            let (w, h) = m.size();
+            display::set_mode(&m.device_name, w, h, 0, Some((x, y)))?;
+            print_monitors(false);
+        }
         Command::Screenshot { display, out } => screenshot(&display, &out)?,
         Command::Probe { display, width, height, frames, out, software_encoder } => {
             probe(&display, width, height, frames, &out, software_encoder)?;
