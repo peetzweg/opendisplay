@@ -135,6 +135,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             exit_on_close: !cfg.stay,
             status: status.clone(),
             power_saving: cfg.battery_saver,
+            grace: session::GRACE,
         },
         stop,
     );
