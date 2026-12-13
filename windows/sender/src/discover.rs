@@ -9,7 +9,7 @@ use anyhow::{Context, Result, bail};
 use mdns_sd::{ServiceDaemon, ServiceEvent};
 use opendisplay_proto::{DEFAULT_PORT, SERVICE_TYPE};
 
-use crate::{adb, usbmux};
+use crate::{adb, redial, usbmux};
 
 #[derive(Debug, Clone)]
 pub struct WifiReceiver {
@@ -64,7 +64,8 @@ pub fn browse(timeout: Duration) -> Result<Vec<WifiReceiver>> {
     Ok(out)
 }
 
-/// Where to dial, resolved once and redialed on every reconnect.
+/// Where to dial, redialed on every reconnect. A receiver found on Bonjour
+/// is looked up again by its id when dials keep failing (`found_again`).
 #[derive(Debug, Clone)]
 pub enum Target {
     Tcp(SocketAddr),
@@ -101,6 +102,21 @@ impl Target {
             Target::Auto { id, .. } => id.as_deref(),
             _ => None,
         }
+    }
+
+    /// Browse for this receiver's Bonjour id again; the same receiver at its
+    /// new address when it moved (DHCP, another network).
+    pub fn found_again(&self, timeout: Duration) -> Option<Target> {
+        let Target::Auto { wifi, id: Some(id) } = self else {
+            return None;
+        };
+        let found = browse(timeout).ok()?;
+        let found: Vec<_> = found.iter().map(|r| (r.id.as_deref(), r.addr)).collect();
+        let addr = redial::moved(id, *wifi, &found)?;
+        Some(Target::Auto {
+            wifi: Some(addr),
+            id: Some(id.clone()),
+        })
     }
 
     fn dial_usb(id: Option<u64>) -> Result<TcpStream> {
@@ -159,6 +175,17 @@ impl Target {
         stream.set_nodelay(true)?;
         Ok((stream, usb))
     }
+}
+
+/// What is on the cable now, for `redial::UsbGate`: usbmuxd device ids
+/// (a replugged device gets a new one) and ADB serials.
+pub fn cable_devices() -> Vec<String> {
+    let apple = usbmux::list_devices().unwrap_or_default();
+    let android = adb::list_devices().unwrap_or_default();
+    let apple = apple.iter().map(|d| format!("usb:{}", d.device_id));
+    apple
+        .chain(android.iter().map(|d| format!("adb:{}", d.serial)))
+        .collect()
 }
 
 /// Whether any device is on a cable: an iPhone/iPad, or an Android device

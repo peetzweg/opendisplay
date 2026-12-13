@@ -20,5 +20,6 @@ pub mod input;
 #[allow(dead_code)]
 pub mod latest;
 pub mod rate;
+pub mod redial;
 pub mod session;
 pub mod usbmux;

@@ -20,10 +20,11 @@ use windows::Win32::Foundation::RECT;
 use crate::capture::{Capturer, Grab};
 use crate::cursor::{self, CursorPos};
 use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
-use crate::discover::Target;
+use crate::discover::{self, Target};
 use crate::display::{DisplayBackend, Monitor};
 use crate::encoder::{self, Converter, Encoder, EncoderConfig};
 use crate::input::Injector;
+use crate::redial::{self, UsbGate};
 
 /// Encoded frames allowed in the writer queue before capture waits. Frames
 /// are never dropped after encoding (that would break P-frame references);
@@ -152,7 +153,7 @@ fn wall_ms() -> f64 {
 }
 
 pub fn run(
-    target: Target,
+    mut target: Target,
     backend: Box<dyn DisplayBackend>,
     opts: Options,
     stop: Arc<AtomicBool>,
@@ -166,7 +167,7 @@ pub fn run(
     let release = || backend.lock().unwrap_or_else(|e| e.into_inner()).release();
     let clock = Clock(Instant::now());
     let mut failures = 0u32;
-    let mut allow_usb = true;
+    let mut usb_gate = UsbGate::default();
     // Sessions the receiver ended within seconds of starting, in a row.
     let mut short_lived = 0u32;
     // Sessions in a row that began while another sender held the receiver.
@@ -193,12 +194,25 @@ pub fn run(
         if failures == 0 {
             info!("dialing {}", target.describe());
         }
+        let was_blocked = usb_gate.is_blocked();
+        let allow_usb = usb_gate.allows(discover::cable_devices);
+        if was_blocked && allow_usb {
+            info!("the devices on the USB cable changed; trying the cable again");
+        }
         let (stream, usb) = match target.dial(allow_usb) {
             Ok(s) => s,
             Err(e) => {
                 failures += 1;
                 if failures == 1 || failures.is_multiple_of(10) {
                     warn!("{e:#}");
+                }
+                if redial::rebrowse_due(failures)
+                    && let Some(moved) = target.found_again(Duration::from_secs(3))
+                {
+                    info!("the receiver moved; dialing {}", moved.describe());
+                    target = moved;
+                    failures = 0;
+                    continue;
                 }
                 std::thread::sleep(Duration::from_secs(1));
                 continue;
@@ -234,8 +248,11 @@ pub fn run(
         }
         match outcome {
             Ok(Outcome::WrongDevice) => {
-                warn!("the device on USB is not the requested receiver; using Wi-Fi");
-                allow_usb = false;
+                warn!(
+                    "the device on USB is not the requested receiver; using Wi-Fi until the \
+                     devices on the cable change"
+                );
+                usb_gate.block(discover::cable_devices());
                 continue;
             }
             Ok(Outcome::Stopped) => break,
