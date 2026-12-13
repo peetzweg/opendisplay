@@ -26,12 +26,13 @@ tracing = "0.1"
 mdns-sd = "0.21"
 base64 = "0.22"
 plist = "1"
+# The od-sender command line (parsed and tested on any OS).
+clap = { version = "4", features = ["derive"] }
 
 # Everything above builds on any OS, where the session loop and the policy
 # modules are tested against stand-ins (src/fake.rs); the Win32 layer and the
 # front ends below build on Windows only.
 [target.'cfg(windows)'.dependencies]
-clap = { version = "4", features = ["derive"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 png = "0.18"
 

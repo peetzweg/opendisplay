@@ -16,12 +16,7 @@ use windows::core::{GUID, PCWSTR};
 
 pub const HARDWARE_ID: &str = r"Root\MttVDD";
 
-/// Whether this build can extend the desktop. Windows on Arm refuses the
-/// bundled driver's signature (SetupAPI: untrusted root, with Secure Boot),
-/// so the Arm64 build mirrors only and ships no driver.
-pub const EXTEND: bool = !cfg!(target_arch = "aarch64");
-pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: Windows on Arm \
-    currently refuses the virtual display driver's signature. Mirror a screen instead";
+pub use crate::monitor::{EXTEND, NO_EXTEND_WHY};
 /// The driver reads `vdd_settings.xml` (modes, monitor count) from here.
 pub const INSTALL_DIR: &str = r"C:\VirtualDisplayDriver";
 const FILES: [&str; 3] = ["MttVDD.inf", "MttVDD.dll", "mttvdd.cat"];

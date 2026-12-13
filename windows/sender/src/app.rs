@@ -59,8 +59,7 @@ impl Default for RunConfig {
     }
 }
 
-/// Extend where this build can (see `driver::EXTEND`), else mirror.
-pub const DEFAULT_DISPLAY: &str = if driver::EXTEND { "virtual" } else { "primary" };
+pub use crate::monitor::DEFAULT_DISPLAY;
 
 /// `primary`, `DISPLAYn` / `\\.\DISPLAYn`, or `path:<monitor device path>`.
 pub fn monitor_source(display: &str) -> Source {

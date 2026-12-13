@@ -3,6 +3,9 @@
 //! OpenDisplay receiver app, over Wi-Fi or USB. Wire protocol: PROTOCOL.md pv 3,
 //! implemented by the upstream `opendisplay-proto`/`opendisplay-session` crates.
 
+// The parser is portable (and tested anywhere); the commands are Windows'.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod args;
 #[cfg(windows)]
 mod cli;
 
