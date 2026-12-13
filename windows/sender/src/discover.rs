@@ -265,8 +265,10 @@ pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
             }
             bail!(
                 "no receiver found within {timeout:?}. Is OpenDisplay open in the foreground \
-                 on the device, on the same network, with Local Network access allowed? \
-                 Or connect with --to <ip> / --to usb (Android: turn on USB debugging)."
+                 on the device, on the same network, with Local Network access allowed? Does \
+                 Windows Firewall let OpenDisplay in on this network (`od-sender install-driver` \
+                 allows it on private networks)? Or connect with --to <ip> / --to usb \
+                 (Android: turn on USB debugging)."
             )
         }
         0 => {
