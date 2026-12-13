@@ -2,9 +2,9 @@
 
 use od_windows_receiver::config::Config;
 use od_windows_receiver::monitor::{self, MonitorInfo};
-use od_windows_receiver::{net, owner, path, video, window};
+use od_windows_receiver::{logfile, net, owner, path, video, window};
 use std::error::Error;
-use std::fs::{self, File};
+use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
@@ -74,11 +74,12 @@ fn data_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// Release builds log to `%LOCALAPPDATA%\od-receiver\od-receiver.log`, replaced on each start.
+/// Release builds log to `%LOCALAPPDATA%\od-receiver\od-receiver.log`, started afresh on each
+/// start with the previous one kept as `od-receiver.old.log`, and capped ([`logfile`]).
 fn init_log() {
     let mut b = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"));
     if !cfg!(debug_assertions)
-        && let Ok(f) = data_dir().and_then(|d| File::create(d.join("od-receiver.log")))
+        && let Ok(f) = data_dir().and_then(|d| logfile::open(&d.join("od-receiver.log")))
     {
         b.target(env_logger::Target::Pipe(Box::new(f)));
     }

@@ -11,6 +11,7 @@ pub const NAME_VERSION: &str = concat!("od-receiver ", env!("OD_RECEIVER_VERSION
 pub mod config;
 pub mod contact;
 pub mod cursor;
+pub mod logfile;
 #[cfg(windows)]
 pub mod mf;
 #[cfg(windows)]

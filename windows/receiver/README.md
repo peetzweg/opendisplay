@@ -94,8 +94,8 @@ status, the decoder path and how to pick this PC in the sender.
 - **stats:** every 5 s the receiver sends `stats` to the sender.
 
 The per-install id is stored in `%LOCALAPPDATA%\od-receiver\id`. Release builds have no console
-window and log to `%LOCALAPPDATA%\od-receiver\od-receiver.log`, replaced on each start; debug
-builds log to the console. A fatal startup error (bad config, port in use, no way to decode) is
+window and log to `%LOCALAPPDATA%\od-receiver\od-receiver.log`, at most 16 MiB per run; each
+start keeps the previous run's log as `od-receiver.old.log`. Debug builds log to the console. A fatal startup error (bad config, port in use, no way to decode) is
 also shown in a message box, and nothing is advertised.
 
 The logo is this project's own design. `assets/make_logo.py` (Pillow) regenerates
