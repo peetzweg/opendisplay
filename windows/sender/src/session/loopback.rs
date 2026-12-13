@@ -642,3 +642,59 @@ fn an_ignored_keyframe_request_rebuilds_the_encoder() {
     assert!(!rx.closed);
     sender.finish().unwrap();
 }
+
+fn caps(codec: &str, w: Option<u32>, h: Option<u32>) -> Option<Vec<VideoCap>> {
+    Some(vec![VideoCap {
+        codec: codec.into(),
+        max_frame_rate: Some(60),
+        max_width: w,
+        max_height: h,
+        max_pixels_per_second: None,
+    }])
+}
+
+#[test]
+fn lower_capabilities_stop_the_old_stream_at_once() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
+    // The receiver falls back to a smaller decoder.
+    let mut small = hello("A");
+    small.video_caps = caps("h264", Some(160), Some(90));
+    let mark = rx.actions.len();
+    let a = rx.session.update_hello(small);
+    rx.apply(a);
+    rx.pump(1200);
+    let after = &rx.actions[mark..];
+    let video = after
+        .iter()
+        .position(|a| matches!(a, ReceiverAction::Video(_)))
+        .expect("video again");
+    let config = after
+        .iter()
+        .position(|a| matches!(a, ReceiverAction::StreamConfig(c) if c.width <= 160))
+        .expect("the smaller stream announced");
+    assert!(
+        config < video,
+        "no video of the old size after the new hello"
+    );
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_receiver_it_cannot_serve_is_let_go() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    let mut odd = hello("A");
+    odd.video_caps = caps("vp9", None, None);
+    let a = rx.session.update_hello(odd);
+    rx.apply(a);
+    rx.pump(1500);
+    assert!(rx.closed);
+    assert!(sender.saw(|s| matches!(s, Status::NoScreen(_))));
+    sender.finish().unwrap();
+}
