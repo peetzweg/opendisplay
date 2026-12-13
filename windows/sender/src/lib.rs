@@ -10,7 +10,8 @@ pub mod adb;
 pub mod app;
 pub mod capture;
 pub mod cursor;
-pub mod desktop;
+/// The desktop planner, shared with the Linux sender.
+pub use opendisplay_session::desktop;
 pub mod discover;
 pub mod display;
 pub mod driver;

@@ -219,7 +219,7 @@ tray menu, or `--display DISPLAYn` (`od-sender monitors` lists the names).
 | Layer | Implementation |
 |---|---|
 | Protocol | the upstream sans-I/O crates `opendisplay-proto` + `opendisplay-session` (git dependency, pinned): framing, demux, `hello`/`welcome`, ping/pong, liveness, `kf`, cursor sequencing |
-| Desktop/stream sizing | `src/desktop.rs`, vendored verbatim from the Linux sender (panel facts, H.264 L5.2 limits, `videoCaps`, 300 ms rotation debounce) |
+| Desktop/stream sizing | `opendisplay_session::desktop`, shared with the Linux sender (panel facts, H.264 L5.2 limits, `videoCaps`, 300 ms rotation debounce) |
 | Discovery | mDNS `_opensidecar._tcp` (`mdns-sd`); USB via usbmuxd on `127.0.0.1:27015` (Apple Mobile Device Service) |
 | Capture | DXGI Desktop Duplication (pointer excluded, sent as `cursor`/`cursorImg`) |
 | Encode | D3D11 video processor (scale, BGRA→NV12, BT.709 limited) → Media Foundation H.264 hardware MFT (async, D3D11), Microsoft software MFT as fallback; High profile, low-latency, no B-frames, IDR only on demand, SPS/PPS on every IDR, 4-byte start codes |
@@ -255,4 +255,4 @@ The results are `OpenDisplay.exe` and `od-sender.exe` in
 
 ### License
 
-GPL-3.0-only, like OpenDisplay, from which the protocol crates and `desktop.rs`/`latest.rs` come.
+GPL-3.0-only, like OpenDisplay, from which the protocol crates and `latest.rs` come.
