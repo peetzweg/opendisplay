@@ -184,16 +184,6 @@ mod tests {
         assert_eq!(settle(&mut p, t + D), Some(320));
     }
 
-    struct Rng(u64);
-    impl Rng {
-        fn below(&mut self, n: u64) -> u64 {
-            self.0 ^= self.0 >> 12;
-            self.0 ^= self.0 << 25;
-            self.0 ^= self.0 >> 27;
-            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % n
-        }
-    }
-
     /// Hellos for a few plans, preparations finishing late, pipeline
     /// failures and resumes, and time passing, in any order. After every
     /// step the pipeline streams nothing or the wanted plan; once events
@@ -201,7 +191,7 @@ mod tests {
     #[test]
     fn the_pipeline_streams_the_wanted_plan_in_any_order_of_events() {
         for seed in 1..=500u64 {
-            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let mut rng = crate::Rng::new(seed);
             let mut now = Instant::now();
             let mut p = Plans::new(D);
             let mut job: Option<u32> = None;
