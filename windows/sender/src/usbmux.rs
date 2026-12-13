@@ -111,7 +111,10 @@ pub fn connect(device_id: u64, port: u16) -> Result<TcpStream> {
     d.insert("MessageType".into(), "Connect".into());
     d.insert("DeviceID".into(), Value::Integer(device_id.into()));
     // usbmuxd wants the port in network byte order, read as a host integer.
-    d.insert("PortNumber".into(), Value::Integer(u64::from(port.to_be()).into()));
+    d.insert(
+        "PortNumber".into(),
+        Value::Integer(u64::from(port.to_be()).into()),
+    );
     let reply = request(&mut stream, 2, d)?;
     match reply.get("Number").and_then(Value::as_unsigned_integer) {
         Some(0) => {

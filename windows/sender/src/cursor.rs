@@ -20,9 +20,19 @@ pub struct CursorPos {
 /// Where the pointer is relative to `rect`, and the current cursor handle.
 pub fn poll(rect: &RECT) -> (CursorPos, Option<HCURSOR>) {
     unsafe {
-        let mut ci = CURSORINFO { cbSize: size_of::<CURSORINFO>() as u32, ..Default::default() };
+        let mut ci = CURSORINFO {
+            cbSize: size_of::<CURSORINFO>() as u32,
+            ..Default::default()
+        };
         if GetCursorInfo(&mut ci).is_err() {
-            return (CursorPos { x: 0.0, y: 0.0, visible: false }, None);
+            return (
+                CursorPos {
+                    x: 0.0,
+                    y: 0.0,
+                    visible: false,
+                },
+                None,
+            );
         }
         let POINT { x, y } = ci.ptScreenPos;
         let inside = x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
@@ -44,7 +54,12 @@ pub fn poll(rect: &RECT) -> (CursorPos, Option<HCURSOR>) {
 unsafe fn bitmap_bgra(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     unsafe {
         let mut bm = BITMAP::default();
-        if GetObjectW(bmp.into(), size_of::<BITMAP>() as i32, Some(&mut bm as *mut _ as _)) == 0 {
+        if GetObjectW(
+            bmp.into(),
+            size_of::<BITMAP>() as i32,
+            Some(&mut bm as *mut _ as _),
+        ) == 0
+        {
             return None;
         }
         let (w, h) = (bm.bmWidth as u32, bm.bmHeight as u32);
@@ -62,7 +77,15 @@ unsafe fn bitmap_bgra(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
         };
         let mut buf = vec![0u8; (w * h * 4) as usize];
         let dc = GetDC(None);
-        let lines = GetDIBits(dc, bmp, 0, h, Some(buf.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+        let lines = GetDIBits(
+            dc,
+            bmp,
+            0,
+            h,
+            Some(buf.as_mut_ptr() as _),
+            &mut info,
+            DIB_RGB_COLORS,
+        );
         ReleaseDC(None, dc);
         (lines > 0).then_some((w, h, buf))
     }
@@ -73,8 +96,12 @@ pub fn sprite(cursor: HCURSOR, rect: &RECT) -> Option<CursorImg> {
     unsafe {
         let mut ii = ICONINFO::default();
         GetIconInfo(cursor.into(), &mut ii).ok()?;
-        let color = (!ii.hbmColor.is_invalid()).then(|| bitmap_bgra(ii.hbmColor)).flatten();
-        let mask = (!ii.hbmMask.is_invalid()).then(|| bitmap_bgra(ii.hbmMask)).flatten();
+        let color = (!ii.hbmColor.is_invalid())
+            .then(|| bitmap_bgra(ii.hbmColor))
+            .flatten();
+        let mask = (!ii.hbmMask.is_invalid())
+            .then(|| bitmap_bgra(ii.hbmMask))
+            .flatten();
         if !ii.hbmColor.is_invalid() {
             let _ = DeleteObject(ii.hbmColor.into());
         }

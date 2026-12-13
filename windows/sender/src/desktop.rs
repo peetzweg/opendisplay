@@ -410,19 +410,18 @@ impl Limits {
     }
 
     fn candidate(&self, scaled: Size, cap: Option<&VideoCap>) -> Option<(Size, u32)> {
-        if let Some(c) = self.legacy_ceiling {
-            if c.w < 2 || c.h < 2 {
-                return None;
-            }
+        if let Some(c) = self.legacy_ceiling
+            && (c.w < 2 || c.h < 2)
+        {
+            return None;
         }
-        if let Some(cap) = cap {
-            if cap.max_width.is_some_and(|v| v < 2)
+        if let Some(cap) = cap
+            && (cap.max_width.is_some_and(|v| v < 2)
                 || cap.max_height.is_some_and(|v| v < 2)
                 || cap.max_frame_rate.is_some_and(|v| v < 1)
-                || cap.max_pixels_per_second.is_some_and(|v| v < 4)
-            {
-                return None;
-            }
+                || cap.max_pixels_per_second.is_some_and(|v| v < 4))
+        {
+            return None;
         }
         let mut size = match self.legacy_ceiling {
             Some(c) => fit(scaled, Some(c.w), Some(c.h)),

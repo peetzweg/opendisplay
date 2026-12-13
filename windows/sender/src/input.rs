@@ -6,12 +6,14 @@ use opendisplay_proto::control::{Pencil, PencilPhase, Proximity, Scroll, Touch, 
 use tracing::{debug, warn};
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::Controls::{
-    CreateSyntheticPointerDevice, HSYNTHETICPOINTERDEVICE,
-    POINTER_FEEDBACK_DEFAULT, POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
+    CreateSyntheticPointerDevice, HSYNTHETICPOINTERDEVICE, POINTER_FEEDBACK_DEFAULT,
+    POINTER_TYPE_INFO, POINTER_TYPE_INFO_0,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::Input::Pointer::*;
-use windows::Win32::UI::WindowsAndMessaging::{PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, PT_PEN, SetCursorPos};
+use windows::Win32::UI::WindowsAndMessaging::{
+    PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, PT_PEN, SetCursorPos,
+};
 
 /// Wheel units per video pixel of finger travel (120 = one notch).
 const WHEEL_PER_PIXEL: f64 = 2.0;
@@ -115,8 +117,17 @@ impl Injector {
         self.pen
     }
 
-    fn inject_pen(&mut self, x: f64, y: f64, flags: POINTER_FLAGS, pressure: u32, tilt: (i32, i32)) -> bool {
-        let Some(dev) = self.pen_device() else { return false };
+    fn inject_pen(
+        &mut self,
+        x: f64,
+        y: f64,
+        flags: POINTER_FLAGS,
+        pressure: u32,
+        tilt: (i32, i32),
+    ) -> bool {
+        let Some(dev) = self.pen_device() else {
+            return false;
+        };
         let p = self.to_screen(x, y);
         let info = POINTER_TYPE_INFO {
             r#type: PT_PEN,
@@ -158,11 +169,15 @@ impl Injector {
         let (flags, pressure) = match p.phase {
             PencilPhase::Down => {
                 self.pen_down = true;
-                (POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_DOWN, pressure.max(1))
+                (
+                    POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_DOWN,
+                    pressure.max(1),
+                )
             }
-            PencilPhase::Move if self.pen_down => {
-                (POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE, pressure.max(1))
-            }
+            PencilPhase::Move if self.pen_down => (
+                POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT | POINTER_FLAG_UPDATE,
+                pressure.max(1),
+            ),
             PencilPhase::Up => {
                 self.pen_down = false;
                 (POINTER_FLAG_INRANGE | POINTER_FLAG_UP, 0)
@@ -178,7 +193,12 @@ impl Injector {
                 _ if self.pen_down => TouchPhase::Moved,
                 _ => return,
             };
-            self.touch(&Touch { phase, x: p.x, y: p.y, t: None });
+            self.touch(&Touch {
+                phase,
+                x: p.x,
+                y: p.y,
+                t: None,
+            });
         }
     }
 

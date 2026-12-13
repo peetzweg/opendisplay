@@ -41,7 +41,10 @@ impl Default for RunConfig {
             to: None,
             display: "auto".into(),
             resize: None,
-            desktop: DesktopOptions { scale: ScalePolicy::Mac, max_fps: None },
+            desktop: DesktopOptions {
+                scale: ScalePolicy::Mac,
+                max_fps: None,
+            },
             bitrate: None,
             software_encoder: false,
             stay: true,
@@ -139,7 +142,9 @@ impl SingleInstance {
             let h = CreateMutexW(None, true, w!("Local\\OpenDisplaySender"))?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
                 let _ = CloseHandle(h);
-                bail!("OpenDisplay is already running (see the tray icon, or another od-sender window)");
+                bail!(
+                    "OpenDisplay is already running (see the tray icon, or another od-sender window)"
+                );
             }
             Ok(Self(h))
         }

@@ -25,7 +25,11 @@ fn adapter_desc(adapter: &IDXGIAdapter1) -> (String, LUID, u32) {
     match unsafe { adapter.GetDesc1() } {
         Ok(d) => {
             let name = String::from_utf16_lossy(&d.Description);
-            (name.trim_end_matches('\0').trim().to_string(), d.AdapterLuid, d.Flags)
+            (
+                name.trim_end_matches('\0').trim().to_string(),
+                d.AdapterLuid,
+                d.Flags,
+            )
         }
         Err(_) => ("unknown adapter".into(), LUID::default(), 0),
     }
@@ -40,9 +44,13 @@ pub fn same_luid(a: LUID, b: LUID) -> bool {
 fn hardware_adapters() -> Vec<(IDXGIAdapter1, String, LUID)> {
     let mut out: Vec<(usize, IDXGIAdapter1, String, LUID)> = Vec::new();
     unsafe {
-        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return Vec::new() };
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return Vec::new();
+        };
         for a in 0.. {
-            let Ok(adapter) = factory.EnumAdapters1(a) else { break };
+            let Ok(adapter) = factory.EnumAdapters1(a) else {
+                break;
+            };
             let Ok(d) = adapter.GetDesc1() else { continue };
             // 0x1414: Microsoft (Basic Render Driver and other virtual adapters).
             if d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 || d.VendorId == 0x1414 {
@@ -82,9 +90,13 @@ fn find_output(device_name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput)> {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
         let mut seen = Vec::new();
         for a in 0.. {
-            let Ok(adapter) = factory.EnumAdapters1(a) else { break };
+            let Ok(adapter) = factory.EnumAdapters1(a) else {
+                break;
+            };
             for o in 0.. {
-                let Ok(output) = adapter.EnumOutputs(o) else { break };
+                let Ok(output) = adapter.EnumOutputs(o) else {
+                    break;
+                };
                 let desc = output.GetDesc()?;
                 let name = String::from_utf16_lossy(&desc.DeviceName);
                 let name = name.trim_end_matches('\0').to_string();
@@ -94,7 +106,10 @@ fn find_output(device_name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput)> {
                 seen.push(name);
             }
         }
-        bail!("no DXGI output {device_name} (outputs: {})", seen.join(", "))
+        bail!(
+            "no DXGI output {device_name} (outputs: {})",
+            seen.join(", ")
+        )
     }
 }
 
@@ -160,7 +175,10 @@ fn frame_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<ID3D1
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: D3D11_USAGE_DEFAULT,
         BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
         CPUAccessFlags: 0,
@@ -175,7 +193,11 @@ fn frame_texture(device: &ID3D11Device, width: u32, height: u32) -> Result<ID3D1
 /// recreated duplication attaches to whatever is on screen when allowed.
 fn attach_input_desktop() {
     unsafe {
-        if let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_ACCESS_FLAGS(0x10000000)) {
+        if let Ok(desk) = OpenInputDesktop(
+            DESKTOP_CONTROL_FLAGS(0),
+            false,
+            DESKTOP_ACCESS_FLAGS(0x10000000),
+        ) {
             let _ = SetThreadDesktop(desk);
         }
     }
@@ -198,7 +220,8 @@ impl Capturer {
             };
             let dd = dup.GetDesc();
             let rotation = dd.Rotation;
-            let quarter = rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
+            let quarter =
+                rotation == DXGI_MODE_ROTATION_ROTATE90 || rotation == DXGI_MODE_ROTATION_ROTATE270;
             // The mode is the desktop's size; the surface of a screen turned
             // by a quarter is the other way round. The first frame tells for sure.
             let (mut width, mut height) = (dd.ModeDesc.Width, dd.ModeDesc.Height);
@@ -209,13 +232,11 @@ impl Capturer {
             let mut resource: Option<IDXGIResource> = None;
             let mut first: Option<ID3D11Texture2D> = None;
             let acquired = dup.AcquireNextFrame(250, &mut info, &mut resource).is_ok();
-            if acquired {
-                if let Some(tex) = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
-                    let mut d = D3D11_TEXTURE2D_DESC::default();
-                    tex.GetDesc(&mut d);
-                    (width, height) = (d.Width, d.Height);
-                    first = Some(tex);
-                }
+            if acquired && let Some(tex) = resource.and_then(|r| r.cast::<ID3D11Texture2D>().ok()) {
+                let mut d = D3D11_TEXTURE2D_DESC::default();
+                tex.GetDesc(&mut d);
+                (width, height) = (d.Width, d.Height);
+                first = Some(tex);
             }
             let frame = frame_texture(&gpu.device, width, height)?;
             let mut have_frame = false;
@@ -226,7 +247,15 @@ impl Capturer {
             if acquired {
                 let _ = dup.ReleaseFrame();
             }
-            Ok(Self { gpu, dup, frame, width, height, rotation, have_frame })
+            Ok(Self {
+                gpu,
+                dup,
+                frame,
+                width,
+                height,
+                rotation,
+                have_frame,
+            })
         }
     }
 
@@ -237,7 +266,10 @@ impl Capturer {
         unsafe {
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut resource: Option<IDXGIResource> = None;
-            match self.dup.AcquireNextFrame(timeout_ms, &mut info, &mut resource) {
+            match self
+                .dup
+                .AcquireNextFrame(timeout_ms, &mut info, &mut resource)
+            {
                 Ok(()) => {}
                 Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(Grab::Idle),
                 Err(e) => return Err(e).context("AcquireNextFrame"),

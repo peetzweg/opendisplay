@@ -14,7 +14,7 @@ use windows::Win32::Foundation::{LUID, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::{CoTaskMemFree, CoInitializeEx, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, Interface};
 
@@ -63,10 +63,16 @@ impl Converter {
             let vctx: ID3D11VideoContext = gpu.context.cast()?;
             let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
                 InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-                InputFrameRate: DXGI_RATIONAL { Numerator: fps, Denominator: 1 },
+                InputFrameRate: DXGI_RATIONAL {
+                    Numerator: fps,
+                    Denominator: 1,
+                },
                 InputWidth: in_w,
                 InputHeight: in_h,
-                OutputFrameRate: DXGI_RATIONAL { Numerator: fps, Denominator: 1 },
+                OutputFrameRate: DXGI_RATIONAL {
+                    Numerator: fps,
+                    Denominator: 1,
+                },
                 OutputWidth: out_w,
                 OutputHeight: out_h,
                 Usage: D3D11_VIDEO_USAGE_OPTIMAL_SPEED,
@@ -78,15 +84,28 @@ impl Converter {
             // encoder's VUI and the receivers' decoders assume).
             let in_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 }; // Usage 0, RGB full range
             // YCbCr_Matrix (bit 2) = 1 -> BT.709; Nominal_Range (bits 4-5) = 1 -> 16-235.
-            let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: (1 << 2) | (1 << 4) };
+            let out_cs = D3D11_VIDEO_PROCESSOR_COLOR_SPACE {
+                _bitfield: (1 << 2) | (1 << 4),
+            };
             vctx.VideoProcessorSetStreamColorSpace(&vp, 0, &in_cs);
             vctx.VideoProcessorSetOutputColorSpace(&vp, &out_cs);
             vctx.VideoProcessorSetStreamFrameFormat(&vp, 0, D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE);
-            if rotation != DXGI_MODE_ROTATION_IDENTITY && rotation != DXGI_MODE_ROTATION_UNSPECIFIED {
+            if rotation != DXGI_MODE_ROTATION_IDENTITY && rotation != DXGI_MODE_ROTATION_UNSPECIFIED
+            {
                 Self::undo_rotation(&vctx, &venum, &vp, rotation);
             }
-            let full_in = RECT { left: 0, top: 0, right: in_w as i32, bottom: in_h as i32 };
-            let full_out = RECT { left: 0, top: 0, right: out_w as i32, bottom: out_h as i32 };
+            let full_in = RECT {
+                left: 0,
+                top: 0,
+                right: in_w as i32,
+                bottom: in_h as i32,
+            };
+            let full_out = RECT {
+                left: 0,
+                top: 0,
+                right: out_w as i32,
+                bottom: out_h as i32,
+            };
             vctx.VideoProcessorSetStreamSourceRect(&vp, 0, true, Some(&full_in));
             vctx.VideoProcessorSetStreamDestRect(&vp, 0, true, Some(&full_out));
             vctx.VideoProcessorSetOutputTargetRect(&vp, true, Some(&full_out));
@@ -97,7 +116,10 @@ impl Converter {
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_NV12,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_VIDEO_ENCODER.0) as u32,
                 CPUAccessFlags: 0,
@@ -106,9 +128,16 @@ impl Converter {
             let mut outputs = Vec::new();
             for _ in 0..RING {
                 let mut tex = None;
-                if gpu.device.CreateTexture2D(&desc, None, Some(&mut tex)).is_err() {
+                if gpu
+                    .device
+                    .CreateTexture2D(&desc, None, Some(&mut tex))
+                    .is_err()
+                {
                     // Some drivers refuse BIND_VIDEO_ENCODER on plain textures.
-                    let d = D3D11_TEXTURE2D_DESC { BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32, ..desc };
+                    let d = D3D11_TEXTURE2D_DESC {
+                        BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                        ..desc
+                    };
                     gpu.device.CreateTexture2D(&d, None, Some(&mut tex))?;
                 }
                 let tex = tex.context("no NV12 texture")?;
@@ -122,7 +151,15 @@ impl Converter {
                 vdev.CreateVideoProcessorOutputView(&tex, &venum, &vdesc, Some(&mut view))?;
                 outputs.push((tex, view.context("no output view")?));
             }
-            Ok(Self { vctx, vdev, venum, vp, outputs, next: 0, input: None })
+            Ok(Self {
+                vctx,
+                vdev,
+                venum,
+                vp,
+                outputs,
+                next: 0,
+                input: None,
+            })
         }
     }
 
@@ -136,8 +173,10 @@ impl Converter {
         unsafe {
             let mut caps = D3D11_VIDEO_PROCESSOR_CAPS::default();
             let _ = venum.GetVideoProcessorCaps(&mut caps);
-            let can_rotate = caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_ROTATION.0 as u32 != 0;
-            let can_mirror = caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_MIRROR.0 as u32 != 0;
+            let can_rotate =
+                caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_ROTATION.0 as u32 != 0;
+            let can_mirror =
+                caps.FeatureCaps & D3D11_VIDEO_PROCESSOR_FEATURE_CAPS_MIRROR.0 as u32 != 0;
             // Found by testing: DXGI's ROTATE90/270 name the same turn as
             // the video processor's 90/270 that brings the picture upright.
             let turn = if rotation == DXGI_MODE_ROTATION_ROTATE90 {
@@ -149,17 +188,23 @@ impl Converter {
             };
             if can_rotate {
                 vctx.VideoProcessorSetStreamRotation(vp, 0, true, turn);
-                info!("the screen is rotated ({}): turning the picture upright", rotation.0);
+                info!(
+                    "the screen is rotated ({}): turning the picture upright",
+                    rotation.0
+                );
                 return;
             }
-            if rotation == DXGI_MODE_ROTATION_ROTATE180 && can_mirror {
-                if let Ok(v1) = vctx.cast::<ID3D11VideoContext1>() {
-                    v1.VideoProcessorSetStreamMirror(vp, 0, true, true, true);
-                    info!("the screen is flipped: turning the picture upright");
-                    return;
-                }
+            if rotation == DXGI_MODE_ROTATION_ROTATE180
+                && can_mirror
+                && let Ok(v1) = vctx.cast::<ID3D11VideoContext1>()
+            {
+                v1.VideoProcessorSetStreamMirror(vp, 0, true, true, true);
+                info!("the screen is flipped: turning the picture upright");
+                return;
             }
-            warn!("this GPU cannot rotate video; the picture of the rotated screen will be turned. Set the screen to Landscape in Windows Settings > Display");
+            warn!(
+                "this GPU cannot rotate video; the picture of the rotated screen will be turned. Set the screen to Landscape in Windows Settings > Display"
+            );
         }
     }
 
@@ -172,12 +217,19 @@ impl Converter {
                     FourCC: 0,
                     ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
                     Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
-                        Texture2D: D3D11_TEX2D_VPIV { MipSlice: 0, ArraySlice: 0 },
+                        Texture2D: D3D11_TEX2D_VPIV {
+                            MipSlice: 0,
+                            ArraySlice: 0,
+                        },
                     },
                 };
                 let mut view = None;
-                self.vdev
-                    .CreateVideoProcessorInputView(src, &self.venum, &desc, Some(&mut view))?;
+                self.vdev.CreateVideoProcessorInputView(
+                    src,
+                    &self.venum,
+                    &desc,
+                    Some(&mut view),
+                )?;
                 self.input = Some((key, view.context("no input view")?));
             }
             let (_, in_view) = self.input.as_ref().unwrap();
@@ -251,7 +303,10 @@ fn media_type(sub: &GUID, cfg: &EncoderConfig) -> Result<IMFMediaType> {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
         t.SetGUID(&MF_MT_SUBTYPE, sub)?;
-        t.SetUINT64(&MF_MT_FRAME_SIZE, ((cfg.width as u64) << 32) | cfg.height as u64)?;
+        t.SetUINT64(
+            &MF_MT_FRAME_SIZE,
+            ((cfg.width as u64) << 32) | cfg.height as u64,
+        )?;
         t.SetUINT64(&MF_MT_FRAME_RATE, ((cfg.fps as u64) << 32) | 1)?;
         t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, (1 << 32) | 1)?;
         t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
@@ -272,14 +327,21 @@ fn media_type(sub: &GUID, cfg: &EncoderConfig) -> Result<IMFMediaType> {
 fn hardware_encoders(luid: LUID) -> Vec<(String, IMFActivate)> {
     let mut out = Vec::new();
     unsafe {
-        let input = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_NV12 };
-        let output = MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: MFVideoFormat_H264 };
+        let input = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: MFVideoFormat_NV12,
+        };
+        let output = MFT_REGISTER_TYPE_INFO {
+            guidMajorType: MFMediaType_Video,
+            guidSubtype: MFVideoFormat_H264,
+        };
         let mut attrs = None;
         if MFCreateAttributes(&mut attrs, 1).is_err() {
             return out;
         }
         let Some(attrs) = attrs else { return out };
-        let bytes = std::slice::from_raw_parts(&luid as *const LUID as *const u8, size_of::<LUID>());
+        let bytes =
+            std::slice::from_raw_parts(&luid as *const LUID as *const u8, size_of::<LUID>());
         if attrs.SetBlob(&MFT_ENUM_ADAPTER_LUID, bytes).is_err() {
             return out;
         }
@@ -303,7 +365,9 @@ fn hardware_encoders(luid: LUID) -> Vec<(String, IMFActivate)> {
                 let mut name = String::from("hardware encoder");
                 let mut p = windows::core::PWSTR::null();
                 let mut len = 0;
-                if a.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut len).is_ok() {
+                if a.GetAllocatedString(&MFT_FRIENDLY_NAME_Attribute, &mut p, &mut len)
+                    .is_ok()
+                {
                     name = p.to_string().unwrap_or(name);
                     CoTaskMemFree(Some(p.0 as _));
                 }
@@ -319,14 +383,24 @@ fn hardware_encoders(luid: LUID) -> Vec<(String, IMFActivate)> {
 /// 60 fps on large Retina panels it cannot keep up anyway.
 pub const SOFTWARE_MAX_FPS: u32 = 30;
 
-fn nv12_texture(gpu: &Gpu, w: u32, h: u32, usage: D3D11_USAGE, bind: u32, cpu: u32) -> Result<ID3D11Texture2D> {
+fn nv12_texture(
+    gpu: &Gpu,
+    w: u32,
+    h: u32,
+    usage: D3D11_USAGE,
+    bind: u32,
+    cpu: u32,
+) -> Result<ID3D11Texture2D> {
     let desc = D3D11_TEXTURE2D_DESC {
         Width: w,
         Height: h,
         MipLevels: 1,
         ArraySize: 1,
         Format: DXGI_FORMAT_NV12,
-        SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
         Usage: usage,
         BindFlags: bind,
         CPUAccessFlags: cpu,
@@ -353,12 +427,42 @@ struct Bridge {
 
 impl Bridge {
     fn new(src: &Gpu, dst: Gpu, w: u32, h: u32) -> Result<Self> {
-        let src_staging = nv12_texture(src, w, h, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ.0 as u32)?;
-        let dst_staging = nv12_texture(&dst, w, h, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_WRITE.0 as u32)?;
+        let src_staging = nv12_texture(
+            src,
+            w,
+            h,
+            D3D11_USAGE_STAGING,
+            0,
+            D3D11_CPU_ACCESS_READ.0 as u32,
+        )?;
+        let dst_staging = nv12_texture(
+            &dst,
+            w,
+            h,
+            D3D11_USAGE_STAGING,
+            0,
+            D3D11_CPU_ACCESS_WRITE.0 as u32,
+        )?;
         let mut ring = Vec::new();
         for _ in 0..RING {
-            let t = nv12_texture(&dst, w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_VIDEO_ENCODER.0 as u32, 0)
-                .or_else(|_| nv12_texture(&dst, w, h, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0))?;
+            let t = nv12_texture(
+                &dst,
+                w,
+                h,
+                D3D11_USAGE_DEFAULT,
+                D3D11_BIND_VIDEO_ENCODER.0 as u32,
+                0,
+            )
+            .or_else(|_| {
+                nv12_texture(
+                    &dst,
+                    w,
+                    h,
+                    D3D11_USAGE_DEFAULT,
+                    D3D11_BIND_RENDER_TARGET.0 as u32,
+                    0,
+                )
+            })?;
             ring.push(t);
         }
         Ok(Self {
@@ -378,9 +482,14 @@ impl Bridge {
         unsafe {
             self.src_context.CopyResource(&self.src_staging, nv12);
             let mut src = D3D11_MAPPED_SUBRESOURCE::default();
-            self.src_context.Map(&self.src_staging, 0, D3D11_MAP_READ, 0, Some(&mut src))?;
+            self.src_context
+                .Map(&self.src_staging, 0, D3D11_MAP_READ, 0, Some(&mut src))?;
             let mut dst = D3D11_MAPPED_SUBRESOURCE::default();
-            if let Err(e) = self.dst.context.Map(&self.dst_staging, 0, D3D11_MAP_WRITE, 0, Some(&mut dst)) {
+            if let Err(e) =
+                self.dst
+                    .context
+                    .Map(&self.dst_staging, 0, D3D11_MAP_WRITE, 0, Some(&mut dst))
+            {
                 self.src_context.Unmap(&self.src_staging, 0);
                 return Err(e.into());
             }
@@ -447,7 +556,9 @@ impl Encoder {
                 Ok(e) => return Some(e),
                 Err(e) => {
                     warn!("{name} on {}: {e:#}; trying the next encoder", gpu.adapter);
-                    unsafe { let _ = activate.ShutdownObject(); }
+                    unsafe {
+                        let _ = activate.ShutdownObject();
+                    }
                 }
             }
         }
@@ -458,16 +569,45 @@ impl Encoder {
         unsafe {
             let codec = mft.cast::<ICodecAPI>().ok();
             if let Some(c) = &codec {
-                set_codec(c, &CODECAPI_AVLowLatencyMode, VARIANT::from(true), "low latency");
-                set_codec(c, &CODECAPI_AVEncCommonRateControlMode,
-                    VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32), "CBR");
-                set_codec(c, &CODECAPI_AVEncCommonMeanBitRate, VARIANT::from(cfg.bitrate), "bitrate");
-                set_codec(c, &CODECAPI_AVEncMPVDefaultBPictureCount, VARIANT::from(0u32), "no B-frames");
+                set_codec(
+                    c,
+                    &CODECAPI_AVLowLatencyMode,
+                    VARIANT::from(true),
+                    "low latency",
+                );
+                set_codec(
+                    c,
+                    &CODECAPI_AVEncCommonRateControlMode,
+                    VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32),
+                    "CBR",
+                );
+                set_codec(
+                    c,
+                    &CODECAPI_AVEncCommonMeanBitRate,
+                    VARIANT::from(cfg.bitrate),
+                    "bitrate",
+                );
+                set_codec(
+                    c,
+                    &CODECAPI_AVEncMPVDefaultBPictureCount,
+                    VARIANT::from(0u32),
+                    "no B-frames",
+                );
                 // Periodic keyframes off: IDRs only on demand (§5.3).
-                set_codec(c, &CODECAPI_AVEncMPVGOPSize, VARIANT::from(cfg.fps * 3600), "GOP");
+                set_codec(
+                    c,
+                    &CODECAPI_AVEncMPVGOPSize,
+                    VARIANT::from(cfg.fps * 3600),
+                    "GOP",
+                );
                 // 0 = fastest (least work), 100 = best quality per bit.
                 let qvs = if cfg.low_power { 0u32 } else { 60 };
-                set_codec(c, &CODECAPI_AVEncCommonQualityVsSpeed, VARIANT::from(qvs), "quality/speed");
+                set_codec(
+                    c,
+                    &CODECAPI_AVEncCommonQualityVsSpeed,
+                    VARIANT::from(qvs),
+                    "quality/speed",
+                );
             }
             // Output type first, then input (encoder MFT rule).
             mft.SetOutputType(0, &media_type(&MFVideoFormat_H264, cfg)?, 0)
@@ -478,7 +618,12 @@ impl Encoder {
         }
     }
 
-    fn new_hardware(gpu: &Gpu, cfg: &EncoderConfig, name: &str, activate: &IMFActivate) -> Result<Self> {
+    fn new_hardware(
+        gpu: &Gpu,
+        cfg: &EncoderConfig,
+        name: &str,
+        activate: &IMFActivate,
+    ) -> Result<Self> {
         unsafe {
             let mft: IMFTransform = activate.ActivateObject()?;
             let attrs = mft.GetAttributes()?;
@@ -497,8 +642,21 @@ impl Encoder {
             mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, manager.as_raw() as usize)
                 .context("SET_D3D_MANAGER")?;
             let codec = Self::configure(&mft, cfg)?;
-            let events = if is_async { Some(mft.cast::<IMFMediaEventGenerator>()?) } else { None };
-            let mut enc = Self::finish(mft, gpu, cfg, name.to_string(), true, events, codec, Some(manager))?;
+            let events = if is_async {
+                Some(mft.cast::<IMFMediaEventGenerator>()?)
+            } else {
+                None
+            };
+            let mut enc = Self::finish(
+                mft,
+                gpu,
+                cfg,
+                name.to_string(),
+                true,
+                events,
+                codec,
+                Some(manager),
+            )?;
             enc.start()?;
             Ok(enc)
         }
@@ -513,21 +671,34 @@ impl Encoder {
             )
             .context("creating the Microsoft H.264 software encoder")?;
             let codec = Self::configure(&mft, cfg)?;
-            let mut enc = Self::finish(mft, gpu, cfg, "Microsoft H.264 software encoder".into(), false, None, codec, None)?;
+            let mut enc = Self::finish(
+                mft,
+                gpu,
+                cfg,
+                "Microsoft H.264 software encoder".into(),
+                false,
+                None,
+                codec,
+                None,
+            )?;
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: cfg.width,
                 Height: cfg.height,
                 MipLevels: 1,
                 ArraySize: 1,
                 Format: DXGI_FORMAT_NV12,
-                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
                 Usage: D3D11_USAGE_STAGING,
                 BindFlags: 0,
                 CPUAccessFlags: D3D11_CPU_ACCESS_READ.0 as u32,
                 MiscFlags: 0,
             };
             let mut staging = None;
-            gpu.device.CreateTexture2D(&desc, None, Some(&mut staging))?;
+            gpu.device
+                .CreateTexture2D(&desc, None, Some(&mut staging))?;
             enc.staging = staging;
             enc.start()?;
             Ok(enc)
@@ -547,7 +718,8 @@ impl Encoder {
     ) -> Result<Self> {
         let info = unsafe { mft.GetOutputStreamInfo(0)? };
         let provides_samples = info.dwFlags
-            & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0) as u32
+            & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0)
+                as u32
             != 0;
         let mut enc = Self {
             name,
@@ -576,8 +748,10 @@ impl Encoder {
         unsafe {
             // Some encoders (the Microsoft software MFT) reject a flush before streaming.
             let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-            self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
-            self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
+            self.mft
+                .ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
+            self.mft
+                .ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
         }
         info!(
             "encoder: {} ({}, {}x{} @{})",
@@ -592,12 +766,14 @@ impl Encoder {
 
     fn refresh_sequence_header(&mut self) {
         unsafe {
-            if let Ok(t) = self.mft.GetOutputCurrentType(0) {
-                if let Ok(size) = t.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) {
-                    let mut buf = vec![0u8; size as usize];
-                    if t.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buf, None).is_ok() {
-                        self.sequence_header = normalize_start_codes(&buf);
-                    }
+            if let Ok(t) = self.mft.GetOutputCurrentType(0)
+                && let Ok(size) = t.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER)
+            {
+                let mut buf = vec![0u8; size as usize];
+                if t.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buf, None)
+                    .is_ok()
+                {
+                    self.sequence_header = normalize_start_codes(&buf);
                 }
             }
         }
@@ -609,7 +785,8 @@ impl Encoder {
                 // Software encoder: read the NV12 surface back into system memory.
                 self.context.CopyResource(staging, nv12);
                 let mut map = D3D11_MAPPED_SUBRESOURCE::default();
-                self.context.Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
+                self.context
+                    .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut map))?;
                 let (w, h) = (self.cfg_w as usize, self.cfg_h as usize);
                 let len = w * h * 3 / 2;
                 let buffer = MFCreateMemoryBuffer(len as u32)?;
@@ -652,18 +829,27 @@ impl Encoder {
     /// Encode one NV12 picture; returns the access unit(s) the encoder
     /// produced for it (normally exactly one).
     pub fn encode(&mut self, nv12: &ID3D11Texture2D, force_idr: bool) -> Result<Vec<Encoded>> {
-        if force_idr {
-            if let Some(c) = &self.codec {
-                set_codec(c, &CODECAPI_AVEncVideoForceKeyFrame, VARIANT::from(1u32), "force keyframe");
-            }
+        if force_idr && let Some(c) = &self.codec {
+            set_codec(
+                c,
+                &CODECAPI_AVEncVideoForceKeyFrame,
+                VARIANT::from(1u32),
+                "force keyframe",
+            );
         }
         let sample = self.make_input(nv12)?;
         if force_idr {
-            unsafe { let _ = sample.SetUINT32(&MFSampleExtension_VideoEncodePictureType, 2); }
+            unsafe {
+                let _ = sample.SetUINT32(&MFSampleExtension_VideoEncodePictureType, 2);
+            }
         }
         let mut out = Vec::new();
         if self.events.is_none() {
-            unsafe { self.mft.ProcessInput(0, &sample, 0).context("ProcessInput")? };
+            unsafe {
+                self.mft
+                    .ProcessInput(0, &sample, 0)
+                    .context("ProcessInput")?
+            };
             self.drain_sync(&mut out)?;
             return Ok(out);
         }
@@ -678,7 +864,11 @@ impl Encoder {
                 return Ok(out);
             }
             if !submitted && self.need_input > 0 {
-                unsafe { self.mft.ProcessInput(0, &sample, 0).context("ProcessInput")? };
+                unsafe {
+                    self.mft
+                        .ProcessInput(0, &sample, 0)
+                        .context("ProcessInput")?
+                };
                 self.need_input -= 1;
                 submitted = true;
                 continue;
@@ -755,7 +945,9 @@ impl Encoder {
                 pEvents: ManuallyDrop::new(None),
             };
             let mut status = 0u32;
-            let r = self.mft.ProcessOutput(0, std::slice::from_mut(&mut buf), &mut status);
+            let r = self
+                .mft
+                .ProcessOutput(0, std::slice::from_mut(&mut buf), &mut status);
             let sample = ManuallyDrop::take(&mut buf.pSample);
             drop(ManuallyDrop::take(&mut buf.pEvents));
             if let Err(e) = r {
@@ -774,12 +966,12 @@ impl Encoder {
             buffer.Lock(&mut ptr, None, Some(&mut len))?;
             let raw = std::slice::from_raw_parts(ptr, len as usize).to_vec();
             buffer.Unlock()?;
-            Ok(Some(self.to_access_unit(&raw)))
+            Ok(Some(self.build_access_unit(&raw)))
         }
     }
 
     /// Normalize to 4-byte start codes and make sure an IDR carries SPS/PPS (§5.1).
-    fn to_access_unit(&mut self, raw: &[u8]) -> Encoded {
+    fn build_access_unit(&mut self, raw: &[u8]) -> Encoded {
         let mut annexb = normalize_start_codes(raw);
         let (mut idr, mut sps) = (false, false);
         for nal in nal_units(&annexb) {
@@ -821,7 +1013,9 @@ impl Encoder {
 /// last IDR's is kept: dropping it could break decoding.
 fn strip_repeated_parameter_sets(annexb: Vec<u8>, header: &[u8]) -> Vec<u8> {
     let known: Vec<&[u8]> = nal_units(header).collect();
-    let repeated = |nal: &[u8]| matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps)) && known.contains(&nal);
+    let repeated = |nal: &[u8]| {
+        matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps)) && known.contains(&nal)
+    };
     if !nal_units(&annexb).any(repeated) {
         return annexb;
     }
@@ -833,12 +1027,28 @@ fn strip_repeated_parameter_sets(annexb: Vec<u8>, header: &[u8]) -> Vec<u8> {
     out
 }
 
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+            let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
+            if let Some(e) = &self.events
+                && let Ok(s) = e.cast::<IMFShutdown>()
+            {
+                let _ = s.Shutdown();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::strip_repeated_parameter_sets;
 
     fn au(nals: &[&[u8]]) -> Vec<u8> {
-        nals.iter().flat_map(|n| [&[0u8, 0, 0, 1][..], n].concat()).collect()
+        nals.iter()
+            .flat_map(|n| [&[0u8, 0, 0, 1][..], n].concat())
+            .collect()
     }
 
     const SPS: &[u8] = &[0x27, 0x64, 0x00, 0x28, 0xac];
@@ -861,23 +1071,12 @@ mod tests {
         let plain = au(&[AUD, SLICE]);
         assert_eq!(strip_repeated_parameter_sets(plain.clone(), &header), plain);
         let changed = au(&[AUD, &[0x28, 0xee, 0x3c, 0x80], SLICE]);
-        assert_eq!(strip_repeated_parameter_sets(changed.clone(), &header), changed);
+        assert_eq!(
+            strip_repeated_parameter_sets(changed.clone(), &header),
+            changed
+        );
         // No IDR seen yet: nothing is known, nothing is dropped.
         let early = au(&[PPS, SLICE]);
         assert_eq!(strip_repeated_parameter_sets(early.clone(), &[]), early);
-    }
-}
-
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = self.mft.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
-            let _ = self.mft.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
-            if let Some(e) = &self.events {
-                if let Ok(s) = e.cast::<IMFShutdown>() {
-                    let _ = s.Shutdown();
-                }
-            }
-        }
     }
 }

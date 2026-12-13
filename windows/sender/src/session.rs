@@ -19,7 +19,7 @@ use windows::Win32::Foundation::RECT;
 
 use crate::capture::{Capturer, Grab};
 use crate::cursor::{self, CursorPos};
-use crate::desktop::{self, DesktopOptions, DesktopPlan, Debounce, HELLO_DEBOUNCE, OutputMode};
+use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
 use crate::discover::Target;
 use crate::display::{DisplayBackend, Monitor};
 use crate::encoder::{self, Converter, Encoder, EncoderConfig};
@@ -54,7 +54,13 @@ pub enum Status {
     /// Looking for / dialing the receiver.
     Searching,
     /// Streaming to `device` (e.g. "iPad").
-    Streaming { device: String, usb: bool, extended: bool, width: u32, height: u32 },
+    Streaming {
+        device: String,
+        usb: bool,
+        extended: bool,
+        width: u32,
+        height: u32,
+    },
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
     /// The OpenDisplay app was closed on the device.
@@ -67,12 +73,19 @@ pub type StatusFn = Arc<dyn Fn(Status) + Send + Sync>;
 enum Event {
     Bytes(Vec<u8>),
     Eof(String),
-    Encoded { annexb: Vec<u8>, idr: bool, cap_ms: f64 },
+    Encoded {
+        annexb: Vec<u8>,
+        idr: bool,
+        cap_ms: f64,
+    },
     PipelineFps(f64),
     Cursor(CursorPos),
     CursorImg(CursorImg),
     /// The display for `plan` is ready (or could not be prepared).
-    Display { plan: DesktopPlan, result: Result<(Monitor, bool), String> },
+    Display {
+        plan: DesktopPlan,
+        result: Result<(Monitor, bool), String>,
+    },
 }
 
 /// The display backend, shared with the thread that prepares displays:
@@ -98,7 +111,9 @@ enum Outcome {
 /// receiver always adopts the newest connection, so only the session at the
 /// screen may stream.
 pub fn session_is_active() -> bool {
-    use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId};
+    use windows::Win32::System::RemoteDesktop::{
+        ProcessIdToSessionId, WTSGetActiveConsoleSessionId,
+    };
     use windows::Win32::System::Threading::GetCurrentProcessId;
     unsafe {
         let mut mine = 0u32;
@@ -114,16 +129,29 @@ pub struct Clock(Instant);
 
 impl Clock {
     fn now(&self) -> Now {
-        let wall = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0;
+        let wall = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs_f64()
+            * 1000.0;
         Now::new(self.0.elapsed(), wall)
     }
 }
 
 fn wall_ms() -> f64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
 }
 
-pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop: Arc<AtomicBool>) -> Result<()> {
+pub fn run(
+    target: Target,
+    backend: Box<dyn DisplayBackend>,
+    opts: Options,
+    stop: Arc<AtomicBool>,
+) -> Result<()> {
     let report = |s: Status| {
         if let Some(f) = &opts.status {
             f(s)
@@ -142,7 +170,9 @@ pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop
     while !stop.load(Ordering::Relaxed) {
         if !session_is_active() {
             if !waiting_for_screen {
-                info!("another Windows user is at the screen; waiting until this session is active again");
+                info!(
+                    "another Windows user is at the screen; waiting until this session is active again"
+                );
                 report(Status::Searching);
                 release();
                 waiting_for_screen = true;
@@ -162,7 +192,7 @@ pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop
             Ok(s) => s,
             Err(e) => {
                 failures += 1;
-                if failures == 1 || failures % 10 == 0 {
+                if failures == 1 || failures.is_multiple_of(10) {
                     warn!("{e:#}");
                 }
                 std::thread::sleep(Duration::from_secs(1));
@@ -174,7 +204,17 @@ pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop
         info!("connected over {}", if usb { "USB" } else { "Wi-Fi/LAN" });
         let started = Instant::now();
         let mut rival = false;
-        let outcome = connection(&clock, stream, peer, usb, target.expected_id(), &backend, &opts, &stop, &mut rival);
+        let outcome = connection(
+            &clock,
+            stream,
+            peer,
+            usb,
+            target.expected_id(),
+            &backend,
+            &opts,
+            &stop,
+            &mut rival,
+        );
         if rival && matches!(outcome, Ok(Outcome::Lost)) {
             contested += 1;
             if contested == 3 {
@@ -264,9 +304,18 @@ impl Pipeline {
                     error!("{e:#}");
                     return;
                 }
-                let cfg = EncoderConfig { width, height, fps, bitrate, prefer_software: software, low_power };
+                let cfg = EncoderConfig {
+                    width,
+                    height,
+                    fps,
+                    bitrate,
+                    prefer_software: software,
+                    low_power,
+                };
                 while !s.load(Ordering::Relaxed) {
-                    if let Err(e) = pipeline_loop(&device_name, &cfg, &s, &force_idr, &in_flight, &events) {
+                    if let Err(e) =
+                        pipeline_loop(&device_name, &cfg, &s, &force_idr, &in_flight, &events)
+                    {
                         warn!("capture/encode restarting: {e:#}");
                         force_idr.store(true, Ordering::Relaxed);
                         std::thread::sleep(Duration::from_millis(500));
@@ -274,7 +323,10 @@ impl Pipeline {
                 }
             })
             .expect("spawn pipeline");
-        Self { stop, handle: Some(handle) }
+        Self {
+            stop,
+            handle: Some(handle),
+        }
     }
 }
 
@@ -296,12 +348,27 @@ fn pipeline_loop(
     events: &Sender<Event>,
 ) -> Result<()> {
     let mut cap = Capturer::new(device_name)?;
-    let mut conv = Converter::new(&cap.gpu, cap.width, cap.height, cfg.width, cfg.height, cfg.fps, cap.rotation)?;
+    let mut conv = Converter::new(
+        &cap.gpu,
+        cap.width,
+        cap.height,
+        cfg.width,
+        cfg.height,
+        cfg.fps,
+        cap.rotation,
+    )?;
     warn_if_discrete(&cap.gpu);
     let mut enc = Encoder::new(&cap.gpu, cfg)?;
     info!(
         "capturing {device_name} {}x{} on {} -> {} {}x{} @{} {:.1} Mbit/s",
-        cap.width, cap.height, cap.gpu.adapter, enc.name, cfg.width, cfg.height, enc.fps, cfg.bitrate as f64 / 1e6
+        cap.width,
+        cap.height,
+        cap.gpu.adapter,
+        enc.name,
+        cfg.width,
+        cfg.height,
+        enc.fps,
+        cfg.bitrate as f64 / 1e6
     );
     let interval = Duration::from_secs_f64(1.0 / enc.fps as f64);
     let mut next_due = Instant::now();
@@ -309,7 +376,9 @@ fn pipeline_loop(
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
     while !stop.load(Ordering::Relaxed) {
-        let wait = next_due.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        let wait = next_due
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(1));
         match cap.grab(wait.as_millis().min(50) as u32)? {
             Grab::New => {
                 dirty = true;
@@ -336,12 +405,21 @@ fn pipeline_loop(
         for e in enc.encode(&nv12, idr)? {
             in_flight.fetch_add(1, Ordering::Relaxed);
             frames += 1;
-            if events.send(Event::Encoded { annexb: e.annexb, idr: e.idr, cap_ms }).is_err() {
+            if events
+                .send(Event::Encoded {
+                    annexb: e.annexb,
+                    idr: e.idr,
+                    cap_ms,
+                })
+                .is_err()
+            {
                 return Ok(());
             }
         }
         if window.elapsed() >= Duration::from_secs(2) {
-            let _ = events.send(Event::PipelineFps(frames as f64 / window.elapsed().as_secs_f64()));
+            let _ = events.send(Event::PipelineFps(
+                frames as f64 / window.elapsed().as_secs_f64(),
+            ));
             frames = 0;
             window = Instant::now();
         }
@@ -353,15 +431,16 @@ fn pipeline_loop(
 /// driver picks the GPU with the most memory unless told otherwise).
 fn warn_if_discrete(gpu: &crate::capture::Gpu) {
     static WARNED: AtomicBool = AtomicBool::new(false);
-    if let Some((name, luid)) = crate::capture::power_saving_adapter() {
-        if !crate::capture::same_luid(luid, gpu.luid) && !WARNED.swap(true, Ordering::Relaxed) {
-            warn!(
-                "the screen being streamed renders on {}, not on the power-saving {name}; \
+    if let Some((name, luid)) = crate::capture::power_saving_adapter()
+        && !crate::capture::same_luid(luid, gpu.luid)
+        && !WARNED.swap(true, Ordering::Relaxed)
+    {
+        warn!(
+            "the screen being streamed renders on {}, not on the power-saving {name}; \
                  run \"Install virtual display.cmd\" (or `od-sender install-driver`) again \
                  to move the virtual monitor to {name}",
-                gpu.adapter
-            );
-        }
+            gpu.adapter
+        );
     }
 }
 
@@ -385,19 +464,21 @@ fn cursor_thread(
             last = None;
             last_handle = None;
         }
-        if let Some(h) = handle {
-            if pos.visible && last_handle != Some(h.0 as usize) {
-                last_handle = Some(h.0 as usize);
-                if let Some(img) = cursor::sprite(h, &r) {
-                    let _ = events.send(Event::CursorImg(img));
-                }
+        if let Some(h) = handle
+            && pos.visible
+            && last_handle != Some(h.0 as usize)
+        {
+            last_handle = Some(h.0 as usize);
+            if let Some(img) = cursor::sprite(h, &r) {
+                let _ = events.send(Event::CursorImg(img));
             }
         }
         let moved = match last {
             None => true,
             Some(l) => {
                 l.visible != pos.visible
-                    || (pos.visible && ((l.x - pos.x).abs() > 0.0002 || (l.y - pos.y).abs() > 0.0002))
+                    || (pos.visible
+                        && ((l.x - pos.x).abs() > 0.0002 || (l.y - pos.y).abs() > 0.0002))
             }
         };
         if moved || last_sent.elapsed() >= Duration::from_millis(500) {
@@ -419,7 +500,9 @@ fn default_bitrate(w: u32, h: u32, fps: u32, usb: bool) -> u32 {
 
 /// Fit an existing monitor's raster inside the planned stream bounds.
 fn fit_stream(src: (u32, u32), bound: (u32, u32)) -> (u32, u32) {
-    let s = (bound.0 as f64 / src.0 as f64).min(bound.1 as f64 / src.1 as f64).min(1.0);
+    let s = (bound.0 as f64 / src.0 as f64)
+        .min(bound.1 as f64 / src.1 as f64)
+        .min(1.0);
     let even = |v: f64| ((v as u32) & !1).max(2);
     (even(src.0 as f64 * s), even(src.1 as f64 * s))
 }
@@ -430,13 +513,20 @@ fn fit_stream(src: (u32, u32), bound: (u32, u32)) -> (u32, u32) {
 /// 150% instead of a cramped 200% desktop.
 fn windows_scale(plan: &DesktopPlan) -> f64 {
     let own = plan.facts.scale;
-    if own.is_finite() && own >= 1.0 { plan.output.scale.min(own) } else { plan.output.scale }
+    if own.is_finite() && own >= 1.0 {
+        plan.output.scale.min(own)
+    } else {
+        plan.output.scale
+    }
 }
 
 fn prepare_display(backend: SharedDisplay, plan: DesktopPlan, tx: Sender<Event>) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut b = backend.lock().unwrap_or_else(|e| e.into_inner());
-        let mode = OutputMode { scale: windows_scale(&plan), ..plan.output };
+        let mode = OutputMode {
+            scale: windows_scale(&plan),
+            ..plan.output
+        };
         let result = b
             .ensure(&mode)
             .map(|m| (m, b.follows_plan()))
@@ -465,26 +555,28 @@ fn connection(
     // Reader.
     let mut reader = stream.try_clone()?;
     let rtx = tx.clone();
-    std::thread::Builder::new().name("reader".into()).spawn(move || {
-        let mut buf = vec![0u8; 64 * 1024];
-        loop {
-            match reader.read(&mut buf) {
-                Ok(0) => {
-                    let _ = rtx.send(Event::Eof("closed by receiver".into()));
-                    return;
-                }
-                Ok(n) => {
-                    if rtx.send(Event::Bytes(buf[..n].to_vec())).is_err() {
+    std::thread::Builder::new()
+        .name("reader".into())
+        .spawn(move || {
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => {
+                        let _ = rtx.send(Event::Eof("closed by receiver".into()));
+                        return;
+                    }
+                    Ok(n) => {
+                        if rtx.send(Event::Bytes(buf[..n].to_vec())).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) => {
+                        let _ = rtx.send(Event::Eof(e.to_string()));
                         return;
                     }
                 }
-                Err(e) => {
-                    let _ = rtx.send(Event::Eof(e.to_string()));
-                    return;
-                }
             }
-        }
-    })?;
+        })?;
 
     // Writer: one ordered queue; video frames count against `in_flight`.
     let in_flight = Arc::new(AtomicUsize::new(0));
@@ -492,18 +584,20 @@ fn connection(
     let mut writer = stream.try_clone()?;
     let wflight = in_flight.clone();
     let wtx_err = tx.clone();
-    let writer_thread = std::thread::Builder::new().name("writer".into()).spawn(move || {
-        while let Ok((bytes, video)) = wrx.recv() {
-            let r = writer.write_all(&bytes);
-            if video {
-                wflight.fetch_sub(1, Ordering::Relaxed);
+    let writer_thread = std::thread::Builder::new()
+        .name("writer".into())
+        .spawn(move || {
+            while let Ok((bytes, video)) = wrx.recv() {
+                let r = writer.write_all(&bytes);
+                if video {
+                    wflight.fetch_sub(1, Ordering::Relaxed);
+                }
+                if let Err(e) = r {
+                    let _ = wtx_err.send(Event::Eof(format!("write: {e}")));
+                    return;
+                }
             }
-            if let Err(e) = r {
-                let _ = wtx_err.send(Event::Eof(format!("write: {e}")));
-                return;
-            }
-        }
-    })?;
+        })?;
 
     // Same source address as the TCP session, so the receiver sees one host.
     let udp = match (usb, stream.local_addr()) {
@@ -540,10 +634,10 @@ fn connection(
                     let _ = wtx.send((bytes, false));
                 }
                 SenderAction::SendCursorDatagram(d) => {
-                    if let (Some(u), Some(ip), Some(port)) = (&udp, peer, session.cursor_udp_port()) {
-                        if let Err(e) = u.send_to(&d, (ip, port)) {
-                            debug!("cursor datagram to {ip}:{port}: {e}");
-                        }
+                    if let (Some(u), Some(ip), Some(port)) = (&udp, peer, session.cursor_udp_port())
+                        && let Err(e) = u.send_to(&d, (ip, port))
+                    {
+                        debug!("cursor datagram to {ip}:{port}: {e}");
                     }
                 }
                 SenderAction::Hello(h) => {
@@ -556,10 +650,10 @@ fn connection(
                         debug!("the receiver was connected to another sender");
                     }
                     device_name = h.device.clone().unwrap_or_else(|| "device".into());
-                    if let (true, Some(want), Some(got)) = (usb, expected_id, h.id.as_deref()) {
-                        if !want.eq_ignore_ascii_case(got) {
-                            break 'outer Outcome::WrongDevice;
-                        }
+                    if let (true, Some(want), Some(got)) = (usb, expected_id, h.id.as_deref())
+                        && !want.eq_ignore_ascii_case(got)
+                    {
+                        break 'outer Outcome::WrongDevice;
                     }
                     info!(
                         "hello from {} ({}), pv {}",
@@ -659,14 +753,24 @@ fn connection(
                 let fps = plan.stream.fps;
                 let bitrate = opts.bitrate.unwrap_or_else(|| {
                     let b = default_bitrate(sw, sh, fps, usb);
-                    if opts.power_saving { (b as f64 * POWER_SAVING_BITRATE) as u32 } else { b }
+                    if opts.power_saving {
+                        (b as f64 * POWER_SAVING_BITRATE) as u32
+                    } else {
+                        b
+                    }
                 });
                 if opts.power_saving {
-                    info!("battery saver: {fps} fps cap, {:.1} Mbit/s, fastest encoder preset", bitrate as f64 / 1e6);
+                    info!(
+                        "battery saver: {fps} fps cap, {:.1} Mbit/s, fastest encoder preset",
+                        bitrate as f64 / 1e6
+                    );
                 }
                 info!(
                     "streaming {} {} ({}x{} at {:?}) as {sw}x{sh}@{fps}",
-                    monitor.device_name, monitor.friendly, monitor.size().0, monitor.size().1,
+                    monitor.device_name,
+                    monitor.friendly,
+                    monitor.size().0,
+                    monitor.size().1,
                     (monitor.rect.left, monitor.rect.top)
                 );
                 if let Some(f) = &opts.status {
@@ -691,9 +795,15 @@ fn connection(
                     None => injector = Some(Injector::new(monitor.rect)),
                 }
                 if cursor_handle.is_none() {
-                    let (r, s, st, t) = (cursor_rect.clone(), cursor_resend.clone(), cursor_stop.clone(), tx.clone());
+                    let (r, s, st, t) = (
+                        cursor_rect.clone(),
+                        cursor_resend.clone(),
+                        cursor_stop.clone(),
+                        tx.clone(),
+                    );
                     let poll = Duration::from_millis(if opts.power_saving { 16 } else { 8 });
-                    cursor_handle = Some(std::thread::spawn(move || cursor_thread(r, s, st, t, poll)));
+                    cursor_handle =
+                        Some(std::thread::spawn(move || cursor_thread(r, s, st, t, poll)));
                 }
                 force_idr.store(true, Ordering::Relaxed);
                 pipeline = Some(Pipeline::start(
@@ -714,7 +824,11 @@ fn connection(
                 info!("link closed: {why}");
                 break Outcome::Lost;
             }
-            Ok(Event::Encoded { annexb, idr, cap_ms }) => {
+            Ok(Event::Encoded {
+                annexb,
+                idr,
+                cap_ms,
+            }) => {
                 let actions = session.push_encoded_frame(now, &annexb, idr, Some(cap_ms));
                 if actions.is_empty() {
                     in_flight.fetch_sub(1, Ordering::Relaxed);
@@ -728,7 +842,10 @@ fn connection(
             }
             Ok(Event::PipelineFps(f)) => {
                 capture_fps = f;
-                debug!("capture {f:.1} fps, {} frames sent", session.counters.video_frames);
+                debug!(
+                    "capture {f:.1} fps, {} frames sent",
+                    session.counters.video_frames
+                );
                 Vec::new()
             }
             Ok(Event::Cursor(p)) => session.cursor(now, p.x, p.y, p.visible),
@@ -784,18 +901,29 @@ mod tests {
     use opendisplay_proto::ControlMessage;
 
     fn plan_for(json: &str) -> DesktopPlan {
-        let Ok(ControlMessage::Hello(h)) = ControlMessage::parse(json.as_bytes()) else { panic!("{json}") };
-        let opts = DesktopOptions { scale: desktop::ScalePolicy::Mac, max_fps: None };
+        let Ok(ControlMessage::Hello(h)) = ControlMessage::parse(json.as_bytes()) else {
+            panic!("{json}")
+        };
+        let opts = DesktopOptions {
+            scale: desktop::ScalePolicy::Mac,
+            max_fps: None,
+        };
         desktop::plan(&h, &opts).unwrap()
     }
 
     #[test]
     fn windows_scale_never_exceeds_the_receivers_density() {
-        let ipad = plan_for(r#"{"type":"hello","pixelsWide":2224,"pixelsHigh":1668,"scale":2,"panel":{"pixelsWide":2224,"pixelsHigh":1668,"scale":2},"pv":3}"#);
+        let ipad = plan_for(
+            r#"{"type":"hello","pixelsWide":2224,"pixelsHigh":1668,"scale":2,"panel":{"pixelsWide":2224,"pixelsHigh":1668,"scale":2},"pv":3}"#,
+        );
         assert_eq!(windows_scale(&ipad), 2.0);
-        let iphone = plan_for(r#"{"type":"hello","pixelsWide":2556,"pixelsHigh":1179,"scale":3,"panel":{"pixelsWide":2556,"pixelsHigh":1179,"scale":3},"pv":3}"#);
+        let iphone = plan_for(
+            r#"{"type":"hello","pixelsWide":2556,"pixelsHigh":1179,"scale":3,"panel":{"pixelsWide":2556,"pixelsHigh":1179,"scale":3},"pv":3}"#,
+        );
         assert_eq!(windows_scale(&iphone), 2.0);
-        let android = plan_for(r#"{"type":"hello","pixelsWide":2000,"pixelsHigh":1200,"scale":1.5,"panel":{"pixelsWide":2000,"pixelsHigh":1200,"scale":1.5},"device":"Android tablet","pv":3}"#);
+        let android = plan_for(
+            r#"{"type":"hello","pixelsWide":2000,"pixelsHigh":1200,"scale":1.5,"panel":{"pixelsWide":2000,"pixelsHigh":1200,"scale":1.5},"device":"Android tablet","pv":3}"#,
+        );
         assert_eq!(android.output.scale, 2.0);
         assert_eq!(windows_scale(&android), 1.5);
     }
