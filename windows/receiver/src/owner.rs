@@ -30,6 +30,7 @@ use opendisplay_session::receiver::{
 };
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
+use std::mem::{Discriminant, discriminant};
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -47,7 +48,7 @@ use tokio::time::{MissedTickBehavior, timeout};
 /// stall; overflowing it means we are really behind: drop up to the next IDR and ask for one.
 pub const QUEUE: usize = 3;
 const TICK: Duration = Duration::from_millis(100);
-/// A write that cannot finish this soon means the sender stopped reading: drop it.
+/// A sender that takes none of what is queued for it this long stopped reading: drop it.
 const WRITE_WITHIN: Duration = Duration::from_secs(2);
 /// No picture and no frame this long after connecting: ask for a keyframe. The session asks by
 /// itself when a P-frame arrives while it waits for an IDR; this covers a quiet sender, or one
@@ -246,6 +247,7 @@ pub fn spawn(
         generation: 0,
         flows: Flows::default(),
         conn: None,
+        out: Out::default(),
         deadline: None,
         epoch: 0,
         locked: cfg.locked,
@@ -307,6 +309,8 @@ struct State {
     generation: u64,
     flows: Flows,
     conn: Option<Conn>,
+    /// What the live sender has yet to read.
+    out: Out,
     /// Ask for a keyframe at this point unless a picture shows up first. A queued frame moves it
     /// out: while frames flow, the decoder has work and the session paces its own requests.
     deadline: Option<Instant>,
@@ -370,30 +374,34 @@ async fn run(
                 let n = st.parked.remove(i);
                 match read {
                     // The bytes that proved it are the new session's first.
-                    Ok(len) if len > 0 => st.adopt(n.stream, n.peer, &first[..len]).await,
+                    Ok(len) if len > 0 => st.adopt(n.stream, n.peer, &first[..len]),
                     _ => log::debug!("newcomer {} left without a word", n.peer),
                 }
             },
-            read = read(&mut st.conn, &mut buf) => match read {
+            read = read(&st.conn, &mut buf) => match read {
                 Ok(0) => st.disconnect("closed by sender"),
                 Ok(n) => {
                     let a = st.sess.handle(st.now(), ReceiverEvent::Bytes(&buf[..n]));
-                    st.apply(a).await;
+                    st.apply(a);
                 }
                 Err(e) => st.disconnect(&e.to_string()),
             },
+            wrote = write(&st.conn, &st.out.bytes) => match wrote {
+                Ok(n) => st.out.wrote(n),
+                Err(e) => st.disconnect(&format!("write failed: {e}")),
+            },
             dgram = recv_udp(&st.udp, &mut udp_buf) => match dgram {
-                Ok((n, from)) => st.datagram(&udp_buf[..n], from).await,
+                Ok((n, from)) => st.datagram(&udp_buf[..n], from),
                 // WSAEMSGSIZE: larger than any cursor message, and already discarded.
                 Err(e) if e.raw_os_error() == Some(10040) => {}
                 Err(e) => {
                     log::error!("UDP cursor listener failed ({e}); withdrawing cursorPort");
                     st.udp = None;
                     st.cursor_port = None;
-                    st.rehello("cursor listener stopped").await;
+                    st.rehello("cursor listener stopped");
                 }
             },
-            _ = tick.tick() => st.tick().await,
+            _ = tick.tick() => st.tick(),
         }
     }
 }
@@ -405,10 +413,31 @@ async fn accept(listener: &Option<TcpListener>) -> io::Result<(TcpStream, Socket
     }
 }
 
-async fn read(conn: &mut Option<Conn>, buf: &mut [u8]) -> io::Result<usize> {
-    match conn {
-        Some(c) => c.stream.read(buf).await,
-        None => std::future::pending().await,
+async fn read(conn: &Option<Conn>, buf: &mut [u8]) -> io::Result<usize> {
+    let Some(c) = conn else {
+        return std::future::pending().await;
+    };
+    loop {
+        c.stream.readable().await?;
+        match c.stream.try_read(buf) {
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            r => return r,
+        }
+    }
+}
+
+/// Writes what the socket takes of `bytes` now; waits while there is nothing to write.
+async fn write(conn: &Option<Conn>, bytes: &[u8]) -> io::Result<usize> {
+    let Some(c) = conn.as_ref().filter(|_| !bytes.is_empty()) else {
+        return std::future::pending().await;
+    };
+    loop {
+        c.stream.writable().await?;
+        match c.stream.try_write(bytes) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {}
+            r => return r,
+        }
     }
 }
 
@@ -539,7 +568,7 @@ impl State {
     async fn accept(&mut self, stream: TcpStream, peer: SocketAddr) {
         let _ = stream.set_nodelay(true);
         if self.conn.is_none() {
-            return self.adopt(stream, peer, &[]).await;
+            return self.adopt(stream, peer, &[]);
         }
         // §1: a newcomer proves itself with bytes before it replaces the live sender; it may be
         // the loser of a dial race or a probe (§6.4). Its hello leaves out cursorPort: a UDP flow
@@ -567,13 +596,15 @@ impl State {
     /// Makes `stream` the live connection, replacing any other: decoder reset and full `hello`
     /// first (§6.1), then `first`, the bytes it proved itself with. The race is decided, so
     /// parked rivals go, also when the receiver was idle (as the Apple and Linux receivers do).
-    async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr, first: &[u8]) {
+    fn adopt(&mut self, stream: TcpStream, peer: SocketAddr, first: &[u8]) {
         self.parked.clear();
         match self.conn.take() {
             Some(mut old) => {
                 log::info!("sender {peer} replaces {}", old.peer);
-                // Off the new sender's path: the old one gets a moment to hear its contacts end.
-                let bye = self.release();
+                // Off the new sender's path: the old one gets a moment to hear its contacts end,
+                // after what it was still to read.
+                let mut bye = std::mem::take(&mut self.out).bytes;
+                bye.extend(self.release());
                 if !bye.is_empty() {
                     tokio::spawn(async move {
                         let _ = timeout(GOODBYE_WITHIN, old.stream.write_all(&bye)).await;
@@ -594,7 +625,7 @@ impl State {
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Connected);
         a.extend(self.sess.handle(now, ReceiverEvent::Bytes(first)));
-        self.apply(a).await;
+        self.apply(a);
     }
 
     fn disconnect(&mut self, why: &str) {
@@ -605,30 +636,40 @@ impl State {
     fn end(&mut self, why: &str) -> Option<TcpStream> {
         let c = self.conn.take()?;
         log::info!("sender {} disconnected: {why}", c.peer);
+        self.out = Out::default();
         self.sess.handle(self.now(), ReceiverEvent::Disconnected);
         self.deadline = None;
         self.next_generation(None);
         Some(c.stream)
     }
 
-    async fn write(&mut self, bytes: &[u8]) {
-        let Some(c) = &mut self.conn else { return };
-        match timeout(WRITE_WITHIN, c.stream.write_all(bytes)).await {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => self.disconnect(&format!("write failed: {e}")),
-            Err(_) => self.disconnect("sender stopped reading"),
+    /// Queues wire bytes for the live sender ([`Out`]).
+    fn write(&mut self, bytes: &[u8]) {
+        if self.conn.is_some() {
+            self.out.push(bytes, None);
         }
     }
 
-    async fn send(&mut self, msg: &ControlMessage) {
-        if let ReceiverAction::Send(b) = self.sess.control(msg) {
-            self.write(&b).await;
+    /// Queues `msg`; a move replaces one of its kind that has not started to go out.
+    fn send(&mut self, msg: &ControlMessage) {
+        let moves = matches!(
+            msg,
+            ControlMessage::Touch(Touch {
+                phase: TouchPhase::Moved,
+                ..
+            }) | ControlMessage::Pencil(Pencil {
+                phase: PencilPhase::Move | PencilPhase::Hover,
+                ..
+            })
+        );
+        if let (Some(_), ReceiverAction::Send(b)) = (&self.conn, self.sess.control(msg)) {
+            self.out.push(&b, moves.then(|| discriminant(msg)));
         }
     }
 
     /// Carries out the session's actions in order. Stops at a disconnect: whatever followed
     /// belonged to the connection that just ended.
-    async fn apply(&mut self, actions: Vec<ReceiverAction>) {
+    fn apply(&mut self, actions: Vec<ReceiverAction>) {
         // A frame was dropped: only an IDR may follow (§5.3).
         let mut gap = false;
         for a in actions {
@@ -637,7 +678,7 @@ impl State {
             }
             match a {
                 ReceiverAction::Send(b) if self.halted && b == self.kf => {}
-                ReceiverAction::Send(b) => self.write(&b).await,
+                ReceiverAction::Send(b) => self.write(&b),
                 ReceiverAction::ResetDecoder => self.reset_decoder(),
                 ReceiverAction::Video(v) => gap = self.video(v, gap),
                 ReceiverAction::Cursor { x, y, visible } => {
@@ -658,7 +699,7 @@ impl State {
                     log::error!("sender requires an update of this receiver: {u:?}");
                     let text = update_text(&u);
                     (self.hooks.alert)(text.clone());
-                    self.halt(text).await;
+                    self.halt(text);
                 }
                 ReceiverAction::StreamConfig(s) => {
                     log::info!(
@@ -674,8 +715,7 @@ impl State {
                         self.halt(format!(
                             "The sender streams {}, which this receiver cannot decode.",
                             s.codec
-                        ))
-                        .await;
+                        ));
                     }
                 }
                 ReceiverAction::SenderHealth(p) => self.shared.link.lock().unwrap().health = p,
@@ -689,7 +729,7 @@ impl State {
             }
         }
         if gap {
-            self.lost().await;
+            self.lost();
         }
     }
 
@@ -724,7 +764,7 @@ impl State {
     /// No more video, input or keyframe requests for the live connection, which stays up (the
     /// sender learns what to update, §6.2); the render thread shows `why` instead, and contacts
     /// in progress end. The next connection starts afresh.
-    async fn halt(&mut self, why: String) {
+    fn halt(&mut self, why: String) {
         if self.conn.is_none() || std::mem::replace(&mut self.halted, true) {
             return;
         }
@@ -732,9 +772,7 @@ impl State {
         self.deadline = None;
         self.post(Work::Halt(self.generation, why));
         let bye = self.release();
-        if !bye.is_empty() {
-            self.write(&bye).await;
-        }
+        self.write(&bye);
     }
 
     /// No decoder path works for this sender's stream: it hears `closing` (§6.1) rather than
@@ -785,12 +823,12 @@ impl State {
     /// The picture is lost: the session asks for an IDR, paced by its limiter, and the deadline
     /// asks again while none arrives (the limiter may have swallowed this one, or its IDR may be
     /// dropped too) and no picture of this epoch is up.
-    async fn lost(&mut self) {
+    fn lost(&mut self) {
         self.epoch += 1;
         self.deadline = Some(Instant::now() + RETRY_EVERY);
         for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
             if let ReceiverAction::Send(b) = a {
-                self.write(&b).await;
+                self.write(&b);
             }
         }
     }
@@ -804,7 +842,7 @@ impl State {
     }
 
     /// One datagram on the cursor port (§6.3), accepted only from the live sender's host.
-    async fn datagram(&mut self, payload: &[u8], from: SocketAddr) {
+    fn datagram(&mut self, payload: &[u8], from: SocketAddr) {
         let Some(c) = &self.conn else { return };
         // UDP needs `s`, unlike the TCP mirror; the session would take one without.
         if c.peer.ip().to_canonical() != from.ip().to_canonical()
@@ -821,10 +859,13 @@ impl State {
         let a = self
             .sess
             .handle(self.now(), ReceiverEvent::CursorDatagram { flow, payload });
-        self.apply(a).await;
+        self.apply(a);
     }
 
-    async fn tick(&mut self) {
+    fn tick(&mut self) {
+        if self.out.since.is_some_and(|t| t.elapsed() >= WRITE_WITHIN) {
+            self.disconnect("sender stopped reading");
+        }
         let silent = |n: &Newcomer| n.since.elapsed() >= NEWCOMER_PROVES_WITHIN;
         for n in self.parked.iter().filter(|n| silent(n)) {
             log::debug!("newcomer {} stayed silent; dropped", n.peer);
@@ -846,7 +887,7 @@ impl State {
             l.skipped = self.sess.counters.dropped_awaiting_idr;
             l.drops = self.drops;
         }
-        self.apply(a).await;
+        self.apply(a);
     }
 
     async fn command(&mut self, cmd: Cmd) {
@@ -867,23 +908,21 @@ impl State {
                     _ => now,
                 };
                 if let Some(m) = net::for_sender(*msg, pencil, t) {
-                    self.send(&m).await;
-                    if self.conn.is_some() {
-                        self.held.sent(&m);
-                    }
+                    self.send(&m);
+                    self.held.sent(&m);
                 }
             }
             Cmd::PenCancel(generation, at) => {
                 if self.conn.is_some() && !self.halted && generation == self.generation {
-                    self.pen_cancelled(at).await;
+                    self.pen_cancelled(at);
                 }
             }
-            Cmd::Rehello => self.rehello("display or decoder changed").await,
+            Cmd::Rehello => self.rehello("display or decoder changed"),
             Cmd::Lock(true) => self.lock().await,
             Cmd::Lock(false) => self.unlock(),
             Cmd::DecodeLost(generation) => {
                 if self.conn.is_some() && !self.halted && generation == self.generation {
-                    self.lost().await;
+                    self.lost();
                 }
             }
             Cmd::Presented(generation, epoch) => {
@@ -901,7 +940,7 @@ impl State {
                 s.offset_known = self.sess.clock().offset_ms().is_some();
                 s.kf = self.sess.counters.kf_requests;
                 s.drops = self.drops;
-                self.send(&s.message()).await;
+                self.send(&s.message());
             }
             Cmd::Halt(generation, why) => {
                 if self.conn.is_some() && generation == self.generation {
@@ -915,7 +954,7 @@ impl State {
 
     /// `pencil` has no cancelled phase: a stroke sent as `pencil` is lifted, and one sent as
     /// `touch` (a sender below pv 3) is cancelled, so it does not end in a click.
-    async fn pen_cancelled(&mut self, at: f64) {
+    fn pen_cancelled(&mut self, at: f64) {
         let m = match self.stroke.take() {
             Some(true) => self.held.pencil.clone().map(|p| {
                 ControlMessage::Pencil(Pencil {
@@ -936,27 +975,27 @@ impl State {
         };
         let t = self.sess.clock().to_sender(at);
         if let Some(m) = m.and_then(|m| net::for_sender(m, true, t)) {
-            self.send(&m).await;
-            if self.conn.is_some() {
-                self.held.sent(&m);
-            }
+            self.send(&m);
+            self.held.sent(&m);
         }
     }
 
-    async fn rehello(&mut self, why: &str) {
+    fn rehello(&mut self, why: &str) {
         let hello = self.hello();
         if self.conn.is_some() {
             log::info!("{why}: re-sending hello");
         }
         let a = self.sess.update_hello(hello);
-        self.apply(a).await;
+        self.apply(a);
     }
 
     /// Ends the contacts in progress, then sends `sleeping` or `closing` (§6.1), all within one
-    /// short deadline, and ends the live connection; returns its socket for [`hang_up`].
+    /// short deadline after what the sender was still to read, and ends the live connection;
+    /// returns its socket for [`hang_up`].
     async fn goodbye(&mut self, msg: ControlMessage, why: &str) -> Option<TcpStream> {
         self.conn.as_ref()?;
-        let mut bytes = self.release();
+        let mut bytes = std::mem::take(&mut self.out).bytes;
+        bytes.extend(self.release());
         if let ReceiverAction::Send(b) = self.sess.control(&msg) {
             bytes.extend(b);
         }
@@ -987,6 +1026,47 @@ async fn hang_up(mut s: TcpStream) {
         while matches!(s.read(&mut buf).await, Ok(n) if n > 0) {}
     })
     .await;
+}
+
+/// What the live sender has yet to read, in order. The loop writes as much as the socket takes,
+/// so nothing waits for a slow reader: commands, a lock or a quit are handled at once, and a
+/// goodbye only has the rest of this to send first. A move none of which is written yet gives
+/// way to the next move of its kind, so input cannot pile up while the sender reads slowly; the
+/// contact's other phases keep their order.
+#[derive(Default)]
+struct Out {
+    bytes: Vec<u8>,
+    /// Where the last message starts and its kind, while it is a move none of which is written.
+    last_move: Option<(usize, Discriminant<ControlMessage>)>,
+    /// Since when the sender took nothing, while something waits.
+    since: Option<Instant>,
+}
+
+impl Out {
+    /// Queues one wire frame; `moves` is its kind if it is a move.
+    fn push(&mut self, frame: &[u8], moves: Option<Discriminant<ControlMessage>>) {
+        if frame.is_empty() {
+            return;
+        }
+        let at = match (self.last_move, moves) {
+            (Some((at, last)), Some(kind)) if last == kind => at,
+            _ => self.bytes.len(),
+        };
+        self.bytes.truncate(at);
+        self.bytes.extend_from_slice(frame);
+        self.last_move = moves.map(|kind| (at, kind));
+        self.since.get_or_insert_with(Instant::now);
+    }
+
+    /// The socket took the first `n` bytes.
+    fn wrote(&mut self, n: usize) {
+        self.bytes.drain(..n);
+        // A move already partly written stays.
+        self.last_move = self
+            .last_move
+            .and_then(|(at, kind)| Some((at.checked_sub(n)?, kind)));
+        self.since = (!self.bytes.is_empty()).then(Instant::now);
+    }
 }
 
 /// UDP flows (source address hashes) seen on the cursor port (§6.3). The session follows the
@@ -1097,5 +1177,40 @@ fn update_text(u: &UpdateRequired) -> String {
     match u.store.as_str() {
         "" => u.message.clone(),
         store => format!("{}\n\n{store}", u.message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A move none of which is written gives way to the next one of its kind; anything else,
+    /// and a move partly written, keeps its place.
+    #[test]
+    fn moves_give_way_and_the_rest_keeps_its_order() {
+        let touch = Some(discriminant(&ControlMessage::Touch(Touch {
+            phase: TouchPhase::Moved,
+            x: 0.0,
+            y: 0.0,
+            t: None,
+        })));
+        let pen = Some(discriminant(&ControlMessage::Kf));
+        let mut out = Out::default();
+        out.push(b"down", None);
+        out.push(b"m1", touch);
+        out.push(b"m2", touch);
+        assert_eq!(out.bytes, b"downm2");
+        out.push(b"p1", pen);
+        out.push(b"m3", touch);
+        assert_eq!(out.bytes, b"downm2p1m3", "another kind in between");
+        out.wrote(9);
+        out.push(b"m4", touch);
+        assert_eq!(out.bytes, b"3m4", "partly written: kept");
+        out.push(b"m5", touch);
+        out.push(b"up", None);
+        out.push(b"m6", touch);
+        assert_eq!(out.bytes, b"3m5upm6");
+        out.wrote(7);
+        assert!(out.bytes.is_empty() && out.since.is_none());
     }
 }

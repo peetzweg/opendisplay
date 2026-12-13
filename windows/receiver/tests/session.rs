@@ -1163,6 +1163,52 @@ fn lock_stops_listening_and_says_sleeping_once() {
     assert_eq!(b.recv_input()["type"], "touch");
 }
 
+/// A sender that reads slowly while input piles up: a lock takes it off the network at once
+/// instead of after the backlog, moves give way to newer ones, and the contact still ends before
+/// `sleeping`.
+#[test]
+fn a_lock_does_not_wait_behind_input() {
+    let rx = start(false);
+    let s = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).unwrap();
+    s.set_recv_buffer_size(8192).unwrap();
+    s.connect(&std::net::SocketAddr::from(([127, 0, 0, 1], rx.port)).into())
+        .unwrap();
+    let mut c = Client {
+        s: s.into(),
+        frames: Deframer::for_sender(),
+    };
+    c.s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    c.recv().unwrap();
+    rx.input(touch());
+    assert_eq!(c.recv_input()["phase"], "began");
+    let moves = 60_000;
+    for i in 0..moves {
+        rx.input(ControlMessage::Touch(Touch {
+            phase: TouchPhase::Moved,
+            x: i as f64 / moves as f64,
+            y: 0.6,
+            t: None,
+        }));
+    }
+    let at = Instant::now();
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
+    wait_for(|| rx.adverts() == [true, false]);
+    assert!(refused(rx.port));
+    assert!(at.elapsed() < Duration::from_secs(1), "{:?}", at.elapsed());
+    let mut got = Vec::new();
+    while let Some(m) = c.recv() {
+        got.push(m);
+    }
+    let phases: Vec<_> = got
+        .iter()
+        .filter(|m| m["type"] == "touch")
+        .map(|m| m["phase"].as_str().unwrap())
+        .collect();
+    assert!(phases.len() < moves, "moves gave way: {}", phases.len());
+    assert_eq!(phases.last(), Some(&"cancelled"));
+    assert_eq!(got.last().unwrap()["type"], "sleeping");
+}
+
 /// A lock while a newcomer waits: it is dropped with the listener and never adopted, whatever
 /// it sends next.
 #[test]
