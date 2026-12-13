@@ -36,8 +36,6 @@ pub mod driver;
 pub mod encoder;
 #[cfg(windows)]
 pub mod input;
-#[allow(dead_code)]
-pub mod latest;
 pub mod modes;
 pub mod monitor;
 pub mod pause;
