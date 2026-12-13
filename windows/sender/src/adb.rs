@@ -137,8 +137,9 @@ fn adb(args: &[&str]) -> Result<String> {
     Ok(stdout)
 }
 
-/// Devices that are attached and authorized. Devices waiting for the
-/// "Allow USB debugging?" prompt (`unauthorized`) are logged, not returned.
+/// Devices that are attached by USB and authorized. Devices waiting for the
+/// "Allow USB debugging?" prompt (`unauthorized`) are logged, not returned;
+/// so are network transports (see `on_the_cable`).
 pub fn list_devices() -> Result<Vec<AdbDevice>> {
     if adb_path().is_none() {
         return Ok(Vec::new());
@@ -157,6 +158,10 @@ fn parse_devices(out: &str) -> Vec<AdbDevice> {
         let (Some(serial), Some(state)) = (fields.next(), fields.next()) else {
             continue;
         };
+        if !on_the_cable(serial) {
+            tracing::debug!("Android device {serial}: not on a USB cable; skipped");
+            continue;
+        }
         match state {
             "device" => {}
             "unauthorized" => {
@@ -177,6 +182,15 @@ fn parse_devices(out: &str) -> Vec<AdbDevice> {
         });
     }
     devices
+}
+
+/// Whether an ADB transport is a device on a USB cable, judged by its
+/// serial: `adb connect` transports are `host:port`, wireless debugging
+/// ones mDNS service names, emulators `emulator-<port>`. (`adb devices -l`
+/// prints no `usb:` path on Windows, so that cannot tell.) Only a cable
+/// gets the cable's trust, priority and bitrate.
+fn on_the_cable(serial: &str) -> bool {
+    !(serial.contains(':') || serial.contains("._tcp") || serial.starts_with("emulator-"))
 }
 
 /// The local port forwarded to the receiver's port on `serial`, reusing a
@@ -293,7 +307,11 @@ mod tests {
             HA1WCWY2               device product:LAVIETab102K1 model:LAVIE_Tab_102K1 device:LAVIETab102K1 transport_id:1\n\
             R58N123                unauthorized usb:1-1 transport_id:2\n\
             emulator-5554          offline\n\
-            0123456789ABCDEF       device usb:1-2 transport_id:3\n\n";
+            0123456789ABCDEF       device usb:1-2 transport_id:3\n\
+            192.168.1.40:5555      device product:x model:Tab transport_id:4\n\
+            adb-R58N123-AbCdEf._adb-tls-connect._tcp device product:y transport_id:5\n\
+            emulator-5556          device product:sdk transport_id:6\n\
+            [fe80::1%eth0]:5555    device transport_id:7\n\n";
         assert_eq!(
             parse_devices(out),
             vec![

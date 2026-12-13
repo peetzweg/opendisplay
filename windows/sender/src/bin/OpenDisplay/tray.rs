@@ -9,9 +9,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use od_windows_sender::app::{self, RunConfig, SingleInstance};
-use od_windows_sender::display;
-use od_windows_sender::driver;
 use od_windows_sender::session::Status;
+use od_windows_sender::{discover, display, driver};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -44,6 +43,9 @@ const ID_AUTOSTART: usize = 30;
 const ID_LOG: usize = 31;
 const ID_OPEN_LOG: usize = 32;
 const ID_INSTALL_DRIVER: usize = 33;
+const ID_FORGET: usize = 34;
+/// Pick a receiver: ID_RECEIVER + index into `RECEIVER_CHOICES`.
+const ID_RECEIVER: usize = 200;
 const ID_QUIT: usize = 99;
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -113,6 +115,33 @@ fn mirror_screens() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Receivers seen on the network lately: (id, name).
+static NEARBY: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// The receivers offered the last time the menu was built.
+static RECEIVER_CHOICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Keep `NEARBY` current for the Receiver menu.
+fn watch_nearby() {
+    let _ = std::thread::Builder::new().name("browse".into()).spawn(|| {
+        loop {
+            if let Ok(found) = discover::browse(Duration::from_secs(2)) {
+                *NEARBY.lock().unwrap_or_else(|e| e.into_inner()) = found
+                    .into_iter()
+                    .filter_map(|r| Some((r.id?, r.name)))
+                    .collect();
+            }
+            std::thread::sleep(Duration::from_secs(8));
+        }
+    });
+}
+
+/// A receiver the user picked: the only one streamed to, on any transport.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct Chosen {
+    id: String,
+    name: String,
+}
+
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Settings {
@@ -120,6 +149,7 @@ struct Settings {
     /// With `Mirror`: the device path of the screen to mirror, or the main screen.
     mirror_screen: Option<String>,
     connection: Connection,
+    receiver: Option<Chosen>,
     battery_saver: BatterySaver,
     log_file: bool,
 }
@@ -163,6 +193,11 @@ impl Settings {
         }
     }
 
+    /// Wi-Fi only, and no receiver picked yet: nothing to connect to.
+    fn needs_choice(&self) -> bool {
+        self.connection == Connection::Wifi && self.receiver.is_none()
+    }
+
     fn run_config(&self) -> RunConfig {
         RunConfig {
             battery_saver: self.saver_active(),
@@ -171,6 +206,7 @@ impl Settings {
                 Connection::Usb => Some("usb".into()),
                 Connection::Wifi => Some("wifi".into()),
             },
+            receiver: self.receiver.as_ref().map(|r| r.id.clone()),
             display: match self.display {
                 // Strict: without a virtual monitor nothing is streamed, never
                 // the main screen in its place.
@@ -233,6 +269,8 @@ fn init_logging() {
 
 enum Control {
     Apply(RunConfig),
+    /// Stop the running session, if any.
+    Stop,
     Quit(Sender<()>),
 }
 
@@ -280,6 +318,7 @@ fn controller(rx: Receiver<Control>) {
                 });
                 current = Some((stop, handle));
             }
+            Control::Stop => stop_current(&mut current),
             Control::Quit(ack) => {
                 stop_current(&mut current);
                 let _ = ack.send(());
@@ -340,19 +379,26 @@ impl Ui {
 
     fn base_status_text(&self) -> (String, u16) {
         let mirror_chosen = self.settings.display == DisplayMode::Mirror;
+        if self.settings.needs_choice() {
+            return ("Wi-Fi only: choose a receiver under Receiver".into(), 1);
+        }
+        let picked = self.settings.receiver.as_ref().map(|r| r.name.as_str());
         match &self.last {
             TrayStatus::Starting | TrayStatus::Status(Status::Searching) => (
-                match self.settings.connection {
-                    Connection::Usb => {
-                        "Waiting for an iPad, iPhone or Android device on USB".into()
-                    }
-                    Connection::Wifi => {
-                        "Looking for an iPad, iPhone or Android device on Wi-Fi".into()
-                    }
-                    Connection::Auto => {
-                        "Waiting for an iPad, iPhone or Android device (open OpenDisplay on it)"
-                            .into()
-                    }
+                match (self.settings.connection, picked) {
+                    (Connection::Usb, Some(name)) => format!("Waiting for {name} on USB"),
+                    (_, Some(name)) => format!("Looking for {name}"),
+                    (c, None) => match c {
+                        Connection::Usb => {
+                            "Waiting for an iPad, iPhone or Android device on USB".into()
+                        }
+                        Connection::Wifi => {
+                            "Looking for an iPad, iPhone or Android device on Wi-Fi".into()
+                        }
+                        Connection::Auto => {
+                            "Waiting for a device on USB, or choose one under Receiver".into()
+                        }
+                    },
                 },
                 1,
             ),
@@ -363,6 +409,7 @@ impl Ui {
                 source,
                 width,
                 height,
+                ..
             }) => {
                 let link = if *usb { "USB" } else { "Wi-Fi" };
                 if *extended && !mirror_chosen {
@@ -444,9 +491,15 @@ impl Ui {
         LOG_ON.store(self.settings.log_file, Ordering::Relaxed);
         self.last = TrayStatus::Starting;
         self.notify(NIM_MODIFY, None);
-        let _ = self
-            .control
-            .send(Control::Apply(self.settings.run_config()));
+        self.start();
+    }
+
+    fn start(&self) {
+        let _ = self.control.send(if self.settings.needs_choice() {
+            Control::Stop
+        } else {
+            Control::Apply(self.settings.run_config())
+        });
     }
 
     /// The tray menu for the current state; the caller tracks and destroys it.
@@ -524,6 +577,40 @@ impl Ui {
                 );
                 let t = wide("&Connection");
                 let _ = AppendMenuW(menu, MF_POPUP, conn.0 as usize, PCWSTR(t.as_ptr()));
+            }
+            if let Ok(rx) = CreatePopupMenu() {
+                let picked = self.settings.receiver.as_ref();
+                let nearby = NEARBY.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                for (i, (id, name)) in nearby.iter().enumerate() {
+                    let on = picked.is_some_and(|p| p.id.eq_ignore_ascii_case(id));
+                    add(rx, MF_STRING | check(on), ID_RECEIVER + i, name);
+                }
+                match picked {
+                    Some(p) if !nearby.iter().any(|(id, _)| id.eq_ignore_ascii_case(&p.id)) => {
+                        let text = format!("{} (not seen right now)", p.name);
+                        add(rx, MF_STRING | MF_GRAYED | MF_CHECKED, 0, &text);
+                    }
+                    None if nearby.is_empty() => {
+                        add(
+                            rx,
+                            MF_STRING | MF_GRAYED,
+                            0,
+                            "No receiver seen on Wi-Fi yet",
+                        );
+                    }
+                    _ => {}
+                }
+                if let Some(p) = picked {
+                    add(rx, MF_SEPARATOR, 0, "");
+                    add(rx, MF_STRING, ID_FORGET, &format!("&Forget {}", p.name));
+                }
+                *RECEIVER_CHOICES.lock().unwrap_or_else(|e| e.into_inner()) = nearby;
+                let label = match picked {
+                    Some(p) => format!("&Receiver: {}", p.name),
+                    None => "&Receiver".into(),
+                };
+                let t = wide(&label);
+                let _ = AppendMenuW(menu, MF_POPUP, rx.0 as usize, PCWSTR(t.as_ptr()));
             }
             if let Ok(saver) = CreatePopupMenu() {
                 let b = self.settings.battery_saver;
@@ -621,6 +708,23 @@ impl Ui {
                     s.connection = c;
                     self.apply();
                 }
+            }
+            id if (ID_RECEIVER..ID_RECEIVER + 64).contains(&id) => {
+                let choice = RECEIVER_CHOICES
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(id - ID_RECEIVER)
+                    .cloned();
+                if let Some((id, name)) = choice
+                    && s.receiver.as_ref().map(|r| r.id.as_str()) != Some(id.as_str())
+                {
+                    s.receiver = Some(Chosen { id, name });
+                    self.apply();
+                }
+            }
+            ID_FORGET if s.receiver.is_some() => {
+                s.receiver = None;
+                self.apply();
             }
             ID_SAVER_OFF | ID_SAVER_ON | ID_SAVER_AUTO => {
                 let b = match id {
@@ -939,6 +1043,7 @@ pub fn main() {
         );
 
         let (tx, rx) = mpsc::channel();
+        watch_nearby();
         let ctl = std::thread::Builder::new()
             .name("controller".into())
             .spawn(move || controller(rx))
@@ -957,7 +1062,7 @@ pub fn main() {
         with_ui(|ui| {
             ui.notify(NIM_ADD, None);
             ui.saver_applied = ui.settings.saver_active();
-            let _ = ui.control.send(Control::Apply(ui.settings.run_config()));
+            ui.start();
         });
 
         let mut msg = MSG::default();
