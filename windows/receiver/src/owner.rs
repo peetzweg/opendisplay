@@ -354,12 +354,8 @@ async fn run(
             (i, read) = read_newcomers(&mut st.parked, &mut first) => {
                 let n = st.parked.remove(i);
                 match read {
-                    Ok(len) if len > 0 => {
-                        // The race is decided: rivals go, and the bytes that proved it are the
-                        // new session's first.
-                        st.parked.clear();
-                        st.adopt(n.stream, n.peer, &first[..len]).await;
-                    }
+                    // The bytes that proved it are the new session's first.
+                    Ok(len) if len > 0 => st.adopt(n.stream, n.peer, &first[..len]).await,
                     _ => log::debug!("newcomer {} left without a word", n.peer),
                 }
             },
@@ -552,8 +548,10 @@ impl State {
     }
 
     /// Makes `stream` the live connection, replacing any other: decoder reset and full `hello`
-    /// first (§6.1), then `first`, the bytes it proved itself with.
+    /// first (§6.1), then `first`, the bytes it proved itself with. The race is decided, so
+    /// parked rivals go, also when the receiver was idle (as the Apple and Linux receivers do).
     async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr, first: &[u8]) {
+        self.parked.clear();
         match self.conn.take() {
             Some(mut old) => {
                 log::info!("sender {peer} replaces {}", old.peer);

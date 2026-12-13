@@ -1015,6 +1015,46 @@ fn a_late_udp_flow_is_not_acknowledged_to_the_next_sender() {
     wait_for(|| cursor_at(&rx, 0.3));
 }
 
+/// A is live, B waits parked, A leaves, and C connects to the idle receiver: C is adopted
+/// directly and B, the loser of that race, goes (§1). A late word from B cannot evict C. With
+/// no C, B still wins with its first bytes after A left.
+#[test]
+fn a_direct_adoption_drops_parked_rivals() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    let g = rx.shared.generation();
+    drop(a);
+    wait_for(|| rx.shared.generation() > g);
+    b.send(json!({"type": "ping"}));
+    assert_eq!(b.recv_input()["type"], "hello", "B adopted");
+    drop(b);
+
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    let g = rx.shared.generation();
+    drop(a);
+    wait_for(|| rx.shared.generation() > g);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    c.video(idr());
+    assert_eq!(rx.frames(Duration::from_millis(150)).len(), 1);
+    let gc = rx.shared.generation();
+    let _ = b.s.write_all(&encode_frame(
+        json!({"type": "ping"}).to_string().as_bytes(),
+    ));
+    assert!(b.recv().is_none(), "B was let go");
+    thread::sleep(Duration::from_millis(100));
+    assert_eq!(rx.shared.generation(), gc, "C stays live");
+    c.send(json!({"type": "ping"}));
+    c.video(p_frame(0));
+    assert_eq!(rx.frames(Duration::from_millis(150)).len(), 1);
+}
+
 /// A sender that streams until the receiver hangs up: a writer thread keeps sending P-frames
 /// while the test reads. Returns every message type up to EOF, and whether the stream ended in
 /// an orderly EOF rather than a reset (a reset would have discarded the goodbye).
