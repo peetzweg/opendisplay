@@ -539,6 +539,11 @@ fn pipeline_loop(
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
     let mut lock_checked = Instant::now();
+    // Since when a keyframe is owed (asked for, none out yet), and when it
+    // was last forced. An encoder may hold output back or ignore the
+    // request, and a still desktop gives no new image to push it out.
+    let mut owed: Option<Instant> = None;
+    let mut forced: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         if lock_checked.elapsed() >= LOCK_POLL {
             lock_checked = Instant::now();
@@ -556,19 +561,31 @@ fn pipeline_loop(
         if !video.have_frame() {
             continue;
         }
-        let idr = force_idr.load(Ordering::Relaxed);
-        if !(dirty || idr) || Instant::now() < next_due {
+        if force_idr.swap(false, Ordering::Relaxed) && owed.is_none() {
+            owed = Some(Instant::now());
+            forced = None;
+        }
+        if owed.is_some_and(|t| t.elapsed() >= KEYFRAME_TIMEOUT) {
+            anyhow::bail!("the encoder gave no keyframe within {KEYFRAME_TIMEOUT:?}");
+        }
+        // While one is owed the held image is submitted again each frame.
+        if !(dirty || owed.is_some()) || Instant::now() < next_due {
             continue;
         }
         if in_flight.load(Ordering::Relaxed) >= MAX_VIDEO_IN_FLIGHT {
             continue; // the link is behind; encode the latest image once it drains
         }
+        // Forced once, and again if the encoder seems to have ignored it.
+        let idr = owed.is_some() && forced.is_none_or(|t| t.elapsed() >= KEYFRAME_FORCE_AGAIN);
         if idr {
-            force_idr.store(false, Ordering::Relaxed);
+            forced = Some(Instant::now());
         }
         dirty = false;
         next_due = Instant::now().max(next_due) + interval;
         for e in video.encode(idr)? {
+            if e.idr {
+                owed = None;
+            }
             in_flight.fetch_add(1, Ordering::Relaxed);
             frames += 1;
             if events
@@ -592,6 +609,12 @@ fn pipeline_loop(
     }
     Ok(())
 }
+
+/// A keyframe asked of the encoder is asked again after this long, and the
+/// encoder is rebuilt (a pipeline failure) when none came out after
+/// `KEYFRAME_TIMEOUT`.
+const KEYFRAME_FORCE_AGAIN: Duration = Duration::from_millis(500);
+const KEYFRAME_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Capture/encoder failures in a row (no keyframe between them) before the
 /// session ends with the reason.
