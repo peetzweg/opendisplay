@@ -636,26 +636,18 @@ fn a_pulled_cable_releases_the_display_after_the_grace_period() {
 }
 
 #[test]
-fn closing_ends_dialing_until_the_receiver_was_gone() {
+fn closing_ends_dialing_until_the_receiver_is_back() {
     let (l, addr) = listen();
     let sender = Sender::start(at(addr));
     let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
     rx.pump(400);
     rx.send(&ControlMessage::Closing);
-    drop(rx);
-    // A receiver that gave up but still listens is not restarted.
-    if let Some(mut probe) = Rx::accept(&l, hello("A"), Duration::from_secs(6)) {
-        probe.pump(300);
-        assert_eq!(probe.received, 0);
-        assert_eq!(probe.frames(), 0);
-    }
-    // The app quits (dials fail), then is opened again.
-    drop(l);
-    std::thread::sleep(Duration::from_secs(6));
-    let l = TcpListener::bind(addr).unwrap();
-    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(4)).expect("dialed once back");
-    rx.pump(400);
-    assert!(rx.keyframes() >= 1);
+    rx.pump(200);
+    // Not even an empty dial to look: each one is a new session to the
+    // receiver. It is back once Bonjour or the cable says so, which an
+    // address listening again does not.
+    assert!(Rx::accept(&l, hello("A"), Duration::from_secs(7)).is_none());
+    assert!(sender.saw(|s| matches!(s, Status::AppClosed)));
     sender.finish().unwrap();
 }
 

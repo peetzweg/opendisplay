@@ -44,6 +44,7 @@ const ID_LOG: usize = 31;
 const ID_OPEN_LOG: usize = 32;
 const ID_INSTALL_DRIVER: usize = 33;
 const ID_FORGET: usize = 34;
+const ID_RECONNECT: usize = 35;
 /// Pick a receiver: ID_RECEIVER + index into `RECEIVER_CHOICES`.
 const ID_RECEIVER: usize = 200;
 const ID_QUIT: usize = 99;
@@ -430,9 +431,10 @@ impl Ui {
             TrayStatus::Status(Status::DeviceAsleep) => {
                 ("Device locked; reconnects when unlocked".into(), 1)
             }
-            TrayStatus::Status(Status::AppClosed) => {
-                ("OpenDisplay app closed on the device; waiting".into(), 1)
-            }
+            TrayStatus::Status(Status::AppClosed) => (
+                "OpenDisplay app closed on the device; connects when it reopens".into(),
+                1,
+            ),
             TrayStatus::Status(Status::Stopped) => ("Stopped".into(), 1),
             TrayStatus::Error(e) => (format!("Error: {e}"), 3),
         }
@@ -521,6 +523,13 @@ impl Ui {
                 ID_STATUS,
                 &self.status_text().0,
             );
+            // The run stopped, or waits for the app to reopen: retry now.
+            if matches!(
+                self.last,
+                TrayStatus::Error(_) | TrayStatus::Status(Status::AppClosed)
+            ) {
+                add(menu, MF_STRING, ID_RECONNECT, "&Connect again");
+            }
             add(menu, MF_SEPARATOR, 0, "");
 
             if driver::EXTEND {
@@ -763,6 +772,7 @@ impl Ui {
                     *LOG_FILE.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
             }
+            ID_RECONNECT => self.apply(),
             ID_OPEN_LOG => open_path(&log_path()),
             ID_INSTALL_DRIVER => install_driver(self.settings.run_config(), self.control.clone()),
             ID_QUIT => return Action::Quit,
