@@ -98,7 +98,8 @@ Click the icon (left or right button) to open the menu:
 ## Everyday use
 
 - **Leave it running.** When the iPad locks, the app is closed or the cable is
-  pulled, OpenDisplay waits and reconnects by itself (switching to Wi-Fi if it can).
+  pulled, OpenDisplay waits and reconnects by itself (over Wi-Fi to a receiver
+  you picked).
 - **Touch** moves the mouse: tap to click, drag to drag. **Two fingers** scroll.
   **Apple Pencil** works as a pen, with pressure and tilt.
 - **Text too small or too big?** In Settings > System > Display, select the extra
@@ -145,11 +146,11 @@ compiles it with `embed-resource` (rc.exe on Windows, llvm-rc under
 
 **Console:** `od-sender.exe`:
 
-Double-click `od-sender.exe`: with no command it runs silently. It waits
+Double-click `od-sender.exe`: with no command it runs quietly. It waits
 for the receiver, streams to it, reconnects as needed, and stops when its
 console window is closed, taking the virtual monitor down first. Pass
-`--log [filter]` for a console log or `--log-file <path>` for a file; the
-commands below are quiet without them, too.
+`--log [filter]` for a console log or `--log-file <path>` for a file;
+without them a run prints only why it waits, if it cannot stream.
 
 The release zip (built by `.github/workflows/windows-release.yml`) contains
 the two exes, the signed virtual display driver and a plain-text README
@@ -160,17 +161,18 @@ devcon needed.
 ```
 od-sender list                      # receivers on Wi-Fi + USB, local monitors
 od-sender doctor                    # driver, modes, firewall, USB services, GPU encoders
-od-sender run                       # the receiver: over USB when cabled, else Wi-Fi
-od-sender run --to iPad             # by Bonjour name (or id fragment)
-od-sender run --to 192.168.1.50     # by address
+od-sender run                       # the device on the USB cable
+od-sender run --to iPad             # by part of its Bonjour name, or its whole id
+od-sender run --to wifi             # the only receiver on the network
+od-sender run --to 192.168.1.50     # by address, over Wi-Fi only
 od-sender run --to usb              # over the cable (needs Apple Mobile Device Service)
 ```
 
-When the device is both cabled and on Wi-Fi, the cable wins: lower latency
-(about 3 ms vs 6 ms round trip) and a higher bitrate ceiling. It is checked on
-every (re)dial, so pulling the cable continues over Wi-Fi. With a Bonjour name
-(`--to iPad`), a USB device whose `hello` id doesn't match is skipped.
-`--to <ip>` forces Wi-Fi and `--to usb` forces the cable.
+A plain `run` uses only the cable. Wi-Fi needs a receiver you name with
+`--to` (or pick in the tray). A named receiver that is also cabled uses the
+cable: lower latency (about 3 ms vs 6 ms round trip) and a higher bitrate
+ceiling. It is checked on every (re)dial, so pulling the cable continues over
+Wi-Fi. A USB device whose `hello` id doesn't match is skipped.
 
 Only one sender can drive a receiver: it always switches to the newest
 connection. Two senders running at once take the device from each other
@@ -184,8 +186,10 @@ closed; `--stay` keeps waiting for it to come back.
 #### Extended desktop vs. mirror
 
 Windows only creates a monitor for a real display, so to *extend* the desktop
-you need a virtual display driver. Without one, `od-sender` mirrors the
-primary monitor.
+you need a virtual display driver. Without one, `od-sender run` waits and says
+why; it never mirrors in its place. Mirror with `--display primary` (the
+default on Windows on Arm), or `--display auto` to mirror whenever the virtual
+monitor cannot be used.
 
 One-time setup (admin), tested with the signed MTT
 [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 25.7.23:
@@ -201,7 +205,7 @@ One-time setup (admin), tested with the signed MTT
    add a `<resolution>` to `vdd_settings.xml`; `run` logs the plan as
    `plan: ...`.
 
-After that, plain `od-sender run` (`--display auto`) does the rest on every connection:
+After that, plain `od-sender run` (`--display virtual`) does the rest on every connection:
 
 - attaches the virtual monitor to the desktop (Win+P "Extend") if it is off or duplicated
 - switches it to the receiver's desktop size (e.g. 2224x1668)

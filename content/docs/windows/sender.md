@@ -72,7 +72,9 @@ software. The installer:
 - adds the [firewall rule](#windows-firewall).
 
 If a later step fails (marking the driver as OpenDisplay's, or the firewall
-rule), the driver stays installed: run `od-sender install-driver` again.
+rule), the driver stays installed: run `od-sender install-driver` again. If
+it then stops because the device is not marked as OpenDisplay's, run
+`od-sender install-driver --adopt` to take it over.
 
 OpenDisplay changes only the virtual display device it installed. If
 another app already installed the same driver, the installer stops and
