@@ -174,7 +174,8 @@ pub fn run(
         }
     };
     let backend: SharedDisplay = Arc::new(Mutex::new(backend));
-    let release = || backend.lock().unwrap_or_else(|e| e.into_inner()).release();
+    let keeper = Keeper::start(backend.clone(), opts.grace);
+    let release = || keeper.release();
     let clock = Clock(Instant::now());
     let mut failures = 0u32;
     let mut usb_gate = UsbGate::default();
@@ -188,8 +189,6 @@ pub fn run(
     // Why there was nothing to stream, while that lasts.
     let mut no_screen: Option<String> = None;
     let mut wait_unlock = false;
-    // Since when the display has been kept for a receiver that is gone.
-    let mut kept_since: Option<Instant> = None;
     // The receiver said `closing`: no dial until it is back (see AfterClosing).
     let mut closed: Option<redial::AfterClosing> = None;
     // Sleep `d` unless stopped first.
@@ -200,12 +199,6 @@ pub fn run(
         }
     };
     while !stop.load(Ordering::Relaxed) {
-        // Checked before anything that blocks (browsing, dialing).
-        if kept_since.is_some_and(|t| t.elapsed() >= opts.grace) {
-            info!("the receiver did not come back; releasing its display");
-            release();
-            kept_since = None;
-        }
         if wait_unlock {
             if console::screen_locked() {
                 std::thread::sleep(LOCK_POLL);
@@ -316,6 +309,7 @@ pub fn run(
             usb,
             &target,
             &backend,
+            &keeper,
             &opts,
             &stop,
             &mut rival,
@@ -325,10 +319,8 @@ pub fn run(
         if streamed {
             capture_failed = 0;
         }
-        // Any session may have left the display up; a greeted one used it.
-        if greeted.is_some() || kept_since.is_none() {
-            kept_since = Some(Instant::now());
-        }
+        // Any session may have left the display up.
+        keeper.gone();
         match &greeted {
             Some(id) => target.learn(id.as_deref()),
             // Closed before its hello: as good as a failed dial (the address
@@ -384,7 +376,6 @@ pub fn run(
                     break;
                 }
                 release();
-                kept_since = None;
                 info!("connecting again once the receiver app reopens or the USB devices change");
                 closed = Some(redial::AfterClosing::new(
                     greeted.clone().flatten().or_else(|| target.id.clone()),
@@ -417,7 +408,6 @@ pub fn run(
                 report(Status::NoScreen(why.clone()));
                 no_screen = Some(why);
                 release();
-                kept_since = None;
                 // Give the user time to fix it before the receiver sees
                 // another attempt.
                 std::thread::sleep(Duration::from_secs(4));
@@ -426,7 +416,6 @@ pub fn run(
                 info!("receiver is asleep; waiting for it to come back");
                 report(Status::DeviceAsleep);
                 release();
-                kept_since = None;
             }
             Ok(Outcome::Lost) => {
                 info!("connection lost; redialing");
@@ -456,6 +445,77 @@ pub fn run(
     }
     release();
     Ok(())
+}
+
+/// Releases the display once its receiver has been gone for the grace
+/// period, on its own thread: on time whatever the run loop is blocked in
+/// (a browse, a dial to a vanished host, a receiver that never says hello).
+struct Keeper {
+    /// When the display goes; `None`: kept (a receiver greeted) or released.
+    due: Arc<Mutex<Option<Instant>>>,
+    backend: SharedDisplay,
+    grace: Duration,
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Keeper {
+    fn start(backend: SharedDisplay, grace: Duration) -> Self {
+        let due = Arc::new(Mutex::new(None::<Instant>));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (d, b, s) = (due.clone(), backend.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            while !s.load(Ordering::Relaxed) {
+                let mut due = d.lock().unwrap_or_else(|e| e.into_inner());
+                if due.is_some_and(|t| Instant::now() >= t) {
+                    *due = None;
+                    info!("the receiver did not come back; releasing its display");
+                    b.lock().unwrap_or_else(|e| e.into_inner()).release();
+                }
+                drop(due);
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        Self {
+            due,
+            backend,
+            grace,
+            stop,
+            thread: Some(thread),
+        }
+    }
+
+    fn due(&self) -> std::sync::MutexGuard<'_, Option<Instant>> {
+        self.due.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The receiver is gone: the grace period runs, unless it already does.
+    fn gone(&self) {
+        self.due().get_or_insert(Instant::now() + self.grace);
+    }
+
+    /// A receiver greeted: the display is its.
+    fn hold(&self) {
+        *self.due() = None;
+    }
+
+    fn release(&self) {
+        let mut due = self.due();
+        *due = None;
+        self.backend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .release();
+    }
+}
+
+impl Drop for Keeper {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 /// The capture -> convert -> encode thread for one plan.
@@ -837,6 +897,7 @@ fn connection(
     usb: bool,
     target: &Target,
     backend: &SharedDisplay,
+    keeper: &Keeper,
     opts: &Options,
     stop: &AtomicBool,
     rival: &mut bool,
@@ -978,6 +1039,7 @@ fn connection(
                         break 'outer Outcome::WrongReceiver(h.id.clone());
                     }
                     *greeted = Some(h.id.clone());
+                    keeper.hold();
                     device_name = h.device.clone().unwrap_or_else(|| "device".into());
                     info!(
                         "hello from {} ({}), pv {}",
