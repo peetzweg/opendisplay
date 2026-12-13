@@ -367,8 +367,17 @@ jobs:
           Linked-in sources: FFmpeg [${ffmpeg_tag}](https://github.com/FFmpeg/FFmpeg/tree/${ffmpeg_tag}) and x264 [${x264_commit:0:7}](https://code.videolan.org/videolan/x264/-/tree/${x264_commit}), configured by [\`build-static.sh\`](https://github.com/${GH_REPO}/blob/${TAG}/${script}). Source tarball sha256 (PKGBUILD): \`${src_sha}\`
           <!-- linux-release:end -->
           EOF
-          gh release view "$TAG" --json body --jq .body > body.md
+          # CRLF from an edit in the browser would hide the markers below.
+          gh release view "$TAG" --json body --jq .body | tr -d '\r' > body.md
           # Drop a section from an earlier attempt, then append this one.
+          # Only whole start/end pairs: a lone start marker would delete the
+          # rest of the notes.
+          awk -v s='<!-- linux-release:start -->' -v e='<!-- linux-release:end -->' \
+            '$0 == s { if (open) bad = 1; open = 1 } $0 == e { if (!open) bad = 1; open = 0 }
+             END { exit (bad || open) }' body.md || {
+            echo "::error::the release notes' Linux section markers do not pair up; fix them by hand"
+            exit 1
+          }
           sed -i '/^<!-- linux-release:start -->$/,/^<!-- linux-release:end -->$/d' body.md
           { cat body.md; echo; cat linux.md; } > notes.md
           cat notes.md
