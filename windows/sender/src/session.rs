@@ -996,6 +996,9 @@ fn connection(
     // The plan the display was last prepared for, to prepare it again after
     // a capture failure or an unlock.
     let mut current_plan: Option<DesktopPlan> = None;
+    // The plan of the latest hello: a display prepared for another one is
+    // not streamed.
+    let mut latest_plan: Option<DesktopPlan> = None;
     let mut prepare_again: Option<Instant> = None;
     // Pipeline failures since the last keyframe went out.
     let mut failures = 0u32;
@@ -1055,8 +1058,14 @@ fn connection(
                             // debounce; the new plan's pipeline starts with
                             // a keyframe. The same plan again (provisional,
                             // then full hello) keeps streaming.
-                            if current_plan.is_some_and(|c| c != p) && pipeline.take().is_some() {
-                                info!("video paused until the display for the new plan is ready");
+                            latest_plan = Some(p);
+                            if current_plan.is_some_and(|c| c != p) {
+                                prepare_again = None;
+                                if pipeline.take().is_some() {
+                                    info!(
+                                        "video paused until the display for the new plan is ready"
+                                    );
+                                }
                             }
                             if let Some(p) = debounce.on_hello(p, Instant::now()) {
                                 plan_now = Some(p);
@@ -1149,6 +1158,16 @@ fn connection(
                 if let Some(h) = display_job.take() {
                     let _ = h.join();
                 }
+                // Superseded while it was being prepared (e.g. rotation, a
+                // lower decoder limit): the newer plan is up next.
+                if let Some(next) = queued_plan.take() {
+                    display_job = Some(prepare_display(backend.clone(), next, tx.clone()));
+                    continue;
+                }
+                if latest_plan != Some(plan) {
+                    debug!("display ready for a superseded plan; waiting for the new one");
+                    continue;
+                }
                 let monitor = match result {
                     Ok(r) => r,
                     Err(e) => {
@@ -1159,11 +1178,6 @@ fn connection(
                         };
                     }
                 };
-                if let Some(next) = queued_plan.take() {
-                    // Superseded while it was being prepared (e.g. rotation).
-                    display_job = Some(prepare_display(backend.clone(), next, tx.clone()));
-                    continue;
-                }
                 current_plan = Some(plan);
                 let (sw, sh) = fit_stream(monitor.size(), (plan.stream.width, plan.stream.height));
                 let fps = crate::rate::stream_fps(

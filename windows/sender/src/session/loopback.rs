@@ -7,7 +7,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,8 @@ pub struct Displays {
     pub unavailable: AtomicBool,
     /// `ensure` fails.
     pub ensure_fails: AtomicBool,
+    /// How long `ensure` takes, in ms (attaching and resizing a monitor).
+    pub ensure_ms: AtomicU64,
 }
 
 struct FakeDisplay(Arc<Displays>);
@@ -40,6 +42,7 @@ struct FakeDisplay(Arc<Displays>);
 impl DisplayBackend for FakeDisplay {
     fn ensure(&mut self, mode: &OutputMode) -> anyhow::Result<Monitor> {
         self.0.ensures.fetch_add(1, SeqCst);
+        std::thread::sleep(Duration::from_millis(self.0.ensure_ms.load(SeqCst)));
         if self.0.ensure_fails.load(SeqCst) {
             anyhow::bail!("the virtual monitor did not join the desktop");
         }
@@ -805,5 +808,36 @@ fn a_receiver_it_cannot_serve_is_let_go() {
     rx.pump(1500);
     assert!(rx.closed);
     assert!(sender.saw(|s| matches!(s, Status::NoScreen(_))));
+    sender.finish().unwrap();
+}
+
+/// The stream configurations and keyframes the receiver got, in order.
+fn stream_events(rx: &Rx) -> Vec<String> {
+    rx.actions
+        .iter()
+        .filter_map(|a| match a {
+            ReceiverAction::StreamConfig(c) => Some(format!("{}x{}", c.width, c.height)),
+            ReceiverAction::Video(v) if v.is_idr => Some("IDR".into()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_lower_decoder_limit_during_display_setup_is_honored() {
+    let (l, addr) = listen();
+    let sender = Sender::start_with_display(at(addr), |d| d.ensure_ms.store(220, SeqCst));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(70);
+    // While the display for 320x180 is set up, the decoder limit drops.
+    let mut h = hello("A");
+    h.video_caps.as_mut().unwrap()[0].max_width = Some(160);
+    h.video_caps.as_mut().unwrap()[0].max_height = Some(90);
+    let a = rx.session.update_hello(h);
+    rx.apply(a);
+    rx.pump(1200);
+    let events = stream_events(&rx);
+    assert!(!events.iter().any(|e| e.starts_with("320x")), "{events:?}");
+    assert!(events.iter().any(|e| e.starts_with("160x")), "{events:?}");
     sender.finish().unwrap();
 }
