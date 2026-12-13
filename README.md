@@ -360,6 +360,8 @@ Linux senders. Requirements, install steps and comparisons are in the docs:
 * [Francesco149/opendisplay (iOSLegacy)](https://github.com/Francesco149/opendisplay/tree/ios12-legacy-receiver/iOSLegacy) - the official receiver's code in a UIKit shell for iOS 12.2+ (iPad Air, iPad mini 2/3, iPhone 5s/6), built and installed yourself
 * [cuongpham1/ipad-iphone-second-monitor-ios12-free](https://github.com/cuongpham1/ipad-iphone-second-monitor-ios12-free) - iOS 12 client for iPads and iPhones that cannot run the official app, prebuilt `.ipa`
 
+* [IlieBanda/OpenDisplay-iPhone4](https://github.com/IlieBanda/OpenDisplay-iPhone4) - experimental native receiver for a jailbroken iPhone 4 on iOS 6.x; H.264 over USB or Wi-Fi, prebuilt jailbreak-only packages
+
 **Linux senders** ([docs](https://opendisplay.app/docs/third-party/linux/))
 * [cray2015/opendisplay-x11](https://github.com/cray2015/opendisplay-x11) - extend an X11 desktop onto an iPad over a USB cable; needs a free HDMI or DP++ port
 * [tixwho/opendisplay-linux](https://github.com/tixwho/opendisplay-linux) - drive an iPhone or iPad from a Wayland desktop (KDE Plasma, Hyprland)
