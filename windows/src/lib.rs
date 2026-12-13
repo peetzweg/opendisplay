@@ -2,7 +2,7 @@
 //! frame layout and clock sync come from the shared `opendisplay-proto` and
 //! `opendisplay-session` crates.
 //!
-//! The network and protocol layer is portable and its tests run on any OS. Decoding,
+//! The network and protocol layer ([`owner`], [`net`]) is portable and its tests run on any OS. Decoding,
 //! presentation, the window and monitor queries are Win32 and build on Windows only.
 
 pub mod config;
@@ -12,6 +12,7 @@ pub mod mf;
 #[cfg(windows)]
 pub mod monitor;
 pub mod net;
+pub mod owner;
 #[cfg(windows)]
 pub mod present;
 pub mod stats;

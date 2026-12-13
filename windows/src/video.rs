@@ -1,102 +1,36 @@
-//! Video path (PROTOCOL.md §5): network thread -> bounded hand-off -> decode thread.
+//! Video path (PROTOCOL.md §5): session owner -> bounded hand-off -> decode+present thread.
 
-use crate::cursor::{self, Cursor};
 use crate::mf::{Decoder, Frame, Gpu};
 use crate::monitor;
-use crate::net::{Handler, Session, now_ms};
+use crate::net::now_ms;
+use crate::owner::{Cmd, Link, Shared, Work};
 use crate::present::Presenter;
 use crate::stats;
 use crate::window::{self, Event, Ui};
-use opendisplay_proto::control::{ControlMessage, Hello, Ping};
-use opendisplay_proto::video::{ParameterSetChange, ParameterSetTracker, VideoFrame};
 use std::fmt::Write;
 use std::io;
-use std::net::UdpSocket;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{
-    Receiver, RecvTimeoutError, Sender, SyncSender, TrySendError, channel, sync_channel,
-};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
 
-/// Request a keyframe if no IDR arrived this long after connecting.
-const KF_PROMPT: Duration = Duration::from_millis(500);
-/// Repeat the request this often while still waiting.
-const KF_RETRY: Duration = Duration::from_secs(1);
-/// Frames that may wait for the decoder. Every P-frame is a reference, so a frame cannot be
-/// skipped without losing the picture until the next IDR. A small queue absorbs a one-off decode
-/// stall; overflowing it means we are really behind: drop everything, request an IDR.
-const QUEUE: usize = 3;
-/// Input messages waiting for the socket; beyond this the connection is stalled and input is dropped.
-const INPUT_QUEUE: usize = 256;
 const STATS_EVERY: Duration = Duration::from_secs(5);
 /// Longest wait for the swap chain to take a frame before checking for new work again. Waiting on
 /// the frame-latency handle wakes as soon as it is free; a sleep would round up to the 15.6 ms tick.
 const PRESENT_WAIT: u32 = 4;
-
-/// Decides which frames are decodable after connect, loss, or error (§5.3).
-pub struct Resync {
-    waiting: bool,
-    since: Instant,
-    last_kf: Option<Instant>,
-}
-
-impl Resync {
-    pub fn new(now: Instant) -> Self {
-        Self {
-            waiting: true,
-            since: now,
-            last_kf: None,
-        }
-    }
-
-    /// Returns (decode this frame, send kf now).
-    pub fn on_frame(&mut self, idr: bool, now: Instant) -> (bool, bool) {
-        if idr {
-            self.waiting = false;
-            return (true, false);
-        }
-        if !self.waiting {
-            return (true, false);
-        }
-        (false, self.request(now, true))
-    }
-
-    /// Periodic check while no frames arrive. Returns true if kf should be sent.
-    pub fn tick(&mut self, now: Instant) -> bool {
-        self.request(now, false)
-    }
-
-    /// The reference chain is broken: wait for an IDR and request one right away.
-    pub fn lost(&mut self, now: Instant) -> bool {
-        *self = Self::new(now);
-        self.request(now, true)
-    }
-
-    fn request(&mut self, now: Instant, immediate: bool) -> bool {
-        let due = self.waiting
-            && match self.last_kf {
-                None => immediate || now - self.since >= KF_PROMPT,
-                Some(t) => now - t >= KF_RETRY,
-            };
-        if due {
-            self.last_kf = Some(now);
-        }
-        due
-    }
-}
+/// How long quitting waits for the owner to say goodbye to the sender.
+const QUIT_WITHIN: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub struct Stats {
     pub frames_in: u64,
     pub frames_out: u64,
+    /// Frames skipped after a decode error, waiting for an IDR.
     pub skipped: u64,
-    pub kf_requests: u64,
     pub rebuilds: u64,
     pub errors: u64,
-    /// Times the hand-off queue overflowed (frames dropped before decode, kf sent).
-    pub drops: u64,
     /// Decoded frames replaced by a newer one before the swap chain could take them.
     pub stale: u64,
     /// Video payload bytes this interval.
@@ -119,21 +53,14 @@ pub fn percentile<T: Copy + PartialOrd>(v: &mut [T], p: f64) -> Option<T> {
         .copied()
 }
 
-/// A decoded picture and its sender capture time (sender clock, ms).
-pub struct Decoded {
-    pub frame: Frame,
-    pub cap: Option<f64>,
-}
-
-/// Per-frame decode logic: parameter-set tracking, resync and the decoder itself. Single-threaded.
+/// The decoder and its measurements. Single-threaded.
 pub struct Pipeline {
     pub gpu: Gpu,
     decoder: Option<Decoder>,
     /// Decoders created so far; a new one means a new surface pool.
     pub builds: u64,
-    /// A parameter-set change means a new stream (§5.2).
-    params: ParameterSetTracker,
-    resync: Resync,
+    /// Only an IDR decodes: after a reset or a decode error (§5.3).
+    await_idr: bool,
     pub stats: Stats,
 }
 
@@ -151,79 +78,53 @@ impl Pipeline {
             gpu,
             decoder: None,
             builds: 0,
-            params: ParameterSetTracker::default(),
-            resync: Resync::new(Instant::now()),
+            await_idr: true,
             stats,
         }
     }
 
-    /// New sender: forget the stream entirely; counters restart for the new session.
-    pub fn reset(&mut self, now: Instant) {
+    /// New sender: forget the stream entirely; counters and samples restart for the new session.
+    pub fn reset(&mut self) {
         let s = &mut self.stats;
         (
             s.frames_in,
             s.frames_out,
             s.skipped,
-            s.kf_requests,
             s.rebuilds,
             s.errors,
-            s.drops,
             s.stale,
             s.bytes,
-        ) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+        ) = (0, 0, 0, 0, 0, 0, 0);
+        s.size = (0, 0);
+        s.net_ms.clear();
+        s.dec_us.clear();
+        s.present_us.clear();
+        s.e2e_ms.clear();
         self.decoder = None;
-        self.params.reset();
-        self.resync = Resync::new(now);
+        self.await_idr = true;
     }
 
-    /// Frames were dropped before reaching us. Returns true if kf should be sent.
-    pub fn lost(&mut self, now: Instant) -> bool {
-        self.resync.lost(now)
-    }
-
-    pub fn tick(&mut self, now: Instant) -> bool {
-        self.resync.tick(now)
+    /// The stream restarts with new parameter sets (§5.2): a new decoder for the next IDR.
+    pub fn reset_decoder(&mut self) {
+        if self.decoder.take().is_some() {
+            log::info!("parameter sets changed: rebuilding decoder");
+            self.stats.rebuilds += 1;
+        }
+        self.await_idr = true;
     }
 
     pub fn input_pool_size(&self) -> usize {
         self.decoder.as_ref().map_or(0, |d| d.input_pool_size())
     }
 
-    /// Feeds one wire video frame read from the socket at `arrival` (our clock, ms). Returns the
-    /// decoded picture (if any) and whether to send kf. `offset` is sender clock minus ours.
-    pub fn frame(
-        &mut self,
-        payload: &[u8],
-        arrival: f64,
-        now: Instant,
-        offset: Option<f64>,
-    ) -> (Option<Decoded>, bool) {
-        let Ok(vf) = VideoFrame::parse(payload) else {
-            return (None, false);
-        };
+    /// Decodes one access unit. Returns the picture (if any) and whether the picture was lost,
+    /// in which case nothing but an IDR decodes until one arrives.
+    pub fn frame(&mut self, annexb: &[u8], is_idr: bool) -> (Option<Frame>, bool) {
         self.stats.frames_in += 1;
-        self.stats.bytes += payload.len() as u64;
-        if let (Some(off), Some(snd)) = (offset, vf.telemetry.snd) {
-            self.stats.net_ms.push((arrival + off - snd) as f32);
-        }
-        let mut kf = false;
-        let change = self.params.observe(&vf);
-        if change != ParameterSetChange::Unchanged {
-            if change == ParameterSetChange::Changed {
-                log::info!("parameter sets changed: rebuilding decoder");
-                self.stats.rebuilds += 1;
-            }
-            self.decoder = None;
-            if !vf.is_idr {
-                kf |= self.resync.lost(now);
-            }
-        }
-        let (decode, k) = self.resync.on_frame(vf.is_idr, now);
-        kf |= k;
-        if !decode {
+        self.stats.bytes += annexb.len() as u64;
+        if self.await_idr && !is_idr {
             self.stats.skipped += 1;
-            self.stats.kf_requests += kf as u64;
-            return (None, kf);
+            return (None, false);
         }
         if self.decoder.is_none() {
             let t = Instant::now();
@@ -239,24 +140,23 @@ impl Pipeline {
                 Err(e) => {
                     log::error!("decoder init failed: {e}");
                     self.stats.errors += 1;
-                    kf |= self.resync.lost(now);
-                    self.stats.kf_requests += kf as u64;
-                    return (None, kf);
+                    self.await_idr = true;
+                    return (None, true);
                 }
             }
         }
         let t0 = Instant::now();
-        let out = match self.decoder.as_mut().unwrap().decode(vf.annexb) {
+        let out = match self.decoder.as_mut().unwrap().decode(annexb) {
             Ok(f) => f,
             Err(e) => {
                 log::warn!("decode error ({e}); waiting for an IDR");
                 self.stats.errors += 1;
                 self.decoder = None;
-                kf |= self.resync.lost(now);
-                None
+                self.await_idr = true;
+                return (None, true);
             }
         };
-        self.stats.kf_requests += kf as u64;
+        self.await_idr = false;
         if let Some(f) = &out {
             self.stats.frames_out += 1;
             self.stats.dec_us.push(t0.elapsed().as_micros() as u32);
@@ -265,26 +165,20 @@ impl Pipeline {
                 log::info!("decoding {}x{}", f.width, f.height);
             }
         }
-        (
-            out.map(|frame| Decoded {
-                frame,
-                cap: vf.telemetry.cap,
-            }),
-            kf,
-        )
+        (out, false)
     }
 
-    /// Records a frame whose draw + Present took `took`.
-    pub fn presented(&mut self, cap: Option<f64>, took: Duration, offset: Option<f64>) {
+    /// Records a frame whose draw + Present took `took`; `cap` is its capture time on our clock.
+    pub fn presented(&mut self, cap: Option<f64>, took: Duration) {
         self.stats.present_us.push(took.as_micros() as u32);
-        if let (Some(off), Some(cap)) = (offset, cap) {
-            self.stats.e2e_ms.push((now_ms() + off - cap) as f32);
+        if let Some(cap) = cap {
+            self.stats.e2e_ms.push((now_ms() - cap) as f32);
         }
     }
 
     /// Live overlay text for the current interval, written into `out` (reused, so no allocation
     /// once it has grown). Sorts the sample vectors in place.
-    pub fn overlay(&mut self, out: &mut String, since: Duration, queued: usize) {
+    pub fn overlay(&mut self, out: &mut String, since: Duration, queued: usize, link: &Link) {
         let s = &mut self.stats;
         let us =
             |out: &mut String, v: &mut Vec<u32>| match (percentile(v, 0.5), percentile(v, 0.95)) {
@@ -320,12 +214,15 @@ impl Pipeline {
         let _ = write!(
             out,
             "\nqueue {queued}  drops {}  stale {}  kf {}  skipped {}",
-            s.drops, s.stale, s.kf_requests, s.skipped
+            link.drops,
+            s.stale,
+            link.kf,
+            link.skipped + s.skipped
         );
     }
 
-    /// One summary line and the `stats` message (transport, rtt and offsetKnown left for the
-    /// caller); clears the per-interval samples.
+    /// One summary line and the `stats` message (the link's fields are the owner's to fill in);
+    /// clears the per-interval samples.
     pub fn report(&mut self, period: Duration) -> (String, stats::Stats) {
         let s = &mut self.stats;
         let secs = period.as_secs_f64();
@@ -339,8 +236,6 @@ impl Pipeline {
             e2e50: percentile(&mut s.e2e_ms, 0.5).map(f64::from),
             e2e95: percentile(&mut s.e2e_ms, 0.95).map(f64::from),
             stalls: s.stale,
-            kf: s.kf_requests,
-            drops: s.drops,
             ..Default::default()
         };
         let us = |v: &mut Vec<u32>, p| {
@@ -348,16 +243,14 @@ impl Pipeline {
         };
         let ms = |v: &mut Vec<f32>, p| percentile(v, p).map_or("-".into(), |x| format!("{x:.1}ms"));
         let line = format!(
-            "{}x{} in {} out {} skipped {} kf {} rebuilds {} errors {} drops {} stale {} | fps {:.1} {:.1} Mbit/s | net50 {} | dec50 {} dec95 {} | ph50 {} ph95 {} | e2e50 {} e2e95 {}",
+            "{}x{} in {} out {} skipped {} rebuilds {} errors {} stale {} | fps {:.1} {:.1} Mbit/s | net50 {} | dec50 {} dec95 {} | ph50 {} ph95 {} | e2e50 {} e2e95 {}",
             s.size.0,
             s.size.1,
             s.frames_in,
             s.frames_out,
             s.skipped,
-            s.kf_requests,
             s.rebuilds,
             s.errors,
-            s.drops,
             s.stale,
             msg.fps,
             msg.mbps,
@@ -378,265 +271,49 @@ impl Pipeline {
     }
 }
 
-enum Work {
-    Reset(Arc<Session>),
-    /// Payload and its socket read time (our clock, ms).
-    Frame(Vec<u8>, f64),
-    /// Cursor position or sprite changed: redraw even without a new frame.
-    Cursor,
-}
-
-/// Network-side end of the video path. Implements [`Handler`] for the session layer.
-pub struct VideoIn {
-    tx: SyncSender<Work>,
-    pool: Mutex<Pool>,
-    overflow: Arc<AtomicBool>,
-    /// Frames handed off and not yet taken by the decode thread.
-    queued: Arc<AtomicUsize>,
-    /// The live session, for re-sending `hello` and for `cursorAck`.
-    session: Arc<Mutex<Option<Arc<Session>>>>,
-    hello: Arc<dyn Fn() -> Hello + Send + Sync>,
-    cursor: Arc<Cursor>,
-    /// The Windows session is locked: senders are turned away with `sleeping`.
-    locked: Arc<AtomicBool>,
-}
-
-struct Pool {
-    /// Empty buffers coming back from the decoder.
-    free: Receiver<Vec<u8>>,
-    /// Returns a buffer we could not queue.
-    back: Sender<Vec<u8>>,
-}
-
-/// Opens the window and starts the decode+present thread. Buffers are preallocated and
-/// recycled, so steady state does not allocate. `hello` builds the current hello, re-sent on the
-/// live session whenever the display changes (§6.1, §6.7).
+/// Opens the window and starts the decode+present thread. Window events only post [`Cmd`]s to
+/// the session owner; nothing here writes to a socket.
 pub fn spawn(
     name: String,
-    hello: impl Fn() -> Hello + Send + Sync + 'static,
-) -> io::Result<Arc<VideoIn>> {
-    let hello: Arc<dyn Fn() -> Hello + Send + Sync> = Arc::new(hello);
-    let session: Arc<Mutex<Option<Arc<Session>>>> = Arc::default();
-    let (live, h) = (session.clone(), hello.clone());
-    let (input_tx, input_rx) = sync_channel(INPUT_QUEUE);
-    let target = session.clone();
-    thread::Builder::new()
-        .name("input-tx".into())
-        .spawn(move || send_input(input_rx, &target))?;
-    let locked = Arc::new(AtomicBool::new(false));
-    let l = locked.clone();
-    let ui = window::spawn(move |e| match e {
-        Event::DisplayChanged => rehello(&live, &*h, "display changed"),
-        Event::Input(m) => {
-            let _ = input_tx.try_send((m, now_ms()));
-        }
-        Event::Quit => end(&live, &ControlMessage::Closing, "quitting"),
-        Event::Locked(on) => {
-            l.store(on, Ordering::Release);
-            if on {
-                end(&live, &ControlMessage::Sleeping, "session locked");
+    cmd: UnboundedSender<Cmd>,
+    shared: Arc<Shared>,
+    work: Receiver<Work>,
+) -> io::Result<Arc<Ui>> {
+    let c = cmd.clone();
+    let ui = window::spawn(move |e| {
+        let _ = c.send(match e {
+            Event::DisplayChanged => Cmd::Rehello,
+            Event::Input(m) => Cmd::Input(m, now_ms()),
+            Event::Locked(on) => Cmd::Lock(on),
+            Event::Quit => {
+                // The process exits when this returns: give the goodbye a moment to go out.
+                let (tx, rx) = mpsc::channel();
+                if c.send(Cmd::Quit(Some(tx))).is_ok() {
+                    let _ = rx.recv_timeout(QUIT_WITHIN);
+                }
+                return;
             }
-        }
+        });
     })?;
-    // One slot more than QUEUE for a cursor wake-up; `video` keeps frames to QUEUE.
-    let (tx, rx) = sync_channel(QUEUE + 1);
-    let (free_tx, free_rx) = channel();
-    for _ in 0..QUEUE + 2 {
-        let _ = free_tx.send(Vec::with_capacity(1 << 20));
-    }
-    let overflow = Arc::new(AtomicBool::new(false));
-    let queued = Arc::new(AtomicUsize::new(0));
-    let cursor = Arc::new(Cursor::default());
-    let (o, f, q, c) = (
-        overflow.clone(),
-        free_tx.clone(),
-        queued.clone(),
-        cursor.clone(),
-    );
+    let u = ui.clone();
     thread::Builder::new()
         .name("decode".into())
-        .spawn(move || run(rx, f, o, q, ui, c, &name))?;
-    Ok(Arc::new(VideoIn {
-        tx,
-        pool: Mutex::new(Pool {
-            free: free_rx,
-            back: free_tx,
-        }),
-        overflow,
-        queued,
-        session,
-        hello,
-        cursor,
-        locked,
-    }))
+        .spawn(move || run(work, shared, cmd, u, &name))?;
+    Ok(ui)
 }
 
-/// Sends `msg` (`closing` or `sleeping`, §6.1) best-effort and closes the live session.
-fn end(session: &Mutex<Option<Arc<Session>>>, msg: &ControlMessage, why: &str) {
-    let live = session.lock().unwrap().clone();
-    if let Some(s) = live.filter(|s| !s.is_closed()) {
-        log::info!("{why}: closing the session");
-        let _ = s.send(msg);
-        s.close();
-    }
-}
-
-/// Sends input off the UI thread, so a stalled connection never freezes the window.
-fn send_input(rx: Receiver<(Box<ControlMessage>, f64)>, live: &Mutex<Option<Arc<Session>>>) {
-    for (msg, at) in rx {
-        if let Some(s) = live.lock().unwrap().clone().filter(|s| !s.is_closed()) {
-            let _ = s.send_input(*msg, at);
-        }
-    }
-}
-
-fn rehello(session: &Mutex<Option<Arc<Session>>>, hello: &dyn Fn() -> Hello, why: &str) {
-    // Cloned out so a slow send never holds the lock.
-    let live = session.lock().unwrap().clone();
-    if let Some(s) = live.filter(|s| !s.is_closed()) {
-        log::info!("{why}: re-sending hello");
-        let _ = s.send(&ControlMessage::Hello(hello()));
-    }
-}
-
-impl VideoIn {
-    /// Re-sends `hello` on the live session, e.g. to withdraw `cursorPort` (§6.3).
-    pub fn rehello(&self, why: &str) {
-        rehello(&self.session, &*self.hello, why);
-    }
-
-    /// Wakes the present thread to redraw the cursor; at most one wake-up is ever queued.
-    fn wake(&self) {
-        if !self.cursor.woken.swap(true, Ordering::AcqRel)
-            && self.tx.try_send(Work::Cursor).is_err()
-        {
-            self.cursor.woken.store(false, Ordering::Release);
-        }
-    }
-
-    /// The UDP cursor side channel (§6.3); returns when the socket fails. Accepts datagrams only
-    /// from the live sender's host and only from its most recent flow. No allocation per datagram.
-    pub fn serve_cursor(&self, sock: &UdpSocket) -> io::Error {
-        let mut buf = [0u8; 1500];
-        let (mut flow, mut conn, mut acked) = (None, 0, false);
-        loop {
-            let (n, from) = match sock.recv_from(&mut buf) {
-                Ok(r) => r,
-                // WSAEMSGSIZE: larger than any cursor message, and already discarded.
-                Err(e) if e.raw_os_error() == Some(10040) => continue,
-                Err(e) => return e,
-            };
-            let Some(session) = self
-                .session
-                .lock()
-                .unwrap()
-                .clone()
-                .filter(|s| !s.is_closed())
-            else {
-                continue;
-            };
-            if session.peer.ip().to_canonical() != from.ip().to_canonical() {
-                continue;
-            }
-            let Some(d) = cursor::datagram(&buf[..n]) else {
-                continue;
-            };
-            let c = self.cursor.conn.load(Ordering::Acquire);
-            if flow != Some(from) || conn != c {
-                (flow, conn, acked) = (Some(from), c, false);
-                self.cursor.new_flow();
-            }
-            let (accepted, changed) = self.cursor.apply(&d);
-            if changed {
-                self.wake();
-            }
-            if accepted && !acked {
-                acked = true;
-                let _ = session.send(&ControlMessage::CursorAck);
-            }
-        }
-    }
-}
-
-impl Handler for VideoIn {
-    fn connected(&self, session: &Arc<Session>) {
-        if self.locked.load(Ordering::Acquire) {
-            log::info!("session locked: turning the sender away with sleeping");
-            let _ = session.send(&ControlMessage::Sleeping);
-            session.close();
-            return;
-        }
-        // Before publishing the session, so the UDP thread never pairs it with the old flow.
-        self.cursor.new_connection();
-        *self.session.lock().unwrap() = Some(session.clone());
-        let _ = self.tx.send(Work::Reset(session.clone()));
-    }
-
-    fn video(&self, _: &Session, payload: &[u8]) {
-        let arrival = now_ms();
-        // The channel has a slot more than QUEUE, kept for a cursor wake-up.
-        if self.queued.load(Ordering::Relaxed) >= QUEUE {
-            self.overflow.store(true, Ordering::Relaxed);
-            return;
-        }
-        let pool = self.pool.lock().unwrap(); // only ever taken by the network thread
-        let Ok(mut buf) = pool.free.try_recv() else {
-            self.overflow.store(true, Ordering::Relaxed);
-            return;
-        };
-        buf.clear();
-        buf.extend_from_slice(payload);
-        match self.tx.try_send(Work::Frame(buf, arrival)) {
-            Ok(()) => {
-                self.queued.fetch_add(1, Ordering::Relaxed);
-            }
-            Err(
-                TrySendError::Full(Work::Frame(b, _))
-                | TrySendError::Disconnected(Work::Frame(b, _)),
-            ) => {
-                let _ = pool.back.send(b);
-                self.overflow.store(true, Ordering::Relaxed);
-            }
-            Err(_) => {}
-        }
-    }
-
-    fn control(&self, _: &Session, msg: &ControlMessage) {
-        match msg {
-            ControlMessage::Cursor(c) => {
-                let (_, changed) = self.cursor.apply(c);
-                if changed {
-                    self.wake();
-                }
-            }
-            ControlMessage::CursorImg(i) => {
-                *self.cursor.sprite.lock().unwrap() = Some(i.clone());
-                self.wake();
-            }
-            // §6.2: surface it prominently; the sender may keep streaming, so nothing else changes.
-            ControlMessage::UpdateRequired(u) => {
-                let mut text = match u.message.as_str() {
-                    "" => "The sender requires an update of this receiver.".to_owned(),
-                    m => m.to_owned(),
-                };
-                if !u.store.is_empty() {
-                    text = format!("{text}\n\n{}", u.store);
-                }
-                window::alert(text);
-            }
-            _ => {}
-        }
-    }
+/// A decoded picture and its sender capture time on our clock (ms).
+pub struct Decoded {
+    pub frame: Frame,
+    pub cap: Option<f64>,
 }
 
 /// The decode+present thread: decodes every frame, presents only the newest.
 fn run(
     rx: Receiver<Work>,
-    free: Sender<Vec<u8>>,
-    overflow: Arc<AtomicBool>,
-    queued: Arc<AtomicUsize>,
+    shared: Arc<Shared>,
+    cmd: UnboundedSender<Cmd>,
     ui: Arc<Ui>,
-    cursor: Arc<Cursor>,
     name: &str,
 ) {
     let gpu = match Gpu::new(monitor::current().ok().map(|m| m.device).as_ref()) {
@@ -648,8 +325,9 @@ fn run(
         Err(e) => return log::error!("swap chain init failed, video disabled: {e}"),
     };
     let mut pl = Pipeline::new(gpu);
-    let mut session: Option<Arc<Session>> = None;
-    let mut offset = None;
+    let mut connected = false;
+    // No picture since the session started or the decoder lost it; the owner hears when one is up.
+    let mut waiting = true;
     let mut last_report = Instant::now();
     let mut builds = 0;
     // Decoded but not yet taken by the swap chain; a newer frame replaces it.
@@ -662,11 +340,6 @@ fn run(
     // Cursor state last drawn; a different one means redraw.
     let mut drawn_cursor = 0;
     let (mut text, mut wide) = (String::with_capacity(1024), Vec::<u16>::with_capacity(1024));
-    let send_kf = |s: &Option<Arc<Session>>| {
-        if let Some(s) = s {
-            let _ = s.send(&ControlMessage::Kf);
-        }
-    };
     loop {
         let wait = if pending.is_some() || dirty {
             Duration::ZERO
@@ -676,49 +349,42 @@ fn run(
         let work = rx.recv_timeout(wait);
         let now = Instant::now();
         match work {
-            Ok(Work::Reset(s)) => {
-                presenter.set_status(Some(s.peer.ip().to_canonical()));
-                pl.reset(now);
-                session = Some(s);
-                offset = None;
+            Ok(Work::Session(peer)) => {
+                presenter.set_status(peer);
+                pl.reset();
+                connected = peer.is_some();
+                waiting = true;
                 (pending, shown, dirty) = (None, None, true);
+                last_report = now;
             }
-            Ok(Work::Frame(buf, arrival)) => {
-                queued.fetch_sub(1, Ordering::Relaxed);
-                let lost = overflow.swap(false, Ordering::Relaxed);
-                pl.stats.drops += lost as u64;
-                let lost = lost && pl.lost(now);
-                let (frame, kf) = pl.frame(&buf, arrival, now, offset);
-                let _ = free.send(buf);
-                if let Some(f) = frame {
-                    pl.stats.stale += pending.replace(f).is_some() as u64;
-                }
-                if lost || kf {
-                    send_kf(&session);
-                }
+            Ok(Work::ResetDecoder) => {
+                pl.reset_decoder();
+                pending = None;
             }
-            Ok(Work::Cursor) => {
-                cursor.woken.store(false, Ordering::Release);
-                if let Some(s) = cursor.sprite.lock().unwrap().take() {
-                    if let Err(e) = presenter.set_cursor(&s) {
-                        log::warn!("cursor sprite rejected: {e}");
-                    }
-                    dirty = true;
+            Ok(Work::Frame(f)) => {
+                shared.queued.fetch_sub(1, Ordering::AcqRel);
+                if let Some(n) = f.net_ms {
+                    pl.stats.net_ms.push(n as f32);
+                }
+                let (frame, lost) = pl.frame(&f.annexb, f.is_idr);
+                if let Some(frame) = frame {
+                    let d = Decoded { frame, cap: f.cap };
+                    pl.stats.stale += pending.replace(d).is_some() as u64;
+                }
+                if lost {
+                    waiting = true;
+                    let _ = cmd.send(Cmd::DecodeLost);
                 }
             }
-            Err(RecvTimeoutError::Timeout) => {
-                if pl.tick(now) {
-                    send_kf(&session);
+            Ok(Work::Sprite(img)) => {
+                if let Err(e) = presenter.set_cursor(&img) {
+                    log::warn!("cursor sprite rejected: {e}");
                 }
+                dirty = true;
             }
+            Ok(Work::Cursor) => shared.cursor.woken.store(false, Ordering::Release),
+            Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
-        }
-        // The sender left: back to the idle screen.
-        if session.as_ref().is_some_and(|s| s.is_closed()) {
-            session = None;
-            offset = None;
-            presenter.set_status(None);
-            (pending, shown, dirty) = (None, None, true);
         }
         if pl.builds != builds {
             builds = pl.builds;
@@ -734,20 +400,21 @@ fn run(
             overlay_on = !overlay_on;
             dirty = true;
         }
-        let c = cursor.raw();
+        let c = shared.cursor.raw();
         dirty |= c != drawn_cursor;
         if pending.is_some() || dirty {
             drawn_cursor = c;
             let t0 = Instant::now();
             let overlay = overlay_on.then(|| {
-                pl.overlay(&mut text, now - last_report, queued.load(Ordering::Relaxed));
-                if let Some(s) = &session {
-                    sender_lines(
-                        &mut text,
-                        s.clock.lock().unwrap().best_rtt_ms(),
-                        &s.health.lock().unwrap(),
-                        cursor.stale.load(Ordering::Relaxed),
-                    );
+                let link = shared.link();
+                pl.overlay(
+                    &mut text,
+                    now - last_report,
+                    shared.queued.load(Ordering::Relaxed),
+                    &link,
+                );
+                if connected {
+                    sender_lines(&mut text, &link);
                 }
                 wide.clear();
                 wide.extend(text.encode_utf16());
@@ -755,13 +422,16 @@ fn run(
             });
             let frame = pending.as_ref().or(shown.as_ref()).map(|d| &d.frame);
             let size = frame.map(|f| (f.width, f.height));
-            match presenter.present(frame, Cursor::unpack(c), overlay) {
+            match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
                     dirty = false;
                     ui.set_video(presenter.video_rect, size);
                     if let Some(d) = pending.take() {
-                        pl.presented(d.cap, t0.elapsed(), offset);
+                        pl.presented(d.cap, t0.elapsed());
                         shown = Some(d);
+                        if std::mem::take(&mut waiting) {
+                            let _ = cmd.send(Cmd::Presented);
+                        }
                     }
                 }
                 // Swap chain busy (e.g. still showing a cursor-only redraw): retry with the newest frame once free.
@@ -775,24 +445,16 @@ fn run(
             }
         }
         if now - last_report >= STATS_EVERY {
-            offset = session
-                .as_ref()
-                .and_then(|s| s.clock.lock().unwrap().offset_ms());
-            if let Some(s) = session.as_ref().filter(|s| !s.is_closed()) {
-                let (line, mut msg) = pl.report(now - last_report);
+            if connected {
+                let (line, msg) = pl.report(now - last_report);
+                let l = shared.link();
                 log::info!(
-                    "{line} | cursor stale {}",
-                    cursor.stale.load(Ordering::Relaxed)
+                    "{line} | kf {} drops {} skipped {}",
+                    l.kf,
+                    l.drops,
+                    l.skipped
                 );
-                // Loopback stands in for a cable; anything else is the LAN binding (§2).
-                msg.transport = if s.peer.ip().to_canonical().is_loopback() {
-                    "usb"
-                } else {
-                    "wifi"
-                };
-                msg.rtt = s.clock.lock().unwrap().best_rtt_ms();
-                msg.offset_known = offset.is_some();
-                let _ = s.send(&msg.message());
+                let _ = cmd.send(Cmd::Stats(msg));
             }
             last_report = now;
         }
@@ -800,14 +462,15 @@ fn run(
 }
 
 /// Overlay lines about the link and the sender's own health (from its `ping`).
-fn sender_lines(out: &mut String, rtt: Option<f64>, h: &Ping, cursor_stale: u64) {
+fn sender_lines(out: &mut String, link: &Link) {
     let opt = |out: &mut String, v: Option<f64>| match v {
         Some(v) => write!(out, "{v:.1}"),
         None => out.write_str("-"),
     };
+    let h = &link.health;
     let _ = out.write_str("\nrtt ");
-    let _ = opt(out, rtt);
-    let _ = write!(out, " ms  cursor stale {cursor_stale}\nsender cap ");
+    let _ = opt(out, link.rtt);
+    let _ = out.write_str(" ms\nsender cap ");
     let _ = opt(out, h.cap_fps);
     let _ = out.write_str(" fps  drops enc ");
     let _ = opt(out, h.enc_drops.or(h.drops));
@@ -825,45 +488,6 @@ fn sender_lines(out: &mut String, rtt: Option<f64>, h: &Ping, cursor_stale: u64)
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn resync_waits_for_idr_and_paces_kf() {
-        let t0 = Instant::now();
-        let ms = |n| t0 + Duration::from_millis(n);
-        let mut r = Resync::new(t0);
-        assert!(!r.tick(ms(100)), "no kf before the prompt delay");
-        assert!(r.tick(ms(600)), "kf when no IDR arrives promptly");
-        assert_eq!(
-            r.on_frame(false, ms(700)),
-            (false, false),
-            "P-frame skipped, kf not repeated yet"
-        );
-        assert_eq!(
-            r.on_frame(false, ms(1700)),
-            (false, true),
-            "kf repeated after 1 s"
-        );
-        assert_eq!(r.on_frame(true, ms(1750)), (true, false));
-        assert_eq!(r.on_frame(false, ms(1760)), (true, false));
-        assert!(!r.tick(ms(9000)), "no kf while decoding");
-    }
-
-    #[test]
-    fn joining_mid_gop_requests_kf_immediately() {
-        let t0 = Instant::now();
-        let mut r = Resync::new(t0);
-        assert_eq!(r.on_frame(false, t0), (false, true));
-    }
-
-    #[test]
-    fn loss_requests_kf_immediately() {
-        let t0 = Instant::now();
-        let mut r = Resync::new(t0);
-        r.on_frame(true, t0);
-        assert!(r.lost(t0));
-        assert_eq!(r.on_frame(false, t0), (false, false));
-        assert_eq!(r.on_frame(true, t0), (true, false));
-    }
 
     #[test]
     fn percentiles() {

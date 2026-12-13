@@ -1,14 +1,13 @@
-//! The od-receiver tray app: config, logging, Bonjour, listener and the video worker.
+//! The od-receiver tray app: config, logging, Bonjour, the session owner and the video worker.
 
 use od_windows_receiver::config::Config;
 use od_windows_receiver::monitor::{self, MonitorInfo};
-use od_windows_receiver::{net, video, window};
+use od_windows_receiver::{net, owner, video, window};
 use std::error::Error;
 use std::fs::{self, File};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU16, Ordering};
-use std::{env, io, thread};
+use std::sync::{Arc, mpsc};
+use std::{env, io};
 
 pub fn main() {
     init_log();
@@ -61,42 +60,35 @@ fn run() -> Result<(), Box<dyn Error>> {
         .name
         .clone()
         .unwrap_or_else(|| env::var("COMPUTERNAME").unwrap_or_else(|_| "Windows PC".into()));
-    let listener = net::listen(cfg.port)?;
+    let shared = Arc::new(owner::Shared::default());
+    let (cmd, cmds) = owner::channel();
+    let (work, work_rx) = mpsc::channel();
+    video::spawn(name.clone(), cmd, shared.clone(), work_rx)?;
+    let max = (cfg.max_encode_wide, cfg.max_encode_high);
+    let hooks = owner::Hooks {
+        hello: Box::new({
+            let id = id.clone();
+            move || hello(&id, max)
+        }),
+        alert: Box::new(window::alert),
+    };
+    let config = owner::Config {
+        port: cfg.port,
+        cursor_udp: true,
+    };
+    let owner = owner::spawn(config, hooks, cmds, shared, work)?;
     let _mdns = net::advertise(&name, &id, cfg.port)?;
-    let udp = cfg.port.checked_add(1).and_then(|p| {
-        net::bind_udp(p)
-            .inspect_err(|e| log::warn!("UDP {p} unavailable ({e}): cursor over TCP only"))
-            .ok()
-    });
-    // The cursorPort in hello; 0 while the UDP listener is not bound (§6.1).
-    let cursor_port = Arc::new(AtomicU16::new(if udp.is_some() { cfg.port + 1 } else { 0 }));
     log::info!(
-        "listening on TCP {} (cursor UDP {}) as {name:?}, id {id}, display {:?}",
+        "listening on TCP {} as {name:?}, id {id}, display {:?}",
         cfg.port,
-        cursor_port.load(Ordering::Relaxed),
         monitor::current().map(|m| m.name())
     );
-    let port = cursor_port.clone();
-    let max = (cfg.max_encode_wide, cfg.max_encode_high);
-    let mk = move || hello(&id, port.load(Ordering::Relaxed), max);
-    let video = video::spawn(name.clone(), mk.clone())?;
-    if let Some(sock) = udp {
-        let v = video.clone();
-        thread::Builder::new()
-            .name("cursor-rx".into())
-            .spawn(move || {
-                let e = v.serve_cursor(&sock);
-                drop(sock);
-                log::error!("UDP cursor listener failed ({e}); withdrawing cursorPort");
-                cursor_port.store(0, Ordering::Relaxed);
-                v.rehello("cursor listener stopped");
-            })?;
-    }
-    net::serve(listener, mk, video)?;
+    owner.join();
     Ok(())
 }
 
-fn hello(id: &str, cursor_port: u16, max_encode: (u32, u32)) -> opendisplay_proto::control::Hello {
+/// The current `hello`; the session owner fills in `cursorPort`.
+fn hello(id: &str, max_encode: (u32, u32)) -> opendisplay_proto::control::Hello {
     let m = monitor::current().unwrap_or_else(|e| {
         log::warn!("monitor query failed ({e}); announcing 1920x1080@60");
         MonitorInfo::FALLBACK
@@ -106,7 +98,7 @@ fn hello(id: &str, cursor_port: u16, max_encode: (u32, u32)) -> opendisplay_prot
         (m.width, m.height, m.scale),
         m.refresh_hz,
         max_encode,
-        cursor_port,
+        0,
     )
 }
 

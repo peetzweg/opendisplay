@@ -1,46 +1,131 @@
-//! Drives the real listener over loopback: hello first, ping cadence, pong -> clock offset,
-//! connection replacement, liveness timeout, oversize frames, video/control routing, and the
-//! mixed-version rules (no welcome means pv 1, stylus degrades to touch below pv 3).
+//! Drives the real session owner over loopback: hello first, ping cadence, pong -> clock offset
+//! for input, video/control/cursor routing, keyframe pacing, the decoder queue, liveness,
+//! oversize frames, the UDP cursor channel, and the mixed-version rules (no welcome means pv 1,
+//! stylus degrades to touch below pv 3).
 
-use od_windows_receiver::net::{self, Handler, Session};
-use opendisplay_proto::control::{ControlMessage, Pencil, PencilPhase, Proximity};
+use od_windows_receiver::owner::{self, Cmd, Config, Hooks, Shared, Work};
+use od_windows_receiver::{cursor::Cursor, net};
+use opendisplay_proto::control::{
+    ControlMessage, Pencil, PencilPhase, Proximity, Touch, TouchPhase,
+};
+use opendisplay_proto::video::{AccessUnit, access_units};
 use opendisplay_proto::{Deframer, encode_frame};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
-use std::net::TcpStream;
-use std::sync::{Arc, Mutex};
+use std::net::{TcpStream, UdpSocket};
+use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedSender;
 
-#[derive(Default)]
-struct Recorder {
-    sessions: Mutex<Vec<Arc<Session>>>,
-    video: Mutex<Vec<Vec<u8>>>,
-    control: Mutex<Vec<String>>,
+/// The real stream the Linux receiver tests use: IDR with SPS/PPS first, then P-frames.
+fn clip() -> &'static [AccessUnit] {
+    static CLIP: OnceLock<Vec<AccessUnit>> = OnceLock::new();
+    CLIP.get_or_init(|| {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../linux/testdata/clip-320x180-30.h264"
+        );
+        access_units(&std::fs::read(path).unwrap())
+    })
 }
 
-impl Handler for Recorder {
-    fn connected(&self, s: &Arc<Session>) {
-        self.sessions.lock().unwrap().push(s.clone());
-    }
-    fn video(&self, _: &Session, p: &[u8]) {
-        self.video.lock().unwrap().push(p.to_vec());
-    }
-    fn control(&self, _: &Session, m: &ControlMessage) {
-        self.control.lock().unwrap().push(format!("{m:?}"));
+fn idr() -> &'static [u8] {
+    let au = &clip()[0];
+    assert!(au.is_idr);
+    &au.annexb
+}
+
+fn p_frame(i: usize) -> &'static [u8] {
+    let au = &clip()[1 + i];
+    assert!(!au.is_idr);
+    &au.annexb
+}
+
+/// A receiver under test, with the render thread's end of the hand-off.
+struct Rx {
+    port: u16,
+    cmd: UnboundedSender<Cmd>,
+    shared: Arc<Shared>,
+    work: mpsc::Receiver<Work>,
+    alerts: Arc<Mutex<Vec<String>>>,
+    owner: Option<owner::Owner>,
+}
+
+fn start(cursor_udp: bool) -> Rx {
+    let shared = Arc::new(Shared::default());
+    let (cmd, cmds) = owner::channel();
+    let (work_tx, work) = mpsc::channel();
+    let alerts = Arc::new(Mutex::new(Vec::new()));
+    let a = alerts.clone();
+    let hooks = Hooks {
+        hello: Box::new(|| net::hello("test-id", (2560, 1440, 1.5), 144, (4096, 2304), 0)),
+        alert: Box::new(move |t| a.lock().unwrap().push(t)),
+    };
+    let cfg = Config {
+        port: 0,
+        cursor_udp,
+    };
+    let o = owner::spawn(cfg, hooks, cmds, shared.clone(), work_tx).unwrap();
+    Rx {
+        port: o.addr.port(),
+        cmd,
+        shared,
+        work,
+        alerts,
+        owner: Some(o),
     }
 }
 
-fn start() -> (u16, Arc<Recorder>) {
-    let listener = net::listen(0).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let rec = Arc::new(Recorder::default());
-    let h = rec.clone();
-    thread::spawn(move || {
-        let hello = || net::hello("test-id", (2560, 1440, 1.5), 144, (4096, 2304), 0);
-        net::serve(listener, hello, h)
-    });
-    (port, rec)
+impl Rx {
+    /// The next work item other than a cursor wake-up, acting as the render thread.
+    fn next(&self) -> Work {
+        loop {
+            match self.work.recv_timeout(Duration::from_secs(3)) {
+                Ok(Work::Cursor) => self.shared.cursor.woken.store(false, Ordering::Release),
+                Ok(w) => {
+                    if let Work::Frame(_) = w {
+                        self.shared.queued.fetch_sub(1, Ordering::AcqRel);
+                    }
+                    return w;
+                }
+                Err(e) => panic!("no work: {e:?}"),
+            }
+        }
+    }
+
+    /// Frames taken until nothing arrives for `quiet`.
+    fn frames(&self, quiet: Duration) -> Vec<owner::Frame> {
+        let mut got = Vec::new();
+        loop {
+            match self.work.recv_timeout(quiet) {
+                Ok(Work::Frame(f)) => {
+                    self.shared.queued.fetch_sub(1, Ordering::AcqRel);
+                    got.push(f);
+                }
+                Ok(Work::Cursor) => self.shared.cursor.woken.store(false, Ordering::Release),
+                Ok(_) => {}
+                Err(RecvTimeoutError::Timeout) => return got,
+                Err(e) => panic!("{e:?}"),
+            }
+        }
+    }
+
+    fn input(&self, m: ControlMessage) {
+        self.cmd
+            .send(Cmd::Input(Box::new(m), net::now_ms()))
+            .unwrap();
+    }
+
+    /// Quits and waits for the owner to finish.
+    fn quit(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.cmd.send(Cmd::Quit(Some(tx))).unwrap();
+        rx.recv_timeout(Duration::from_secs(3)).expect("quit done");
+        self.owner.take().unwrap().join();
+    }
 }
 
 struct Client {
@@ -50,7 +135,10 @@ struct Client {
 
 impl Client {
     fn connect(port: u16) -> Self {
-        let s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        Self::connect_to(&format!("127.0.0.1:{port}"))
+    }
+    fn connect_to(addr: &str) -> Self {
+        let s = TcpStream::connect(addr).unwrap();
         s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         Self {
             s,
@@ -74,11 +162,17 @@ impl Client {
             }
         }
     }
-    fn send_raw(&mut self, payload: &[u8]) {
-        self.s.write_all(&encode_frame(payload)).unwrap();
-    }
-    /// Next message that is not a `ping`.
+    /// Next message other than a `ping` or `kf` (the receiver asks for one while no picture is up).
     fn recv_input(&mut self) -> Value {
+        loop {
+            let m = self.recv().unwrap();
+            if m["type"] != "ping" && m["type"] != "kf" {
+                return m;
+            }
+        }
+    }
+    /// Next message other than a `ping`.
+    fn recv_any(&mut self) -> Value {
         loop {
             let m = self.recv().unwrap();
             if m["type"] != "ping" {
@@ -86,14 +180,50 @@ impl Client {
             }
         }
     }
+    fn send_raw(&mut self, payload: &[u8]) {
+        self.s.write_all(&encode_frame(payload)).unwrap();
+    }
     fn send(&mut self, v: Value) {
         self.send_raw(v.to_string().as_bytes());
+    }
+    fn video(&mut self, annexb: &[u8]) {
+        self.send_raw(annexb);
     }
     /// Reads until EOF, returning how long it took.
     fn wait_closed(&mut self) -> Duration {
         let t = Instant::now();
         while self.recv().is_some() {}
         t.elapsed()
+    }
+    /// Message types received within `d`.
+    fn types_for(&mut self, d: Duration) -> Vec<(String, Duration)> {
+        let t = Instant::now();
+        let mut got = Vec::new();
+        while t.elapsed() < d {
+            self.s
+                .set_read_timeout(Some(
+                    d.saturating_sub(t.elapsed()).max(Duration::from_millis(1)),
+                ))
+                .unwrap();
+            let mut buf = [0; 4096];
+            loop {
+                if let Some(p) = self.frames.next_frame().unwrap() {
+                    let v: Value = serde_json::from_slice(&p).unwrap();
+                    got.push((v["type"].as_str().unwrap().to_owned(), t.elapsed()));
+                    continue;
+                }
+                break;
+            }
+            match self.s.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => self.frames.push(&buf[..n]),
+                Err(_) => {}
+            }
+        }
+        self.s
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        got
     }
 }
 
@@ -108,32 +238,57 @@ fn wait_for(mut cond: impl FnMut() -> bool) {
     }
 }
 
+fn touch() -> ControlMessage {
+    ControlMessage::Touch(Touch {
+        phase: TouchPhase::Began,
+        x: 0.5,
+        y: 0.5,
+        t: None,
+    })
+}
+
 #[test]
-fn hello_first_then_ping_and_clock_sync() {
-    let (port, rec) = start();
-    let mut c = Client::connect(port);
+fn hello_first_then_ping_and_input_in_the_sender_clock() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     let hello = c.recv().unwrap();
     assert_eq!(hello["type"], "hello");
     assert_eq!(hello["id"], "test-id");
     assert_eq!(hello["pv"], 3);
     assert_eq!(hello["panel"]["pixelsWide"], 2560);
+    assert!(hello.get("cursorPort").is_none(), "no UDP socket");
 
-    let ping = c.recv().unwrap();
-    assert_eq!(ping["type"], "ping");
-    let t = ping["t"].as_f64().unwrap();
+    let t0 = Instant::now();
+    let ping = loop {
+        let m = c.recv().unwrap();
+        if m["type"] == "ping" {
+            break m;
+        }
+        assert_eq!(m["type"], "kf", "nothing else before the first ping");
+    };
+    assert!(
+        t0.elapsed() < Duration::from_millis(1300),
+        "first ping after ~1 s"
+    );
     // Pretend the sender clock is 1000 ms ahead.
+    let t = ping["t"].as_f64().unwrap();
     c.send(json!({"type": "pong", "t": t, "mt": net::now_ms() + 1000.0}));
-    let s = rec.sessions.lock().unwrap()[0].clone();
-    wait_for(|| s.clock.lock().unwrap().offset_ms().is_some());
-    let off = s.clock.lock().unwrap().offset_ms().unwrap();
-    assert!((off - 1000.0).abs() < 50.0, "offset {off}");
+    wait_for(|| rx.shared.link().rtt.is_some());
 
-    c.send(json!({"type": "welcome", "pv": 3, "min": 1}));
-    wait_for(|| s.sender_pv() == 3);
+    // `t` is stamped for the moment of the event, in the sender's clock (§6.1, §8.1).
+    let at = net::now_ms() - 40.0;
+    rx.cmd.send(Cmd::Input(Box::new(touch()), at)).unwrap();
+    let m = c.recv_input();
+    assert_eq!(
+        (&m["type"], &m["phase"]),
+        (&json!("touch"), &json!("began"))
+    );
+    let off = m["t"].as_f64().unwrap() - at;
+    assert!((off - 1000.0).abs() < 50.0, "offset {off}");
 
     // Pings keep coming roughly every 2 s.
     let t0 = Instant::now();
-    assert_eq!(c.recv().unwrap()["type"], "ping");
+    while c.recv().unwrap()["type"] != "ping" {}
     let gap = t0.elapsed();
     assert!(
         gap > Duration::from_millis(1500) && gap < Duration::from_millis(2600),
@@ -142,44 +297,75 @@ fn hello_first_then_ping_and_clock_sync() {
 }
 
 #[test]
-fn routes_video_and_control_frames() {
-    let (port, rec) = start();
-    let mut c = Client::connect(port);
+fn routes_video_cursor_and_control() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    c.send_raw(b"{\"cap\":1,\"snd\":2}\x00\x00\x00\x01\x65\x88");
-    c.send(json!({"type": "cursor", "x": 0.5, "y": 0.5, "v": 1}));
+    assert!(matches!(rx.next(), Work::Session(Some(ip)) if ip.is_loopback()));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+    let mut prefixed = br#"{"cap":1,"snd":2}"#.to_vec();
+    prefixed.extend_from_slice(idr());
+    c.send_raw(&prefixed);
+    c.send(json!({"type": "cursor", "x": 0.5, "y": 0.25, "v": 1}));
+    c.send(
+        json!({"type": "cursorImg", "png": "AA==", "nw": 0.01, "nh": 0.02, "ax": 0.0, "ay": 0.0}),
+    );
     c.send(json!({"type": "someFutureThing"}));
     c.send(json!({"type": "ping", "capFps": 60}));
-    wait_for(|| rec.control.lock().unwrap().len() == 2);
-    assert_eq!(rec.video.lock().unwrap().len(), 1);
-    assert!(rec.control.lock().unwrap()[0].starts_with("Cursor"));
+    c.send(
+        json!({"type": "updateRequired", "target": "receiver", "store": "", "message": "please"}),
+    );
+    let Work::Frame(f) = rx.next() else {
+        panic!("frame first")
+    };
+    assert!(f.is_idr);
+    assert_eq!(f.annexb, idr(), "telemetry prefix removed, nothing else");
+    assert_eq!(f.cap, None, "no clock offset yet");
+    assert!(matches!(rx.next(), Work::Sprite(i) if i.png == "AA=="));
+    wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
+    let (x, y) = Cursor::unpack(rx.shared.cursor.raw()).unwrap();
+    assert!((x - 0.5).abs() < 1e-6 && (y - 0.25).abs() < 1e-6);
+    wait_for(|| rx.shared.link().health.cap_fps == Some(60.0));
+    wait_for(|| !rx.alerts.lock().unwrap().is_empty());
+    assert_eq!(rx.alerts.lock().unwrap()[0], "please");
 }
 
 #[test]
 fn reassembles_split_and_coalesced_frames() {
-    let (port, rec) = start();
-    let mut c = Client::connect(port);
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    let video = b"{\"cap\":1}\x00\x00\x00\x01\x65\x88".to_vec();
-    let mut wire = encode_frame(&video);
-    wire.extend(encode_frame(br#"{"type":"cursor","v":0}"#));
+    let mut wire = encode_frame(idr());
+    wire.extend(encode_frame(br#"{"type":"cursor","x":0.1,"y":0.1,"v":1}"#));
     // Malformed known type and garbage are ignored without dropping the connection (§6).
     wire.extend(encode_frame(br#"{"type":"pong","t":"soon"}"#));
     wire.extend(encode_frame(b"{not json"));
     wire.extend(encode_frame(br#"{"type":"ping"}"#));
     c.s.write_all(&wire).unwrap(); // coalesced into one write
-    for b in &encode_frame(&video) {
+    for b in &encode_frame(p_frame(0)) {
         c.s.write_all(&[*b]).unwrap(); // and one byte per write
         c.s.flush().unwrap();
     }
-    wait_for(|| rec.video.lock().unwrap().len() == 2);
-    assert_eq!(rec.video.lock().unwrap()[1], video);
-    assert_eq!(rec.control.lock().unwrap().len(), 2, "cursor and ping");
-    assert!(!rec.sessions.lock().unwrap()[0].is_closed());
+    let got = rx.frames(Duration::from_millis(500));
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[1].annexb, p_frame(0));
+    assert!(Cursor::unpack(rx.shared.cursor.raw()).is_some());
+    c.send(json!({"type": "ping"}));
+    rx.input(touch());
+    assert_eq!(c.recv_input()["type"], "touch", "still connected");
 }
 
-/// Sends a stylus stroke the way the UI thread does and returns what the sender receives.
-fn stylus(s: &Session, c: &mut Client) -> Vec<Value> {
+/// Sends `welcome` and waits until the owner has read it.
+fn welcome(rx: &Rx, c: &mut Client, w: Value) {
+    static MARK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let mark = MARK.fetch_add(1, Ordering::Relaxed) as f64;
+    c.send(w);
+    c.send(json!({"type": "ping", "capFps": mark}));
+    wait_for(|| rx.shared.link().health.cap_fps == Some(mark));
+}
+
+/// Sends a stylus stroke the way the window does and returns what the sender receives.
+fn stylus(rx: &Rx, c: &mut Client) -> Vec<Value> {
     let pencil = |phase| {
         ControlMessage::Pencil(Pencil {
             phase,
@@ -198,13 +384,13 @@ fn stylus(s: &Session, c: &mut Client) -> Vec<Value> {
         y: 0.5,
     });
     for m in [near, pencil(PencilPhase::Hover), pencil(PencilPhase::Down)] {
-        s.send_input(m, net::now_ms()).unwrap();
+        rx.input(m);
     }
-    s.send(&ControlMessage::Kf).unwrap(); // marks the end
+    rx.cmd.send(Cmd::Rehello).unwrap(); // marks the end
     let mut got = Vec::new();
     loop {
         let m = c.recv_input();
-        if m["type"] == "kf" {
+        if m["type"] == "hello" {
             return got;
         }
         got.push(m);
@@ -213,15 +399,12 @@ fn stylus(s: &Session, c: &mut Client) -> Vec<Value> {
 
 #[test]
 fn mixed_versions_degrade_the_stylus() {
-    let (port, rec) = start();
-    let mut c = Client::connect(port);
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    wait_for(|| rec.sessions.lock().unwrap().len() == 1);
-    let s = rec.sessions.lock().unwrap()[0].clone();
 
     // No welcome: a pv 1 sender gets touch only, no hover or proximity (§6.1, §6.2).
-    assert_eq!(s.sender_pv(), 1);
-    let got = stylus(&s, &mut c);
+    let got = stylus(&rx, &mut c);
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(
         (&got[0]["type"], &got[0]["phase"]),
@@ -229,23 +412,18 @@ fn mixed_versions_degrade_the_stylus() {
     );
 
     // `min` is a required field: a welcome without it is malformed and ignored.
-    c.send(json!({"type": "welcome", "pv": 3}));
-    c.send(json!({"type": "cursor", "v": 0}));
-    wait_for(|| !rec.control.lock().unwrap().is_empty());
-    assert!(rec.control.lock().unwrap()[0].starts_with("Cursor"));
-    assert_eq!(s.sender_pv(), 1);
+    welcome(&rx, &mut c, json!({"type": "welcome", "pv": 3}));
+    assert_eq!(stylus(&rx, &mut c)[0]["type"], "touch", "still pv 1");
 
-    c.send(json!({"type": "welcome", "pv": 2, "min": 1}));
-    wait_for(|| s.sender_pv() == 2);
+    welcome(&rx, &mut c, json!({"type": "welcome", "pv": 2, "min": 1}));
     assert_eq!(
-        stylus(&s, &mut c)[0]["type"],
+        stylus(&rx, &mut c)[0]["type"],
         "touch",
         "pv 2 still gets touch"
     );
 
-    c.send(json!({"type": "welcome", "pv": 3, "min": 1}));
-    wait_for(|| s.sender_pv() == 3);
-    let got: Vec<_> = stylus(&s, &mut c)
+    welcome(&rx, &mut c, json!({"type": "welcome", "pv": 3, "min": 1}));
+    let got: Vec<_> = stylus(&rx, &mut c)
         .iter()
         .map(|m| m["type"].clone())
         .collect();
@@ -253,49 +431,179 @@ fn mixed_versions_degrade_the_stylus() {
 }
 
 #[test]
+fn stats_carry_the_link() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    let s = od_windows_receiver::stats::Stats {
+        fps: 60.0,
+        ..Default::default()
+    };
+    rx.cmd.send(Cmd::Stats(s)).unwrap();
+    let m = c.recv_input();
+    assert_eq!(m["type"], "stats");
+    assert_eq!(m["fps"], 60.0);
+    assert_eq!(m["transport"], "wifi", "no cable path, loopback included");
+    assert_eq!(m["offsetKnown"], false);
+}
+
+/// Keyframe requests: one host deadline while no picture is up, the session's limiter otherwise.
+#[test]
+fn keyframe_requests_are_paced() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    // A quiet sender: asked after 0.5 s, then every second until a picture is up.
+    let kf: Vec<_> = c
+        .types_for(Duration::from_millis(1800))
+        .into_iter()
+        .filter(|(t, _)| t == "kf")
+        .map(|(_, at)| at)
+        .collect();
+    assert_eq!(kf.len(), 2, "{kf:?}");
+    assert!(
+        kf[0] > Duration::from_millis(400) && kf[0] < Duration::from_millis(800),
+        "{kf:?}"
+    );
+    rx.cmd.send(Cmd::Presented).unwrap();
+    let kf = c.types_for(Duration::from_millis(1300));
+    assert!(!kf.iter().any(|(t, _)| t == "kf"), "picture up: {kf:?}");
+
+    // The decoder lost the picture: asked at once, then P-frames ask at most every 300 ms.
+    rx.cmd.send(Cmd::DecodeLost).unwrap();
+    let t0 = Instant::now();
+    assert_eq!(c.recv_any()["type"], "kf");
+    assert!(t0.elapsed() < Duration::from_millis(200));
+    let t0 = Instant::now();
+    let mut asked = 0;
+    for i in 0..20 {
+        c.video(p_frame(i));
+        thread::sleep(Duration::from_millis(10));
+    }
+    asked += c
+        .types_for(Duration::from_millis(400) - t0.elapsed().min(Duration::from_millis(390)))
+        .iter()
+        .filter(|(t, _)| t == "kf")
+        .count();
+    assert!(asked <= 1, "{asked} kf in {:?}", t0.elapsed());
+}
+
+/// The decoder queue holds QUEUE frames. Past that, frames are dropped up to the next IDR
+/// and one is asked for, so no P-frame ever decodes against a missing reference (§5.3).
+#[test]
+fn a_full_decoder_queue_waits_for_the_next_idr() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session(Some(_))));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+    // Nobody takes frames meanwhile: IDR, P0, P1 fit, P2..P4 do not.
+    let mut wire = encode_frame(idr());
+    for i in 0..5 {
+        wire.extend(encode_frame(p_frame(i)));
+    }
+    c.s.write_all(&wire).unwrap();
+    assert_eq!(c.recv_any()["type"], "kf");
+    wait_for(|| rx.shared.link().drops > 0);
+    let got = rx.frames(Duration::from_millis(300));
+    assert_eq!(got.len(), owner::QUEUE);
+    assert!(got[0].is_idr && got[1].annexb == p_frame(0) && got[2].annexb == p_frame(1));
+    // P-frames still waiting for the IDR are not handed on; the IDR and what follows are.
+    c.video(p_frame(5));
+    c.video(idr());
+    c.video(p_frame(0));
+    let got = rx.frames(Duration::from_millis(300));
+    assert_eq!(got.len(), 2, "IDR and the P-frame after it");
+    assert!(got[0].is_idr && got[1].annexb == p_frame(0));
+}
+
+#[test]
 fn new_connection_replaces_old() {
-    let (port, rec) = start();
-    let mut a = Client::connect(port);
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
     assert_eq!(a.recv().unwrap()["type"], "hello");
-    let mut b = Client::connect(port);
+    let mut b = Client::connect(rx.port);
     assert_eq!(b.recv().unwrap()["type"], "hello");
     assert!(a.wait_closed() < Duration::from_secs(1));
-    // hello goes out before connected() records the session (§6.1), so b may see it first.
-    wait_for(|| rec.sessions.lock().unwrap().len() == 2);
-    let sessions = rec.sessions.lock().unwrap();
-    assert!(sessions[0].is_closed() && !sessions[1].is_closed());
 }
 
 #[test]
 fn silent_sender_is_dropped_after_5s() {
-    let (port, _) = start();
-    let mut c = Client::connect(port);
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     let took = c.wait_closed(); // we only read, never write
     assert!(
         took > Duration::from_millis(4500) && took < Duration::from_secs(7),
         "{took:?}"
     );
+    assert!(matches!(rx.next(), Work::Session(Some(_))));
+    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session(None)), "back to idle");
 }
 
 #[test]
 fn chatty_sender_stays_connected() {
-    let (port, rec) = start();
-    let mut c = Client::connect(port);
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     for _ in 0..4 {
         thread::sleep(Duration::from_secs(2));
         c.send(json!({"type": "ping"}));
     }
-    assert!(!rec.sessions.lock().unwrap()[0].is_closed());
+    rx.input(touch());
+    assert_eq!(c.recv_input()["type"], "touch");
 }
 
 #[test]
 fn oversize_frame_drops_connection() {
-    let (port, _) = start();
-    let mut c = Client::connect(port);
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     c.s.write_all(&u32::MAX.to_be_bytes()).unwrap();
     assert!(c.wait_closed() < Duration::from_secs(1));
-    let mut rest = Vec::new();
-    let _ = c.s.read_to_end(&mut rest);
+}
+
+/// The UDP side channel (§6.3): only the live sender's host, `s` required, stale sequence
+/// numbers dropped, one `cursorAck` per flow.
+#[test]
+fn udp_cursor_channel() {
+    let rx = start(true);
+    let mut c = Client::connect(rx.port);
+    let hello = c.recv().unwrap();
+    let Some(port) = hello["cursorPort"].as_u64() else {
+        return eprintln!("skipping: UDP {} was taken", rx.port + 1);
+    };
+    assert_eq!(port, rx.port as u64 + 1);
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let to = ("127.0.0.1", port as u16);
+    let send = |s: Option<u64>, x: f64| {
+        let mut v = json!({"type": "cursor", "x": x, "y": 0.5, "v": 1});
+        if let Some(s) = s {
+            v["s"] = s.into();
+        }
+        udp.send_to(v.to_string().as_bytes(), to).unwrap();
+    };
+    send(None, 0.9);
+    send(Some(5), 0.1);
+    assert_eq!(c.recv_input()["type"], "cursorAck");
+    wait_for(|| {
+        Cursor::unpack(rx.shared.cursor.raw()).is_some_and(|(x, _)| (x - 0.1).abs() < 1e-6)
+    });
+    send(Some(4), 0.7); // reordered: dropped
+    send(Some(6), 0.3);
+    wait_for(|| {
+        Cursor::unpack(rx.shared.cursor.raw()).is_some_and(|(x, _)| (x - 0.3).abs() < 1e-6)
+    });
+    rx.cmd.send(Cmd::Rehello).unwrap();
+    assert_eq!(c.recv_input()["type"], "hello", "one cursorAck per flow");
+}
+
+#[test]
+fn quit_says_closing() {
+    let mut rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    rx.quit();
+    assert_eq!(c.recv_input()["type"], "closing");
+    assert!(c.wait_closed() < Duration::from_secs(1));
 }

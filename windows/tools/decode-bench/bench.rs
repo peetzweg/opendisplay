@@ -1,6 +1,6 @@
 use od_windows_receiver::mf::Gpu;
 use od_windows_receiver::video::{Pipeline, percentile};
-use opendisplay_proto::video::access_units;
+use opendisplay_proto::video::{ParameterSetChange, ParameterSetTracker, VideoFrame, access_units};
 use std::error::Error;
 use std::time::{Duration, Instant};
 use std::{env, fs};
@@ -37,7 +37,9 @@ pub fn main() -> Result<(), Box<dyn Error>> {
 
     let mut pl = Pipeline::new(Gpu::new(None)?);
     let (mut cpu_us, mut gpu_us, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
-    let (mut kf, mut out_n, mut fed) = (0, 0u64, 0);
+    let (mut lost, mut out_n, mut fed) = (0, 0u64, 0);
+    // A new file may change the stream; the receiver's session does this on the wire (§5.2).
+    let mut params = ParameterSetTracker::default();
     let mut slow = Vec::new(); // (frame, ms, KiB) of frames whose decode call took > 4 ms
     let wall = Instant::now();
     for (fi, path) in files.iter().enumerate() {
@@ -47,10 +49,13 @@ pub fn main() -> Result<(), Box<dyn Error>> {
                 std::thread::sleep((wall + p * fed).saturating_duration_since(Instant::now()));
             }
             fed += 1;
+            if params.observe(&VideoFrame::parse(&au.annexb)?) == ParameterSetChange::Changed {
+                pl.reset_decoder();
+            }
             let t0 = Instant::now();
-            let (frame, k) = pl.frame(&au.annexb, 0.0, t0, None);
-            kf += k as u32;
-            let Some(f) = frame.map(|d| d.frame) else {
+            let (frame, l) = pl.frame(&au.annexb, au.is_idr);
+            lost += l as u32;
+            let Some(f) = frame else {
                 continue;
             };
             cpu_us.push(t0.elapsed().as_micros() as u32);
@@ -77,7 +82,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     let secs = wall.elapsed().as_secs_f64();
     let s = &pl.stats;
     println!(
-        "fed {fed}, decoded {out_n}, skipped {}, kf requests {kf}, rebuilds {}, errors {}, input samples allocated {}",
+        "fed {fed}, decoded {out_n}, skipped {}, lost {lost}, rebuilds {}, errors {}, input samples allocated {}",
         s.skipped,
         s.rebuilds,
         s.errors,

@@ -1,0 +1,557 @@
+//! The session owner (PROTOCOL.md §1, §6, §8). One thread owns the listener, the live
+//! connection, the UDP cursor socket, every deadline and the one shared [`ReceiverSession`].
+//! Nothing else touches a socket: the window and the render thread post [`Cmd`]s, and the owner
+//! hands video and cursor work to the render thread as [`Work`].
+//!
+//! A current-thread Tokio runtime waits on all of these at once; it replaces a reader thread, a
+//! ping thread, an input thread and a UDP thread that each wrote to the socket on their own.
+
+use crate::cursor::{self, Cursor};
+use crate::net::{self, now_ms};
+use crate::stats;
+use opendisplay_proto::control::{ControlMessage, CursorImg, Hello, Ping, UpdateRequired};
+use opendisplay_session::Now;
+use opendisplay_session::receiver::{
+    ReceiverAction, ReceiverConfig, ReceiverEvent, ReceiverSession, VideoOut,
+};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::{MissedTickBehavior, timeout};
+
+/// Frames that may wait for the decoder. Every P-frame is a reference, so a frame cannot be
+/// skipped without losing the picture until the next IDR. A small queue absorbs a one-off decode
+/// stall; overflowing it means we are really behind: drop up to the next IDR and ask for one.
+pub const QUEUE: usize = 3;
+const TICK: Duration = Duration::from_millis(100);
+/// A write that cannot finish this soon means the sender stopped reading: drop it.
+const WRITE_WITHIN: Duration = Duration::from_secs(2);
+/// No picture this long after connecting: ask for a keyframe (the session asks right away when
+/// a P-frame arrives first; this covers a sender that sends nothing, or whose IDR was lost).
+const PICTURE_WITHIN: Duration = Duration::from_millis(500);
+/// While still without a picture, ask again this often.
+const RETRY_EVERY: Duration = Duration::from_secs(1);
+/// Warnings logged per connection; the session already reports each cause once.
+const WARNINGS: usize = 32;
+
+/// What the window and the render thread ask of the owner.
+pub enum Cmd {
+    /// Input for the sender captured at `at` (our clock, ms), `t` unset.
+    Input(Box<ControlMessage>, f64),
+    /// The display changed: re-send `hello` (§6.1, §6.7).
+    Rehello,
+    /// The Windows session was locked (true) or unlocked (false).
+    Lock(bool),
+    /// Say `closing` and stop; `done` hears when that is over.
+    Quit(Option<mpsc::Sender<()>>),
+    /// The decoder lost the picture and needs an IDR (§5.3).
+    DecodeLost,
+    /// A picture is on screen: stop asking for one.
+    Presented,
+    /// The render thread's measurements; the owner adds the link's and sends `stats`.
+    Stats(stats::Stats),
+}
+
+/// What the render thread is handed, in order.
+pub enum Work {
+    /// A sender was adopted (`Some`) or the last one left (`None`): start over.
+    Session(Option<IpAddr>),
+    /// Drop the decoder and any picture not yet shown (new connection, §5.2 stream change).
+    ResetDecoder,
+    Frame(Frame),
+    /// A new cursor sprite (§6.2).
+    Sprite(CursorImg),
+    /// The cursor moved: redraw. At most one is queued ([`Cursor::woken`]).
+    Cursor,
+}
+
+/// One access unit for the decoder.
+pub struct Frame {
+    /// Annex B, 4-byte start codes, owned: moved here from the session without a copy.
+    pub annexb: Vec<u8>,
+    pub is_idr: bool,
+    /// Sender capture time on our clock (ms), once the clock offset is known.
+    pub cap: Option<f64>,
+    /// Sender send to our socket read, ms, once the clock offset is known.
+    pub net_ms: Option<f64>,
+}
+
+/// State the owner publishes for the render thread.
+#[derive(Default)]
+pub struct Shared {
+    /// Frames posted as [`Work::Frame`] and not yet taken.
+    pub queued: AtomicUsize,
+    pub cursor: Cursor,
+    link: Mutex<Link>,
+}
+
+impl Shared {
+    pub fn link(&self) -> Link {
+        self.link.lock().unwrap().clone()
+    }
+}
+
+/// The connection's numbers, for the overlay and the stats line.
+#[derive(Clone, Default)]
+pub struct Link {
+    pub rtt: Option<f64>,
+    /// Counters from the sender's last `ping` (§6.2).
+    pub health: Ping,
+    pub kf: u64,
+    /// Frames the session dropped while waiting for an IDR.
+    pub skipped: u64,
+    /// Frames dropped because the decoder queue was full.
+    pub drops: u64,
+}
+
+pub struct Config {
+    /// TCP port; 0 picks one (tests). The UDP cursor port is the next one (§6.3).
+    pub port: u16,
+    pub cursor_udp: bool,
+}
+
+/// The app's side of things, called on the owner thread.
+pub struct Hooks {
+    /// The current `hello` (§6.1); the owner fills in `cursorPort`.
+    pub hello: Box<dyn FnMut() -> Hello + Send>,
+    /// The sender says this receiver must be updated (§6.2).
+    pub alert: Box<dyn FnMut(String) + Send>,
+}
+
+pub struct Owner {
+    /// Where the listener is bound.
+    pub addr: SocketAddr,
+    thread: JoinHandle<()>,
+}
+
+impl Owner {
+    /// Waits until the owner stopped (after [`Cmd::Quit`]).
+    pub fn join(self) {
+        let _ = self.thread.join();
+    }
+}
+
+pub fn channel() -> (UnboundedSender<Cmd>, UnboundedReceiver<Cmd>) {
+    unbounded_channel()
+}
+
+/// Binds the listener (so a busy port fails here) and starts the owner thread.
+pub fn spawn(
+    cfg: Config,
+    hooks: Hooks,
+    cmds: UnboundedReceiver<Cmd>,
+    shared: Arc<Shared>,
+    work: mpsc::Sender<Work>,
+) -> io::Result<Owner> {
+    let listener = net::listen(cfg.port)?;
+    listener.set_nonblocking(true)?;
+    let addr = listener.local_addr()?;
+    let udp = cfg.cursor_udp.then(|| bind_udp(addr.port())).flatten();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let st = State {
+        sess: ReceiverSession::new(ReceiverConfig::new(Hello::default())),
+        start: Instant::now(),
+        shared,
+        work,
+        hooks,
+        cursor_port: udp.as_ref().map(|_| addr.port() + 1),
+        conn: None,
+        deadline: None,
+        locked: false,
+        warned: 0,
+        drops: 0,
+    };
+    let thread = thread::Builder::new().name("net".into()).spawn(move || {
+        rt.block_on(async move {
+            let listener = TcpListener::from_std(listener).expect("listener into the runtime");
+            let udp = udp.and_then(|u| UdpSocket::from_std(u).ok());
+            run(st, listener, udp, cmds).await
+        })
+    })?;
+    Ok(Owner { addr, thread })
+}
+
+/// The UDP cursor socket on `port + 1`; None (cursor over TCP only) if it cannot be bound.
+fn bind_udp(port: u16) -> Option<std::net::UdpSocket> {
+    let p = port.checked_add(1)?;
+    net::bind_udp(p)
+        .and_then(|u| u.set_nonblocking(true).map(|()| u))
+        .inspect_err(|e| log::warn!("UDP {p} unavailable ({e}): cursor over TCP only"))
+        .ok()
+}
+
+struct Conn {
+    stream: TcpStream,
+    peer: SocketAddr,
+}
+
+struct State {
+    sess: ReceiverSession,
+    start: Instant,
+    shared: Arc<Shared>,
+    work: mpsc::Sender<Work>,
+    hooks: Hooks,
+    cursor_port: Option<u16>,
+    conn: Option<Conn>,
+    /// Ask for a keyframe at this point unless a picture shows up first.
+    deadline: Option<Instant>,
+    locked: bool,
+    warned: usize,
+    drops: u64,
+}
+
+async fn run(
+    mut st: State,
+    listener: TcpListener,
+    mut udp: Option<UdpSocket>,
+    mut cmds: UnboundedReceiver<Cmd>,
+) {
+    let hello = st.hello();
+    st.sess.update_hello(hello);
+    let mut buf = vec![0u8; 1 << 20];
+    let mut udp_buf = [0u8; 2048];
+    let mut tick = tokio::time::interval(TICK);
+    tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            cmd = cmds.recv() => match cmd {
+                Some(Cmd::Quit(done)) => {
+                    st.quit().await;
+                    if let Some(d) = done {
+                        let _ = d.send(());
+                    }
+                    return;
+                }
+                Some(c) => st.command(c).await,
+                None => return st.quit().await,
+            },
+            accepted = listener.accept() => match accepted {
+                Ok((stream, peer)) => st.accept(stream, peer).await,
+                Err(e) => log::warn!("accept failed: {e}"),
+            },
+            read = read(&mut st.conn, &mut buf) => match read {
+                Ok(0) => st.disconnect("closed by sender"),
+                Ok(n) => {
+                    let a = st.sess.handle(st.now(), ReceiverEvent::Bytes(&buf[..n]));
+                    st.apply(a).await;
+                }
+                Err(e) => st.disconnect(&e.to_string()),
+            },
+            dgram = recv_udp(&udp, &mut udp_buf) => match dgram {
+                Ok((n, from)) => st.datagram(&udp_buf[..n], from).await,
+                // WSAEMSGSIZE: larger than any cursor message, and already discarded.
+                Err(e) if e.raw_os_error() == Some(10040) => {}
+                Err(e) => {
+                    log::error!("UDP cursor listener failed ({e}); withdrawing cursorPort");
+                    udp = None;
+                    st.cursor_port = None;
+                    st.rehello("cursor listener stopped").await;
+                }
+            },
+            _ = tick.tick() => st.tick().await,
+        }
+    }
+}
+
+async fn read(conn: &mut Option<Conn>, buf: &mut [u8]) -> io::Result<usize> {
+    match conn {
+        Some(c) => c.stream.read(buf).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn recv_udp(udp: &Option<UdpSocket>, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+    match udp {
+        Some(s) => s.recv_from(buf).await,
+        None => std::future::pending().await,
+    }
+}
+
+impl State {
+    fn now(&self) -> Now {
+        Now::new(self.start.elapsed(), now_ms())
+    }
+
+    /// The app's current `hello` with our `cursorPort`.
+    fn hello(&mut self) -> Hello {
+        Hello {
+            cursor_port: self.cursor_port.map(u32::from),
+            ..(self.hooks.hello)()
+        }
+    }
+
+    fn post(&self, w: Work) {
+        let _ = self.work.send(w);
+    }
+
+    async fn accept(&mut self, stream: TcpStream, peer: SocketAddr) {
+        let _ = stream.set_nodelay(true);
+        if self.locked {
+            log::info!("session locked: turning {peer} away with sleeping");
+            let mut stream = stream;
+            for m in [
+                ControlMessage::Hello(self.sess.hello().clone()),
+                ControlMessage::Sleeping,
+            ] {
+                if let ReceiverAction::Send(b) = self.sess.control(&m) {
+                    let _ = timeout(WRITE_WITHIN, stream.write_all(&b)).await;
+                }
+            }
+            return;
+        }
+        // A new connection replaces the current one (§1).
+        if let Some(old) = self.conn.take() {
+            log::info!("sender {peer} replaces {}", old.peer);
+        }
+        self.adopt(stream, peer).await;
+    }
+
+    /// Makes `stream` the live connection: decoder reset and full `hello` first (§6.1).
+    async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr) {
+        log::info!("sender connected from {peer}");
+        self.conn = Some(Conn { stream, peer });
+        self.warned = 0;
+        self.drops = 0;
+        // Hidden until the sender says otherwise.
+        self.shared.cursor.clear();
+        self.post(Work::Session(Some(peer.ip().to_canonical())));
+        self.deadline = Some(Instant::now() + PICTURE_WITHIN);
+        let a = self.sess.handle(self.now(), ReceiverEvent::Connected);
+        self.apply(a).await;
+    }
+
+    fn disconnect(&mut self, why: &str) {
+        let Some(c) = self.conn.take() else { return };
+        log::info!("sender {} disconnected: {why}", c.peer);
+        self.sess.handle(self.now(), ReceiverEvent::Disconnected);
+        self.deadline = None;
+        self.shared.cursor.clear();
+        self.post(Work::Session(None));
+    }
+
+    async fn write(&mut self, bytes: &[u8]) {
+        let Some(c) = &mut self.conn else { return };
+        match timeout(WRITE_WITHIN, c.stream.write_all(bytes)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => self.disconnect(&format!("write failed: {e}")),
+            Err(_) => self.disconnect("sender stopped reading"),
+        }
+    }
+
+    async fn send(&mut self, msg: &ControlMessage) {
+        if let ReceiverAction::Send(b) = self.sess.control(msg) {
+            self.write(&b).await;
+        }
+    }
+
+    /// Carries out the session's actions in order. Stops at a disconnect: whatever followed
+    /// belonged to the connection that just ended.
+    async fn apply(&mut self, actions: Vec<ReceiverAction>) {
+        // A frame was dropped: only an IDR may follow (§5.3).
+        let mut gap = false;
+        for a in actions {
+            if self.conn.is_none() {
+                break;
+            }
+            match a {
+                ReceiverAction::Send(b) => self.write(&b).await,
+                ReceiverAction::ResetDecoder => self.post(Work::ResetDecoder),
+                ReceiverAction::Video(v) => gap = self.video(v, gap),
+                ReceiverAction::Cursor { x, y, visible } => {
+                    if self.shared.cursor.set(x, y, visible) {
+                        self.wake();
+                    }
+                }
+                ReceiverAction::CursorImage(img) => self.post(Work::Sprite(img)),
+                ReceiverAction::Welcome(w) => {
+                    log::info!("welcome: sender pv {}, min {}", w.pv, w.min)
+                }
+                ReceiverAction::SenderOutdated {
+                    sender_pv,
+                    required,
+                } => log::warn!("sender speaks pv {sender_pv}, this receiver needs {required}"),
+                ReceiverAction::UpdateRequired(u) => {
+                    log::error!("sender requires an update of this receiver: {u:?}");
+                    (self.hooks.alert)(update_text(&u));
+                }
+                ReceiverAction::StreamConfig(s) => log::info!(
+                    "streamConfig {} {}x{} @{}",
+                    s.codec,
+                    s.width,
+                    s.height,
+                    s.frames_per_second
+                ),
+                ReceiverAction::SenderHealth(p) => self.shared.link.lock().unwrap().health = p,
+                ReceiverAction::Close(why) => self.disconnect(&format!("{why:?}")),
+                ReceiverAction::Warn(m) => {
+                    if self.warned < WARNINGS {
+                        self.warned += 1;
+                        log::info!("{m}");
+                    }
+                }
+            }
+        }
+        if gap {
+            self.lost().await;
+        }
+    }
+
+    /// Queues a frame for the decoder; returns whether the stream now has a gap.
+    fn video(&mut self, v: VideoOut, gap: bool) -> bool {
+        if (gap && !v.is_idr) || self.shared.queued.load(Ordering::Acquire) >= QUEUE {
+            self.drops += 1;
+            return true;
+        }
+        let net_ms = v.sent_local_ms.map(|s| now_ms() - s);
+        self.shared.queued.fetch_add(1, Ordering::AcqRel);
+        let f = Frame {
+            annexb: v.annexb,
+            is_idr: v.is_idr,
+            cap: v.captured_local_ms,
+            net_ms,
+        };
+        if self.work.send(Work::Frame(f)).is_err() {
+            self.shared.queued.fetch_sub(1, Ordering::AcqRel);
+        }
+        false
+    }
+
+    /// The picture is lost: the session asks for an IDR, paced by its limiter.
+    async fn lost(&mut self) {
+        for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
+            if let ReceiverAction::Send(b) = a {
+                self.write(&b).await;
+            }
+        }
+    }
+
+    /// Wakes the render thread to redraw the cursor; at most one wake-up is ever queued.
+    fn wake(&self) {
+        let c = &self.shared.cursor;
+        if !c.woken.swap(true, Ordering::AcqRel) && self.work.send(Work::Cursor).is_err() {
+            c.woken.store(false, Ordering::Release);
+        }
+    }
+
+    /// One datagram on the cursor port (§6.3), accepted only from the live sender's host.
+    async fn datagram(&mut self, payload: &[u8], from: SocketAddr) {
+        let Some(c) = &self.conn else { return };
+        // UDP needs `s`, unlike the TCP mirror; the session would take one without.
+        if c.peer.ip().to_canonical() != from.ip().to_canonical()
+            || cursor::datagram(payload).is_none()
+        {
+            return;
+        }
+        let mut h = DefaultHasher::new();
+        from.hash(&mut h);
+        let flow = h.finish();
+        let a = self
+            .sess
+            .handle(self.now(), ReceiverEvent::CursorDatagram { flow, payload });
+        self.apply(a).await;
+    }
+
+    async fn tick(&mut self) {
+        let now = self.now();
+        let mut a = self.sess.handle(now, ReceiverEvent::Tick);
+        if self.conn.is_some() && self.deadline.is_some_and(|d| Instant::now() >= d) {
+            self.deadline = Some(Instant::now() + RETRY_EVERY);
+            a.extend(self.sess.handle(now, ReceiverEvent::DecodeLost));
+        }
+        {
+            let mut l = self.shared.link.lock().unwrap();
+            l.rtt = self.sess.clock().best_rtt_ms();
+            l.kf = self.sess.counters.kf_requests;
+            l.skipped = self.sess.counters.dropped_awaiting_idr;
+            l.drops = self.drops;
+        }
+        self.apply(a).await;
+    }
+
+    async fn command(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Input(msg, at) => {
+                if self.conn.is_none() {
+                    return;
+                }
+                let t = self.sess.clock().to_sender(at);
+                if let Some(m) = net::for_sender(*msg, self.sess.sender_accepts_pencil(), t) {
+                    self.send(&m).await;
+                }
+            }
+            Cmd::Rehello => self.rehello("display changed").await,
+            Cmd::Lock(on) => {
+                self.locked = on;
+                if on {
+                    self.courtesy(ControlMessage::Sleeping, "session locked")
+                        .await;
+                }
+            }
+            Cmd::DecodeLost => {
+                if self.conn.is_some() {
+                    self.deadline = Some(Instant::now() + RETRY_EVERY);
+                    self.lost().await;
+                }
+            }
+            Cmd::Presented => self.deadline = None,
+            Cmd::Stats(mut s) => {
+                if self.conn.is_none() {
+                    return;
+                }
+                // As the Linux receiver: there is no cable path, and loopback is only a test.
+                s.transport = "wifi";
+                s.rtt = self.sess.clock().best_rtt_ms();
+                s.offset_known = self.sess.clock().offset_ms().is_some();
+                s.kf = self.sess.counters.kf_requests;
+                s.drops = self.drops;
+                self.send(&s.message()).await;
+            }
+            // Handled by the loop, which stops after it.
+            Cmd::Quit(_) => {}
+        }
+    }
+
+    async fn rehello(&mut self, why: &str) {
+        let hello = self.hello();
+        if self.conn.is_some() {
+            log::info!("{why}: re-sending hello");
+        }
+        let a = self.sess.update_hello(hello);
+        self.apply(a).await;
+    }
+
+    /// Sends `sleeping` or `closing` (§6.1) and ends the live connection.
+    async fn courtesy(&mut self, msg: ControlMessage, why: &str) {
+        if self.conn.is_none() {
+            return;
+        }
+        log::info!("{why}: closing the session");
+        self.send(&msg).await;
+        self.disconnect(why);
+    }
+
+    async fn quit(&mut self) {
+        self.courtesy(ControlMessage::Closing, "quitting").await;
+    }
+}
+
+/// The alert text for `updateRequired` (§6.2).
+fn update_text(u: &UpdateRequired) -> String {
+    let mut text = match u.message.as_str() {
+        "" => "The sender requires an update of this receiver.".to_owned(),
+        m => m.to_owned(),
+    };
+    if !u.store.is_empty() {
+        text = format!("{text}\n\n{}", u.store);
+    }
+    text
+}

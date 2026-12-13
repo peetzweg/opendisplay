@@ -32,6 +32,8 @@ opendisplay-session = { path = "../linux/crates/opendisplay-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6.5"
+# The session owner's event loop (src/owner.rs): one current-thread runtime, no worker pool.
+tokio = { version = "1.53.1", default-features = false, features = ["rt", "net", "time", "sync", "io-util", "macros"] }
 uuid = { version = "1.29.0", features = ["v4"] }
 
 # Everything above builds and tests on any OS; the Win32 layer below only on Windows.
