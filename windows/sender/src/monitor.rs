@@ -179,54 +179,89 @@ pub trait Screens: Send {
     fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()>;
     fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32>;
     fn detach(&self, device_name: &str) -> Result<()>;
+    /// The device (instance id) the monitor at `device_path` belongs to,
+    /// when OpenDisplay installed that device.
+    fn owner(&self, device_path: &str) -> Option<String>;
     /// `virtual_gate` on this PC.
     fn gate(&self) -> Result<()>;
+    /// Give Windows time to apply a change.
+    fn settle(&self, d: Duration) {
+        std::thread::sleep(d);
+    }
+}
+
+/// The one monitor a `VirtualMonitor` may change: our device, its monitor's
+/// path, and whether this run attached it.
+#[derive(Debug, Clone, PartialEq)]
+struct Target {
+    device: String,
+    path: String,
+    attached: bool,
 }
 
 /// The bundled driver's monitor (MTT Virtual Display Driver, installed by
 /// `install-driver`), attached to the desktop for the session: extended
 /// (Win+P "Extend"), sized to the receiver's desktop and scaled like it.
-/// Known by its device path: Windows hands a freed `\\.\DISPLAYn` name to
-/// the next monitor, so the name is looked up again before every change.
+///
+/// Every change goes to one target: a monitor of a device OpenDisplay
+/// installed, known by device and path (Windows hands a freed
+/// `\\.\DISPLAYn` name to the next monitor, so the name is looked up again
+/// before each change). Only a target this run attached is detached. If the
+/// monitor under that identity is gone or another one is there, the target
+/// is dropped, with the right to detach it, and nothing is changed.
 pub struct VirtualMonitor<S> {
     screens: S,
-    path: Option<String>,
-    /// This run put it on the desktop, so takes it off again; one that was
-    /// there already stays.
-    attached: bool,
+    target: Option<Target>,
 }
 
 impl<S: Screens> VirtualMonitor<S> {
     pub fn new(screens: S) -> Self {
         Self {
             screens,
-            path: None,
-            attached: false,
+            target: None,
         }
     }
 
-    fn find(&self, path: &str) -> Result<Monitor> {
-        self.screens
+    /// Our device's monitor on the desktop, and that device.
+    fn ours(&self) -> Option<(Monitor, String)> {
+        let m = own_monitor(self.screens.monitors())?;
+        let device = self.screens.owner(&m.device_path)?;
+        Some((m, device))
+    }
+
+    /// The target as it is now; an identity that changed drops it.
+    fn current(&mut self) -> Result<Monitor> {
+        let t = self.target.as_ref().context("no virtual monitor")?;
+        let m = self
+            .screens
             .monitors()
             .into_iter()
-            .find(|m| m.device_path == path)
-            .context("the virtual monitor went away")
+            .find(|m| m.device_path == t.path);
+        match m {
+            Some(m) if self.screens.owner(&m.device_path).as_ref() == Some(&t.device) => Ok(m),
+            _ => {
+                self.target = None;
+                bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone")
+            }
+        }
     }
 
     /// Attach the monitor and wait for it: right after a driver (re)install
     /// it can take a few seconds to become available.
-    fn attach(&mut self, mode: &OutputMode) -> Result<Monitor> {
+    fn attach(&mut self, mode: &OutputMode) -> Result<Target> {
         info!("attaching the virtual monitor");
         let deadline = Instant::now() + Duration::from_secs(15);
         for round in 0.. {
             self.screens.attach(mode, round == 0);
-            let settle = Instant::now() + Duration::from_secs(2);
-            while Instant::now() < settle {
-                if let Some(m) = own_monitor(self.screens.monitors()) {
-                    self.attached = true;
-                    return Ok(m);
+            for _ in 0..10 {
+                if let Some((m, device)) = self.ours() {
+                    return Ok(Target {
+                        device,
+                        path: m.device_path,
+                        attached: true,
+                    });
                 }
-                std::thread::sleep(Duration::from_millis(200));
+                self.screens.settle(Duration::from_millis(200));
             }
             if Instant::now() > deadline {
                 break;
@@ -242,13 +277,17 @@ impl<S: Screens> VirtualMonitor<S> {
 impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
         self.available()?;
-        let m = match own_monitor(self.screens.monitors()) {
-            Some(m) => m,
-            None => self.attach(mode)?,
-        };
-        let path = m.device_path.clone();
-        self.path = Some(path.clone());
-        let name = self.find(&path)?.device_name;
+        if self.target.is_none() {
+            self.target = Some(match self.ours() {
+                Some((m, device)) => Target {
+                    device,
+                    path: m.device_path,
+                    attached: false,
+                },
+                None => self.attach(mode)?,
+            });
+        }
+        let name = self.current()?.device_name;
         let Some((w, h)) = best_mode(&self.screens.modes(&name), mode.width, mode.height) else {
             bail!("{name} reports no modes");
         };
@@ -260,30 +299,32 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
                 mode.width, mode.height, mode.width, mode.height
             );
         }
-        let now = self.find(&path)?;
+        let now = self.current()?;
         if now.size() != (w, h) {
             self.screens.set_mode(&now.device_name, w, h, mode.hz)?;
         }
-        let name = self.find(&path)?.device_name;
+        let name = self.current()?.device_name;
         if let Err(e) = self
             .screens
             .set_scaling(&name, (mode.scale * 100.0).round() as u32)
         {
             warn!("{e:#}");
         }
-        std::thread::sleep(Duration::from_millis(300));
-        self.find(&path)
+        self.screens.settle(Duration::from_millis(300));
+        self.current()
     }
     fn release(&mut self) {
-        let path = self.path.take();
-        if !std::mem::take(&mut self.attached) {
+        if !self.target.as_ref().is_some_and(|t| t.attached) {
+            self.target = None;
             return;
         }
-        if let Some(m) = path.and_then(|p| self.find(&p).ok())
-            && let Err(e) = self.screens.detach(&m.device_name)
-        {
+        let r = self
+            .current()
+            .and_then(|m| self.screens.detach(&m.device_name));
+        if let Err(e) = r {
             warn!("{e:#}");
         }
+        self.target = None;
     }
     fn available(&self) -> Result<()> {
         self.screens.gate()
@@ -291,6 +332,14 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
     }
+}
+
+/// The device instance id in a monitor's device interface path:
+/// `\\?\DISPLAY#MTT1337#5&1a&0&UID256#{guid}` is `DISPLAY\MTT1337\5&1a&0&UID256`.
+pub fn monitor_instance(device_path: &str) -> Option<String> {
+    let rest = device_path.strip_prefix(r"\\?\")?;
+    let (id, _guid) = rest.rsplit_once("#{")?;
+    Some(id.replace('#', r"\"))
 }
 
 /// The supported mode closest to `w`x`h`: exact if offered, else the largest
@@ -314,7 +363,6 @@ pub fn best_mode(modes: &[(u32, u32, u32)], w: u32, h: u32) -> Option<(u32, u32)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
     use std::sync::{Arc, Mutex};
 
     fn monitor(name: &str, path: &str, primary: bool) -> Monitor {
@@ -398,59 +446,6 @@ mod tests {
         );
     }
 
-    /// DISPLAY1 is the main screen; DISPLAY2 shows our monitor (with
-    /// `on_attach`, only once asked to attach it), and every listing from
-    /// `swap_after` on shows Parsec there instead.
-    #[derive(Default)]
-    struct FakeScreens {
-        on_attach: bool,
-        swap_after: Option<usize>,
-        asked: AtomicBool,
-        listings: AtomicUsize,
-        detached: Mutex<Vec<String>>,
-    }
-
-    impl Screens for Arc<FakeScreens> {
-        fn monitors(&self) -> Vec<Monitor> {
-            let n = self.listings.fetch_add(1, SeqCst);
-            let mut all = vec![monitor("DISPLAY1", r"\\?\DISPLAY#MAIN#1", true)];
-            let second = match self.swap_after {
-                Some(k) if n >= k => Some("PSCCDD0"),
-                _ if self.on_attach && !self.asked.load(SeqCst) => None,
-                _ => Some("MTT1337"),
-            };
-            if let Some(id) = second {
-                let mut m = monitor("DISPLAY2", &format!(r"\\?\DISPLAY#{id}#2"), false);
-                m.rect = Rect {
-                    right: 320,
-                    bottom: 180,
-                    ..Rect::default()
-                };
-                all.push(m);
-            }
-            all
-        }
-        fn attach(&self, _: &OutputMode, _: bool) {
-            self.asked.store(true, SeqCst);
-        }
-        fn modes(&self, _: &str) -> Vec<(u32, u32, u32)> {
-            vec![(320, 180, 60)]
-        }
-        fn set_mode(&self, _: &str, _: u32, _: u32, _: u32) -> Result<()> {
-            Ok(())
-        }
-        fn set_scaling(&self, _: &str, p: u32) -> Result<u32> {
-            Ok(p)
-        }
-        fn detach(&self, name: &str) -> Result<()> {
-            self.detached.lock().unwrap().push(name.into());
-            Ok(())
-        }
-        fn gate(&self) -> Result<()> {
-            Ok(())
-        }
-    }
-
     const MODE: OutputMode = OutputMode {
         width: 320,
         height: 180,
@@ -458,38 +453,292 @@ mod tests {
         scale: 1.0,
     };
 
+    /// A PC with OpenDisplay's device "A" and maybe another app's "B", each
+    /// with one MTT monitor, as `Screens` sees it. Records every change.
+    #[derive(Clone, Debug, Default)]
+    struct Pc {
+        /// (device, path, GDI name, on the desktop), main screen excluded.
+        mons: Vec<(String, String, String, bool)>,
+        owned: Vec<String>,
+        /// Monitors the virtual monitor attached (by path).
+        attached_by_us: Vec<String>,
+        detached: Vec<String>,
+        /// Changes that broke the invariant, judged when they were made.
+        broken: Vec<String>,
+    }
+
+    impl Pc {
+        fn owns(&self, path: &str) -> bool {
+            self.mons
+                .iter()
+                .any(|m| m.1 == path && self.owned.contains(&m.0))
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct FakePc(Arc<Mutex<Pc>>);
+
+    impl FakePc {
+        fn with(f: impl FnOnce(&mut Pc)) -> Self {
+            let pc = FakePc::default();
+            f(&mut pc.0.lock().unwrap());
+            pc
+        }
+        fn path_of(&self, name: &str) -> Option<String> {
+            let pc = self.0.lock().unwrap();
+            let m = pc.mons.iter().find(|m| m.3 && m.2 == name)?;
+            Some(m.1.clone())
+        }
+    }
+
+    fn mtt(device: &str, n: u32) -> String {
+        format!(r"\\?\DISPLAY#MTT1337#{device}&{n}#{{e6f07b5f}}")
+    }
+
+    impl Screens for FakePc {
+        fn monitors(&self) -> Vec<Monitor> {
+            let pc = self.0.lock().unwrap();
+            let mut all = vec![monitor("DISPLAY1", r"\\?\DISPLAY#MAIN#1", true)];
+            for (_, path, name, on) in &pc.mons {
+                if *on {
+                    let mut m = monitor(name, path, false);
+                    m.rect = Rect {
+                        right: 320,
+                        bottom: 180,
+                        ..Rect::default()
+                    };
+                    all.push(m);
+                }
+            }
+            all
+        }
+        fn attach(&self, _: &OutputMode, _: bool) {
+            let mut pc = self.0.lock().unwrap();
+            let owned = pc.owned.clone();
+            let free = (2..9)
+                .map(|n| format!("DISPLAY{n}"))
+                .find(|n| !pc.mons.iter().any(|m| m.3 && m.2 == *n));
+            if let Some(m) = pc.mons.iter_mut().find(|m| !m.3 && owned.contains(&m.0)) {
+                m.3 = true;
+                m.2 = free.unwrap();
+                let path = m.1.clone();
+                pc.attached_by_us.push(path);
+            }
+        }
+        fn modes(&self, _: &str) -> Vec<(u32, u32, u32)> {
+            vec![(320, 180, 60), (160, 90, 60)]
+        }
+        fn set_mode(&self, name: &str, _: u32, _: u32, _: u32) -> Result<()> {
+            let path = self.path_of(name).context("no such monitor")?;
+            let mut pc = self.0.lock().unwrap();
+            if !pc.owns(&path) {
+                pc.broken.push(format!("resized {path}"));
+            }
+            Ok(())
+        }
+        fn set_scaling(&self, name: &str, p: u32) -> Result<u32> {
+            let path = self.path_of(name).context("no such monitor")?;
+            let mut pc = self.0.lock().unwrap();
+            if !pc.owns(&path) {
+                pc.broken.push(format!("scaled {path}"));
+            }
+            Ok(p)
+        }
+        fn detach(&self, name: &str) -> Result<()> {
+            let mut pc = self.0.lock().unwrap();
+            let m = pc
+                .mons
+                .iter_mut()
+                .find(|m| m.3 && m.2 == name)
+                .context("no such monitor")?;
+            m.3 = false;
+            let path = m.1.clone();
+            if !pc.owns(&path) || !pc.attached_by_us.contains(&path) {
+                pc.broken.push(format!("detached {path}"));
+            }
+            pc.detached.push(path);
+            Ok(())
+        }
+        fn owner(&self, path: &str) -> Option<String> {
+            let pc = self.0.lock().unwrap();
+            let m = pc.mons.iter().find(|m| m.1 == path)?;
+            pc.owned.contains(&m.0).then(|| m.0.clone())
+        }
+        fn gate(&self) -> Result<()> {
+            let paths: Vec<String> = self
+                .0
+                .lock()
+                .unwrap()
+                .mons
+                .iter()
+                .map(|m| m.1.clone())
+                .collect();
+            let owned = paths.iter().all(|p| self.owner(p).is_some());
+            virtual_gate(true, paths.len(), owned)
+        }
+        fn settle(&self, _: Duration) {}
+    }
+
+    /// The invariant: only our device's monitors are changed or streamed,
+    /// and only monitors this virtual monitor attached are detached.
+    fn ensure_checked(v: &mut VirtualMonitor<FakePc>, pc: &FakePc) -> Result<Monitor> {
+        let r = v.ensure(&MODE);
+        if let Ok(m) = &r {
+            let mut pc = pc.0.lock().unwrap();
+            if !pc.owns(&m.device_path) {
+                pc.broken.push(format!("streamed {}", m.device_path));
+            }
+        }
+        r
+    }
+
+    fn broken(pc: &FakePc) -> Vec<String> {
+        pc.0.lock().unwrap().broken.clone()
+    }
+
+    #[test]
+    fn a_monitor_of_another_apps_device_taking_over_is_left_alone() {
+        // Two devices, only A ours; B's monitor replaces A's after attach.
+        let pc = FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];
+        });
+        let mut v = VirtualMonitor::new(pc.clone());
+        let a = ensure_checked(&mut v, &pc).unwrap();
+        pc.0.lock().unwrap().mons = vec![("B".into(), mtt("B", 1), a.device_name.clone(), true)];
+        let b = ensure_checked(&mut v, &pc);
+        v.release();
+        assert!(b.is_err(), "{b:?}");
+        assert!(pc.0.lock().unwrap().detached.is_empty());
+        assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
     #[test]
     fn a_display_name_handed_to_another_monitor_is_not_streamed_or_detached() {
-        // Parsec takes DISPLAY2 right after our monitor was found there.
-        let screens = Arc::new(FakeScreens {
-            swap_after: Some(1),
-            ..Default::default()
+        let pc = FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];
         });
-        let mut v = VirtualMonitor::new(screens.clone());
+        let mut v = VirtualMonitor::new(pc.clone());
+        let a = v.ensure(&MODE).unwrap();
+        // Parsec takes DISPLAYn when ours goes.
+        pc.0.lock().unwrap().mons = vec![(
+            "P".into(),
+            r"\\?\DISPLAY#PSCCDD0#1#{x}".into(),
+            a.device_name.clone(),
+            true,
+        )];
         assert!(v.ensure(&MODE).is_err());
         v.release();
-        assert!(screens.detached.lock().unwrap().is_empty());
+        assert!(pc.0.lock().unwrap().detached.is_empty());
     }
 
     #[test]
     fn only_a_monitor_this_run_attached_is_detached() {
-        let screens = Arc::new(FakeScreens::default());
-        let mut v = VirtualMonitor::new(screens.clone());
-        assert!(v.ensure(&MODE).unwrap().device_path.contains("MTT1337"));
+        let pre = FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![("A".into(), mtt("A", 1), "DISPLAY2".into(), true)];
+        });
+        let mut v = VirtualMonitor::new(pre.clone());
+        assert!(v.ensure(&MODE).is_ok());
         v.release();
         assert!(
-            screens.detached.lock().unwrap().is_empty(),
+            pre.0.lock().unwrap().detached.is_empty(),
             "it was there before"
         );
 
-        let screens = Arc::new(FakeScreens {
-            on_attach: true,
-            ..Default::default()
+        let ours = FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];
         });
-        let mut v = VirtualMonitor::new(screens.clone());
+        let mut v = VirtualMonitor::new(ours.clone());
         v.ensure(&MODE).unwrap();
         v.ensure(&MODE).unwrap();
         v.release();
-        assert_eq!(*screens.detached.lock().unwrap(), ["DISPLAY2"]);
+        assert_eq!(ours.0.lock().unwrap().detached, [mtt("A", 1)]);
+    }
+
+    #[test]
+    fn the_monitor_path_comes_from_the_device_path() {
+        assert_eq!(
+            monitor_instance(
+                r"\\?\DISPLAY#MTT1337#5&1a2b&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+            )
+            .as_deref(),
+            Some(r"DISPLAY\MTT1337\5&1a2b&0&UID256")
+        );
+        assert_eq!(monitor_instance(r"DISPLAY2"), None);
+    }
+
+    /// xorshift64*: the same steps for the same seed, no dependency.
+    pub(crate) struct Rng(pub u64);
+    impl Rng {
+        pub fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) % n
+        }
+    }
+
+    #[test]
+    fn ownership_holds_in_any_order_of_events() {
+        for seed in 1..=300u64 {
+            let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+            let pc = FakePc::with(|pc| {
+                pc.owned = vec!["A".into()];
+                pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];
+            });
+            let mut v = VirtualMonitor::new(pc.clone());
+            let mut log = Vec::new();
+            for step in 0..40 {
+                let event = rng.below(9);
+                log.push(event);
+                match event {
+                    // A session prepares the display, or ends.
+                    0..=2 => {
+                        let _ = ensure_checked(&mut v, &pc);
+                    }
+                    3 => v.release(),
+                    // Another app's device shows a monitor, maybe on the desktop.
+                    4 => {
+                        let mut pc = pc.0.lock().unwrap();
+                        let on = rng.below(2) == 0;
+                        pc.mons.retain(|m| m.0 != "B");
+                        pc.mons
+                            .push(("B".into(), mtt("B", step), "DISPLAY7".into(), on));
+                    }
+                    5 => pc.0.lock().unwrap().mons.retain(|m| m.0 != "B"),
+                    // Our monitor gets a new path (driver restart), keeping its place.
+                    6 => {
+                        let mut pc = pc.0.lock().unwrap();
+                        if let Some(m) = pc.mons.iter_mut().find(|m| m.0 == "A") {
+                            m.1 = mtt("A", 100 + step);
+                        }
+                    }
+                    // Win+P or Settings takes our monitor off the desktop.
+                    7 => {
+                        let mut pc = pc.0.lock().unwrap();
+                        if let Some(m) = pc.mons.iter_mut().find(|m| m.0 == "A") {
+                            m.3 = false;
+                        }
+                    }
+                    // Windows swaps the GDI names around.
+                    _ => {
+                        let mut pc = pc.0.lock().unwrap();
+                        let names: Vec<String> =
+                            pc.mons.iter().map(|m| m.2.clone()).rev().collect();
+                        for (m, n) in pc.mons.iter_mut().zip(names) {
+                            m.2 = n;
+                        }
+                    }
+                }
+                assert!(
+                    broken(&pc).is_empty(),
+                    "seed {seed}, events {log:?}: {:?}",
+                    broken(&pc)
+                );
+            }
+        }
     }
 }
