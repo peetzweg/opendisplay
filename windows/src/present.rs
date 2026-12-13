@@ -447,6 +447,11 @@ impl Presenter {
         unsafe { self.splash.dot.SetColor(&color) };
     }
 
+    /// No sprite until the next `cursorImg`: a new session never draws the previous one's.
+    pub fn clear_cursor(&mut self) {
+        self.sprite = None;
+    }
+
     /// Decodes a `cursorImg` sprite (base64 PNG) into a texture; once per image. On error no
     /// cursor is drawn until the next valid sprite.
     pub fn set_cursor(&mut self, s: &CursorImg) -> Result<()> {

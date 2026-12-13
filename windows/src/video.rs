@@ -283,7 +283,7 @@ pub fn spawn(
     let ui = window::spawn(move |e| {
         let _ = c.send(match e {
             Event::DisplayChanged => Cmd::Rehello,
-            Event::Input(m) => Cmd::Input(m, now_ms()),
+            Event::Input(generation, m) => Cmd::Input(generation, m, now_ms()),
             Event::Locked(on) => Cmd::Lock(on),
             Event::Quit => {
                 // The process exits when this returns: give the goodbye a moment to go out.
@@ -308,7 +308,8 @@ pub struct Decoded {
     pub cap: Option<f64>,
 }
 
-/// The decode+present thread: decodes every frame, presents only the newest.
+/// The decode+present thread: decodes every frame of the live session generation, presents only
+/// the newest. Work of an older generation is dropped unseen; a new one shows idle at once.
 fn run(
     rx: Receiver<Work>,
     shared: Arc<Shared>,
@@ -325,6 +326,8 @@ fn run(
         Err(e) => return log::error!("swap chain init failed, video disabled: {e}"),
     };
     let mut pl = Pipeline::new(gpu);
+    // The session generation on screen (`Shared::generation` is the live one).
+    let mut generation = 0;
     let mut connected = false;
     // No picture since the session started or the decoder lost it; the owner hears when one is up.
     let mut waiting = true;
@@ -348,21 +351,36 @@ fn run(
         };
         let work = rx.recv_timeout(wait);
         let now = Instant::now();
+        let live = shared.generation();
+        if live != generation {
+            // The sender left or another took over: nothing of the old one is drawn again.
+            generation = live;
+            presenter.set_status(None);
+            presenter.clear_cursor();
+            pl.reset();
+            ui.set_video(presenter.video_rect, None, generation);
+            connected = false;
+            waiting = true;
+            (pending, shown, dirty) = (None, None, true);
+            last_report = now;
+        }
         match work {
-            Ok(Work::Session(peer)) => {
+            Ok(Work::Session {
+                generation: g,
+                peer,
+            }) if g == generation => {
                 presenter.set_status(peer);
-                pl.reset();
                 connected = peer.is_some();
-                waiting = true;
-                (pending, shown, dirty) = (None, None, true);
-                last_report = now;
             }
-            Ok(Work::ResetDecoder) => {
+            Ok(Work::ResetDecoder(g)) if g == generation => {
                 pl.reset_decoder();
                 pending = None;
             }
             Ok(Work::Frame(f)) => {
                 shared.queued.fetch_sub(1, Ordering::AcqRel);
+                if f.generation != generation {
+                    continue;
+                }
                 if let Some(n) = f.net_ms {
                     pl.stats.net_ms.push(n as f32);
                 }
@@ -373,16 +391,18 @@ fn run(
                 }
                 if lost {
                     waiting = true;
-                    let _ = cmd.send(Cmd::DecodeLost);
+                    let _ = cmd.send(Cmd::DecodeLost(generation));
                 }
             }
-            Ok(Work::Sprite(img)) => {
+            Ok(Work::Sprite(g, img)) if g == generation => {
                 if let Err(e) = presenter.set_cursor(&img) {
                     log::warn!("cursor sprite rejected: {e}");
                 }
                 dirty = true;
             }
             Ok(Work::Cursor) => shared.cursor.woken.store(false, Ordering::Release),
+            // Of an older generation.
+            Ok(_) => {}
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -402,6 +422,10 @@ fn run(
         }
         let c = shared.cursor.raw();
         dirty |= c != drawn_cursor;
+        // Checked again right before drawing: a frame decoded while the session ended stays unseen.
+        if shared.generation() != generation {
+            continue;
+        }
         if pending.is_some() || dirty {
             drawn_cursor = c;
             let t0 = Instant::now();
@@ -425,12 +449,13 @@ fn run(
             match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
                     dirty = false;
-                    ui.set_video(presenter.video_rect, size);
+                    // Input is taken against this picture, for this generation only.
+                    ui.set_video(presenter.video_rect, size, generation);
                     if let Some(d) = pending.take() {
                         pl.presented(d.cap, t0.elapsed());
                         shown = Some(d);
                         if std::mem::take(&mut waiting) {
-                            let _ = cmd.send(Cmd::Presented);
+                            let _ = cmd.send(Cmd::Presented(generation));
                         }
                     }
                 }
@@ -454,7 +479,7 @@ fn run(
                     l.drops,
                     l.skipped
                 );
-                let _ = cmd.send(Cmd::Stats(msg));
+                let _ = cmd.send(Cmd::Stats(generation, msg));
             }
             last_report = now;
         }

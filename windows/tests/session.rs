@@ -114,9 +114,11 @@ impl Rx {
         }
     }
 
+    /// Input against the live generation, as the window sends it once a picture is up.
     fn input(&self, m: ControlMessage) {
+        let g = self.shared.generation();
         self.cmd
-            .send(Cmd::Input(Box::new(m), net::now_ms()))
+            .send(Cmd::Input(g, Box::new(m), net::now_ms()))
             .unwrap();
     }
 
@@ -278,7 +280,8 @@ fn hello_first_then_ping_and_input_in_the_sender_clock() {
 
     // `t` is stamped for the moment of the event, in the sender's clock (§6.1, §8.1).
     let at = net::now_ms() - 40.0;
-    rx.cmd.send(Cmd::Input(Box::new(touch()), at)).unwrap();
+    let g = rx.shared.generation();
+    rx.cmd.send(Cmd::Input(g, Box::new(touch()), at)).unwrap();
     let m = c.recv_input();
     assert_eq!(
         (&m["type"], &m["phase"]),
@@ -302,8 +305,8 @@ fn routes_video_cursor_and_control() {
     let rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    assert!(matches!(rx.next(), Work::Session(Some(ip)) if ip.is_loopback()));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session { peer: Some(ip), .. } if ip.is_loopback()));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     let mut prefixed = br#"{"cap":1,"snd":2}"#.to_vec();
     prefixed.extend_from_slice(idr());
     c.send_raw(&prefixed);
@@ -322,7 +325,7 @@ fn routes_video_cursor_and_control() {
     assert!(f.is_idr);
     assert_eq!(f.annexb, idr(), "telemetry prefix removed, nothing else");
     assert_eq!(f.cap, None, "no clock offset yet");
-    assert!(matches!(rx.next(), Work::Sprite(i) if i.png == "AA=="));
+    assert!(matches!(rx.next(), Work::Sprite(_, i) if i.png == "AA=="));
     wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
     let (x, y) = Cursor::unpack(rx.shared.cursor.raw()).unwrap();
     assert!((x - 0.5).abs() < 1e-6 && (y - 0.25).abs() < 1e-6);
@@ -440,7 +443,7 @@ fn stats_carry_the_link() {
         fps: 60.0,
         ..Default::default()
     };
-    rx.cmd.send(Cmd::Stats(s)).unwrap();
+    rx.cmd.send(Cmd::Stats(rx.shared.generation(), s)).unwrap();
     let m = c.recv_input();
     assert_eq!(m["type"], "stats");
     assert_eq!(m["fps"], 60.0);
@@ -466,12 +469,14 @@ fn keyframe_requests_are_paced() {
         kf[0] > Duration::from_millis(400) && kf[0] < Duration::from_millis(800),
         "{kf:?}"
     );
-    rx.cmd.send(Cmd::Presented).unwrap();
+    rx.cmd.send(Cmd::Presented(rx.shared.generation())).unwrap();
     let kf = c.types_for(Duration::from_millis(1300));
     assert!(!kf.iter().any(|(t, _)| t == "kf"), "picture up: {kf:?}");
 
     // The decoder lost the picture: asked at once, then P-frames ask at most every 300 ms.
-    rx.cmd.send(Cmd::DecodeLost).unwrap();
+    rx.cmd
+        .send(Cmd::DecodeLost(rx.shared.generation()))
+        .unwrap();
     let t0 = Instant::now();
     assert_eq!(c.recv_any()["type"], "kf");
     assert!(t0.elapsed() < Duration::from_millis(200));
@@ -515,8 +520,8 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     let rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    assert!(matches!(rx.next(), Work::Session(Some(_))));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     // Nobody takes frames meanwhile: IDR, P0, P1 fit, P2..P4 do not.
     let mut wire = encode_frame(idr());
     for i in 0..5 {
@@ -544,8 +549,8 @@ fn silent_and_closed_newcomers_leave_the_live_sender_alone() {
     let rx = start(true);
     let mut a = Client::connect(rx.port);
     let full = a.recv().unwrap();
-    assert!(matches!(rx.next(), Work::Session(Some(_))));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     a.video(idr());
 
     let mut probe = Client::connect(rx.port);
@@ -586,8 +591,8 @@ fn first_bytes_win_and_are_delivered_once() {
     let rx = start(true);
     let mut a = Client::connect(rx.port);
     let udp = a.recv().unwrap().get("cursorPort").is_some();
-    assert!(matches!(rx.next(), Work::Session(Some(_))));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
 
     let mut b = Client::connect(rx.port);
     let mut c = Client::connect_to(&format!("[::1]:{}", rx.port));
@@ -611,8 +616,8 @@ fn first_bytes_win_and_are_delivered_once() {
     thread::sleep(Duration::from_millis(50));
     c.s.write_all(&wire[1..]).unwrap();
 
-    assert!(matches!(rx.next(), Work::Session(Some(ip)) if ip.is_loopback()));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
+    assert!(matches!(rx.next(), Work::Session { peer: Some(ip), .. } if ip.is_loopback()));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
     let got = rx.frames(Duration::from_millis(300));
     assert_eq!(got.len(), 1, "the proving bytes, once");
     assert_eq!(got[0].annexb, idr());
@@ -648,6 +653,87 @@ fn parked_newcomers_are_bounded() {
     parked.truncate(0);
 }
 
+/// Each adoption and disconnect is a new generation. Everything posted for the render thread
+/// carries the one it belongs to, and commands from an older one do nothing: no frame, sprite,
+/// cursor, input, loss report or stats of sender A reaches sender B (or B's screen).
+#[test]
+fn nothing_of_one_sender_reaches_the_next() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    let Work::Session { generation: ga, .. } = rx.next() else {
+        panic!()
+    };
+    assert_eq!(ga, rx.shared.generation());
+    assert!(matches!(rx.next(), Work::ResetDecoder(g) if g == ga));
+    a.video(idr());
+    a.send(
+        json!({"type": "cursorImg", "png": "AA==", "nw": 0.01, "nh": 0.02, "ax": 0.0, "ay": 0.0}),
+    );
+    a.send(json!({"type": "cursor", "x": 0.5, "y": 0.5, "v": 1}));
+    let Work::Frame(f) = rx.next() else { panic!() };
+    assert_eq!(f.generation, ga);
+    assert!(matches!(rx.next(), Work::Sprite(g, _) if g == ga));
+    wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
+    // A frame of A still waiting in the queue when B takes over.
+    a.video(p_frame(0));
+    wait_for(|| rx.shared.queued.load(Ordering::Acquire) == 1);
+
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.video(idr());
+    assert_eq!(b.recv_input()["type"], "hello", "adopted");
+    let gb = rx.shared.generation();
+    assert!(gb > ga);
+    assert_eq!(
+        Cursor::unpack(rx.shared.cursor.raw()),
+        None,
+        "A's cursor is gone"
+    );
+    let Work::Frame(stale) = rx.next() else {
+        panic!()
+    };
+    assert_eq!(
+        stale.generation, ga,
+        "queued before; the render thread drops it"
+    );
+    assert!(matches!(rx.next(), Work::Session { generation, peer: Some(_) } if generation == gb));
+    assert!(matches!(rx.next(), Work::ResetDecoder(g) if g == gb));
+    let Work::Frame(f) = rx.next() else { panic!() };
+    assert_eq!(f.generation, gb);
+
+    // A's input, loss report and stats, still in flight, do nothing to B.
+    rx.cmd
+        .send(Cmd::Input(ga, Box::new(touch()), net::now_ms()))
+        .unwrap();
+    rx.cmd.send(Cmd::DecodeLost(ga)).unwrap();
+    rx.cmd.send(Cmd::Stats(ga, Default::default())).unwrap();
+    rx.input(touch());
+    let m = b.recv_input();
+    assert_eq!(m["type"], "touch", "B's own input only: {m}");
+    let rest = b.types_for(Duration::from_millis(300));
+    assert!(
+        !rest
+            .iter()
+            .any(|(t, _)| t == "touch" || t == "stats" || t == "kf"),
+        "{rest:?}"
+    );
+    // Nor does a picture of A end B's wait for its own.
+    rx.cmd.send(Cmd::Presented(ga)).unwrap();
+    let kf = b.types_for(Duration::from_millis(1300));
+    assert!(
+        kf.iter().any(|(t, _)| t == "kf"),
+        "B still has no picture: {kf:?}"
+    );
+
+    // B leaves: a new generation, idle, cursor hidden, at once.
+    b.send(json!({"type": "cursor", "x": 0.5, "y": 0.5, "v": 1}));
+    wait_for(|| Cursor::unpack(rx.shared.cursor.raw()).is_some());
+    drop(b);
+    assert!(matches!(rx.next(), Work::Session { generation, peer: None } if generation == gb + 1));
+    assert_eq!(Cursor::unpack(rx.shared.cursor.raw()), None);
+}
+
 #[test]
 fn silent_sender_is_dropped_after_5s() {
     let rx = start(false);
@@ -657,9 +743,12 @@ fn silent_sender_is_dropped_after_5s() {
         took > Duration::from_millis(4500) && took < Duration::from_secs(7),
         "{took:?}"
     );
-    assert!(matches!(rx.next(), Work::Session(Some(_))));
-    assert!(matches!(rx.next(), Work::ResetDecoder));
-    assert!(matches!(rx.next(), Work::Session(None)), "back to idle");
+    assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
+    assert!(matches!(rx.next(), Work::ResetDecoder(_)));
+    assert!(
+        matches!(rx.next(), Work::Session { peer: None, .. }),
+        "back to idle"
+    );
 }
 
 #[test]
@@ -717,6 +806,42 @@ fn udp_cursor_channel() {
     });
     rx.cmd.send(Cmd::Rehello).unwrap();
     assert_eq!(c.recv_input()["type"], "hello", "one cursorAck per flow");
+}
+
+/// A -> B -> late A on one IP (§6.3): once B's flow is live, a straggler from A's old flow is
+/// dropped instead of taking the channel back.
+#[test]
+fn a_late_udp_flow_cannot_take_the_cursor_back() {
+    let rx = start(true);
+    let mut a = Client::connect(rx.port);
+    let Some(port) = a.recv().unwrap()["cursorPort"].as_u64() else {
+        return eprintln!("skipping: UDP {} was taken", rx.port + 1);
+    };
+    let to = ("127.0.0.1", port as u16);
+    let cursor = |u: &UdpSocket, s: u64, x: f64| {
+        let v = json!({"type": "cursor", "x": x, "y": 0.5, "v": 1, "s": s});
+        u.send_to(v.to_string().as_bytes(), to).unwrap();
+    };
+    let at = |x: f32| {
+        Cursor::unpack(rx.shared.cursor.raw()).is_some_and(|(cx, _)| (cx - x).abs() < 1e-6)
+    };
+    let ua = UdpSocket::bind("127.0.0.1:0").unwrap();
+    cursor(&ua, 1, 0.1);
+    assert_eq!(a.recv_input()["type"], "cursorAck");
+
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.send(json!({"type": "ping"}));
+    assert_eq!(b.recv_input()["type"], "hello", "adopted");
+    let ub = UdpSocket::bind("127.0.0.1:0").unwrap();
+    cursor(&ub, 1, 0.2);
+    assert_eq!(b.recv_input()["type"], "cursorAck");
+    wait_for(|| at(0.2));
+    cursor(&ua, 100, 0.9); // A's straggler
+    cursor(&ub, 2, 0.3);
+    wait_for(|| at(0.3));
+    let rest = b.types_for(Duration::from_millis(200));
+    assert!(!rest.iter().any(|(t, _)| t == "cursorAck"), "{rest:?}");
 }
 
 #[test]

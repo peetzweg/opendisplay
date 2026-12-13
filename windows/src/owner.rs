@@ -5,6 +5,10 @@
 //!
 //! A connection that arrives while a sender is live is parked until it sends bytes (§1).
 //!
+//! Every adoption and every disconnect starts a new generation. Work, commands and the window's
+//! input carry the generation they belong to, so nothing queued for one sender reaches the
+//! screen or the socket of the next.
+//!
 //! A current-thread Tokio runtime waits on all of these at once; it replaces a reader thread, a
 //! ping thread, an input thread and a UDP thread that each wrote to the socket on their own.
 
@@ -20,7 +24,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::task::Poll;
 use std::thread::{self, JoinHandle};
@@ -45,15 +49,18 @@ const PICTURE_WITHIN: Duration = Duration::from_millis(500);
 const RETRY_EVERY: Duration = Duration::from_secs(1);
 /// Warnings logged per connection; the session already reports each cause once.
 const WARNINGS: usize = 32;
+/// Superseded UDP flows remembered, so a late datagram cannot take the channel back.
+const RETIRED_FLOWS: usize = 8;
 /// How long a newcomer may stay silent before it is dropped (silence this long is death, §8.2).
 const NEWCOMER_PROVES_WITHIN: Duration = Duration::from_secs(5);
 /// Newcomers parked at once; the oldest goes first.
 pub const NEWCOMERS: usize = 4;
 
-/// What the window and the render thread ask of the owner.
+/// What the window and the render thread ask of the owner. A generation that is no longer the
+/// live one makes the command a no-op.
 pub enum Cmd {
-    /// Input for the sender captured at `at` (our clock, ms), `t` unset.
-    Input(Box<ControlMessage>, f64),
+    /// Input captured at `at` (our clock, ms), `t` unset, against a picture of that generation.
+    Input(u64, Box<ControlMessage>, f64),
     /// The display changed: re-send `hello` (§6.1, §6.7).
     Rehello,
     /// The Windows session was locked (true) or unlocked (false).
@@ -61,28 +68,33 @@ pub enum Cmd {
     /// Say `closing` and stop; `done` hears when that is over.
     Quit(Option<mpsc::Sender<()>>),
     /// The decoder lost the picture and needs an IDR (§5.3).
-    DecodeLost,
+    DecodeLost(u64),
     /// A picture is on screen: stop asking for one.
-    Presented,
+    Presented(u64),
     /// The render thread's measurements; the owner adds the link's and sends `stats`.
-    Stats(stats::Stats),
+    Stats(u64, stats::Stats),
 }
 
-/// What the render thread is handed, in order.
+/// What the render thread is handed, in order, tagged with its generation. The render thread
+/// compares against [`Shared::generation`] and drops what is stale before it is decoded or shown.
 pub enum Work {
-    /// A sender was adopted (`Some`) or the last one left (`None`): start over.
-    Session(Option<IpAddr>),
+    /// A generation began: a sender was adopted (`Some`) or the last one left (`None`).
+    Session {
+        generation: u64,
+        peer: Option<IpAddr>,
+    },
     /// Drop the decoder and any picture not yet shown (new connection, §5.2 stream change).
-    ResetDecoder,
+    ResetDecoder(u64),
     Frame(Frame),
     /// A new cursor sprite (§6.2).
-    Sprite(CursorImg),
+    Sprite(u64, CursorImg),
     /// The cursor moved: redraw. At most one is queued ([`Cursor::woken`]).
     Cursor,
 }
 
 /// One access unit for the decoder.
 pub struct Frame {
+    pub generation: u64,
     /// Annex B, 4-byte start codes, owned: moved here from the session without a copy.
     pub annexb: Vec<u8>,
     pub is_idr: bool,
@@ -95,6 +107,8 @@ pub struct Frame {
 /// State the owner publishes for the render thread.
 #[derive(Default)]
 pub struct Shared {
+    /// The live generation; bumped before anything of the new one is posted.
+    generation: AtomicU64,
     /// Frames posted as [`Work::Frame`] and not yet taken.
     pub queued: AtomicUsize,
     pub cursor: Cursor,
@@ -102,6 +116,10 @@ pub struct Shared {
 }
 
 impl Shared {
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
     pub fn link(&self) -> Link {
         self.link.lock().unwrap().clone()
     }
@@ -173,6 +191,8 @@ pub fn spawn(
         work,
         hooks,
         cursor_port: udp.as_ref().map(|_| addr.port() + 1),
+        generation: 0,
+        flows: Flows::default(),
         conn: None,
         deadline: None,
         locked: false,
@@ -217,6 +237,9 @@ struct State {
     work: mpsc::Sender<Work>,
     hooks: Hooks,
     cursor_port: Option<u16>,
+    /// The live generation, mirrored in [`Shared::generation`].
+    generation: u64,
+    flows: Flows,
     conn: Option<Conn>,
     /// Ask for a keyframe at this point unless a picture shows up first. A queued frame moves it
     /// out: while frames flow, the decoder has work and the session paces its own requests.
@@ -350,6 +373,20 @@ impl State {
         let _ = self.work.send(w);
     }
 
+    /// Retires everything of the current generation: the render thread drops its queued work
+    /// and shows idle at once, the cursor is hidden, and stale commands become no-ops.
+    fn next_generation(&mut self, peer: Option<IpAddr>) {
+        self.generation += 1;
+        self.shared
+            .generation
+            .store(self.generation, Ordering::Release);
+        self.shared.cursor.clear();
+        self.post(Work::Session {
+            generation: self.generation,
+            peer,
+        });
+    }
+
     async fn accept(&mut self, stream: TcpStream, peer: SocketAddr, parked: &mut Vec<Newcomer>) {
         let _ = stream.set_nodelay(true);
         if self.locked {
@@ -401,9 +438,8 @@ impl State {
         self.conn = Some(Conn { stream, peer });
         self.warned = 0;
         self.drops = 0;
-        // Hidden until the sender says otherwise.
-        self.shared.cursor.clear();
-        self.post(Work::Session(Some(peer.ip().to_canonical())));
+        self.flows.new_connection();
+        self.next_generation(Some(peer.ip().to_canonical()));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Connected);
@@ -416,8 +452,7 @@ impl State {
         log::info!("sender {} disconnected: {why}", c.peer);
         self.sess.handle(self.now(), ReceiverEvent::Disconnected);
         self.deadline = None;
-        self.shared.cursor.clear();
-        self.post(Work::Session(None));
+        self.next_generation(None);
     }
 
     async fn write(&mut self, bytes: &[u8]) {
@@ -446,14 +481,14 @@ impl State {
             }
             match a {
                 ReceiverAction::Send(b) => self.write(&b).await,
-                ReceiverAction::ResetDecoder => self.post(Work::ResetDecoder),
+                ReceiverAction::ResetDecoder => self.post(Work::ResetDecoder(self.generation)),
                 ReceiverAction::Video(v) => gap = self.video(v, gap),
                 ReceiverAction::Cursor { x, y, visible } => {
                     if self.shared.cursor.set(x, y, visible) {
                         self.wake();
                     }
                 }
-                ReceiverAction::CursorImage(img) => self.post(Work::Sprite(img)),
+                ReceiverAction::CursorImage(img) => self.post(Work::Sprite(self.generation, img)),
                 ReceiverAction::Welcome(w) => {
                     log::info!("welcome: sender pv {}, min {}", w.pv, w.min)
                 }
@@ -499,6 +534,7 @@ impl State {
         let net_ms = v.sent_local_ms.map(|s| now_ms() - s);
         self.shared.queued.fetch_add(1, Ordering::AcqRel);
         let f = Frame {
+            generation: self.generation,
             annexb: v.annexb,
             is_idr: v.is_idr,
             cap: v.captured_local_ms,
@@ -539,6 +575,9 @@ impl State {
         let mut h = DefaultHasher::new();
         from.hash(&mut h);
         let flow = h.finish();
+        if !self.flows.admit(flow) {
+            return;
+        }
         let a = self
             .sess
             .handle(self.now(), ReceiverEvent::CursorDatagram { flow, payload });
@@ -564,8 +603,8 @@ impl State {
 
     async fn command(&mut self, cmd: Cmd) {
         match cmd {
-            Cmd::Input(msg, at) => {
-                if self.conn.is_none() {
+            Cmd::Input(generation, msg, at) => {
+                if self.conn.is_none() || generation != self.generation {
                     return;
                 }
                 let t = self.sess.clock().to_sender(at);
@@ -581,15 +620,19 @@ impl State {
                         .await;
                 }
             }
-            Cmd::DecodeLost => {
-                if self.conn.is_some() {
+            Cmd::DecodeLost(generation) => {
+                if self.conn.is_some() && generation == self.generation {
                     self.deadline = Some(Instant::now() + RETRY_EVERY);
                     self.lost().await;
                 }
             }
-            Cmd::Presented => self.deadline = None,
-            Cmd::Stats(mut s) => {
-                if self.conn.is_none() {
+            Cmd::Presented(generation) => {
+                if generation == self.generation {
+                    self.deadline = None;
+                }
+            }
+            Cmd::Stats(generation, mut s) => {
+                if self.conn.is_none() || generation != self.generation {
                     return;
                 }
                 // As the Linux receiver: there is no cable path, and loopback is only a test.
@@ -626,6 +669,43 @@ impl State {
 
     async fn quit(&mut self) {
         self.courtesy(ControlMessage::Closing, "quitting").await;
+    }
+}
+
+/// UDP flows (source address hashes) seen on the cursor port (§6.3). The session follows the
+/// newest flow; a superseded one stays retired here, so a late datagram from it cannot take the
+/// channel back. A connection's first flow is taken whatever it is: a sender may keep its socket
+/// across reconnects. The wire cannot tell every reuse of a tuple apart.
+#[derive(Default)]
+struct Flows {
+    current: Option<u64>,
+    retired: Vec<u64>,
+}
+
+impl Flows {
+    fn admit(&mut self, flow: u64) -> bool {
+        match self.current {
+            Some(c) if c == flow => return true,
+            Some(_) if self.retired.contains(&flow) => return false,
+            _ => {}
+        }
+        self.retired.retain(|&f| f != flow);
+        self.retire();
+        self.current = Some(flow);
+        true
+    }
+
+    fn new_connection(&mut self) {
+        self.retire();
+    }
+
+    fn retire(&mut self) {
+        if let Some(c) = self.current.take() {
+            if self.retired.len() == RETIRED_FLOWS {
+                self.retired.remove(0);
+            }
+            self.retired.push(c);
+        }
     }
 }
 

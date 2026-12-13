@@ -13,8 +13,8 @@ use opendisplay_proto::control::{
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
@@ -47,8 +47,9 @@ const MENU_QUIT: usize = 1;
 pub enum Event {
     /// The monitor's size, position, refresh rate or DPI scale changed.
     DisplayChanged,
-    /// Input for the sender, `t` unset. Boxed: a `ControlMessage` can be a large `hello`.
-    Input(Box<ControlMessage>),
+    /// Input for the sender, `t` unset, against the picture of this session generation.
+    /// Boxed: a `ControlMessage` can be a large `hello`.
+    Input(u64, Box<ControlMessage>),
     /// The user quit; the process exits when the handler returns.
     Quit,
     /// The Windows session was locked (true) or unlocked (false).
@@ -62,10 +63,19 @@ pub struct Ui {
     pub resized: AtomicBool,
     /// F2 toggles the timing overlay.
     pub overlay: AtomicBool,
+    /// The picture on screen, which input is measured against.
+    shown: Mutex<Shown>,
+}
+
+/// What is on screen. Read as one, so input never pairs one session's picture with another's.
+#[derive(Clone, Copy, Default)]
+struct Shown {
     /// Where the video is drawn in client pixels, x | y << 16 | w << 32 | h << 48; 0 while no video.
-    video_rect: AtomicU64,
+    rect: u64,
     /// Decoded video size, w | h << 32, to convert scroll deltas to video pixels.
-    video_size: AtomicU64,
+    size: u64,
+    /// The session generation the picture belongs to.
+    generation: u64,
 }
 
 impl Ui {
@@ -73,18 +83,31 @@ impl Ui {
         HWND(self.hwnd as *mut c_void)
     }
 
-    /// Records what is on screen: the video's client rect and decoded size, or None without video.
-    pub fn set_video(&self, rect: (u32, u32, u32, u32), size: Option<(u32, u32)>) {
-        let (r, s) = size.map_or((0, 0), |s| {
+    /// Records what is on screen: the video's client rect and decoded size for session
+    /// `generation`, or None without video.
+    pub fn set_video(&self, rect: (u32, u32, u32, u32), size: Option<(u32, u32)>, generation: u64) {
+        let (rect, size) = size.map_or((0, 0), |s| {
             let r = rect.0 as u64
                 | (rect.1 as u64) << 16
                 | (rect.2 as u64) << 32
                 | (rect.3 as u64) << 48;
             (r, s.0 as u64 | (s.1 as u64) << 32)
         });
-        self.video_rect.store(r, Ordering::Relaxed);
-        self.video_size.store(s, Ordering::Relaxed);
+        *self.shown.lock().unwrap() = Shown {
+            rect,
+            size,
+            generation,
+        };
     }
+
+    fn shown(&self) -> Shown {
+        *self.shown.lock().unwrap()
+    }
+}
+
+/// The picture on screen, if the window is up.
+fn shown() -> Option<Shown> {
+    UI.with(|u| u.get().map(|u| u.shown()))
 }
 
 /// Client pixel -> normalized video position (clamped to 0..1), and whether it is inside the
@@ -122,6 +145,8 @@ enum Contact {
 struct State {
     monitor: Option<MonitorInfo>,
     on_event: Box<dyn FnMut(Event)>,
+    /// The session generation the contacts below belong to.
+    generation: u64,
     /// Mouse button or primary touch that began inside the video and is still down.
     touching: Option<Contact>,
     /// Last normalized contact position, for `cancelled`.
@@ -129,6 +154,19 @@ struct State {
     pen_down: bool,
     /// We told the sender the pen is in range.
     pen_near: bool,
+}
+
+impl State {
+    /// A new session's picture is up: contacts of the previous one are forgotten, never
+    /// continued against the new sender.
+    fn follow(&mut self, generation: u64) {
+        if self.generation != generation {
+            self.generation = generation;
+            self.touching = None;
+            self.pen_down = false;
+            self.pen_near = false;
+        }
+    }
 }
 
 thread_local! {
@@ -147,13 +185,13 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
                     hwnd: hwnd.0 as isize,
                     resized: AtomicBool::new(false),
                     overlay: AtomicBool::new(false),
-                    video_rect: AtomicU64::new(0),
-                    video_size: AtomicU64::new(0),
+                    shown: Mutex::default(),
                 });
                 UI.with(|u| u.set(ui.clone()).ok());
                 STATE.set(Some(State {
                     monitor: m,
                     on_event: Box::new(on_event),
+                    generation: 0,
                     touching: None,
                     last: (0.0, 0.0),
                     pen_down: false,
@@ -343,12 +381,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
 /// Mouse / touch contact at client pixel (px, py). A contact that begins outside the video is
 /// ignored until it ends. Returns true if the phase was sent.
 fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
-    let Some(rect) = UI.with(|u| u.get().map(|u| u.video_rect.load(Ordering::Relaxed))) else {
+    let Some(v) = shown() else {
         return false;
     };
     STATE.with_borrow_mut(|s| {
         let Some(s) = s else { return false };
-        let (x, y) = match (phase, normalize(rect, px, py)) {
+        s.follow(v.generation);
+        let (x, y) = match (phase, normalize(v.rect, px, py)) {
             (TouchPhase::Began, Some((x, y, true))) if s.touching.is_none() => (x, y),
             (TouchPhase::Moved | TouchPhase::Ended, Some((x, y, _))) if s.touching == Some(src) => {
                 (x, y)
@@ -358,12 +397,15 @@ fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
         };
         s.touching = matches!(phase, TouchPhase::Began | TouchPhase::Moved).then_some(src);
         s.last = (x, y);
-        (s.on_event)(Event::Input(Box::new(ControlMessage::Touch(Touch {
-            phase,
-            x,
-            y,
-            t: None,
-        }))));
+        (s.on_event)(Event::Input(
+            v.generation,
+            Box::new(ControlMessage::Touch(Touch {
+                phase,
+                x,
+                y,
+                t: None,
+            })),
+        ));
         true
     })
 }
@@ -371,14 +413,12 @@ fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
 /// Wheel delta (120 per notch) -> `scroll` in video pixels with natural sign (§6.1): wheel
 /// forward (positive) moves content down, so +dy; wheel right (positive) moves content left, so -dx.
 fn scroll(horizontal: bool, delta: f64) {
-    let Some((rect, size)) = UI.with(|u| {
-        u.get().map(|u| {
-            (
-                u.video_rect.load(Ordering::Relaxed),
-                u.video_size.load(Ordering::Relaxed),
-            )
-        })
-    }) else {
+    let Some(Shown {
+        rect,
+        size,
+        generation,
+    }) = shown()
+    else {
         return;
     };
     let (rw, rh) = ((rect >> 32 & 0xFFFF) as f64, (rect >> 48) as f64);
@@ -397,7 +437,7 @@ fn scroll(horizontal: bool, delta: f64) {
             dy: px * (size >> 32) as f64 / rh,
         })
     };
-    emit(Event::Input(Box::new(msg)));
+    emit(Event::Input(generation, Box::new(msg)));
 }
 
 fn emit(e: Event) {
@@ -538,10 +578,10 @@ fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
 }
 
 fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
-    let Some(rect) = UI.with(|u| u.get().map(|u| u.video_rect.load(Ordering::Relaxed))) else {
+    let Some(v) = shown() else {
         return;
     };
-    let Some((x, y, inside)) = normalize(rect, px, py) else {
+    let Some((x, y, inside)) = normalize(v.rect, px, py) else {
         return;
     };
     let has = |m| pen.penMask & m != 0;
@@ -552,17 +592,21 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
     };
     STATE.with_borrow_mut(|s| {
         let Some(s) = s else { return };
+        s.follow(v.generation);
         let mut send = |phase, pressure| {
-            (s.on_event)(Event::Input(Box::new(ControlMessage::Pencil(Pencil {
-                phase,
-                x,
-                y,
-                pressure,
-                azimuth,
-                altitude,
-                rotation: 0.0,
-                t: None,
-            }))))
+            (s.on_event)(Event::Input(
+                v.generation,
+                Box::new(ControlMessage::Pencil(Pencil {
+                    phase,
+                    x,
+                    y,
+                    pressure,
+                    azimuth,
+                    altitude,
+                    rotation: 0.0,
+                    t: None,
+                })),
+            ))
         };
         let pressure = if has(PEN_MASK_PRESSURE) {
             pen.pressure as f64 / 1024.0
@@ -585,13 +629,14 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
         let near = msg != WM_POINTERLEAVE && inside;
         if near != s.pen_near && !s.pen_down {
             s.pen_near = near;
-            (s.on_event)(Event::Input(Box::new(ControlMessage::Proximity(
-                Proximity {
+            (s.on_event)(Event::Input(
+                v.generation,
+                Box::new(ControlMessage::Proximity(Proximity {
                     entering: near,
                     x,
                     y,
-                },
-            ))));
+                })),
+            ));
         }
     });
 }
@@ -630,16 +675,12 @@ mod tests {
             hwnd: 0,
             resized: false.into(),
             overlay: false.into(),
-            video_rect: 0.into(),
-            video_size: 0.into(),
+            shown: Mutex::default(),
         };
-        assert_eq!(
-            normalize(ui.video_rect.load(Ordering::Relaxed), 10, 10),
-            None,
-            "no video yet"
-        );
-        ui.set_video((96, 0, 1728, 1080), Some((1920, 1200))); // pillarboxed
-        let r = ui.video_rect.load(Ordering::Relaxed);
+        assert_eq!(normalize(ui.shown().rect, 10, 10), None, "no video yet");
+        ui.set_video((96, 0, 1728, 1080), Some((1920, 1200)), 7); // pillarboxed
+        assert_eq!(ui.shown().generation, 7);
+        let r = ui.shown().rect;
         assert_eq!(normalize(r, 96, 0), Some((0.0, 0.0, true)));
         assert_eq!(
             normalize(r, 96 + 1728, 1080),
@@ -652,11 +693,8 @@ mod tests {
             Some((0.0, 0.5, false)),
             "black bar clamps"
         );
-        ui.set_video((96, 0, 1728, 1080), None);
-        assert_eq!(
-            normalize(ui.video_rect.load(Ordering::Relaxed), 500, 500),
-            None
-        );
+        ui.set_video((96, 0, 1728, 1080), None, 8);
+        assert_eq!(normalize(ui.shown().rect, 500, 500), None);
     }
 
     #[test]
