@@ -217,6 +217,29 @@ pub fn run(
         }
     };
     while !stop.load(Ordering::Relaxed) {
+        // Waiting for the receiver app to reopen: nothing else (a display
+        // or session that comes and goes) reports over AppClosed.
+        if let Some(after) = &mut closed {
+            let seen = after.id.as_deref().and_then(|id| {
+                let found = discover::browse(Duration::from_secs(3)).ok()?;
+                Some(
+                    found
+                        .iter()
+                        .any(|r| r.id.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(id))),
+                )
+            });
+            let cable = match target.cable {
+                Cable::Off => Vec::new(),
+                _ => discover::cable_serials(),
+            };
+            if !after.back(&cable, seen) {
+                nap(Duration::from_secs(2));
+                continue;
+            }
+            info!("the receiver app is back; connecting again");
+            closed = None;
+            report(Status::Searching);
+        }
         if wait_unlock {
             if console::screen_locked() {
                 std::thread::sleep(LOCK_POLL);
@@ -258,27 +281,6 @@ pub fn run(
         if no_screen.take().is_some() {
             report(Status::Searching);
         }
-        if let Some(after) = &mut closed {
-            let seen = after.id.as_deref().and_then(|id| {
-                let found = discover::browse(Duration::from_secs(3)).ok()?;
-                Some(
-                    found
-                        .iter()
-                        .any(|r| r.id.as_deref().is_some_and(|f| f.eq_ignore_ascii_case(id))),
-                )
-            });
-            let cable = match target.cable {
-                Cable::Off => Vec::new(),
-                _ => discover::cable_devices(),
-            };
-            if !after.back(cable, seen) {
-                nap(Duration::from_secs(2));
-                continue;
-            }
-            info!("the receiver app is back; connecting again");
-            closed = None;
-            report(Status::Searching);
-        }
         if failures == 0 {
             info!("dialing {}", target.describe());
         }
@@ -295,7 +297,7 @@ pub fn run(
         if was_blocked && allow_usb {
             info!("the devices on the USB cable changed; trying the cable again");
         }
-        let (stream, usb) = match target.dial(allow_usb) {
+        let (stream, device) = match target.dial(allow_usb) {
             Ok(s) => s,
             Err(e) => {
                 failures += 1;
@@ -313,6 +315,7 @@ pub fn run(
                 continue;
             }
         };
+        let usb = device.is_some();
         let peer = stream.peer_addr().ok().map(|a| a.ip());
         info!("connected over {}", if usb { "USB" } else { "Wi-Fi/LAN" });
         let started = Instant::now();
@@ -396,13 +399,10 @@ pub fn run(
                     break;
                 }
                 release();
-                info!("connecting again once the receiver app reopens or the USB devices change");
+                info!("connecting again once the receiver app reopens or its cable is replugged");
                 closed = Some(redial::AfterClosing::new(
                     greeted.clone().flatten().or_else(|| target.id.clone()),
-                    match target.cable {
-                        Cable::Off => Vec::new(),
-                        _ => discover::cable_devices(),
-                    },
+                    device.clone(),
                 ));
             }
             Ok(Outcome::Inactive) => {

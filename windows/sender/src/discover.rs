@@ -182,28 +182,33 @@ impl Target {
         }
     }
 
-    fn dial_apple(udid: Option<&str>) -> Result<TcpStream> {
+    fn dial_apple(udid: Option<&str>) -> Result<(TcpStream, String)> {
         let devices = usbmux::list_devices()?;
         let dev = match udid {
             Some(u) => devices.iter().find(|d| d.serial.eq_ignore_ascii_case(u)),
             None => devices.first(),
         };
         match (dev, udid) {
-            (Some(d), _) => usbmux::connect(d.device_id, DEFAULT_PORT),
+            (Some(d), _) => Ok((
+                usbmux::connect(d.device_id, DEFAULT_PORT)?,
+                format!("usb:{}", d.serial),
+            )),
             (None, Some(u)) => bail!("USB device {u} is not attached"),
             (None, None) => bail!("no iPhone/iPad attached over USB"),
         }
     }
 
-    fn dial_cable(&self) -> Result<TcpStream> {
+    /// The socket and the device's stable key (see `cable_serials`).
+    fn dial_cable(&self) -> Result<(TcpStream, String)> {
+        let android = |s: Option<&str>| adb::connect(s).map(|(t, s)| (t, format!("adb:{s}")));
         match &self.cable {
             Cable::Off => bail!("the cable is not used"),
             Cable::Apple(u) => Self::dial_apple(u.as_deref()),
-            Cable::Android(s) => adb::connect(s.as_deref()),
+            Cable::Android(s) => android(s.as_deref()),
             // Whatever answers on a cable: an iPhone/iPad through usbmuxd
             // first, then an Android device through ADB.
             Cable::Any => Self::dial_apple(None).or_else(|apple| {
-                adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}"))
+                android(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}"))
             }),
         }
     }
@@ -213,9 +218,10 @@ impl Target {
             .with_context(|| format!("connecting to {addr}"))
     }
 
-    /// Dial the receiver; returns the socket and whether it runs over USB.
-    /// `allow_usb: false` skips the cable (it reached another device).
-    pub fn dial(&self, allow_usb: bool) -> Result<(TcpStream, bool)> {
+    /// Dial the receiver; returns the socket and, over USB, the device's
+    /// stable key (see `cable_serials`). `allow_usb: false` skips the cable
+    /// (it reached another device).
+    pub fn dial(&self, allow_usb: bool) -> Result<(TcpStream, Option<String>)> {
         let cable = if allow_usb && self.cable != Cable::Off {
             match self.dial_cable() {
                 Ok(s) => Some(s),
@@ -228,15 +234,26 @@ impl Target {
         } else {
             None
         };
-        let (stream, usb) = match (cable, &self.net) {
-            (Some(s), _) => (s, true),
-            (None, Net::Addr(a) | Net::Found(Some(a))) => (Self::dial_tcp(a)?, false),
+        let (stream, device) = match (cable, &self.net) {
+            (Some((s, d)), _) => (s, Some(d)),
+            (None, Net::Addr(a) | Net::Found(Some(a))) => (Self::dial_tcp(a)?, None),
             (None, Net::Found(None)) => bail!("the receiver is not seen on the network yet"),
             (None, Net::Off) => bail!("no receiver on USB"),
         };
         stream.set_nodelay(true)?;
-        Ok((stream, usb))
+        Ok((stream, device))
     }
+}
+
+/// The cable's devices by a key that survives a replug: `usb:<udid>`,
+/// `adb:<serial>`.
+pub fn cable_serials() -> Vec<String> {
+    let apple = usbmux::list_devices().unwrap_or_default();
+    let android = adb::list_devices().unwrap_or_default();
+    let apple = apple.iter().map(|d| format!("usb:{}", d.serial));
+    apple
+        .chain(android.iter().map(|d| format!("adb:{}", d.serial)))
+        .collect()
 }
 
 /// What is on the cable now, for `redial::UsbGate`: usbmuxd device ids
