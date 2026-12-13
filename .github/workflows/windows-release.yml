@@ -78,14 +78,16 @@ jobs:
         run: |
           present=()
           for dir in $(jq -r '.[].dir' <<<"$APPS"); do
-            if [ -z "$TAG" ] ||
-              out="$(gh api "repos/$GITHUB_REPOSITORY/contents/windows/$dir/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null)"; then
-              present+=("$dir")
-            elif [ "$(jq -r .message <<<"$out" 2>/dev/null)" = "Not Found" ]; then
-              echo "$TAG has no windows/$dir: not built"
-            else
-              echo "::error::cannot read $TAG: $out"; exit 1
+            # The HTTP status line; empty when the request failed outright.
+            status=200
+            if [ -n "$TAG" ]; then
+              status="$(gh api -i "repos/$GITHUB_REPOSITORY/contents/windows/$dir/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null | head -n1 | cut -d' ' -f2)"
             fi
+            case "$status" in
+              200) present+=("$dir") ;;
+              404) echo "$TAG has no windows/$dir: not built" ;;
+              *) echo "::error::cannot read windows/$dir at $TAG (HTTP ${status:-no answer})"; exit 1 ;;
+            esac
           done
           [ "${#present[@]}" -gt 0 ] || { echo "::error::$TAG has no Windows app"; exit 1; }
           matrix="$(jq -c '[.[] | select(.dir | IN($ARGS.positional[]))]' --args "${present[@]}" <<<"$APPS")"
