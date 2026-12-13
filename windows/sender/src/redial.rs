@@ -72,8 +72,8 @@ impl UsbGate {
 pub struct AfterClosing {
     /// Its `hello.id`, to look for on Bonjour.
     pub id: Option<String>,
-    /// The cable's devices at the last look.
-    cable: Vec<String>,
+    /// The cable device it was reached on (see `discover::cable_serials`).
+    device: Option<String>,
     unplugged: bool,
     misses: u32,
 }
@@ -83,25 +83,26 @@ pub struct AfterClosing {
 const GONE_AFTER_MISSES: u32 = 2;
 
 impl AfterClosing {
-    pub fn new(id: Option<String>, cable: Vec<String>) -> Self {
+    pub fn new(id: Option<String>, device: Option<String>) -> Self {
         Self {
             id,
-            cable,
+            device,
             unplugged: false,
             misses: 0,
         }
     }
 
-    /// Whether to dial again. `cable`: the cable's devices now; `seen`:
-    /// whether a browse just found the receiver (`None`: not looked).
-    pub fn back(&mut self, cable: Vec<String>, seen: Option<bool>) -> bool {
-        // usbmuxd gives a replugged device a new id: any device plugged in
-        // after one was unplugged.
-        let plugged = cable.iter().any(|d| !self.cable.contains(d));
-        self.unplugged |= self.cable.iter().any(|d| !cable.contains(d));
-        self.cable = cable;
-        if plugged && self.unplugged {
-            return true;
+    /// Whether to dial again. `cable`: the cable's devices now (stable
+    /// keys); `seen`: whether a browse just found the receiver (`None`: not
+    /// looked). Only the receiver's own device counts: unplugged, then
+    /// plugged in again.
+    pub fn back(&mut self, cable: &[String], seen: Option<bool>) -> bool {
+        if let Some(d) = &self.device {
+            let here = cable.iter().any(|c| c.eq_ignore_ascii_case(d));
+            if here && self.unplugged {
+                return true;
+            }
+            self.unplugged |= !here;
         }
         match seen {
             Some(false) => self.misses += 1,
@@ -121,28 +122,39 @@ mod tests {
         s.parse().unwrap()
     }
 
+    fn usb(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+
     #[test]
     fn a_closed_receiver_is_dialed_once_it_is_confirmed_gone_and_back() {
-        let usb = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let mut after = AfterClosing::new(Some("A".into()), usb(&["usb:3", "adb:x"]));
+        let mut after = AfterClosing::new(Some("A".into()), None);
         // Still advertised (the app quit is not withdrawn yet), or not looked.
-        assert!(!after.back(usb(&["adb:x", "usb:3"]), Some(true)));
-        assert!(!after.back(usb(&["usb:3", "adb:x"]), None));
+        assert!(!after.back(&usb(&["usb:U3"]), Some(true)));
+        assert!(!after.back(&usb(&["usb:U3"]), None));
         // One browse missed it: not proof it left.
-        assert!(!after.back(usb(&["usb:3", "adb:x"]), Some(false)));
-        assert!(!after.back(usb(&["usb:3", "adb:x"]), Some(true)));
-        // Another device plugged in says nothing about this receiver.
-        assert!(!after.back(usb(&["usb:3", "adb:x", "adb:y"]), None));
+        assert!(!after.back(&usb(&["usb:U3"]), Some(false)));
+        assert!(!after.back(&usb(&["usb:U3"]), Some(true)));
         // Withdrawn twice in a row, then announced again: the app was opened.
-        assert!(!after.back(usb(&["usb:3", "adb:x", "adb:y"]), Some(false)));
-        assert!(!after.back(usb(&["usb:3", "adb:x", "adb:y"]), Some(false)));
-        assert!(after.back(usb(&["usb:3", "adb:x", "adb:y"]), Some(true)));
-        // Replugged: usbmuxd gives the device a new id, at once or later.
-        let mut after = AfterClosing::new(None, usb(&["usb:3"]));
-        assert!(after.back(usb(&["usb:4"]), None));
-        let mut after = AfterClosing::new(None, usb(&["usb:3"]));
-        assert!(!after.back(usb(&[]), None));
-        assert!(after.back(usb(&["usb:5"]), None));
+        assert!(!after.back(&usb(&[]), Some(false)));
+        assert!(!after.back(&usb(&["usb:U3"]), Some(false)));
+        assert!(after.back(&usb(&["usb:U3"]), Some(true)));
+    }
+
+    #[test]
+    fn only_the_closed_receivers_own_device_replugged_counts() {
+        let mut after = AfterClosing::new(None, Some("usb:A1".into()));
+        assert!(!after.back(&usb(&["usb:A1", "adb:B"]), None));
+        // Another device unplugged and plugged in again says nothing.
+        assert!(!after.back(&usb(&["usb:A1"]), None));
+        assert!(!after.back(&usb(&["usb:A1", "adb:B"]), None));
+        // Its own device, replugged at once or later.
+        assert!(!after.back(&usb(&["adb:B"]), None));
+        assert!(after.back(&usb(&["usb:a1", "adb:B"]), None));
+        // Closed over Wi-Fi: the cable says nothing about it.
+        let mut after = AfterClosing::new(None, None);
+        assert!(!after.back(&usb(&[]), None));
+        assert!(!after.back(&usb(&["usb:A1"]), None));
     }
 
     #[test]

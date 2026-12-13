@@ -270,7 +270,8 @@ pub fn shutdown() {
 /// Dial the receiver on `serial` (or the first Android device that answers).
 /// Succeeds only once the receiver's first bytes arrive: a forward accepts
 /// the connection even when the app is closed, then drops it.
-pub fn connect(serial: Option<&str>) -> Result<TcpStream> {
+/// The forwarded socket and the device's serial.
+pub fn connect(serial: Option<&str>) -> Result<(TcpStream, String)> {
     let mut last = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((at, why)) = last.as_ref()
         && at.elapsed() < RETRY_AFTER
@@ -285,7 +286,7 @@ pub fn connect(serial: Option<&str>) -> Result<TcpStream> {
     r
 }
 
-fn connect_now(serial: Option<&str>) -> Result<TcpStream> {
+fn connect_now(serial: Option<&str>) -> Result<(TcpStream, String)> {
     let devices = list_devices()?;
     let candidates: Vec<&AdbDevice> = match serial {
         Some(s) => devices.iter().filter(|d| d.serial == s).collect(),
@@ -302,7 +303,7 @@ fn connect_now(serial: Option<&str>) -> Result<TcpStream> {
     let mut last = None;
     for d in candidates {
         match connect_one(d) {
-            Ok(s) => return Ok(s),
+            Ok(s) => return Ok((s, d.serial.clone())),
             Err(e) => {
                 tracing::debug!("{}: {e:#}", d.label());
                 last = Some(e);

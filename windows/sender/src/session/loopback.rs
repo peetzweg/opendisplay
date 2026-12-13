@@ -1054,3 +1054,21 @@ fn hellos_while_the_black_frame_is_retried_never_leave_the_desktop() {
     assert!(rx.closed || rx.shows_black(), "{:?}", stream_events(&rx));
     sender.finish().unwrap();
 }
+
+#[test]
+fn a_closed_receiver_stays_closed_while_the_display_comes_and_goes() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(350);
+    sender.displays.unavailable.store(true, SeqCst);
+    rx.send(&ControlMessage::Closing);
+    rx.pump(200);
+    assert!(sender.saw(|s| matches!(s, Status::AppClosed)));
+    std::thread::sleep(Duration::from_millis(1400));
+    sender.displays.unavailable.store(false, SeqCst);
+    std::thread::sleep(Duration::from_millis(2500));
+    let last = sender.statuses.lock().unwrap().last().cloned();
+    assert!(matches!(last, Some(Status::AppClosed)), "{last:?}");
+    sender.finish().unwrap();
+}
