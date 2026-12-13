@@ -49,7 +49,9 @@ The uploads replace files that are already there, so a re-run can finish a
 half-done upload. The catch: the manual `workflow_dispatch` rebuild (run it
 from `main`) replaces the DMGs of a release that already shipped with a new
 build of the same version and rewrites the Sparkle feeds for it. Use it only
-for a release whose builds never finished.
+for a release whose builds never finished. A rebuild of a tag from before
+the Windows receiver (v1.33.0 and older) skips the Windows job, and
+`publish-latest` then checks the other files only.
 
 When only the Linux part failed and a re-run fails the same way because the
 fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
