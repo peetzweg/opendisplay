@@ -3,8 +3,9 @@
 
 use base64::Engine;
 use opendisplay_proto::control::CursorImg;
-use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::Foundation::{HANDLE, POINT, RECT};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForSystem, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// Base64 must stay under the §4 control-message limit.
@@ -68,8 +69,16 @@ unsafe fn bitmap_bgra(bmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     }
 }
 
-/// The sprite of `cursor` as a `cursorImg` message for a display of `rect`.
-pub fn sprite(cursor: HCURSOR, rect: &RECT) -> Option<CursorImg> {
+/// A cursor's image: size, top-down RGBA, hotspot.
+struct Sprite {
+    w: u32,
+    h: u32,
+    rgba: Vec<u8>,
+    hot: (u32, u32),
+}
+
+/// Read the image of `cursor`.
+unsafe fn read_sprite(cursor: HCURSOR) -> Option<Sprite> {
     unsafe {
         let mut ii = ICONINFO::default();
         GetIconInfo(cursor.into(), &mut ii).ok()?;
@@ -118,24 +127,78 @@ pub fn sprite(cursor: HCURSOR, rect: &RECT) -> Option<CursorImg> {
             }
             _ => return None,
         };
-        let mut png_bytes = Vec::new();
-        {
-            let mut enc = png::Encoder::new(&mut png_bytes, w, h);
-            enc.set_color(png::ColorType::Rgba);
-            enc.set_depth(png::BitDepth::Eight);
-            let mut writer = enc.write_header().ok()?;
-            writer.write_image_data(&rgba).ok()?;
+        Some(Sprite { w, h, rgba, hot: (ii.xHotspot, ii.yHotspot) })
+    }
+}
+
+fn png_of(s: &Sprite) -> Option<Vec<u8>> {
+    let mut png_bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png_bytes, s.w, s.h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().ok()?;
+        writer.write_image_data(&s.rgba).ok()?;
+    }
+    (png_bytes.len() <= MAX_PNG).then_some(png_bytes)
+}
+
+/// How much larger Windows draws the pointer on the monitor at `rect` than
+/// the cursor's own image: cursors are made for the system DPI and scaled
+/// with each monitor's (a 32-pixel arrow is 64 pixels on a 200% screen).
+fn pointer_scale(rect: &RECT) -> f64 {
+    unsafe {
+        let monitor = MonitorFromRect(rect, MONITOR_DEFAULTTONEAREST);
+        let (mut x, mut y) = (96u32, 96u32);
+        if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y).is_err() {
+            return 1.0;
         }
-        if png_bytes.len() > MAX_PNG {
-            return None;
-        }
+        (f64::from(x) / f64::from(GetDpiForSystem().max(1))).max(1.0)
+    }
+}
+
+/// The sprite of `cursor` as a `cursorImg` message for a display of `rect`.
+pub fn sprite(cursor: HCURSOR, rect: &RECT) -> Option<CursorImg> {
+    unsafe {
+        let base = read_sprite(cursor)?;
+        let scale = pointer_scale(rect);
+        // The size it has on that screen, in the screen's pixels.
+        let (shown_w, shown_h) = (f64::from(base.w) * scale, f64::from(base.h) * scale);
+        // A sharp image of that size, where the cursor comes with one (the
+        // system's do); else the receiver stretches the small one.
+        let large = (scale > 1.05)
+            .then(|| {
+                let copy = CopyImage(
+                    HANDLE(cursor.0),
+                    IMAGE_CURSOR,
+                    shown_w.round() as i32,
+                    shown_h.round() as i32,
+                    LR_COPYFROMRESOURCE,
+                )
+                .ok()?;
+                let copy = HCURSOR(copy.0);
+                let sprite = read_sprite(copy);
+                // The cursor itself is returned when it has no other size.
+                if copy != cursor {
+                    let _ = DestroyCursor(copy);
+                }
+                sprite.filter(|s| s.w > base.w)
+            })
+            .flatten();
+        let (image, png_bytes) = match large.and_then(|s| png_of(&s).map(|p| (s, p))) {
+            Some(sharp) => sharp,
+            None => {
+                let p = png_of(&base)?;
+                (base, p)
+            }
+        };
         let dw = (rect.right - rect.left).max(1) as f64;
         let dh = (rect.bottom - rect.top).max(1) as f64;
         Some(CursorImg {
-            nw: w as f64 / dw,
-            nh: h as f64 / dh,
-            ax: ii.xHotspot as f64 / w as f64,
-            ay: ii.yHotspot as f64 / h as f64,
+            nw: shown_w / dw,
+            nh: shown_h / dh,
+            ax: f64::from(image.hot.0) / f64::from(image.w),
+            ay: f64::from(image.hot.1) / f64::from(image.h),
             png: base64::engine::general_purpose::STANDARD.encode(&png_bytes),
         })
     }

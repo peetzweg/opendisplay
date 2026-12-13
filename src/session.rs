@@ -836,6 +836,8 @@ fn connection(
                             // The step Windows offers for this monitor, at or below `percent`.
                             Ok(step) => {
                                 scale_applied = Some(step);
+                                // The pointer is drawn for the screen's scaling.
+                                cursor_resend.store(true, Ordering::Relaxed);
                                 if step != actual {
                                     info!("{name}: scaling set back to {step}% (was {actual}%)");
                                 }
