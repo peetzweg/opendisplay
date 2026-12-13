@@ -130,8 +130,12 @@ enum Outcome {
     Closing,
     /// Another Windows session took over the screen (fast user switching).
     Inactive,
-    /// The display could not be prepared; why.
-    NoScreen(String),
+    /// Nothing to stream; why. `capture`: capture or encoding failed
+    /// `MAX_PIPELINE_FAILURES` times (else the display or plan failed).
+    NoScreen {
+        why: String,
+        capture: bool,
+    },
     /// Disconnected to hide the desktop of a locked Windows (see
     /// `Event::LockUncovered`); dial again once it is unlocked.
     Locked,
@@ -174,6 +178,8 @@ pub fn run(
     let clock = Clock(Instant::now());
     let mut failures = 0u32;
     let mut usb_gate = UsbGate::default();
+    // Sessions in a row that gave up on capture without a keyframe out.
+    let mut capture_failed = 0u32;
     // Sessions the receiver ended within seconds of starting, in a row.
     let mut short_lived = 0u32;
     // Sessions in a row that began while another sender held the receiver.
@@ -294,6 +300,7 @@ pub fn run(
         let started = Instant::now();
         let mut rival = false;
         let mut greeted: Option<Option<String>> = None;
+        let mut streamed = false;
         let outcome = connection(
             &clock,
             stream,
@@ -305,7 +312,11 @@ pub fn run(
             &stop,
             &mut rival,
             &mut greeted,
+            &mut streamed,
         );
+        if streamed {
+            capture_failed = 0;
+        }
         // Any session may have left the display up; a greeted one used it.
         if greeted.is_some() || kept_since.is_none() {
             kept_since = Some(Instant::now());
@@ -377,7 +388,17 @@ pub fn run(
                 report(Status::Searching);
                 wait_unlock = true;
             }
-            Ok(Outcome::NoScreen(why)) => {
+            Ok(Outcome::NoScreen { why, capture }) => {
+                capture_failed += capture as u32;
+                if capture_failed >= MAX_CAPTURE_SESSIONS {
+                    // A PC without a usable GPU never streams: stop instead
+                    // of reconnecting the receiver every few seconds.
+                    release();
+                    anyhow::bail!(
+                        "{why}, in every session; stopped. `od-sender doctor` checks the GPU \
+                         and its encoders"
+                    );
+                }
                 report(Status::NoScreen(why.clone()));
                 no_screen = Some(why);
                 release();
@@ -537,6 +558,7 @@ fn pipeline_loop(
 ) -> Result<()> {
     let mut video = Video::open(device_name, cfg)?;
     let _ = events.send(Event::EncoderReady { fps: video.fps });
+    let opened = Instant::now();
     let interval = Duration::from_secs_f64(1.0 / video.fps as f64);
     let mut next_due = Instant::now();
     let mut dirty = false;
@@ -563,6 +585,9 @@ fn pipeline_loop(
             cap_ms = wall_ms();
         }
         if !video.have_frame() {
+            if opened.elapsed() >= FIRST_IMAGE_TIMEOUT {
+                anyhow::bail!("the screen gave no image within {FIRST_IMAGE_TIMEOUT:?}");
+            }
             continue;
         }
         if force_idr.swap(false, Ordering::Relaxed) && owed.is_none() {
@@ -628,6 +653,10 @@ const KEYFRAME_TIMEOUT: Duration = Duration::from_secs(2);
 /// Capture/encoder failures in a row (no keyframe between them) before the
 /// session ends with the reason.
 const MAX_PIPELINE_FAILURES: u32 = 3;
+/// Sessions in a row that end that way before the run stops.
+const MAX_CAPTURE_SESSIONS: u32 = 2;
+/// How long a new capture may go without any image of the screen.
+const FIRST_IMAGE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// A write that makes no progress this long ends the session (a receiver
 /// that stopped reading).
@@ -797,6 +826,7 @@ fn connection(
     stop: &AtomicBool,
     rival: &mut bool,
     greeted: &mut Option<Option<String>>,
+    streamed: &mut bool,
 ) -> Result<Outcome> {
     let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let connected_at = Instant::now();
@@ -954,9 +984,10 @@ fn connection(
                         }
                         Err(e) => {
                             error!("cannot stream to this receiver: {e}");
-                            break 'outer Outcome::NoScreen(format!(
-                                "cannot stream to this receiver: {e}"
-                            ));
+                            break 'outer Outcome::NoScreen {
+                                why: format!("cannot stream to this receiver: {e}"),
+                                capture: false,
+                            };
                         }
                     }
                 }
@@ -1049,7 +1080,10 @@ fn connection(
                     Ok(r) => r,
                     Err(e) => {
                         error!("display: {e}");
-                        break Outcome::NoScreen(e);
+                        break Outcome::NoScreen {
+                            why: e,
+                            capture: false,
+                        };
                     }
                 };
                 if let Some(next) = queued_plan.take() {
@@ -1157,7 +1191,10 @@ fn connection(
                 failures += 1;
                 if failures >= MAX_PIPELINE_FAILURES {
                     error!("capture/encode: {why}; giving up");
-                    break Outcome::NoScreen(format!("capture/encode: {why}"));
+                    break Outcome::NoScreen {
+                        why: format!("capture/encode: {why}"),
+                        capture: true,
+                    };
                 }
                 warn!("capture/encode: {why}; preparing the display again");
                 prepare_again = Some(Instant::now() + Duration::from_millis(500) * failures);
@@ -1183,6 +1220,7 @@ fn connection(
                     in_flight.fetch_sub(1, Ordering::Relaxed);
                 } else if idr {
                     failures = 0;
+                    *streamed = true;
                     if let (Some(st), Some(f)) = (streaming.take(), &opts.status) {
                         f(st);
                     }
