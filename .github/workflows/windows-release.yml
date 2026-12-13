@@ -414,6 +414,8 @@ jobs:
           <!-- windows-release:end -->
           EOF
           fi
+          # A failed read must stop here: the edit below replaces the body.
+          set -o pipefail
           # CRLF from an edit in the browser would hide the markers below.
           gh release view "$TAG" --json body --jq .body | tr -d '\r' > body.md
           # Drop a section from an earlier attempt, then append this one.
