@@ -2,9 +2,11 @@
 //! Win32 calls that find or create it (`display`). No Windows API, so it
 //! unit-tests anywhere.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
+use std::time::{Duration, Instant};
 
 use crate::desktop::OutputMode;
+use tracing::{info, warn};
 
 /// A rectangle in desktop coordinates (physical pixels), like Win32's `RECT`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -97,13 +99,14 @@ pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: 
     currently refuses the virtual display driver's signature. Mirror a screen instead";
 
 /// Whether the bundled driver's monitor may be used: this build extends,
-/// the monitor exists (`connected`), and the driver is OpenDisplay's
-/// (`owned`). Asked before anything attaches, resizes or detaches it.
-pub fn virtual_gate(extend: bool, connected: bool, owned: bool) -> anyhow::Result<()> {
+/// exactly one such monitor exists (`connected` counts them, attached to the
+/// desktop or not), and the driver is OpenDisplay's (`owned`). Asked before
+/// anything attaches, resizes or detaches it.
+pub fn virtual_gate(extend: bool, connected: usize, owned: bool) -> anyhow::Result<()> {
     if !extend {
         anyhow::bail!("{NO_EXTEND_WHY}");
     }
-    if !connected {
+    if connected == 0 {
         anyhow::bail!(
             "Extend needs the virtual display driver: install it (tray menu, or \
              `od-sender install-driver`), or mirror a screen instead"
@@ -116,7 +119,25 @@ pub fn virtual_gate(extend: bool, connected: bool, owned: bool) -> anyhow::Resul
              `od-sender install-driver --adopt`"
         );
     }
+    if connected > 1 {
+        anyhow::bail!(
+            "the virtual display driver shows {connected} monitors, and OpenDisplay cannot tell \
+             which one is its own: remove the others, or mirror a screen"
+        );
+    }
     Ok(())
+}
+
+/// The driver's devices OpenDisplay installed: those `present` that the
+/// owner marker lists (its first line is the version that wrote it). A
+/// device another app installed later is never among them.
+pub fn owned_instances(marker: &str, present: &[String]) -> Vec<String> {
+    let listed: Vec<&str> = marker.lines().skip(1).map(str::trim).collect();
+    present
+        .iter()
+        .filter(|p| listed.iter().any(|l| l.eq_ignore_ascii_case(p)))
+        .cloned()
+        .collect()
 }
 
 /// What is streamed by default: Extend where this build can, else mirror.
@@ -148,9 +169,153 @@ pub fn looks_virtual_path(friendly: &str, device_path: &str) -> bool {
         .any(|k| hay.contains(k))
 }
 
+/// The Win32 calls the virtual monitor makes (`display::Win32`).
+pub trait Screens: Send {
+    fn monitors(&self) -> Vec<Monitor>;
+    /// Ask Windows to put the virtual monitor on the desktop; `loud` logs
+    /// failures as warnings.
+    fn attach(&self, mode: &OutputMode, loud: bool);
+    fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)>;
+    fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()>;
+    fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32>;
+    fn detach(&self, device_name: &str) -> Result<()>;
+    /// `virtual_gate` on this PC.
+    fn gate(&self) -> Result<()>;
+}
+
+/// The bundled driver's monitor (MTT Virtual Display Driver, installed by
+/// `install-driver`), attached to the desktop for the session: extended
+/// (Win+P "Extend"), sized to the receiver's desktop and scaled like it.
+/// Known by its device path: Windows hands a freed `\\.\DISPLAYn` name to
+/// the next monitor, so the name is looked up again before every change.
+pub struct VirtualMonitor<S> {
+    screens: S,
+    path: Option<String>,
+    /// This run put it on the desktop, so takes it off again; one that was
+    /// there already stays.
+    attached: bool,
+}
+
+impl<S: Screens> VirtualMonitor<S> {
+    pub fn new(screens: S) -> Self {
+        Self {
+            screens,
+            path: None,
+            attached: false,
+        }
+    }
+
+    fn find(&self, path: &str) -> Result<Monitor> {
+        self.screens
+            .monitors()
+            .into_iter()
+            .find(|m| m.device_path == path)
+            .context("the virtual monitor went away")
+    }
+
+    /// Attach the monitor and wait for it: right after a driver (re)install
+    /// it can take a few seconds to become available.
+    fn attach(&mut self, mode: &OutputMode) -> Result<Monitor> {
+        info!("attaching the virtual monitor");
+        let deadline = Instant::now() + Duration::from_secs(15);
+        for round in 0.. {
+            self.screens.attach(mode, round == 0);
+            let settle = Instant::now() + Duration::from_secs(2);
+            while Instant::now() < settle {
+                if let Some(m) = own_monitor(self.screens.monitors()) {
+                    self.attached = true;
+                    return Ok(m);
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            if Instant::now() > deadline {
+                break;
+            }
+        }
+        bail!(
+            "the virtual monitor did not join the desktop within 15 s. Try Win+P > Extend, \
+             then check Settings > Display; `od-sender monitors` lists what Windows sees"
+        )
+    }
+}
+
+impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
+    fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
+        self.available()?;
+        let m = match own_monitor(self.screens.monitors()) {
+            Some(m) => m,
+            None => self.attach(mode)?,
+        };
+        let path = m.device_path.clone();
+        self.path = Some(path.clone());
+        let name = self.find(&path)?.device_name;
+        let Some((w, h)) = best_mode(&self.screens.modes(&name), mode.width, mode.height) else {
+            bail!("{name} reports no modes");
+        };
+        if (w, h) != (mode.width, mode.height) {
+            warn!(
+                "{name} has no {}x{} mode; using {w}x{h}. `od-sender install-driver` writes this \
+                 version's modes; for a pixel-exact desktop at another size add <resolution> {}x{} \
+                 to C:\\VirtualDisplayDriver\\vdd_settings.xml",
+                mode.width, mode.height, mode.width, mode.height
+            );
+        }
+        let now = self.find(&path)?;
+        if now.size() != (w, h) {
+            self.screens.set_mode(&now.device_name, w, h, mode.hz)?;
+        }
+        let name = self.find(&path)?.device_name;
+        if let Err(e) = self
+            .screens
+            .set_scaling(&name, (mode.scale * 100.0).round() as u32)
+        {
+            warn!("{e:#}");
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        self.find(&path)
+    }
+    fn release(&mut self) {
+        let path = self.path.take();
+        if !std::mem::take(&mut self.attached) {
+            return;
+        }
+        if let Some(m) = path.and_then(|p| self.find(&p).ok())
+            && let Err(e) = self.screens.detach(&m.device_name)
+        {
+            warn!("{e:#}");
+        }
+    }
+    fn available(&self) -> Result<()> {
+        self.screens.gate()
+    }
+    fn name(&self) -> &'static str {
+        "virtual monitor (extended desktop)"
+    }
+}
+
+/// The supported mode closest to `w`x`h`: exact if offered, else the largest
+/// mode with the same orientation that fits inside it, else the largest.
+pub fn best_mode(modes: &[(u32, u32, u32)], w: u32, h: u32) -> Option<(u32, u32)> {
+    if modes.iter().any(|&(mw, mh, _)| (mw, mh) == (w, h)) {
+        return Some((w, h));
+    }
+    let landscape = w >= h;
+    modes
+        .iter()
+        .filter(|&&(mw, mh, _)| (mw >= mh) == landscape)
+        .map(|&(mw, mh, _)| (mw, mh))
+        .max_by_key(|&(mw, mh)| {
+            let fits = mw <= w && mh <= h;
+            let aspect_err = ((mw as f64 / mh as f64) - (w as f64 / h as f64)).abs();
+            (fits, -(aspect_err * 1000.0) as i64, mw as u64 * mh as u64)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    use std::sync::{Arc, Mutex};
 
     fn monitor(name: &str, path: &str, primary: bool) -> Monitor {
         Monitor {
@@ -198,10 +363,133 @@ mod tests {
 
     #[test]
     fn the_virtual_monitor_needs_a_driver_of_our_own() {
-        assert!(virtual_gate(true, true, true).is_ok());
-        let why = |e: bool, c: bool, o: bool| format!("{:#}", virtual_gate(e, c, o).unwrap_err());
-        assert!(why(true, true, false).contains("another app"));
-        assert!(why(true, false, false).contains("install it"));
-        assert!(why(false, true, true).contains("Windows on Arm"));
+        assert!(virtual_gate(true, 1, true).is_ok());
+        let why = |e: bool, c: usize, o: bool| format!("{:#}", virtual_gate(e, c, o).unwrap_err());
+        assert!(why(true, 1, false).contains("another app"));
+        assert!(why(true, 0, false).contains("install it"));
+        assert!(why(false, 1, true).contains("Windows on Arm"));
+        assert!(why(true, 2, true).contains("cannot tell"));
+    }
+
+    #[test]
+    fn a_stale_marker_owns_no_other_device() {
+        let present = vec![r"ROOT\DISPLAY\0001".to_string()];
+        assert!(owned_instances("OpenDisplay 1.33.0\nROOT\\DISPLAY\\0000\n", &present).is_empty());
+        assert!(owned_instances("OpenDisplay 1.33.0\n", &present).is_empty());
+        assert_eq!(
+            owned_instances("OpenDisplay 1.33.0\r\nroot\\display\\0001\r\n", &present),
+            present
+        );
+    }
+
+    #[test]
+    fn picks_exact_then_same_aspect_that_fits() {
+        let modes = [
+            (1920, 1080, 60),
+            (1600, 1200, 60),
+            (2224, 1668, 60),
+            (1024, 768, 60),
+        ];
+        assert_eq!(best_mode(&modes, 2224, 1668), Some((2224, 1668)));
+        assert_eq!(best_mode(&modes[..2], 2224, 1668), Some((1600, 1200)));
+        assert_eq!(
+            best_mode(&[(1920, 1080, 60), (1080, 1920, 60)], 1668, 2224),
+            Some((1080, 1920))
+        );
+    }
+
+    /// DISPLAY1 is the main screen; DISPLAY2 shows our monitor (with
+    /// `on_attach`, only once asked to attach it), and every listing from
+    /// `swap_after` on shows Parsec there instead.
+    #[derive(Default)]
+    struct FakeScreens {
+        on_attach: bool,
+        swap_after: Option<usize>,
+        asked: AtomicBool,
+        listings: AtomicUsize,
+        detached: Mutex<Vec<String>>,
+    }
+
+    impl Screens for Arc<FakeScreens> {
+        fn monitors(&self) -> Vec<Monitor> {
+            let n = self.listings.fetch_add(1, SeqCst);
+            let mut all = vec![monitor("DISPLAY1", r"\\?\DISPLAY#MAIN#1", true)];
+            let second = match self.swap_after {
+                Some(k) if n >= k => Some("PSCCDD0"),
+                _ if self.on_attach && !self.asked.load(SeqCst) => None,
+                _ => Some("MTT1337"),
+            };
+            if let Some(id) = second {
+                let mut m = monitor("DISPLAY2", &format!(r"\\?\DISPLAY#{id}#2"), false);
+                m.rect = Rect {
+                    right: 320,
+                    bottom: 180,
+                    ..Rect::default()
+                };
+                all.push(m);
+            }
+            all
+        }
+        fn attach(&self, _: &OutputMode, _: bool) {
+            self.asked.store(true, SeqCst);
+        }
+        fn modes(&self, _: &str) -> Vec<(u32, u32, u32)> {
+            vec![(320, 180, 60)]
+        }
+        fn set_mode(&self, _: &str, _: u32, _: u32, _: u32) -> Result<()> {
+            Ok(())
+        }
+        fn set_scaling(&self, _: &str, p: u32) -> Result<u32> {
+            Ok(p)
+        }
+        fn detach(&self, name: &str) -> Result<()> {
+            self.detached.lock().unwrap().push(name.into());
+            Ok(())
+        }
+        fn gate(&self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    const MODE: OutputMode = OutputMode {
+        width: 320,
+        height: 180,
+        hz: 60,
+        scale: 1.0,
+    };
+
+    #[test]
+    fn a_display_name_handed_to_another_monitor_is_not_streamed_or_detached() {
+        // Parsec takes DISPLAY2 right after our monitor was found there.
+        let screens = Arc::new(FakeScreens {
+            swap_after: Some(1),
+            ..Default::default()
+        });
+        let mut v = VirtualMonitor::new(screens.clone());
+        assert!(v.ensure(&MODE).is_err());
+        v.release();
+        assert!(screens.detached.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn only_a_monitor_this_run_attached_is_detached() {
+        let screens = Arc::new(FakeScreens::default());
+        let mut v = VirtualMonitor::new(screens.clone());
+        assert!(v.ensure(&MODE).unwrap().device_path.contains("MTT1337"));
+        v.release();
+        assert!(
+            screens.detached.lock().unwrap().is_empty(),
+            "it was there before"
+        );
+
+        let screens = Arc::new(FakeScreens {
+            on_attach: true,
+            ..Default::default()
+        });
+        let mut v = VirtualMonitor::new(screens.clone());
+        v.ensure(&MODE).unwrap();
+        v.ensure(&MODE).unwrap();
+        v.release();
+        assert_eq!(*screens.detached.lock().unwrap(), ["DISPLAY2"]);
     }
 }

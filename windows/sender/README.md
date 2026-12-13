@@ -204,7 +204,8 @@ After that, plain `od-sender run` (`--display auto`) does the rest on every conn
 - switches it to the receiver's desktop size (e.g. 2224x1668)
 - sets its Windows scaling to the receiver's scale (200% for a Retina iPad)
 - takes it off the desktop again when the session ends, so no windows are
-  stranded on an invisible screen; Windows moves them back next time
+  stranded on an invisible screen; Windows moves them back next time. A
+  monitor that was on the desktop already (`virtual-display on`) stays.
 
 The monitor stays where you arranged it in Settings > Display.
 

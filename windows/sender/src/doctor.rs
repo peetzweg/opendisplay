@@ -31,7 +31,7 @@ pub fn doctor() {
             display::refresh_hz(&m.device_name).unwrap_or(0),
             m.dpi * 100 / 96
         ),
-        None if display::virtual_monitor_connected() => {
+        None if display::virtual_monitors() > 0 => {
             println!("  monitor: present, off the desktop until a receiver connects")
         }
         None if driver::installed() => println!(

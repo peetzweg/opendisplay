@@ -74,7 +74,7 @@ pub fn monitor_source(display: &str) -> Source {
 pub fn backend(display: &str, resize: Option<bool>) -> Box<dyn DisplayBackend> {
     match display {
         "auto" => return Box::new(display::AutoDisplay::default()),
-        "virtual" => return Box::new(display::VirtualMonitor::new()),
+        "virtual" => return Box::new(display::VirtualMonitor::new(display::Win32)),
         _ => {}
     }
     let source = monitor_source(display);
