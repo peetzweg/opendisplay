@@ -1,20 +1,30 @@
-# OpenDisplay for Windows
+# OpenDisplay sender for Windows (beta)
 
-**Use your iPad or iPhone as a second screen for your Windows PC.** Connect it
-with a USB cable or over Wi-Fi, then drag windows onto it like onto any other
-monitor. Touch, scrolling and Apple Pencil work on the device.
+**Use your iPad, iPhone or Android device as a second screen for your Windows
+PC.** Connect it with a USB cable or over Wi-Fi, then drag windows onto it like
+onto any other monitor. Touch, scrolling and Apple Pencil work on the device.
+It also drives the OpenDisplay receivers for Mac, Linux and Windows over the
+network.
 
 It works with the free **OpenDisplay** app ([opendisplay.app](https://opendisplay.app),
-[App Store](https://apps.apple.com/us/app/opendisplay/id6780264891)), which so
-far only had a Mac version for the computer side. This is the Windows side.
+[App Store](https://apps.apple.com/us/app/opendisplay/id6780264891),
+[Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)).
+It is a beta: see [the docs](https://opendisplay.app/docs/windows/) for what
+that means, and [the sender's page](https://opendisplay.app/docs/windows/sender/)
+for the full guide.
+
+It started as [opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win)
+by vhdlmike, with Android over adb and the Intel Quick Sync fix by Arif Burhan
+TARHAN.
 
 ## Get started in 3 steps
 
 ### 1. Download and unzip
 
-Download **OpenDisplay-Windows-x.y.z.zip** from the
-[latest release](https://github.com/vhdlmike-labs/opendisplay-win/releases/latest) and
-unzip it to a folder you keep, e.g. `Documents\OpenDisplay`.
+Download **od-sender-x86_64-pc-windows-msvc.zip** (most PCs) or
+**od-sender-aarch64-pc-windows-msvc.zip** (Windows on Arm) from the
+[latest OpenDisplay release](https://github.com/peetzweg/opendisplay/releases/latest)
+and unzip it to a folder you keep, e.g. `Documents\OpenDisplay`.
 
 ### 2. Install the virtual screen (once)
 
@@ -25,7 +35,8 @@ extra monitor to Windows, which the iPad then shows. Without it, the iPad can
 only mirror your main screen.
 
 > Windows may say *"Windows protected your PC"* because the app is not
-> code-signed. Click **More info** > **Run anyway**.
+> code-signed. Click **More info** > **Run anyway**. With Smart App Control on,
+> Windows blocks unsigned apps and the beta cannot run.
 
 ### 3. Connect
 
@@ -37,8 +48,11 @@ After a few seconds the iPad becomes your second screen, and Windows shows a
 notification. Arrange it left or right of your monitor in **Settings > System >
 Display**, like any monitor; Windows remembers where you put it.
 
-For USB, Windows needs Apple's device support, which comes with the
-**Apple Devices** app from the Microsoft Store (or iTunes). Wi-Fi needs nothing extra.
+For USB to an iPhone or iPad, Windows needs Apple's device support, which
+comes with the **Apple Devices** app from the Microsoft Store (or iTunes). For
+USB to Android, turn on USB debugging on the device and install Google's
+[Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools)
+(adb, not included). Wi-Fi needs nothing extra.
 
 ## The tray icon
 
@@ -95,7 +109,7 @@ Click the icon (left or right button) to open the menu:
 | Icon is amber and the iPad mirrors | Run `od-sender install-driver` again. It also repairs the virtual screen if it got stuck. |
 | The iPad disconnects every second or two | Another computer or a second copy of OpenDisplay is connected to the same iPad. Only one can use it at a time. |
 | USB not found | Install the **Apple Devices** app (Microsoft Store), unlock the iPad, and tap *Trust* if it asks. |
-| Anything else | Turn on **Write log file** in the menu, reproduce the problem, then **Open log file** and include it in an [issue](https://github.com/vhdlmike-labs/opendisplay-win/issues). |
+| Anything else | Turn on **Write log file** in the menu, reproduce the problem, then **Open log file** and include it, with the output of `od-sender doctor`, in an [issue](https://github.com/peetzweg/opendisplay/issues). |
 
 **Uninstall:** quit OpenDisplay, run `od-sender uninstall-driver`, then delete
 the folder.
@@ -123,7 +137,8 @@ the library (`src/lib.rs`), and a named mutex allows only one sender per
 session. The exes embed `assets/opendisplay.rc`: icons from
 `packaging/make_icons.py`, version info, and a manifest requesting Common
 Controls v6 (needed for `LoadIconMetric`) and PerMonitorV2. `build.rs`
-compiles it with llvm-mingw's `windres`.
+compiles it with `embed-resource` (rc.exe on Windows, llvm-rc under
+`cargo xwin`).
 
 **Console:** `od-sender.exe`:
 
@@ -133,8 +148,9 @@ console window is closed, taking the virtual monitor down first. Pass
 `--log [filter]` for a console log or `--log-file <path>` for a file; the
 commands below are quiet without them, too.
 
-The end-user package contains the two exes, the signed virtual display driver
-and a plain-text README (`packaging/README.txt`). `od-sender install-driver`
+The release zip (built by `.github/workflows/windows-release.yml`) contains
+the two exes, the signed virtual display driver and a plain-text README
+(`packaging/README.txt`). `od-sender install-driver`
 elevates itself and creates the `Root\MttVDD` device via SetupAPI, with no
 devcon needed.
 
@@ -224,7 +240,7 @@ other frames, a keyframe first); it fails if any frame breaks them.
 
 | Layer | Implementation |
 |---|---|
-| Protocol | the upstream sans-I/O crates `opendisplay-proto` + `opendisplay-session` (git dependency, pinned): framing, demux, `hello`/`welcome`, ping/pong, liveness, `kf`, cursor sequencing |
+| Protocol | the sans-I/O crates `opendisplay-proto` + `opendisplay-session` in `linux/crates/` (path dependencies): framing, demux, `hello`/`welcome`, ping/pong, liveness, `kf`, cursor sequencing |
 | Desktop/stream sizing | `opendisplay_session::desktop`, shared with the Linux sender (panel facts, H.264 L5.2 limits, `videoCaps`, 300 ms rotation debounce) |
 | Discovery | mDNS `_opensidecar._tcp` (`mdns-sd`); USB via usbmuxd on `127.0.0.1:27015` (Apple Mobile Device Service) |
 | Capture | DXGI Desktop Duplication (pointer excluded, sent as `cursor`/`cursorImg`) |

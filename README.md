@@ -347,24 +347,42 @@ Omarchy, build its package from this repository with `makepkg -si`; see
 [linux/README.md#linux-receiver](linux/README.md#linux-receiver).
 Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
 
-## Windows receiver (beta)
+## Windows sender (beta)
+
+The OpenDisplay Windows sender extends a Windows 10 or 11 PC's desktop onto
+any OpenDisplay receiver (iPhone, iPad, Android, or a Mac, Linux or Windows
+computer) over Wi-Fi, or a USB cable to an iPhone, iPad or Android device.
+A signed virtual display driver, included, gives Windows the extra monitor.
+It is a **beta**: it builds on the community sender testers already ran, and
+the current code has had little use on real PCs yet. Download
+`od-sender-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows on Arm)
+from the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
+(Windows ships in every release, same version as the other apps), unzip it,
+run `OpenDisplay.exe` and install the driver from its tray menu. The exes are
+not signed yet: SmartScreen needs **More info > Run anyway**, and Smart App
+Control blocks them. USB to an iPhone or iPad needs Apple Devices; USB to
+Android needs Google's platform-tools (adb, not included). The stream is not
+encrypted, so use a network you trust. Install, usage and troubleshooting:
+[opendisplay.app/docs/windows/sender](https://opendisplay.app/docs/windows/sender/);
+build and architecture: [windows/sender/README.md](windows/sender/README.md).
+The sender started as [vhdlmike's opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win).
+
+### Windows receiver (beta)
 
 `od-receiver.exe` turns a Windows 10 or 11 PC's screen into the display, for
-a Mac or a Linux desktop. It is a **beta**: testers ran an earlier version,
-and the current code has had little use on real PCs yet. Download
-`od-receiver-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows on Arm)
-from the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
-(Windows ships in every release, same version as the other apps), unzip it
-and run `od-receiver.exe`. The exe is not signed yet: SmartScreen needs
-**More info > Run anyway**, and Smart App Control blocks it. Allow it through
-Windows Firewall on private networks (TCP 9000, UDP 9001). Install,
-configuration, limits and troubleshooting:
-[opendisplay.app/docs/windows](https://opendisplay.app/docs/windows/);
+a Mac, a Linux desktop or another Windows PC. It is a **beta**: testers ran an
+earlier version, and the current code has had little use on real PCs yet.
+Download `od-receiver-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows
+on Arm) from the same release, unzip it and run `od-receiver.exe`. The exe is
+not signed yet, so the same SmartScreen and Smart App Control notes apply.
+Allow it through Windows Firewall on private networks (TCP 9000, UDP 9001).
+Install, configuration, limits and troubleshooting:
+[opendisplay.app/docs/windows/receiver](https://opendisplay.app/docs/windows/receiver/);
 build and architecture: [windows/receiver/README.md](windows/receiver/README.md).
 
 ## Third-party projects
 
-OpenDisplay's own apps cover the Mac and Linux senders and receivers for
+OpenDisplay's own apps cover the Mac, Linux and Windows senders and receivers for
 iPhone, iPad, Mac, Android, Linux and Windows. Fans have also built their own clients
 against the same protocol ([PROTOCOL.md](PROTOCOL.md)), for example for
 de-Googled Android phones, iPads too old for the official app, or other
