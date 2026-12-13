@@ -29,6 +29,10 @@ use crate::monitor::{DisplayBackend, Monitor, Rect};
 pub struct Displays {
     pub ensures: AtomicUsize,
     pub releases: AtomicUsize,
+    /// `available` says there is nothing to stream.
+    pub unavailable: AtomicBool,
+    /// `ensure` fails.
+    pub ensure_fails: AtomicBool,
 }
 
 struct FakeDisplay(Arc<Displays>);
@@ -36,6 +40,9 @@ struct FakeDisplay(Arc<Displays>);
 impl DisplayBackend for FakeDisplay {
     fn ensure(&mut self, mode: &OutputMode) -> anyhow::Result<Monitor> {
         self.0.ensures.fetch_add(1, SeqCst);
+        if self.0.ensure_fails.load(SeqCst) {
+            anyhow::bail!("the virtual monitor did not join the desktop");
+        }
         Ok(Monitor {
             device_name: r"\\.\DISPLAY9".into(),
             rect: Rect {
@@ -55,6 +62,12 @@ impl DisplayBackend for FakeDisplay {
     }
     fn name(&self) -> &'static str {
         "fake display"
+    }
+    fn available(&self) -> anyhow::Result<()> {
+        if self.0.unavailable.load(SeqCst) {
+            anyhow::bail!("no virtual monitor");
+        }
+        Ok(())
     }
 }
 
@@ -92,11 +105,24 @@ impl Sender {
         Self::start_with(target, |_| {})
     }
 
+    pub fn start_with_display(target: Target, set: impl FnOnce(&Displays)) -> Self {
+        Self::launch(target, set, |_| {})
+    }
+
     pub fn start_with(target: Target, tweak: impl FnOnce(&mut Options)) -> Self {
+        Self::launch(target, |_| {}, tweak)
+    }
+
+    fn launch(
+        target: Target,
+        set: impl FnOnce(&Displays),
+        tweak: impl FnOnce(&mut Options),
+    ) -> Self {
         let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         SCRIPT.reset();
         let stop = Arc::new(AtomicBool::new(false));
         let displays = Arc::new(Displays::default());
+        set(&displays);
         let statuses = Arc::new(std::sync::Mutex::new(Vec::new()));
         let st = statuses.clone();
         let mut opts = Options {
@@ -119,6 +145,20 @@ impl Sender {
             statuses,
             handle: Some(handle),
             _serial: serial,
+        }
+    }
+
+    /// Whether a status like this was reported, waiting up to 2 s for it.
+    pub fn saw(&self, f: impl Fn(&Status) -> bool) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            if self.statuses.lock().unwrap().iter().any(&f) {
+                return true;
+            }
+            if Instant::now() > deadline {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -271,5 +311,38 @@ fn streams_a_keyframe_after_hello() {
         .expect("streamConfig");
     assert!(config < first_video, "streamConfig before video");
     assert!(matches!(&rx.actions[first_video], ReceiverAction::Video(v) if v.is_idr));
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_missing_screen_is_never_dialed_and_never_replaced() {
+    let (l, addr) = listen();
+    let sender = Sender::start_with_display(Target::Tcp(addr), |d| {
+        d.unavailable.store(true, SeqCst);
+    });
+    // No dial while there is nothing to stream; the user is told why.
+    assert!(Rx::accept(&l, hello("A"), Duration::from_millis(1500)).is_none());
+    assert!(sender.saw(|s| matches!(s, Status::NoScreen(_))));
+    assert_eq!(sender.displays.ensures.load(SeqCst), 0);
+    // Back: the session starts.
+    sender.displays.unavailable.store(false, SeqCst);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(4)).expect("a dial");
+    rx.pump(300);
+    assert!(rx.keyframes() >= 1);
+    assert!(sender.saw(|s| matches!(s, Status::Streaming { source, .. } if source == "Virtual")));
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_screen_that_fails_to_come_up_ends_the_session_without_video() {
+    let (l, addr) = listen();
+    let sender = Sender::start_with_display(Target::Tcp(addr), |d| {
+        d.ensure_fails.store(true, SeqCst);
+    });
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(600);
+    assert!(rx.closed, "the receiver is let go");
+    assert_eq!(rx.frames(), 0);
+    assert!(sender.saw(|s| matches!(s, Status::NoScreen(_))));
     sender.finish().unwrap();
 }

@@ -10,8 +10,8 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
-use crate::monitor::looks_virtual_path;
-pub use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
+pub use crate::monitor::{DisplayBackend, Monitor, Rect, Source, looks_virtual};
+use crate::monitor::{looks_virtual_path, pick};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -665,6 +665,15 @@ impl DisplayBackend for VirtualMonitor {
             tracing::warn!("{e:#}");
         }
     }
+    fn available(&self) -> Result<()> {
+        if !virtual_monitor_connected() {
+            bail!(
+                "Extend needs the virtual display driver: install it (tray menu, or \
+                 `od-sender install-driver`), or mirror a screen instead"
+            );
+        }
+        Ok(())
+    }
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
     }
@@ -684,7 +693,7 @@ impl AutoDisplay {
     pub fn new(driver_installed: fn() -> bool) -> Self {
         Self {
             virt: VirtualMonitor::new(),
-            mirror: ExistingMonitor::new(None, false),
+            mirror: ExistingMonitor::new(Source::Primary, false),
             driver_installed,
             using_virtual: false,
         }
@@ -730,61 +739,24 @@ impl DisplayBackend for AutoDisplay {
 }
 
 /// Stream an existing monitor. With `resize`, switch it to the planned
-/// desktop size first (the way to use a virtual display driver's monitor as
-/// an extended display) and put the original mode back on release.
+/// desktop size first and put the original mode back on release.
 pub struct ExistingMonitor {
-    pub device_name: Option<String>,
-    /// Pick the monitor by its device interface path instead (it survives
-    /// the `\\.\DISPLAYn` numbers changing); falls back to the primary one.
-    device_path: Option<String>,
+    source: Source,
     pub resize: bool,
     original: Option<(String, u32, u32)>,
 }
 
 impl ExistingMonitor {
-    pub fn new(device_name: Option<String>, resize: bool) -> Self {
+    pub fn new(source: Source, resize: bool) -> Self {
         Self {
-            device_name,
-            device_path: None,
+            source,
             resize,
             original: None,
         }
     }
 
-    pub fn by_path(device_path: String) -> Self {
-        Self {
-            device_name: None,
-            device_path: Some(device_path),
-            resize: false,
-            original: None,
-        }
-    }
-
     fn find(&self) -> Result<Monitor> {
-        let all = monitors();
-        if let Some(path) = &self.device_path {
-            if let Some(m) = all
-                .iter()
-                .find(|m| m.device_path.eq_ignore_ascii_case(path))
-            {
-                return Ok(m.clone());
-            }
-            tracing::warn!("the chosen screen is not connected; mirroring the main screen instead");
-            return all
-                .into_iter()
-                .find(|m| m.primary)
-                .context("no primary monitor");
-        }
-        match &self.device_name {
-            Some(n) => all
-                .into_iter()
-                .find(|m| m.device_name.eq_ignore_ascii_case(n))
-                .with_context(|| format!("no monitor {n}")),
-            None => all
-                .into_iter()
-                .find(|m| m.primary)
-                .context("no primary monitor"),
-        }
+        pick(monitors(), &self.source)
     }
 }
 
@@ -841,6 +813,9 @@ impl DisplayBackend for ExistingMonitor {
             tracing::warn!("restoring {name}: {e:#}");
         }
     }
+    fn available(&self) -> Result<()> {
+        self.find().map(|_| ())
+    }
     fn name(&self) -> &'static str {
         if self.resize {
             "monitor resized to the receiver"
@@ -852,25 +827,7 @@ impl DisplayBackend for ExistingMonitor {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExistingMonitor, best_mode, monitors};
-
-    #[test]
-    fn mirror_by_path_picks_that_screen_or_falls_back_to_primary() {
-        let all = monitors();
-        if all.is_empty() {
-            return; // no desktop (service session)
-        }
-        for m in all.iter().filter(|m| !m.device_path.is_empty()) {
-            let found = ExistingMonitor::by_path(m.device_path.to_uppercase())
-                .find()
-                .unwrap();
-            assert_eq!(found.device_name, m.device_name);
-        }
-        let fallback = ExistingMonitor::by_path(r"\\?\DISPLAY#NOPE#1".into())
-            .find()
-            .unwrap();
-        assert!(fallback.primary);
-    }
+    use super::best_mode;
 
     #[test]
     fn picks_exact_then_same_aspect_that_fits() {

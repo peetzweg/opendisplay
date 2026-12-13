@@ -54,14 +54,18 @@ const POWER_SAVING_BITRATE: f64 = 0.6;
 pub enum Status {
     /// Looking for / dialing the receiver.
     Searching,
-    /// Streaming to `device` (e.g. "iPad").
+    /// Streaming `source` (the monitor's name) to `device` (e.g. "iPad").
     Streaming {
         device: String,
         usb: bool,
         extended: bool,
+        source: String,
         width: u32,
         height: u32,
     },
+    /// Nothing to stream (no virtual monitor, the chosen screen is gone):
+    /// why, for the user. Waits without dialing until there is.
+    NoScreen(String),
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
     /// The OpenDisplay app was closed on the device.
@@ -109,6 +113,8 @@ enum Outcome {
     Closing,
     /// Another Windows session took over the screen (fast user switching).
     Inactive,
+    /// The display could not be prepared; why.
+    NoScreen(String),
 }
 
 pub struct Clock(Instant);
@@ -153,6 +159,8 @@ pub fn run(
     // Sessions in a row that began while another sender held the receiver.
     let mut contested = 0u32;
     let mut waiting_for_screen = false;
+    // Why there was nothing to stream, while that lasts.
+    let mut no_screen: Option<String> = None;
     while !stop.load(Ordering::Relaxed) {
         if !console::session_is_active() {
             if !waiting_for_screen {
@@ -170,6 +178,23 @@ pub fn run(
             info!("this Windows session is active again");
             waiting_for_screen = false;
             failures = 0;
+        }
+        let available = backend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .available();
+        if let Err(e) = available {
+            let why = format!("{e:#}");
+            if no_screen.as_deref() != Some(why.as_str()) {
+                warn!("nothing to stream: {why}; waiting");
+                report(Status::NoScreen(why.clone()));
+                no_screen = Some(why);
+            }
+            std::thread::sleep(Duration::from_secs(2));
+            continue;
+        }
+        if no_screen.take().is_some() {
+            report(Status::Searching);
         }
         if failures == 0 {
             info!("dialing {}", target.describe());
@@ -247,6 +272,14 @@ pub fn run(
             Ok(Outcome::Inactive) => {
                 // The loop above waits for the screen to come back.
                 report(Status::Searching);
+            }
+            Ok(Outcome::NoScreen(why)) => {
+                report(Status::NoScreen(why.clone()));
+                no_screen = Some(why);
+                release();
+                // Give the user time to fix it before the receiver sees
+                // another attempt.
+                std::thread::sleep(Duration::from_secs(4));
             }
             Ok(Outcome::Sleeping) => {
                 info!("receiver is asleep; waiting for it to come back");
@@ -776,7 +809,7 @@ fn connection(
                     Ok(r) => r,
                     Err(e) => {
                         error!("display: {e}");
-                        break Outcome::Lost;
+                        break Outcome::NoScreen(e);
                     }
                 };
                 if let Some(next) = queued_plan.take() {
@@ -823,6 +856,7 @@ fn connection(
                         device: device_name.clone(),
                         usb,
                         extended: looks_virtual(&monitor),
+                        source: crate::monitor::label(&monitor),
                         width: monitor.size().0,
                         height: monitor.size().1,
                     });

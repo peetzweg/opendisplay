@@ -43,10 +43,11 @@ struct RunArgs {
     /// USB). Default: the receiver over USB when cabled, else on Wi-Fi.
     #[arg(long)]
     to: Option<String>,
-    /// What to stream: `auto` (a virtual display driver's monitor as an
-    /// extended desktop when one is installed, else mirror the primary
-    /// monitor), `virtual`, `primary`, or a monitor such as `DISPLAY2`.
-    #[arg(long, default_value = "auto")]
+    /// What to stream: `virtual` (the virtual display driver's monitor as
+    /// an extended desktop; waits while there is none), `primary`, a monitor
+    /// such as `DISPLAY2` (waits while it is not connected), or `auto` (the
+    /// virtual monitor when there is one, else mirror the primary monitor).
+    #[arg(long, default_value = "virtual")]
     display: String,
     /// With `--display DISPLAYn`: switch that monitor to the receiver's
     /// desktop size while streaming, restoring it afterwards.
@@ -446,7 +447,7 @@ fn print_monitors(with_modes: bool) {
 fn screenshot(display: &str, out: &str) -> Result<()> {
     use windows::Win32::Graphics::Direct3D11::*;
     let monitor =
-        ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode {
+        ExistingMonitor::new(app::monitor_source(display), false).ensure(&desktop::OutputMode {
             width: 0,
             height: 0,
             hz: 0,
@@ -518,7 +519,7 @@ fn probe(
 ) -> Result<()> {
     encoder::mf_startup()?;
     let monitor =
-        ExistingMonitor::new(app::monitor_name(display), false).ensure(&desktop::OutputMode {
+        ExistingMonitor::new(app::monitor_source(display), false).ensure(&desktop::OutputMode {
             width,
             height,
             hz: 60,
