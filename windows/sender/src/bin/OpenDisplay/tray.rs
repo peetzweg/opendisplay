@@ -774,7 +774,7 @@ impl Ui {
             }
             ID_RECONNECT => self.apply(),
             ID_OPEN_LOG => open_path(&log_path()),
-            ID_INSTALL_DRIVER => install_driver(self.settings.run_config(), self.control.clone()),
+            ID_INSTALL_DRIVER => install_driver(),
             ID_QUIT => return Action::Quit,
             _ => {}
         }
@@ -797,33 +797,26 @@ fn open_path(p: &std::path::Path) {
 }
 
 /// Run `od-sender install-driver` (it asks for admin rights itself and
-/// shows the result), then restart the sender to pick the driver up.
-fn install_driver(cfg: RunConfig, control: Sender<Control>) {
+/// shows the result). A running session sees the monitor within 2 s; a
+/// restart here would bypass the settings checks in `Ui::start`.
+fn install_driver() {
     let Some(cli) = std::env::current_exe()
         .ok()
         .and_then(|e| Some(e.parent()?.join("od-sender.exe")))
     else {
         return;
     };
-    std::thread::spawn(move || {
-        let exe = wide(&cli.to_string_lossy());
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
-            fMask: SEE_MASK_NOCLOSEPROCESS,
-            lpVerb: w!("open"),
-            lpFile: PCWSTR(exe.as_ptr()),
-            lpParameters: w!("install-driver"),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        unsafe {
-            if ShellExecuteExW(&mut info).is_ok() && !info.hProcess.is_invalid() {
-                windows::Win32::System::Threading::WaitForSingleObject(info.hProcess, u32::MAX);
-                let _ = windows::Win32::Foundation::CloseHandle(info.hProcess);
-            }
-        }
-        let _ = control.send(Control::Apply(cfg));
-    });
+    let exe = wide(&cli.to_string_lossy());
+    unsafe {
+        ShellExecuteW(
+            None,
+            w!("open"),
+            PCWSTR(exe.as_ptr()),
+            w!("install-driver"),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
 }
 
 fn autostart_enabled() -> bool {
