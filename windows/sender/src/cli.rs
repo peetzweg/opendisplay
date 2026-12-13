@@ -118,6 +118,10 @@ enum Command {
     },
     /// Install the bundled virtual display driver (asks for admin rights).
     InstallDriver {
+        /// Take over a copy of the driver that another app installed (its
+        /// settings are kept as vdd_settings.xml.bak).
+        #[arg(long)]
+        adopt: bool,
         /// Never wait for Enter on an error (for installers running it hidden).
         #[arg(long, hide = true)]
         no_pause: bool,
@@ -395,7 +399,8 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::InstallDriver { no_pause } => {
+        Command::InstallDriver { adopt, no_pause } => {
+            driver::set_adopt(adopt);
             driver::set_no_pause(no_pause);
             driver::install()?
         }

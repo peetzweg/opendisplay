@@ -19,6 +19,9 @@ pub const HARDWARE_ID: &str = r"Root\MttVDD";
 pub const INSTALL_DIR: &str = r"C:\VirtualDisplayDriver";
 const FILES: [&str; 3] = ["MttVDD.inf", "MttVDD.dll", "mttvdd.cat"];
 const SETTINGS: &str = "vdd_settings.xml";
+/// Written into `INSTALL_DIR` by `install-driver`. Other apps install the
+/// same driver; without this file it is theirs and is never changed.
+const OWNER_MARKER: &str = "opendisplay.owner";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -41,10 +44,16 @@ fn bundled_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
-/// Device instances whose hardware ids include `Root\MttVDD`, present or not.
-fn for_each_device(mut f: impl FnMut(HDEVINFO, &SP_DEVINFO_DATA)) -> Result<usize> {
+/// Device instances whose hardware ids include `Root\MttVDD`: those Windows
+/// has now (`present`), or also the phantoms of earlier installs.
+fn for_each_device(present: bool, mut f: impl FnMut(HDEVINFO, &SP_DEVINFO_DATA)) -> Result<usize> {
     unsafe {
-        let set = SetupDiGetClassDevsW(None, PCWSTR::null(), None, DIGCF_ALLCLASSES)?;
+        let flags = if present {
+            DIGCF_ALLCLASSES | DIGCF_PRESENT
+        } else {
+            DIGCF_ALLCLASSES
+        };
+        let set = SetupDiGetClassDevsW(None, PCWSTR::null(), None, flags)?;
         let mut found = 0;
         for i in 0.. {
             let mut did = SP_DEVINFO_DATA {
@@ -85,8 +94,14 @@ fn for_each_device(mut f: impl FnMut(HDEVINFO, &SP_DEVINFO_DATA)) -> Result<usiz
     }
 }
 
+/// A present device, not just a phantom left by an earlier install.
 pub fn installed() -> bool {
-    for_each_device(|_, _| {}).unwrap_or(0) > 0
+    for_each_device(true, |_, _| {}).unwrap_or(0) > 0
+}
+
+/// Whether OpenDisplay installed (or was handed) the driver.
+pub fn owned() -> bool {
+    Path::new(INSTALL_DIR).join(OWNER_MARKER).exists()
 }
 
 fn is_admin() -> bool {
@@ -119,27 +134,65 @@ fn run_elevated(args: &str) -> Result<u32> {
     }
 }
 
+/// The driver folder's files as they were before an install, to put back
+/// if it fails.
+struct Saved(Vec<(PathBuf, Option<Vec<u8>>)>);
+
+impl Saved {
+    fn take() -> Result<Self> {
+        let dir = Path::new(INSTALL_DIR);
+        let mut files = Vec::new();
+        for f in FILES.iter().chain([&SETTINGS]) {
+            let path = dir.join(f);
+            let old = match std::fs::read(&path) {
+                Ok(b) => Some(b),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+            };
+            files.push((path, old));
+        }
+        Ok(Self(files))
+    }
+
+    fn restore(&self) {
+        for (path, old) in &self.0 {
+            let r = match old {
+                Some(b) => std::fs::write(path, b),
+                None => std::fs::remove_file(path).or_else(|e| {
+                    if e.kind() == std::io::ErrorKind::NotFound {
+                        Ok(())
+                    } else {
+                        Err(e)
+                    }
+                }),
+            };
+            if let Err(e) = r {
+                println!("putting back {} failed: {e}", path.display());
+            }
+        }
+    }
+}
+
 fn copy_files(from: &Path) -> Result<PathBuf> {
     let to = PathBuf::from(INSTALL_DIR);
     std::fs::create_dir_all(&to).with_context(|| format!("creating {INSTALL_DIR}"))?;
-    for f in FILES {
-        std::fs::copy(from.join(f), to.join(f)).with_context(|| format!("copying {f}"))?;
-    }
     // This version's mode table (src/modes.rs: every receiver's desktop,
-    // within the driver's mode limit); keep a differing old file as .bak,
-    // since other tools share this folder.
+    // within the driver's mode limit). A differing old file is kept as
+    // .bak, and nothing is replaced unless that copy is written.
     let new = with_render_gpu(&crate::modes::settings_xml());
     let dst = to.join(SETTINGS);
-    if dst.exists() {
-        let old = std::fs::read(&dst).unwrap_or_default();
-        if old != new.as_bytes() {
-            let bak = to.join(format!("{SETTINGS}.bak"));
-            let _ = std::fs::write(&bak, old);
-            println!(
-                "replaced {SETTINGS} (previous one saved as {})",
-                bak.display()
-            );
-        }
+    if let Ok(old) = std::fs::read(&dst)
+        && old != new.as_bytes()
+    {
+        let bak = to.join(format!("{SETTINGS}.bak"));
+        std::fs::write(&bak, &old).with_context(|| format!("backing up {SETTINGS}"))?;
+        println!(
+            "replacing {SETTINGS} (previous one saved as {})",
+            bak.display()
+        );
+    }
+    for f in FILES {
+        std::fs::copy(from.join(f), to.join(f)).with_context(|| format!("copying {f}"))?;
     }
     std::fs::write(&dst, new).with_context(|| format!("writing {SETTINGS}"))?;
     println!(
@@ -167,13 +220,44 @@ fn with_render_gpu(settings: &str) -> String {
     )
 }
 
+static ADOPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `install-driver --adopt`: take over a driver another app installed.
+pub fn set_adopt(on: bool) {
+    ADOPT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn install_elevated() -> Result<()> {
-    allow_discovery();
-    let inf = copy_files(&bundled_dir()?)?;
+    let present = installed();
+    if present && !owned() && !ADOPT.load(std::sync::atomic::Ordering::Relaxed) {
+        bail!(
+            "another app installed this virtual display driver; OpenDisplay leaves it and its \
+             settings alone. To let OpenDisplay manage it (its settings are kept as {SETTINGS}.bak), \
+             run `od-sender install-driver --adopt`"
+        );
+    }
+    let bundled = bundled_dir()?;
+    let saved = Saved::take()?;
+    let r = copy_files(&bundled).and_then(|inf| bind(&inf, present));
+    if let Err(e) = r {
+        saved.restore();
+        return Err(e);
+    }
+    std::fs::write(Path::new(INSTALL_DIR).join(OWNER_MARKER), NAME_VERSION)
+        .context("marking the driver as OpenDisplay's")?;
+    allow_discovery()
+}
+
+const NAME_VERSION: &str = concat!("OpenDisplay ", env!("CARGO_PKG_VERSION"), "\n");
+
+/// Bind the INF to `Root\MttVDD`, creating that device unless `present`; a
+/// device created here is removed again if binding fails.
+fn bind(inf: &Path, present: bool) -> Result<()> {
     let inf_w = wide(&inf.to_string_lossy());
     let hwid_w = wide(HARDWARE_ID);
     unsafe {
-        if !installed() {
+        let mut created: Option<(HDEVINFO, SP_DEVINFO_DATA)> = None;
+        if !present {
             let mut guid = GUID::zeroed();
             let mut class = [0u16; 64];
             SetupDiGetINFClassW(PCWSTR(inf_w.as_ptr()), &mut guid, &mut class, None)
@@ -204,19 +288,28 @@ fn install_elevated() -> Result<()> {
                     .context("registering the device")?;
                 Ok(())
             })();
-            let _ = SetupDiDestroyDeviceInfoList(set);
-            r?;
+            if let Err(e) = r {
+                let _ = SetupDiDestroyDeviceInfoList(set);
+                return Err(e);
+            }
             println!("created device {HARDWARE_ID}");
+            created = Some((set, did));
         }
         let mut reboot = windows::core::BOOL(0);
-        UpdateDriverForPlugAndPlayDevicesW(
+        let r = UpdateDriverForPlugAndPlayDevicesW(
             None::<HWND>,
             PCWSTR(hwid_w.as_ptr()),
             PCWSTR(inf_w.as_ptr()),
             INSTALLFLAG_FORCE,
             Some(&mut reboot),
-        )
-        .context("installing the driver (was the driver installation prompt declined?)")?;
+        );
+        if let Some((set, did)) = created {
+            if r.is_err() {
+                let _ = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(&did));
+            }
+            let _ = SetupDiDestroyDeviceInfoList(set);
+        }
+        r.map_err(|e| anyhow::anyhow!("installing the driver: {}", trust_error(&e)))?;
         // Restart the device so it reads the new settings (and recovers from
         // a failed state such as Code 43).
         restart_devices();
@@ -232,6 +325,20 @@ fn install_elevated() -> Result<()> {
     Ok(())
 }
 
+/// The installer's error, named when it is about the driver's signature.
+fn trust_error(e: &windows::core::Error) -> String {
+    // CERT_E_UNTRUSTEDROOT / TRUST_E_NOSIGNATURE (setup returns them as
+    // 0x8007xxxx, keeping the low word) and ERROR_CANCELLED.
+    match e.code().0 as u32 & 0xFFFF {
+        0x0109 | 0x0100 => format!(
+            "{e} (Windows does not trust the driver's signature on this PC; on Windows on \
+             Arm it currently refuses this driver)"
+        ),
+        0x04C7 => format!("{e} (the driver installation prompt was declined)"),
+        _ => e.to_string(),
+    }
+}
+
 /// Windows Firewall rules, one per exe, named like this.
 pub const FIREWALL_RULE: &str = "OpenDisplay sender";
 
@@ -240,8 +347,8 @@ pub const FIREWALL_RULE: &str = "OpenDisplay sender";
 /// first-run prompt: "Cancel", or a network marked Public, and discovery
 /// silently finds nothing. Private and domain networks only, like the
 /// receivers' own rules. Replaces earlier rules, so a repair adds no copies.
-fn allow_discovery() {
-    let Ok(dir) = exe_dir() else { return };
+fn allow_discovery() -> Result<()> {
+    let dir = exe_dir()?;
     netsh(&format!("delete rule name=\"{FIREWALL_RULE}\""));
     for exe in ["od-sender.exe", "OpenDisplay.exe"] {
         let program = dir.join(exe);
@@ -253,12 +360,13 @@ fn allow_discovery() {
              profile=private,domain program=\"{}\"",
             program.display()
         ));
-        if added {
-            println!("Windows Firewall: {exe} may receive discovery replies on private networks");
-        } else {
-            println!("Windows Firewall: adding the rule for {exe} failed");
+        if !added {
+            remove_firewall_rules();
+            bail!("adding the Windows Firewall rule for {exe} failed");
         }
+        println!("Windows Firewall: {exe} may receive discovery replies on private networks");
     }
+    Ok(())
 }
 
 pub fn firewall_rule_present() -> bool {
@@ -286,7 +394,7 @@ fn netsh(args: &str) -> bool {
 
 /// DIF_PROPERTYCHANGE / DICS_PROPCHANGE: stop and start each device.
 fn restart_devices() {
-    let _ = for_each_device(|set, did| unsafe {
+    let _ = for_each_device(true, |set, did| unsafe {
         let params = SP_PROPCHANGE_PARAMS {
             ClassInstallHeader: SP_CLASSINSTALL_HEADER {
                 cbSize: size_of::<SP_CLASSINSTALL_HEADER>() as u32,
@@ -312,7 +420,13 @@ fn restart_devices() {
 
 fn uninstall_elevated() -> Result<()> {
     remove_firewall_rules();
-    let removed = for_each_device(|set, did| unsafe {
+    if !owned() {
+        if installed() {
+            println!("the virtual display driver was installed by another app; left as it is");
+        }
+        return Ok(());
+    }
+    let removed = for_each_device(false, |set, did| unsafe {
         if let Err(e) = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(did)) {
             println!("removing a device failed: {e}");
         }
@@ -328,6 +442,7 @@ fn uninstall_elevated() -> Result<()> {
             Err(e) => println!("removing the driver package: {e}"),
         }
     }
+    let _ = std::fs::remove_file(Path::new(INSTALL_DIR).join(OWNER_MARKER));
     Ok(())
 }
 
@@ -359,7 +474,12 @@ fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
 }
 
 pub fn install() -> Result<()> {
-    elevate_or("install-driver", install_elevated)?;
+    let args = if ADOPT.load(std::sync::atomic::Ordering::Relaxed) {
+        "install-driver --adopt"
+    } else {
+        "install-driver"
+    };
+    elevate_or(args, install_elevated)?;
     if installed() {
         println!(
             "Virtual display driver is installed. Start od-sender.exe to use the device as a second screen."
@@ -371,7 +491,11 @@ pub fn install() -> Result<()> {
 }
 
 pub fn uninstall() -> Result<()> {
+    let ours = owned();
     elevate_or("uninstall-driver", uninstall_elevated)?;
+    if !ours {
+        return Ok(());
+    }
     if installed() {
         bail!("the virtual display device is still present")
     }
