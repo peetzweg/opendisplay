@@ -636,6 +636,45 @@ fn a_pulled_cable_releases_the_display_after_the_grace_period() {
 }
 
 #[test]
+fn the_grace_period_ends_on_time_whatever_the_redials_do() {
+    let (l, addr) = listen();
+    let grace = Duration::from_millis(3500);
+    let sender = Sender::start_with(at(addr), |o| o.grace = grace);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(300);
+    drop(rx);
+    drop(l);
+    // Every third failed dial browses Bonjour for 3 s meanwhile.
+    let lost = Instant::now();
+    while sender.releases() == 0 && lost.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let after = lost.elapsed();
+    assert!(after >= grace - Duration::from_millis(100), "{after:?}");
+    assert!(after < grace + Duration::from_millis(700), "{after:?}");
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_redial_that_never_says_hello_does_not_hold_the_display() {
+    let (l, addr) = listen();
+    let sender = Sender::start_with(at(addr), |o| o.grace = Duration::from_secs(2));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(250);
+    drop(rx);
+    // The redial is answered with pings only.
+    l.set_nonblocking(false).unwrap();
+    let (mut s, _) = l.accept().unwrap();
+    let ping = opendisplay_proto::encode_frame(br#"{"type":"ping","t":1}"#);
+    for _ in 0..12 {
+        s.write_all(&ping).unwrap();
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    assert!(sender.releases() >= 1);
+    sender.finish().unwrap();
+}
+
+#[test]
 fn closing_ends_dialing_until_the_receiver_is_back() {
     let (l, addr) = listen();
     let sender = Sender::start(at(addr));
