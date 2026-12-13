@@ -9,28 +9,42 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::{env, io};
-use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE};
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::PCWSTR;
 
 pub fn main() {
     // Before anything else: a second start would replace the running one's log and cover its
     // picture with a window of its own.
-    let started = single_instance().and_then(|()| {
+    let started = single_instance().and_then(|instance| {
         init_log();
-        run()
+        run().map(|stopped| (instance, stopped))
     });
-    if let Err(e) = started {
-        log::error!("{e}");
-        window::error_box(&format!("od-receiver could not start:\n\n{e}"));
-        std::process::exit(1);
+    match started {
+        Ok((_, None)) => {}
+        // Video failed for good: gone from the tray and free to start again before the reason
+        // is read.
+        Ok((instance, Some(why))) => {
+            // SAFETY: our own mutex handle, closed once.
+            let _ = unsafe { CloseHandle(instance) };
+            window::error_box(&format!(
+                "od-receiver stopped because it cannot show video any more:\n\n{why}\n\nStart it again."
+            ));
+            std::process::exit(1);
+        }
+        Err(e) => {
+            log::error!("{e}");
+            window::error_box(&format!("od-receiver could not start:\n\n{e}"));
+            std::process::exit(1);
+        }
     }
 }
 
 /// One receiver per data folder (its log and id). A second start with the same folder would
 /// replace the running one's log and cover its picture; an instance started with its own
-/// `LOCALAPPDATA` (a second monitor) runs alongside. The mutex stays held until the process exits.
-fn single_instance() -> Result<(), Box<dyn Error>> {
+/// `LOCALAPPDATA` (a second monitor) runs alongside. The mutex stays held until the process
+/// exits, or until the returned handle is closed.
+fn single_instance() -> Result<HANDLE, Box<dyn Error>> {
     let dir = data_dir()?;
     // Paths are case-insensitive, and a mutex name takes no backslash after its namespace.
     let key = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
@@ -38,9 +52,9 @@ fn single_instance() -> Result<(), Box<dyn Error>> {
     let name = format!("Local\\od-receiver:{key}");
     let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
     // SAFETY: a named mutex with default security; `name` is NUL-terminated and outlives the
-    // call; the handle is never closed. GetLastError is read right after the call that set it.
+    // call. GetLastError is read right after the call that set it.
     unsafe {
-        CreateMutexW(None, false, PCWSTR(name.as_ptr()))?;
+        let mutex = CreateMutexW(None, false, PCWSTR(name.as_ptr()))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Err(format!(
                 "od-receiver is already running with {} (see its tray icon).",
@@ -48,8 +62,8 @@ fn single_instance() -> Result<(), Box<dyn Error>> {
             )
             .into());
         }
+        Ok(mutex)
     }
-    Ok(())
 }
 
 /// `%LOCALAPPDATA%\od-receiver`, created if missing.
@@ -71,7 +85,8 @@ fn init_log() {
     b.init();
 }
 
-fn run() -> Result<(), Box<dyn Error>> {
+/// Runs until the user quits (None) or video fails for good (the reason).
+fn run() -> Result<Option<String>, Box<dyn Error>> {
     log::info!("{}", od_windows_receiver::NAME_VERSION);
     monitor::enable_dpi_awareness();
     let path = Config::path();
@@ -137,8 +152,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             ""
         }
     );
-    owner::spawn(config, hooks, cmds, shared, work)?.join();
-    Ok(())
+    let stopped = owner::spawn(config, hooks, cmds, shared, work)?.join();
+    if stopped.is_some() {
+        ui.close();
+    }
+    Ok(stopped)
 }
 
 /// The current `hello`; the session owner fills in `cursorPort`.

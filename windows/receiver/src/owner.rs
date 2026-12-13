@@ -96,8 +96,8 @@ pub enum Cmd {
     /// sender hears `closing` and the connection ends; the idle screen says why until the next
     /// sender.
     Halt(u64, String),
-    /// The video worker is gone (device lost, crashed): take the receiver off the network for
-    /// good, since a sender could only stream into nothing.
+    /// The video worker is gone (device lost, crashed): a sender could only stream into
+    /// nothing, so the owner says `closing`, drains and stops ([`Owner::join`] gives the reason).
     Down(String),
 }
 
@@ -196,13 +196,16 @@ pub struct Hooks {
 pub struct Owner {
     /// Where the listener is bound.
     pub addr: SocketAddr,
-    thread: JoinHandle<()>,
+    thread: JoinHandle<Option<String>>,
 }
 
 impl Owner {
-    /// Waits until the owner stopped (after [`Cmd::Quit`]).
-    pub fn join(self) {
-        let _ = self.thread.join();
+    /// Waits until the owner stopped: after [`Cmd::Quit`] (None), or after [`Cmd::Down`] or a
+    /// crash, with the reason.
+    pub fn join(self) -> Option<String> {
+        self.thread
+            .join()
+            .unwrap_or_else(|_| Some("the network thread crashed".into()))
     }
 }
 
@@ -247,7 +250,6 @@ pub fn spawn(
         epoch: 0,
         locked: cfg.locked,
         halted: false,
-        down: false,
         stroke: None,
         held: Held::default(),
         kf: encode_frame(&ControlMessage::Kf.to_payload().expect("kf serializes")),
@@ -314,8 +316,6 @@ struct State {
     locked: bool,
     /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
     halted: bool,
-    /// Off the network until quit ([`Cmd::Down`]).
-    down: bool,
     /// Whether the stylus stroke in progress goes out as `pencil` (decided at its `down`), so a
     /// `welcome` that arrives mid-stroke cannot switch it to another message type.
     stroke: Option<bool>,
@@ -331,7 +331,7 @@ async fn run(
     mut st: State,
     listener: Option<std::net::TcpListener>,
     mut cmds: UnboundedReceiver<Cmd>,
-) {
+) -> Option<String> {
     match listener.map(TcpListener::from_std) {
         Some(Ok(l)) => st.listening(l),
         Some(Err(e)) => st.listen_failed(e),
@@ -350,10 +350,17 @@ async fn run(
                     if let Some(d) = done {
                         let _ = d.send(());
                     }
-                    return;
+                    return None;
+                }
+                Some(Cmd::Down(why)) => {
+                    st.down(&why).await;
+                    return Some(why);
                 }
                 Some(c) => st.command(c).await,
-                None => return st.quit().await,
+                None => {
+                    st.quit().await;
+                    return None;
+                }
             },
             accepted = accept(&st.listener) => match accepted {
                 Ok((stream, peer)) => st.accept(stream, peer).await,
@@ -511,7 +518,7 @@ impl State {
     }
 
     fn unlock(&mut self) {
-        if std::mem::replace(&mut self.locked, false) && !self.down {
+        if std::mem::replace(&mut self.locked, false) {
             log::info!("session unlocked");
             self.listen();
         }
@@ -754,17 +761,12 @@ impl State {
 
     /// The video worker died: nobody may connect to a receiver that cannot show anything. The
     /// live sender hears `closing`, so it does not redial; listening stays off until quit.
-    async fn down(&mut self, why: String) {
-        if std::mem::replace(&mut self.down, true) {
-            return;
-        }
-        log::error!("video failed, no longer taking senders: {why}");
+    /// Video is gone for good: off the network, `closing` to the sender, drained.
+    async fn down(&mut self, why: &str) {
+        log::error!("video failed, stopping: {why}");
         self.stop_listening();
-        (self.hooks.alert)(format!(
-            "od-receiver cannot show video any more:\n\n{why}\n\nQuit it from the tray icon and start it again."
-        ));
         if let Some(s) = self.goodbye(ControlMessage::Closing, "video failed").await {
-            tokio::spawn(hang_up(s));
+            hang_up(s).await;
         }
     }
 
@@ -904,9 +906,8 @@ impl State {
                     self.fail(why).await;
                 }
             }
-            Cmd::Down(why) => self.down(why).await,
-            // Handled by the loop, which stops after it.
-            Cmd::Quit(_) => {}
+            // Handled by the loop, which stops after them.
+            Cmd::Quit(_) | Cmd::Down(_) => {}
         }
     }
 

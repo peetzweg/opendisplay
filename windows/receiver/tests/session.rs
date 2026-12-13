@@ -1458,11 +1458,12 @@ fn an_unsupported_codec_halts() {
     assert!(why.contains("hevc"), "{why}");
 }
 
-/// The video worker died: off the network for good. The sender hears `closing` (so it does not
-/// redial), Bonjour is withdrawn, nothing accepts, and unlocking does not re-arm it.
+/// The video worker died: the receiver goes away rather than staying up without a picture
+/// (and, with no tray icon, without a way to quit). The sender hears `closing` (so it does not
+/// redial), Bonjour is withdrawn, nothing accepts, and the owner stops with the reason.
 #[test]
 fn a_dead_video_worker_takes_the_receiver_off_the_network() {
-    let rx = start(false);
+    let mut rx = start(false);
     wait_for(|| rx.adverts() == [true]);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
@@ -1472,12 +1473,14 @@ fn a_dead_video_worker_takes_the_receiver_off_the_network() {
     assert!(eof);
     assert_eq!(rx.adverts(), [true, false]);
     assert!(refused(rx.port));
-    assert!(rx.alerts.lock().unwrap()[0].contains("device removed"));
-    rx.cmd.send(Cmd::Lock(true)).unwrap();
-    rx.cmd.send(Cmd::Lock(false)).unwrap();
-    thread::sleep(Duration::from_millis(200));
-    assert_eq!(rx.adverts(), [true, false]);
-    assert!(refused(rx.port), "still down after an unlock");
+    // The owner stops by itself and hands the reason to the app, which shows it and exits.
+    let (done, stopped) = mpsc::channel();
+    let owner = rx.owner.take().unwrap();
+    thread::spawn(move || done.send(owner.join()));
+    let why = stopped
+        .recv_timeout(Duration::from_secs(3))
+        .expect("owner stopped");
+    assert_eq!(why.as_deref(), Some("device removed"));
 }
 
 /// A stroke keeps the form it began with: a sender that turns out to speak pv 3 mid-stroke still

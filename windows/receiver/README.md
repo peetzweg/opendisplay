@@ -87,8 +87,8 @@ status, the decoder path and how to pick this PC in the sender.
 - **Locking Windows** sends `sleeping` to the live sender, closes the listener and the UDP port,
   and withdraws the Bonjour record. Unlocking listens and advertises again.
 - **When video fails for good** (the graphics device is lost, the swap chain keeps failing), the
-  window hides, the receiver goes off the network, says `closing` to the sender and shows a
-  message box. Only the tray icon remains, to quit.
+  window hides, the receiver goes off the network, says `closing` to the sender, removes its
+  tray icon and quits with a message box that says why. It can be started again right away.
 - **`updateRequired`** from the sender: a message box, and no video or input on that
   connection.
 - **stats:** every 5 s the receiver sends `stats` to the sender.

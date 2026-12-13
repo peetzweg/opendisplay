@@ -129,6 +129,12 @@ impl Ui {
         *self.shown.lock().unwrap()
     }
 
+    /// Hides the window and removes the tray icon, as Quit does; returns once done.
+    pub fn close(&self) {
+        // SAFETY: a message to our own window, handled on its thread.
+        unsafe { SendMessageW(self.hwnd(), WM_CLOSE, None, None) };
+    }
+
     /// Hides the window from any thread without waiting for the UI thread ([ShowWindowAsync]).
     ///
     /// [ShowWindowAsync]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync
