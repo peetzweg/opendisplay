@@ -1070,6 +1070,39 @@ fn a_late_udp_flow_is_not_acknowledged_to_the_next_sender() {
     wait_for(|| cursor_at(&rx, 0.3));
 }
 
+/// A sender offered the cursor port that sent nothing on it may still have a datagram on the
+/// way when the next sender from its host takes over, and the wire has no session token to
+/// tell the two apart. So that next sender is not offered UDP: the straggler earns it no
+/// `cursorAck` and cannot move its cursor. The sender after it is offered UDP again.
+#[test]
+fn an_unseen_udp_flow_cannot_reach_the_next_sender_from_its_host() {
+    let (rx, mut a, port) = start_udp();
+    a.send(json!({"type": "cursor", "s": 1, "x": 0.8, "y": 0.5, "v": 1}));
+    wait_for(|| cursor_at(&rx, 0.8));
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.send(json!({"type": "ping"}));
+    let hello = b.recv_input();
+    assert_eq!(hello["type"], "hello", "adopted");
+    assert!(hello.get("cursorPort").is_none(), "{hello}");
+    // A's first datagram, delayed until now.
+    udp_cursor(&UdpSocket::bind("127.0.0.1:0").unwrap(), port, 1, 0.8);
+    b.send(json!({"type": "cursor", "s": 1, "x": 0.1, "y": 0.5, "v": 1}));
+    wait_for(|| cursor_at(&rx, 0.1));
+    let quiet = b.types_for(Duration::from_millis(300));
+    assert!(!quiet.iter().any(|(t, _)| t == "cursorAck"), "{quiet:?}");
+    assert!(cursor_at(&rx, 0.1), "the straggler moved B's cursor");
+
+    let g = rx.shared.generation();
+    drop(b);
+    wait_for(|| rx.shared.generation() > g);
+    let mut c = Client::connect(rx.port);
+    assert!(
+        c.recv().unwrap().get("cursorPort").is_some(),
+        "offered again"
+    );
+}
+
 /// A is live, B waits parked, A leaves, and C connects to the idle receiver: C is adopted
 /// directly and B, the loser of that race, goes (§1). A late word from B cannot evict C. With
 /// no C, B still wins with its first bytes after A left.
@@ -1169,7 +1202,13 @@ fn lock_stops_listening_and_says_sleeping_once() {
     let rx = start(true);
     wait_for(|| rx.adverts() == [true]);
     let mut a = Client::connect(rx.port);
-    let udp = a.recv().unwrap().get("cursorPort").is_some();
+    let port = a.recv().unwrap()["cursorPort"].as_u64();
+    let udp = port.is_some();
+    if let Some(p) = port {
+        // A sender that uses the port, so the next one from this host is offered it too.
+        udp_cursor(&UdpSocket::bind("127.0.0.1:0").unwrap(), p as u16, 1, 0.5);
+        assert_eq!(a.recv_input()["type"], "cursorAck");
+    }
     a.video(idr());
     rx.frames(Duration::from_millis(100));
     rx.cmd.send(Cmd::Lock(true)).unwrap();

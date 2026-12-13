@@ -251,6 +251,7 @@ pub fn spawn(
         parked: Vec::new(),
         generation: 0,
         flows: Flows::default(),
+        unflowed: None,
         conn: None,
         out: Out::default(),
         deadline: None,
@@ -286,6 +287,8 @@ fn bind_udp(port: u16) -> Option<UdpSocket> {
 struct Conn {
     stream: TcpStream,
     peer: SocketAddr,
+    /// Offered the UDP cursor port.
+    udp: bool,
 }
 
 /// A connection that arrived while a sender was live and has not sent anything yet (§1).
@@ -315,6 +318,10 @@ struct State {
     /// The live generation, mirrored in [`Shared::generation`].
     generation: u64,
     flows: Flows,
+    /// The host of the last connection that was offered the UDP cursor port and sent nothing on
+    /// it: a datagram of that sender may still arrive, and the wire has no session token to tell
+    /// it from the next one's (§6.3). The next connection from that host keeps its cursor on TCP.
+    unflowed: Option<IpAddr>,
     conn: Option<Conn>,
     /// What the live sender has yet to read.
     out: Out,
@@ -486,8 +493,9 @@ impl State {
 
     /// The app's current `hello` with our `cursorPort`.
     fn hello(&mut self) -> Hello {
+        let udp = self.conn.as_ref().is_none_or(|c| c.udp);
         Hello {
-            cursor_port: self.cursor_port.map(u32::from),
+            cursor_port: self.cursor_port.filter(|_| udp).map(u32::from),
             ..(self.hooks.hello)()
         }
     }
@@ -615,6 +623,7 @@ impl State {
         match self.conn.take() {
             Some(mut old) => {
                 log::info!("sender {peer} replaces {}", old.peer);
+                self.left(&old);
                 // Off the new sender's path: the old one gets a moment to hear its contacts end,
                 // after what it was still to read.
                 let mut bye = std::mem::take(&mut self.out).bytes;
@@ -627,7 +636,16 @@ impl State {
             }
             None => log::info!("sender connected from {peer}"),
         }
-        self.conn = Some(Conn { stream, peer });
+        let host = peer.ip().to_canonical();
+        let udp = self.cursor_port.is_some() && self.unflowed != Some(host);
+        if !udp && self.cursor_port.is_some() {
+            log::info!("{peer}: cursor over TCP, a datagram of the last sender may still arrive");
+        }
+        self.conn = Some(Conn { stream, peer, udp });
+        // The hello `Connected` sends offers the cursor port only if `udp`; the old sender is
+        // gone, so the hello this would send it is not.
+        let hello = self.hello();
+        drop(self.sess.update_hello(hello));
         self.halted = false;
         self.stroke = None;
         self.held = Held::default();
@@ -635,7 +653,7 @@ impl State {
         self.drops = 0;
         self.gap = false;
         self.flows.new_connection();
-        self.next_generation(Some(peer.ip().to_canonical()));
+        self.next_generation(Some(host));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Connected);
@@ -651,11 +669,17 @@ impl State {
     fn end(&mut self, why: &str) -> Option<TcpStream> {
         let c = self.conn.take()?;
         log::info!("sender {} disconnected: {why}", c.peer);
+        self.left(&c);
         self.out = Out::default();
         self.sess.handle(self.now(), ReceiverEvent::Disconnected);
         self.deadline = None;
         self.next_generation(None);
         Some(c.stream)
+    }
+
+    /// `c` is no longer the live connection ([`State::unflowed`]).
+    fn left(&mut self, c: &Conn) {
+        self.unflowed = (c.udp && self.flows.current.is_none()).then(|| c.peer.ip().to_canonical());
     }
 
     /// Queues wire bytes for the live sender ([`Out`]).
@@ -873,7 +897,9 @@ impl State {
 
     /// One datagram on the cursor port (§6.3), accepted only from the live sender's host.
     fn datagram(&mut self, payload: &[u8], from: SocketAddr) {
-        let Some(c) = &self.conn else { return };
+        let Some(c) = self.conn.as_ref().filter(|c| c.udp) else {
+            return;
+        };
         // UDP needs `s`, unlike the TCP mirror; the session would take one without.
         if c.peer.ip().to_canonical() != from.ip().to_canonical()
             || cursor::datagram(payload).is_none()
