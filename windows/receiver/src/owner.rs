@@ -20,7 +20,8 @@ use crate::cursor::{self, Cursor};
 use crate::net::{self, now_ms};
 use crate::stats;
 use opendisplay_proto::control::{
-    ControlMessage, CursorImg, Hello, PencilPhase, Ping, UpdateRequired,
+    ControlMessage, CursorImg, Hello, Pencil, PencilPhase, Ping, Proximity, Touch, TouchPhase,
+    UpdateRequired,
 };
 use opendisplay_session::Now;
 use opendisplay_session::receiver::{
@@ -86,8 +87,9 @@ pub enum Cmd {
     Presented(u64),
     /// The render thread's measurements; the owner adds the link's and sends `stats`.
     Stats(u64, stats::Stats),
-    /// Video cannot be shown for that generation (the decoder path failed for its stream): stop
-    /// handing on its video, input and keyframe requests, and show why.
+    /// Video cannot be shown for that generation (no decoder path works for its stream): the
+    /// sender hears `closing` and the connection ends; the idle screen says why until the next
+    /// sender.
     Halt(u64, String),
     /// The video worker is gone (device lost, crashed): take the receiver off the network for
     /// good, since a sender could only stream into nothing.
@@ -110,7 +112,8 @@ pub enum Work {
     /// The cursor moved: redraw. At most one is queued ([`Cursor::woken`]).
     Cursor,
     /// No video for this generation: show the reason instead (an update is required, the codec
-    /// is not supported, the decoder failed). Nothing more of its video follows.
+    /// is not supported, the decoder failed and the sender was let go). Nothing more of its
+    /// video follows.
     Halt(u64, String),
 }
 
@@ -237,6 +240,7 @@ pub fn spawn(
         halted: false,
         down: false,
         stroke: None,
+        held: Held::default(),
         warned: 0,
         drops: 0,
     };
@@ -305,6 +309,7 @@ struct State {
     /// Whether the stylus stroke in progress goes out as `pencil` (decided at its `down`), so a
     /// `welcome` that arrives mid-stroke cannot switch it to another message type.
     stroke: Option<bool>,
+    held: Held,
     warned: usize,
     drops: u64,
 }
@@ -545,12 +550,22 @@ impl State {
     /// first (§6.1), then `first`, the bytes it proved itself with.
     async fn adopt(&mut self, stream: TcpStream, peer: SocketAddr, first: &[u8]) {
         match self.conn.take() {
-            Some(old) => log::info!("sender {peer} replaces {}", old.peer),
+            Some(mut old) => {
+                log::info!("sender {peer} replaces {}", old.peer);
+                // Off the new sender's path: the old one gets a moment to hear its contacts end.
+                let bye = self.release();
+                if !bye.is_empty() {
+                    tokio::spawn(async move {
+                        let _ = timeout(GOODBYE_WITHIN, old.stream.write_all(&bye)).await;
+                    });
+                }
+            }
             None => log::info!("sender connected from {peer}"),
         }
         self.conn = Some(Conn { stream, peer });
         self.halted = false;
         self.stroke = None;
+        self.held = Held::default();
         self.warned = 0;
         self.drops = 0;
         self.flows.new_connection();
@@ -623,7 +638,7 @@ impl State {
                     log::error!("sender requires an update of this receiver: {u:?}");
                     let text = update_text(&u);
                     (self.hooks.alert)(text.clone());
-                    self.halt(text);
+                    self.halt(text).await;
                 }
                 ReceiverAction::StreamConfig(s) => {
                     log::info!(
@@ -639,7 +654,8 @@ impl State {
                         self.halt(format!(
                             "The sender streams {}, which this receiver cannot decode.",
                             s.codec
-                        ));
+                        ))
+                        .await;
                     }
                 }
                 ReceiverAction::SenderHealth(p) => self.shared.link.lock().unwrap().health = p,
@@ -687,15 +703,44 @@ impl State {
         false
     }
 
-    /// No more video, input or keyframe requests for the live connection; the render thread shows
-    /// `why` instead. The next connection starts afresh.
-    fn halt(&mut self, why: String) {
+    /// No more video, input or keyframe requests for the live connection, which stays up (the
+    /// sender learns what to update, §6.2); the render thread shows `why` instead, and contacts
+    /// in progress end. The next connection starts afresh.
+    async fn halt(&mut self, why: String) {
         if self.conn.is_none() || std::mem::replace(&mut self.halted, true) {
             return;
         }
         log::error!("no video for this sender: {why}");
         self.deadline = None;
         self.post(Work::Halt(self.generation, why));
+        let bye = self.release();
+        if !bye.is_empty() {
+            self.write(&bye).await;
+        }
+    }
+
+    /// No decoder path works for this sender's stream: it hears `closing` (§6.1) rather than
+    /// streaming into a receiver that cannot show it, and the idle screen keeps saying why until
+    /// the next sender.
+    async fn fail(&mut self, why: String) {
+        log::error!("no video for this sender: {why}");
+        if let Some(s) = self.goodbye(ControlMessage::Closing, "video failed").await {
+            tokio::spawn(hang_up(s));
+        }
+        self.post(Work::Halt(self.generation, why));
+    }
+
+    /// The wire bytes that end every contact the live sender was told began, at its last
+    /// position: best effort for a connection about to go or to stop taking input.
+    fn release(&mut self) -> Vec<u8> {
+        self.stroke = None;
+        let mut bytes = Vec::new();
+        for m in self.held.release() {
+            if let ReceiverAction::Send(b) = self.sess.control(&m) {
+                bytes.extend(b);
+            }
+        }
+        bytes
     }
 
     /// The video worker died: nobody may connect to a receiver that cannot show anything. The
@@ -799,6 +844,9 @@ impl State {
                 };
                 if let Some(m) = net::for_sender(*msg, pencil, t) {
                     self.send(&m).await;
+                    if self.conn.is_some() {
+                        self.held.sent(&m);
+                    }
                 }
             }
             Cmd::Rehello => self.rehello("display or decoder changed").await,
@@ -827,8 +875,8 @@ impl State {
                 self.send(&s.message()).await;
             }
             Cmd::Halt(generation, why) => {
-                if generation == self.generation {
-                    self.halt(why);
+                if self.conn.is_some() && generation == self.generation {
+                    self.fail(why).await;
                 }
             }
             Cmd::Down(why) => self.down(why).await,
@@ -846,14 +894,17 @@ impl State {
         self.apply(a).await;
     }
 
-    /// Sends `sleeping` or `closing` (§6.1) with a short deadline and ends the live connection;
-    /// returns its socket for [`hang_up`].
+    /// Ends the contacts in progress, then sends `sleeping` or `closing` (§6.1), all within one
+    /// short deadline, and ends the live connection; returns its socket for [`hang_up`].
     async fn goodbye(&mut self, msg: ControlMessage, why: &str) -> Option<TcpStream> {
+        self.conn.as_ref()?;
+        let mut bytes = self.release();
+        if let ReceiverAction::Send(b) = self.sess.control(&msg) {
+            bytes.extend(b);
+        }
         let c = self.conn.as_mut()?;
         log::info!("{why}: saying {} to {}", msg.kind(), c.peer);
-        if let ReceiverAction::Send(b) = self.sess.control(&msg) {
-            let _ = timeout(GOODBYE_WITHIN, c.stream.write_all(&b)).await;
-        }
+        let _ = timeout(GOODBYE_WITHIN, c.stream.write_all(&bytes)).await;
         self.end(why)
     }
 
@@ -916,6 +967,65 @@ impl Flows {
             }
             self.retired.push(c);
         }
+    }
+}
+
+/// Contacts the live sender was told began and has not yet seen end (§6.1), as sent (after the
+/// pencil to touch fallback), so a connection that goes or stops taking input can be told they
+/// ended instead of keeping a button or a stroke down.
+#[derive(Default)]
+struct Held {
+    touch: Option<(f64, f64)>,
+    pencil: Option<Pencil>,
+    near: Option<(f64, f64)>,
+}
+
+impl Held {
+    /// Follows `m`, which reached the socket.
+    fn sent(&mut self, m: &ControlMessage) {
+        match m {
+            ControlMessage::Touch(t) => {
+                self.touch =
+                    matches!(t.phase, TouchPhase::Began | TouchPhase::Moved).then_some((t.x, t.y));
+            }
+            ControlMessage::Pencil(p) => match p.phase {
+                PencilPhase::Down | PencilPhase::Move => self.pencil = Some(p.clone()),
+                PencilPhase::Up => self.pencil = None,
+                PencilPhase::Hover => {}
+            },
+            ControlMessage::Proximity(p) => self.near = p.entering.then_some((p.x, p.y)),
+            _ => {}
+        }
+    }
+
+    /// What ends them all where they were last: the touch cancelled (not ended, so it is no
+    /// click), the pen lifted (`pencil` has no cancel), the pen out of range.
+    fn release(&mut self) -> Vec<ControlMessage> {
+        let mut out = Vec::new();
+        if let Some((x, y)) = self.touch.take() {
+            out.push(ControlMessage::Touch(Touch {
+                phase: TouchPhase::Cancelled,
+                x,
+                y,
+                t: None,
+            }));
+        }
+        if let Some(p) = self.pencil.take() {
+            out.push(ControlMessage::Pencil(Pencil {
+                phase: PencilPhase::Up,
+                pressure: 0.0,
+                t: None,
+                ..p
+            }));
+        }
+        if let Some((x, y)) = self.near.take() {
+            out.push(ControlMessage::Proximity(Proximity {
+                entering: false,
+                x,
+                y,
+            }));
+        }
+        out
     }
 }
 

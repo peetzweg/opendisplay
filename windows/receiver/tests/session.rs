@@ -952,7 +952,12 @@ fn streaming_until_closed(c: &mut Client) -> (Vec<String>, bool) {
     });
     let mut got = Vec::new();
     let mut buf = [0; 4096];
+    // Pings keep arriving from a receiver that never hangs up: give up on the clock instead.
+    let t = Instant::now();
+    c.s.set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
     let eof = loop {
+        assert!(t.elapsed() < Duration::from_secs(5), "not closed: {got:?}");
         if let Some(p) = c.frames.next_frame().unwrap() {
             let v: Value = serde_json::from_slice(&p).unwrap();
             got.push(v["type"].as_str().unwrap().to_owned());
@@ -961,9 +966,7 @@ fn streaming_until_closed(c: &mut Client) -> (Vec<String>, bool) {
         match c.s.read(&mut buf) {
             Ok(0) => break true,
             Ok(n) => c.frames.push(&buf[..n]),
-            Err(e) if e.kind() == ErrorKind::TimedOut || e.kind() == ErrorKind::WouldBlock => {
-                panic!("not closed")
-            }
+            Err(e) if e.kind() == ErrorKind::TimedOut || e.kind() == ErrorKind::WouldBlock => {}
             Err(_) => break false,
         }
     };
@@ -1088,12 +1091,15 @@ fn next_halt(rx: &Rx) -> (u64, String) {
 
 /// `updateRequired` blocks this connection (§6.2): the sender may keep streaming, but no frame
 /// after it, in the same read or later, reaches the decoder, input stops, and nothing asks for a
-/// keyframe. The text is ours, not the App Store directions meant for an iPhone.
+/// keyframe. A drag in progress is cancelled. The text is ours, not the App Store directions
+/// meant for an iPhone.
 #[test]
 fn update_required_blocks_video_and_input() {
     let rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
+    rx.input(touch());
+    assert_eq!(c.recv_input()["phase"], "began");
     let mut wire = encode_frame(idr());
     wire.extend(encode_frame(
         json!({"type": "updateRequired", "target": "ios", "store": "https://apps.apple.com/x",
@@ -1117,6 +1123,7 @@ fn update_required_blocks_video_and_input() {
         "{why}"
     );
     assert_eq!(rx.alerts.lock().unwrap().as_slice(), [why]);
+    assert_eq!(c.recv_input()["phase"], "cancelled");
     for i in 1..5 {
         c.video(p_frame(i));
     }
@@ -1130,35 +1137,119 @@ fn update_required_blocks_video_and_input() {
     assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
 }
 
-/// The decoder failed for good: the owner stops handing on frames and asking for keyframes for
-/// that connection, and the next one starts afresh.
+/// No decoder path works for A's stream, in the middle of a drag: A hears its touch cancelled
+/// and `closing`, then the connection ends, so it neither keeps the button down nor streams into
+/// nothing. The idle screen keeps the reason; the next sender decodes again.
 #[test]
-fn a_failed_decoder_halts_its_connection_only() {
+fn a_failed_decoder_lets_its_sender_go_mid_drag() {
     let rx = start(false);
     let mut a = Client::connect(rx.port);
     a.recv().unwrap();
     a.video(idr());
     assert_eq!(rx.frames(Duration::from_millis(200)).len(), 1);
     let g = rx.shared.generation();
+    rx.cmd.send(Cmd::Presented(g)).unwrap();
+    rx.input(touch());
+    assert_eq!(a.recv_input()["phase"], "began");
     rx.cmd.send(Cmd::Halt(g - 1, "stale".into())).unwrap();
     rx.cmd.send(Cmd::Halt(g, "decoder broke".into())).unwrap();
-    assert_eq!(next_halt(&rx), (g, "decoder broke".to_owned()));
-    for i in 0..5 {
-        a.video(p_frame(i));
-    }
-    a.video(idr());
-    assert!(rx.frames(Duration::from_millis(300)).is_empty());
-    let got = a.types_for(Duration::from_millis(1300));
-    assert!(!got.iter().any(|(t, _)| t == "kf"), "{got:?}");
-    drop(a);
+    // The physical release comes too late for A.
+    rx.input(ControlMessage::Touch(Touch {
+        phase: TouchPhase::Ended,
+        x: 0.6,
+        y: 0.7,
+        t: None,
+    }));
+    let (got, eof) = streaming_until_closed(&mut a);
+    assert_eq!(goodbyes(&got), ["touch", "closing"], "{got:?}");
+    assert!(eof);
+    let idle = loop {
+        match rx.next() {
+            Work::Halt(h, why) => break (h, why),
+            Work::Session { peer, .. } => assert!(peer.is_none(), "A left"),
+            _ => {}
+        }
+    };
+    assert_eq!(idle, (rx.shared.generation(), "decoder broke".to_owned()));
+    assert!(idle.0 > g, "shown on the idle screen, not A's");
 
-    wait_for(|| rx.shared.generation() > g);
     let mut b = Client::connect(rx.port);
     b.recv().unwrap();
     b.video(idr());
     let got = rx.frames(Duration::from_millis(300));
     assert_eq!(got.len(), 1, "a new connection decodes again");
-    assert!(got[0].generation > g);
+    assert!(got[0].generation > idle.0);
+}
+
+/// Contacts in progress end before the sender goes, at their last position: on a takeover the
+/// old sender hears its touch cancelled, and on lock the pen lifted and out of range before
+/// `sleeping`. A touch that ended normally is not ended again.
+#[test]
+fn contacts_end_when_their_sender_goes() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    rx.input(touch());
+    assert_eq!(a.recv_input()["phase"], "began");
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.send(json!({"type": "ping"}));
+    assert_eq!(b.recv_input()["type"], "hello", "adopted");
+    let m = a.recv_input();
+    assert_eq!(
+        (&m["type"], &m["phase"]),
+        (&json!("touch"), &json!("cancelled"))
+    );
+    assert_eq!((m["x"].as_f64(), m["y"].as_f64()), (Some(0.5), Some(0.5)));
+
+    welcome(&rx, &mut b, json!({"type": "welcome", "pv": 3, "min": 1}));
+    rx.input(touch());
+    rx.input(ControlMessage::Touch(Touch {
+        phase: TouchPhase::Ended,
+        x: 0.5,
+        y: 0.5,
+        t: None,
+    }));
+    rx.input(ControlMessage::Proximity(Proximity {
+        entering: true,
+        x: 0.2,
+        y: 0.3,
+    }));
+    rx.input(ControlMessage::Pencil(Pencil {
+        phase: PencilPhase::Down,
+        x: 0.25,
+        y: 0.35,
+        pressure: 0.5,
+        azimuth: 1.0,
+        altitude: 0.5,
+        rotation: 0.0,
+        t: None,
+    }));
+    for _ in 0..4 {
+        b.recv_input();
+    }
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
+    let mut ends = Vec::new();
+    loop {
+        let m = b.recv_input();
+        let kind = m["type"].as_str().unwrap().to_owned();
+        if kind == "sleeping" {
+            break;
+        }
+        ends.push((
+            kind,
+            m["phase"].clone(),
+            m["entering"].clone(),
+            m["x"].as_f64(),
+        ));
+    }
+    assert_eq!(
+        ends,
+        [
+            ("pencil".into(), json!("up"), Value::Null, Some(0.25)),
+            ("proximity".into(), Value::Null, json!(false), Some(0.2)),
+        ]
+    );
 }
 
 /// Only H.264 is offered, so a sender that announces another codec gets a clear message, not an
