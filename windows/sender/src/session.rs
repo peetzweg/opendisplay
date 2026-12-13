@@ -79,6 +79,11 @@ enum Event {
         cap_ms: f64,
     },
     PipelineFps(f64),
+    /// The pipeline's encoder is up and runs at `fps` (the software encoder
+    /// caps it); sent before its first frame.
+    EncoderReady {
+        fps: u32,
+    },
     Cursor(CursorPos),
     CursorImg(CursorImg),
     /// The display for `plan` is ready (or could not be prepared).
@@ -359,6 +364,7 @@ fn pipeline_loop(
     )?;
     warn_if_discrete(&cap.gpu);
     let mut enc = Encoder::new(&cap.gpu, cfg)?;
+    let _ = events.send(Event::EncoderReady { fps: enc.fps });
     info!(
         "capturing {device_name} {}x{} on {} -> {} {}x{} @{} {:.1} Mbit/s",
         cap.width,
@@ -619,6 +625,9 @@ fn connection(
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
     let mut queued_plan: Option<DesktopPlan> = None;
+    // What the current pipeline streams, and what `streamConfig` last said.
+    let mut stream_cfg: Option<StreamConfig> = None;
+    let mut announced: Option<StreamConfig> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
     let outcome = 'outer: loop {
@@ -749,7 +758,17 @@ fn connection(
                 } else {
                     fit_stream(monitor.size(), (plan.stream.width, plan.stream.height))
                 };
-                let fps = plan.stream.fps;
+                let fps = crate::rate::stream_fps(
+                    plan.stream.fps,
+                    crate::display::refresh_hz(&monitor.device_name),
+                    opts.software_encoder.then_some(encoder::SOFTWARE_MAX_FPS),
+                );
+                if fps < plan.stream.fps {
+                    info!(
+                        "{} fps instead of the planned {}: the limit of {} or the encoder",
+                        fps, plan.stream.fps, monitor.device_name
+                    );
+                }
                 let bitrate = opts.bitrate.unwrap_or_else(|| {
                     let b = default_bitrate(sw, sh, fps, usb);
                     if opts.power_saving {
@@ -781,12 +800,14 @@ fn connection(
                         height: monitor.size().1,
                     });
                 }
-                pending.push(session.stream_config(StreamConfig {
+                // Announced once the encoder says what rate it really runs at.
+                stream_cfg = Some(StreamConfig {
                     codec: desktop::H264.into(),
                     width: sw,
                     height: sh,
                     frames_per_second: fps,
-                }));
+                });
+                announced = None;
                 *cursor_rect.lock().unwrap() = monitor.rect;
                 cursor_resend.store(true, Ordering::Relaxed);
                 match injector.as_mut() {
@@ -839,6 +860,27 @@ fn connection(
                 }
                 Vec::new()
             }
+            Ok(Event::EncoderReady { fps }) => match &stream_cfg {
+                // Before the encoder's first frame, and again only if a
+                // rebuilt encoder runs at another rate (§6.2).
+                Some(cfg) => {
+                    let cfg = StreamConfig {
+                        frames_per_second: crate::rate::stream_fps(
+                            cfg.frames_per_second,
+                            None,
+                            Some(fps),
+                        ),
+                        ..cfg.clone()
+                    };
+                    if announced.as_ref() == Some(&cfg) {
+                        Vec::new()
+                    } else {
+                        announced = Some(cfg.clone());
+                        vec![session.stream_config(cfg)]
+                    }
+                }
+                None => Vec::new(),
+            },
             Ok(Event::PipelineFps(f)) => {
                 capture_fps = f;
                 debug!(

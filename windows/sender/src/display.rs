@@ -265,6 +265,18 @@ pub fn set_mode(
     }
 }
 
+/// The refresh rate `device_name` runs at now, if Windows says (it reports
+/// 0 or 1 for "hardware default").
+pub fn refresh_hz(device_name: &str) -> Option<u32> {
+    let name = wide(device_name);
+    let mut dm = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    let ok = unsafe { EnumDisplaySettingsW(PCWSTR(name.as_ptr()), ENUM_CURRENT_SETTINGS, &mut dm) };
+    (ok.as_bool() && dm.dmDisplayFrequency > 1).then_some(dm.dmDisplayFrequency)
+}
+
 /// Supported modes of a display (width, height, hz), for diagnostics.
 pub fn modes(device_name: &str) -> Vec<(u32, u32, u32)> {
     let name = wide(device_name);
