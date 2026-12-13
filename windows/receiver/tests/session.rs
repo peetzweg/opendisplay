@@ -1167,8 +1167,11 @@ fn lock_drops_a_waiting_newcomer() {
 fn starts_locked() {
     let rx = start_with(true, true);
     assert!(refused(rx.port));
+    // An unknown state starts locked too; the window says so again once Windows knows.
+    rx.cmd.send(Cmd::Lock(true)).unwrap();
     thread::sleep(Duration::from_millis(100));
     assert_eq!(rx.adverts(), Vec::<bool>::new());
+    assert!(refused(rx.port));
     rx.cmd.send(Cmd::Lock(false)).unwrap();
     wait_for(|| rx.adverts() == [true]);
     let mut c = Client::connect(rx.port);

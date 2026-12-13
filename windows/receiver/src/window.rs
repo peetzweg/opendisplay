@@ -45,6 +45,8 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// The video rect changed: show or hide the arrow even if the pointer does not move.
 const WM_VIDEO: u32 = WM_APP + 2;
 const MENU_QUIT: usize = 1;
+/// Asks Windows again for the lock state while it is unknown.
+const LOCK_TIMER: usize = 1;
 
 /// What the UI thread reports to the app. The handler runs on the UI thread and must not block
 /// for long.
@@ -68,6 +70,9 @@ pub struct Ui {
     pub resized: AtomicBool,
     /// F2 toggles the timing overlay.
     pub overlay: AtomicBool,
+    /// The session was locked at start, or its state was not known yet ([`Event::Locked`]
+    /// follows once it is).
+    pub locked_at_start: bool,
     /// The picture on screen, which input is measured against.
     shown: Mutex<Shown>,
 }
@@ -173,10 +178,25 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
         let m = monitor::current().ok();
         match create(m) {
             Ok(hwnd) => {
+                // Without lock notifications a locked screen would keep serving: refuse to start.
+                if let Err(e) = watch_lock(hwnd) {
+                    let _ = tx.send(Err(io::Error::other(format!(
+                        "Windows does not tell od-receiver when the screen locks ({e}). Start it again in a moment."
+                    ))));
+                    return;
+                }
+                // Not known yet: count it as locked, and ask again until Windows knows.
+                let locked = session_locked();
+                if locked.is_none() {
+                    log::warn!("session lock state unknown: not taking senders until it is known");
+                    // SAFETY: a timer on our own window.
+                    unsafe { SetTimer(Some(hwnd), LOCK_TIMER, 1000, None) };
+                }
                 let ui = Arc::new(Ui {
                     hwnd: hwnd.0 as isize,
                     resized: AtomicBool::new(false),
                     overlay: AtomicBool::new(false),
+                    locked_at_start: locked.unwrap_or(true),
                     shown: Mutex::default(),
                 });
                 UI.with(|u| u.set(ui.clone()).ok());
@@ -186,12 +206,6 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
                     contacts: Contacts::default(),
                 }));
                 tray(hwnd, NIM_ADD);
-                // SAFETY: registering our own window for lock/unlock notifications.
-                if let Err(e) =
-                    unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) }
-                {
-                    log::warn!("no session lock notifications: {e}");
-                }
                 let _ = tx.send(Ok(ui));
                 message_loop();
             }
@@ -203,8 +217,28 @@ pub fn spawn(on_event: impl FnMut(Event) + Send + 'static) -> io::Result<Arc<Ui>
     rx.recv().map_err(io::Error::other)?
 }
 
-/// Whether the Windows session is locked right now. Unknown counts as unlocked (and is logged).
-pub fn session_locked() -> bool {
+/// Registers for lock and unlock notifications. Right after logon the session service may not
+/// be up yet ([WTSRegisterSessionNotification] fails with RPC_S_INVALID_BINDING then): try again
+/// for a few seconds.
+///
+/// [WTSRegisterSessionNotification]: https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/nf-wtsapi32-wtsregistersessionnotification
+fn watch_lock(hwnd: HWND) -> windows::core::Result<()> {
+    let mut tries = 0;
+    loop {
+        // SAFETY: registering our own window for lock/unlock notifications.
+        match unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) } {
+            Err(e) if tries < 20 => {
+                log::warn!("no session lock notifications yet ({e}); retrying");
+                tries += 1;
+                thread::sleep(std::time::Duration::from_millis(250));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Whether the Windows session is locked right now; None if Windows cannot say.
+pub fn session_locked() -> Option<bool> {
     let mut buf = PWSTR::null();
     let mut len = 0;
     // SAFETY: WTS allocates `buf`; it is read as the documented WTSINFOEXW and freed below.
@@ -217,7 +251,7 @@ pub fn session_locked() -> bool {
             &mut len,
         ) {
             log::warn!("session lock state unknown: {e}");
-            return false;
+            return None;
         }
         let locked = len as usize >= size_of::<WTSINFOEXW>()
             && (*buf.0.cast::<WTSINFOEXW>()).Level == 1
@@ -227,7 +261,7 @@ pub fn session_locked() -> bool {
                 .SessionFlags
                 == WTS_SESSIONSTATE_LOCK as i32;
         WTSFreeMemory(buf.0.cast());
-        locked
+        Some(locked)
     }
 }
 
@@ -386,6 +420,14 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         WM_TRAY if matches!(lp.0 as u32 & 0xFFFF, WM_RBUTTONUP | WM_CONTEXTMENU) => {
             if tray_menu(hwnd) {
                 quit(hwnd);
+            }
+            LRESULT(0)
+        }
+        WM_TIMER if wp.0 == LOCK_TIMER => {
+            if let Some(locked) = session_locked() {
+                // SAFETY: our own window's timer.
+                let _ = unsafe { KillTimer(Some(hwnd), LOCK_TIMER) };
+                emit(Event::Locked(locked));
             }
             LRESULT(0)
         }
@@ -731,6 +773,7 @@ mod tests {
             hwnd: 0,
             resized: false.into(),
             overlay: false.into(),
+            locked_at_start: false,
             shown: Mutex::default(),
         };
         assert_eq!(normalize(ui.shown().rect, 10, 10), None, "no video yet");

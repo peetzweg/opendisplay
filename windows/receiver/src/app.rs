@@ -99,7 +99,7 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (cmd, cmds) = owner::channel();
     let (work, work_rx) = mpsc::channel();
     // Returns once video works: nothing is advertised or accepted before that.
-    video::spawn(
+    let ui = video::spawn(
         name.clone(),
         cfg.decoder.clone(),
         cmd,
@@ -119,8 +119,9 @@ fn run() -> Result<(), Box<dyn Error>> {
         alert: Box::new(window::alert),
         advertise: Box::new(move |on| advert.set(on)),
     };
-    // Asked after the window registered for lock notifications, so no change is missed.
-    let locked = window::session_locked();
+    // Known once the window registered for lock notifications, so no change is missed; an
+    // unknown state counts as locked until the window learns it.
+    let locked = ui.locked_at_start;
     let config = owner::Config {
         port: cfg.port,
         cursor_udp: true,
@@ -130,7 +131,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         "TCP {} as {name:?}, id {id}, display {:?}{}",
         cfg.port,
         monitor::current().map(|m| m.name()),
-        if locked { ", session locked" } else { "" }
+        if locked {
+            ", session locked (or not known yet)"
+        } else {
+            ""
+        }
     );
     owner::spawn(config, hooks, cmds, shared, work)?.join();
     Ok(())
