@@ -27,7 +27,7 @@ fn clip() -> &'static [AccessUnit] {
     CLIP.get_or_init(|| {
         let path = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../linux/testdata/clip-320x180-30.h264"
+            "/../../linux/testdata/clip-320x180-30.h264"
         );
         access_units(&std::fs::read(path).unwrap())
     })

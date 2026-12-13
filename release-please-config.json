@@ -17,7 +17,7 @@
         },
         {
           "type": "toml",
-          "path": "windows/Cargo.toml",
+          "path": "windows/receiver/Cargo.toml",
           "jsonpath": "$.package.version"
         },
         {
