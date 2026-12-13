@@ -1,12 +1,13 @@
 //! DXGI flip-model presentation of decoded NV12 frames, plus the F2 timing overlay.
 //! Part of the small FFI layer: all presentation `unsafe` lives here.
 //!
-//! The pixel shader samples the decoder's own texture (zero-copy) and converts NV12 to RGB.
+//! The pixel shader samples the decoder's own texture (zero-copy), or the copy the decoder made
+//! where that is not possible, and converts NV12 to RGB.
 //! HLSL is compiled once at startup with `D3DCompile` (d3dcompiler_47.dll ships with Windows 10),
 //! which needs no build step.
 
 use crate::cursor;
-use crate::mf::{Frame, Gpu};
+use crate::mf::{self, Frame, Gpu};
 use opendisplay_proto::control::CursorImg;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
@@ -17,9 +18,7 @@ use windows::Win32::Foundation::{
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D::Fxc::{D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile};
-use windows::Win32::Graphics::Direct3D::{
-    D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, D3D11_SRV_DIMENSION_TEXTURE2DARRAY, ID3DBlob,
-};
+use windows::Win32::Graphics::Direct3D::{D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -100,7 +99,7 @@ impl Drop for Handle {
     }
 }
 
-/// Luma and chroma views on one slice of a decoder texture array.
+/// Luma and chroma views on one slice of a picture's texture.
 struct View {
     key: (usize, u32),
     luma: ID3D11ShaderResourceView,
@@ -111,7 +110,8 @@ struct View {
 pub struct Presenter {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    swap: IDXGISwapChain2,
+    /// Released in Drop, before the context is flushed.
+    swap: ManuallyDrop<IDXGISwapChain2>,
     flags: DXGI_SWAP_CHAIN_FLAG,
     tearing: bool,
     /// Signaled when the swap chain can take another frame (maximum frame latency 1).
@@ -141,6 +141,7 @@ pub struct Presenter {
     text: ID2D1SolidColorBrush,
     shade: ID2D1SolidColorBrush,
     splash: Splash,
+    decoding: &'static str,
 }
 
 /// The idle screen, drawn whenever no video frame is on screen: logo, connection status and how
@@ -208,8 +209,9 @@ fn decode(wic: &IWICImagingFactory, bytes: &[u8], max_side: u32) -> Result<(u32,
 
 impl Presenter {
     /// Creates a flip-model swap chain for `hwnd` on the decoder's device. `name` is the
-    /// Bonjour name the idle screen tells the user to pick on the Mac.
-    pub fn new(gpu: &Gpu, hwnd: HWND, name: &str) -> Result<Self> {
+    /// Bonjour name the idle screen tells the user to pick on the Mac; `decoding` names the
+    /// decoder path on its status line.
+    pub fn new(gpu: &Gpu, hwnd: HWND, name: &str, decoding: &'static str) -> Result<Self> {
         // SAFETY: COM/DXGI calls with locally owned descriptors; out-params are local Options.
         unsafe {
             let dxgi: IDXGIDevice = gpu.device.cast()?;
@@ -402,7 +404,7 @@ impl Presenter {
             let mut p = Self {
                 device: gpu.device.clone(),
                 context: gpu.context.clone(),
-                swap,
+                swap: ManuallyDrop::new(swap),
                 flags,
                 tearing,
                 waitable,
@@ -427,6 +429,7 @@ impl Presenter {
                 text,
                 shade,
                 splash,
+                decoding,
             };
             p.set_status(Status::Waiting);
             p.bind()?;
@@ -508,7 +511,10 @@ impl Presenter {
                 },
             ),
             Status::Connected(ip) => (
-                format!("Connected to {ip}, starting video\u{2026}"),
+                format!(
+                    "Connected to {ip}, starting video\u{2026} \u{b7} {}",
+                    self.decoding
+                ),
                 D2D1_COLOR_F {
                     r: 0.13,
                     g: 0.77,
@@ -517,7 +523,7 @@ impl Presenter {
                 },
             ),
             Status::Waiting => (
-                "Waiting for a sender to connect".into(),
+                format!("Waiting for a sender to connect \u{b7} {}", self.decoding),
                 D2D1_COLOR_F {
                     r: 0.98,
                     g: 0.75,
@@ -877,41 +883,40 @@ impl Presenter {
         if self.views.len() >= MAX_VIEWS {
             self.views.clear();
         }
-        // SAFETY: views on a live decoder texture; NV12 exposes luma as R8 and chroma as R8G8.
-        unsafe {
-            let mut td = D3D11_TEXTURE2D_DESC::default();
-            texture.GetDesc(&mut td);
-            let srv = |format| -> Result<ID3D11ShaderResourceView> {
-                let desc = D3D11_SHADER_RESOURCE_VIEW_DESC {
-                    Format: format,
-                    ViewDimension: D3D11_SRV_DIMENSION_TEXTURE2DARRAY,
-                    Anonymous: D3D11_SHADER_RESOURCE_VIEW_DESC_0 {
-                        Texture2DArray: D3D11_TEX2D_ARRAY_SRV {
-                            MostDetailedMip: 0,
-                            MipLevels: 1,
-                            FirstArraySlice: index,
-                            ArraySize: 1,
-                        },
-                    },
-                };
-                let mut v = None;
-                self.device
-                    .CreateShaderResourceView(texture, Some(&desc), Some(&mut v))?;
-                Ok(v.unwrap())
-            };
-            self.views.push(View {
-                key,
-                luma: srv(DXGI_FORMAT_R8_UNORM)?,
-                chroma: srv(DXGI_FORMAT_R8G8_UNORM)?,
-                visible: [
-                    f.size().0 as f32 / td.Width as f32,
-                    f.size().1 as f32 / td.Height as f32,
-                    0.0,
-                    0.0,
-                ],
-            });
-        }
+        let mut td = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: a query on a live texture into a local.
+        unsafe { texture.GetDesc(&mut td) };
+        self.views.push(View {
+            key,
+            luma: mf::plane_view(&self.device, texture, index, DXGI_FORMAT_R8_UNORM)?,
+            chroma: mf::plane_view(&self.device, texture, index, DXGI_FORMAT_R8G8_UNORM)?,
+            visible: [
+                f.size().0 as f32 / td.Width as f32,
+                f.size().1 as f32 / td.Height as f32,
+                0.0,
+                0.0,
+            ],
+        });
         Ok(self.views.len() - 1)
+    }
+}
+
+/// A window takes one flip-model swap chain at a time, and D3D11 destroys released objects only
+/// once their context is flushed, so the next presenter for this window could fail to create
+/// its swap chain ([Flush], "Deferred destruction issues with flip presentation swap chains").
+///
+/// [Flush]: https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-flush
+impl Drop for Presenter {
+    fn drop(&mut self) {
+        self.rtv = None;
+        self.target = None;
+        // SAFETY: as in `resize`, the back buffer references go first; `swap` is not used again.
+        unsafe {
+            self.d2d.SetTarget(None);
+            ManuallyDrop::drop(&mut self.swap);
+            self.context.ClearState();
+            self.context.Flush();
+        }
     }
 }
 

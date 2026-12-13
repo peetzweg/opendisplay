@@ -8,11 +8,12 @@ use std::{env, fs};
 pub fn main() -> Result<(), Box<dyn Error>> {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let (mut throughput, mut start_k, mut dump, mut files) = (false, 0, None, Vec::new());
-    let mut pace = None;
+    let (mut pace, mut software) = (None, false);
     let mut args = env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--throughput" => throughput = true,
+            "--software" => software = true,
             "--fps" => {
                 pace = Some(Duration::from_secs_f64(
                     1.0 / args.next().ok_or("--fps N")?.parse::<f64>()?,
@@ -30,14 +31,15 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     }
     if files.is_empty() {
         return Err(
-            "usage: decode-bench [--throughput] [--start K] [--dump N out.nv12] <file.h264>..."
+            "usage: decode-bench [--throughput] [--software] [--start K] [--dump N out.nv12] <file.h264>..."
                 .into(),
         );
     }
 
     // First in, last out: COM and Media Foundation outlive the pipeline.
     let runtime = Runtime::start()?;
-    let mut pl = Pipeline::new(Gpu::new(&runtime, None)?);
+    let label = if software { "software" } else { "hardware" };
+    let mut pl = Pipeline::new(Gpu::new(&runtime, None)?, software, label.into());
     let (mut cpu_us, mut gpu_us, mut sizes) = (Vec::new(), Vec::new(), Vec::new());
     let (mut lost, mut out_n, mut fed) = (0, 0u64, 0);
     // A new file may change the stream; the receiver's session does this on the wire (§5.2).

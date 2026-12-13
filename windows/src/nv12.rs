@@ -70,6 +70,21 @@ impl Nv12 {
     }
 }
 
+/// Copies the visible picture from `src` laid out as `from` into `dst` laid out as `to` (each
+/// with its own pitch and padded height). False, copying nothing, unless both describe the same
+/// visible size and each buffer holds its span.
+pub fn copy(src: &[u8], from: &Nv12, dst: &mut [u8], to: &Nv12) -> bool {
+    let same =
+        (from.rows, from.row_bytes, from.chroma_rows) == (to.rows, to.row_bytes, to.chroma_rows);
+    if !same || src.len() < from.span() || dst.len() < to.span() {
+        return false;
+    }
+    for (s, d) in from.rows().zip(to.rows()) {
+        dst[d].copy_from_slice(&src[s]);
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,6 +113,34 @@ mod tests {
         assert_eq!(rows.len(), 361 + 181);
         assert_eq!(rows[361].len(), 642);
         assert!(rows.iter().all(|r| r.end <= n.span()));
+    }
+
+    #[test]
+    fn copies_between_pitches() {
+        // A software decoder's 6x4 picture in an 8x6 surface (pitch 8) into a 6x4 texture
+        // mapped with pitch 16.
+        let from = Nv12::new((6, 4), (8, 6), 8).unwrap();
+        let to = Nv12::new((6, 4), (6, 4), 16).unwrap();
+        let src: Vec<u8> = (0..8 * 6 * 3 / 2).map(|i| i as u8).collect();
+        let mut dst = vec![0xee; to.span()];
+        assert!(copy(&src, &from, &mut dst, &to));
+        assert_eq!(&dst[16..22], &src[8..14], "luma row 1");
+        assert_eq!(&dst[22..32], &[0xee; 10], "pitch padding untouched");
+        assert_eq!(
+            &dst[64..70],
+            &src[48..54],
+            "chroma row 0 after each surface's luma"
+        );
+        assert_eq!(&dst[80..86], &src[56..62], "chroma row 1");
+
+        assert!(
+            !copy(&src[..from.span() - 1], &from, &mut dst, &to),
+            "short source"
+        );
+        let mut short = vec![0; to.span() - 1];
+        assert!(!copy(&src, &from, &mut short, &to), "short target");
+        let other = Nv12::new((6, 2), (6, 4), 16).unwrap();
+        assert!(!copy(&src, &from, &mut dst, &other), "different picture");
     }
 
     #[test]

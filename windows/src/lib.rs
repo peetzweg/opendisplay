@@ -15,6 +15,7 @@ pub mod monitor;
 pub mod net;
 pub mod nv12;
 pub mod owner;
+pub mod path;
 #[cfg(windows)]
 pub mod present;
 pub mod stats;

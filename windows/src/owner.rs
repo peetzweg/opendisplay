@@ -30,7 +30,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::task::Poll;
 use std::thread::{self, JoinHandle};
@@ -74,7 +74,7 @@ pub const NEWCOMERS: usize = 4;
 pub enum Cmd {
     /// Input captured at `at` (our clock, ms), `t` unset, against a picture of that generation.
     Input(u64, Box<ControlMessage>, f64),
-    /// The display changed: re-send `hello` (§6.1, §6.7).
+    /// The display or the decode ceiling changed: re-send `hello` (§6.1, §6.7).
     Rehello,
     /// The Windows session was locked (true) or unlocked (false).
     Lock(bool),
@@ -135,6 +135,9 @@ pub struct Shared {
     pub queued: AtomicUsize,
     pub cursor: Cursor,
     link: Mutex<Link>,
+    /// Set by the render thread: video decodes in software, so `hello` announces a lower
+    /// ceiling ([`crate::path::ceiling`]). A change comes with [`Cmd::Rehello`].
+    pub software_decode: AtomicBool,
 }
 
 impl Shared {
@@ -787,7 +790,7 @@ impl State {
                     self.send(&m).await;
                 }
             }
-            Cmd::Rehello => self.rehello("display changed").await,
+            Cmd::Rehello => self.rehello("display or decoder changed").await,
             Cmd::Lock(true) => self.lock().await,
             Cmd::Lock(false) => self.unlock(),
             Cmd::DecodeLost(generation) => {

@@ -2,10 +2,11 @@
 
 use od_windows_receiver::config::Config;
 use od_windows_receiver::monitor::{self, MonitorInfo};
-use od_windows_receiver::{net, owner, video, window};
+use od_windows_receiver::{net, owner, path, video, window};
 use std::error::Error;
 use std::fs::{self, File};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc};
 use std::{env, io};
 
@@ -64,13 +65,22 @@ fn run() -> Result<(), Box<dyn Error>> {
     let (cmd, cmds) = owner::channel();
     let (work, work_rx) = mpsc::channel();
     // Returns once video works: nothing is advertised or accepted before that.
-    video::spawn(name.clone(), cmd, shared.clone(), work_rx)?;
+    video::spawn(
+        name.clone(),
+        cfg.decoder.clone(),
+        cmd,
+        shared.clone(),
+        work_rx,
+    )?;
     let max = (cfg.max_encode_wide, cfg.max_encode_high);
     let advert = net::Advert::new(&name, &id, cfg.port)?;
     let hooks = owner::Hooks {
         hello: Box::new({
-            let id = id.clone();
-            move || hello(&id, max)
+            let (id, shared) = (id.clone(), shared.clone());
+            move || {
+                let software = shared.software_decode.load(Ordering::Acquire);
+                hello(&id, path::ceiling(software, max))
+            }
         }),
         alert: Box::new(window::alert),
         advertise: Box::new(move |on| advert.set(on)),

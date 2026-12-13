@@ -24,6 +24,9 @@ pub struct Config {
     pub max_encode_high: u32,
     /// null means the primary monitor.
     pub monitor: Option<MonitorSel>,
+    /// For diagnosis only: `"software"`, or part of a graphics adapter's name to decode on that
+    /// adapter alone (`path::forced`). null tries every adapter, then software.
+    pub decoder: Option<String>,
 }
 
 impl Default for Config {
@@ -34,6 +37,7 @@ impl Default for Config {
             max_encode_wide: 4096,
             max_encode_high: 2304,
             monitor: None,
+            decoder: None,
         }
     }
 }

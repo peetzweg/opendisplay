@@ -1,14 +1,17 @@
 //! Video path (PROTOCOL.md §5): session owner -> bounded hand-off -> decode+present thread.
 
-use crate::mf::{Decoder, Frame, Gpu, Runtime};
+use crate::mf::{self, Adapter, Decoder, Frame, Gpu, Runtime};
 use crate::monitor;
 use crate::net::now_ms;
 use crate::owner::{Cmd, Link, Shared, Work};
+use crate::path::{self, Path, Paths};
 use crate::present::{Presenter, Status};
 use crate::stats;
 use crate::window::{self, Event, Ui};
+use opendisplay_proto::control::CursorImg;
 use std::fmt::Write;
 use std::io;
+use std::net::IpAddr;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,7 +21,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 
 const STATS_EVERY: Duration = Duration::from_secs(5);
-/// Failures in a row of one step (decoding keyframes, presenting, resizing) after which it is
+/// Failures in a row of one step (decoding, presenting, resizing) after which it is
 /// given up rather than retried forever.
 const GIVE_UP_AFTER: u32 = 3;
 /// Longest wait for the swap chain to take a frame before checking for new work again. Waiting on
@@ -65,27 +68,33 @@ pub enum Outcome {
     /// The picture is lost until the next IDR.
     Lost,
     /// The decoder path does not work for this stream ([`Pipeline::give_up`]): no keyframe will
-    /// help, so stop asking for them.
+    /// help on it. The render loop moves to the next path, or stops asking once none is left.
     Failed(String),
 }
 
 /// The decoder and its measurements. Single-threaded.
 pub struct Pipeline {
     pub gpu: Gpu,
+    /// Decode on the CPU and upload to `gpu`, rather than on `gpu`.
+    software: bool,
+    /// The decoder path, for the log.
+    label: String,
     decoder: Option<Decoder>,
     /// Decoders created so far; a new one means a new surface pool.
     pub builds: u64,
     /// Only an IDR decodes: after a reset or a decode error (§5.3).
     await_idr: bool,
-    /// Keyframes in a row that failed to decode.
-    idr_failures: u32,
+    /// Decode errors since the last decoded frame that was not a keyframe: a decoder whose
+    /// keyframes decode but whose next frame always fails counts as broken too, instead of
+    /// asking for a keyframe on every loss forever.
+    decode_failures: u32,
     /// Given up on this stream; nothing decodes until [`Pipeline::reset`].
     failed: bool,
     pub stats: Stats,
 }
 
 impl Pipeline {
-    pub fn new(gpu: Gpu) -> Self {
+    pub fn new(gpu: Gpu, software: bool, label: String) -> Self {
         let n = 4096;
         let stats = Stats {
             net_ms: Vec::with_capacity(n),
@@ -96,10 +105,12 @@ impl Pipeline {
         };
         Self {
             gpu,
+            software,
+            label,
             decoder: None,
             builds: 0,
             await_idr: true,
-            idr_failures: 0,
+            decode_failures: 0,
             failed: false,
             stats,
         }
@@ -124,7 +135,16 @@ impl Pipeline {
         s.e2e_ms.clear();
         self.decoder = None;
         self.await_idr = true;
-        self.idr_failures = 0;
+        self.decode_failures = 0;
+        self.failed = false;
+    }
+
+    /// Decode on another path from the next IDR on; the stream's counters carry on.
+    pub fn switch(&mut self, gpu: Gpu, software: bool, label: String) {
+        self.decoder = None;
+        (self.gpu, self.software, self.label) = (gpu, software, label);
+        self.await_idr = true;
+        self.decode_failures = 0;
         self.failed = false;
     }
 
@@ -137,9 +157,9 @@ impl Pipeline {
         self.await_idr = true;
     }
 
-    /// Decodes one access unit. A decoder that cannot be created, or keyframes that keep failing
-    /// to decode, mean the decoder path does not work for this stream; anything else is a lost
-    /// picture that the next IDR repairs.
+    /// Decodes one access unit. A decoder that cannot be created, or frames that keep failing to
+    /// decode (`decode_failures`), mean the decoder path does not work for this stream; anything else is
+    /// a lost picture that the next IDR repairs.
     pub fn frame(&mut self, annexb: &[u8], is_idr: bool) -> Outcome {
         self.stats.frames_in += 1;
         self.stats.bytes += annexb.len() as u64;
@@ -149,11 +169,12 @@ impl Pipeline {
         }
         if self.decoder.is_none() {
             let t = Instant::now();
-            match Decoder::new(&self.gpu) {
+            match Decoder::new(&self.gpu, self.software) {
                 Ok(d) => {
                     log::info!(
-                        "decoder created in {:.1} ms",
-                        t.elapsed().as_secs_f64() * 1000.0
+                        "decoder created in {:.1} ms: {}",
+                        t.elapsed().as_secs_f64() * 1000.0,
+                        self.label
                     );
                     self.decoder = Some(d);
                     self.builds += 1;
@@ -172,18 +193,16 @@ impl Pipeline {
                 self.stats.errors += 1;
                 self.decoder = None;
                 self.await_idr = true;
-                if is_idr {
-                    self.idr_failures += 1;
-                    if self.idr_failures >= GIVE_UP_AFTER {
-                        return self.give_up(format!("keyframes keep failing to decode ({e})"));
-                    }
+                self.decode_failures += 1;
+                if self.decode_failures >= GIVE_UP_AFTER {
+                    return self.give_up(format!("frames keep failing to decode ({e})"));
                 }
                 return Outcome::Lost;
             }
         };
         self.await_idr = false;
-        if is_idr {
-            self.idr_failures = 0;
+        if !is_idr {
+            self.decode_failures = 0;
         }
         if let Some(f) = &out {
             self.stats.frames_out += 1;
@@ -196,10 +215,10 @@ impl Pipeline {
         Outcome::Decoded(out)
     }
 
-    /// The one place the decoder path is declared failed for this stream; a fallback decoder
-    /// belongs here, tried before giving up.
+    /// The one place the decoder path is declared failed for this stream; the render loop then
+    /// tries the next path ([`open`]).
     fn give_up(&mut self, why: String) -> Outcome {
-        log::error!("decoder path failed: {why}");
+        log::error!("{} failed: {why}", self.label);
         self.decoder = None;
         self.failed = true;
         Outcome::Failed(why)
@@ -256,6 +275,7 @@ impl Pipeline {
             link.kf,
             link.skipped + s.skipped
         );
+        let _ = write!(out, "\n{}", self.label);
     }
 
     /// One summary line and the `stats` message (the link's fields are the owner's to fill in);
@@ -310,9 +330,11 @@ impl Pipeline {
 
 /// Opens the window and starts the decode+present thread, and returns once that thread can show
 /// pictures, so nothing is advertised before video works. Window events only post [`Cmd`]s to
-/// the session owner; nothing here writes to a socket.
+/// the session owner; nothing here writes to a socket. `decoder` is the diagnostic setting
+/// ([`path::forced`]).
 pub fn spawn(
     name: String,
+    decoder: Option<String>,
     cmd: UnboundedSender<Cmd>,
     shared: Arc<Shared>,
     work: Receiver<Work>,
@@ -333,7 +355,15 @@ pub fn spawn(
         .spawn(move || {
             let mut ready = Some(ready_tx);
             let why = match panic::catch_unwind(AssertUnwindSafe(|| {
-                run(work, &shared, &cmd, &u, &name, &mut ready)
+                run(
+                    work,
+                    &shared,
+                    &cmd,
+                    &u,
+                    &name,
+                    decoder.as_deref(),
+                    &mut ready,
+                )
             })) {
                 Ok(Ok(())) => return,
                 Ok(Err(why)) => why,
@@ -373,29 +403,103 @@ pub struct Decoded {
     pub cap: Option<f64>,
 }
 
+/// What a decoder path is, for the log and the F2 overlay.
+fn describe(path: Path, adapters: &[Adapter]) -> String {
+    match path {
+        Path::Hardware(i) => format!("hardware decode on {}", adapters[i].name),
+        Path::Software => format!(
+            "software decode, presented on {}",
+            adapters.first().map_or("the default adapter", |a| &a.name)
+        ),
+    }
+}
+
+/// Sets up the first path, from `paths.current()` on, that works: a device on its adapter, a
+/// decoder on that device, then the presenter showing the idle screen. `old` is dropped just
+/// before (a window takes one flip-model swap chain; see `Presenter`'s Drop). Each failure is recorded and the next path
+/// tried. When none is left, `old` is still there if no path got as far as dropping it, so the
+/// caller can show why.
+fn open(
+    runtime: &Runtime,
+    paths: &mut Paths,
+    adapters: &[Adapter],
+    old: &mut Option<Presenter>,
+    ui: &Ui,
+    name: &str,
+) -> Result<(Path, Gpu, Presenter), String> {
+    while let Some(path) = paths.current() {
+        let label = describe(path, adapters);
+        let adapter = match path {
+            Path::Hardware(i) => adapters.get(i),
+            Path::Software => adapters.first(),
+        };
+        let gpu = Gpu::new(runtime, adapter)
+            .map_err(|e| format!("no Direct3D 11 device ({e})"))
+            .and_then(|g| {
+                Decoder::new(&g, path == Path::Software)
+                    .map(|_| g)
+                    .map_err(|e| format!("the H.264 decoder could not be set up ({e})"))
+            });
+        let gpu = match gpu {
+            Ok(g) => g,
+            Err(why) => {
+                log::warn!("{label}: {why}");
+                paths.fail(why);
+                continue;
+            }
+        };
+        drop(old.take());
+        let decoding = match path {
+            Path::Hardware(_) => "hardware decode",
+            Path::Software => "software decode",
+        };
+        let presenter = Presenter::new(&gpu, ui.hwnd(), name, decoding).and_then(|mut p| {
+            p.present(None, None, None)?;
+            Ok(p)
+        });
+        match presenter {
+            Ok(p) => {
+                log::info!("video: {label}");
+                return Ok((path, gpu, p));
+            }
+            Err(e) => {
+                let why = format!("the swap chain could not be set up ({e})");
+                log::warn!("{label}: {why}");
+                paths.fail(why);
+            }
+        }
+    }
+    let why = paths.last_failure().unwrap_or("no graphics device");
+    Err(format!("no way to decode works here: {why}"))
+}
+
 /// The decode+present thread: decodes every frame of the live session generation, presents only
 /// the newest. Work of an older generation is dropped unseen; a new one shows idle at once.
-/// Says on `ready` once it can present. Returns an error only for what ends video for good: a lost
-/// device, a failed wait, a presenter that keeps failing.
+/// Says on `ready` once it can present. A decoder path that fails gives way to the next one
+/// ([`path::Paths`]). Returns an error only for what ends video for good: a lost device, a
+/// failed wait, a presenter that keeps failing.
 fn run(
     rx: Receiver<Work>,
     shared: &Shared,
     cmd: &UnboundedSender<Cmd>,
     ui: &Ui,
     name: &str,
+    decoder: Option<&str>,
     ready: &mut Option<mpsc::Sender<Result<(), String>>>,
 ) -> Result<(), String> {
     // First in, last out: COM and Media Foundation outlive everything below.
     let runtime =
         Runtime::start().map_err(|e| format!("COM / Media Foundation did not start ({e})"))?;
-    let gpu = Gpu::new(&runtime, monitor::current().ok().map(|m| m.device).as_ref())
-        .map_err(|e| format!("no Direct3D 11 device ({e})"))?;
-    let mut presenter = Presenter::new(&gpu, ui.hwnd(), name)
-        .map_err(|e| format!("the swap chain could not be set up ({e})"))?;
-    presenter
-        .present(None, None, None)
-        .map_err(|e| format!("the idle screen could not be shown ({e})"))?;
-    let mut pl = Pipeline::new(gpu);
+    let adapters = mf::adapters(monitor::current().ok().map(|m| m.device).as_ref());
+    for (i, a) in adapters.iter().enumerate() {
+        log::info!("graphics adapter {i}: {} (LUID {})", a.name, a.luid);
+    }
+    let names: Vec<String> = adapters.iter().map(|a| a.name.clone()).collect();
+    let mut paths = Paths::new(adapters.len(), path::forced(decoder, &names)?);
+    let (path, gpu, mut presenter) = open(&runtime, &mut paths, &adapters, &mut None, ui, name)?;
+    let software = path == Path::Software;
+    shared.software_decode.store(software, Ordering::Release);
+    let mut pl = Pipeline::new(gpu, software, describe(path, &adapters));
     if let Some(r) = ready.take() {
         let _ = r.send(Ok(()));
     }
@@ -406,7 +510,9 @@ fn run(
     };
     // The session generation on screen (`Shared::generation` is the live one).
     let mut generation = 0;
-    let mut connected = false;
+    let mut peer: Option<IpAddr> = None;
+    // The sender's cursor sprite, kept for a presenter on another path.
+    let mut sprite: Option<CursorImg> = None;
     // No picture since the session started or the decoder lost it; the owner hears when one is up.
     let mut waiting = true;
     let mut last_report = Instant::now();
@@ -438,9 +544,10 @@ fn run(
             generation = live;
             presenter.set_status(Status::Waiting);
             presenter.clear_cursor();
+            sprite = None;
             pl.reset();
             ui.set_video(presenter.video_rect, None, generation);
-            connected = false;
+            peer = None;
             waiting = true;
             (pending, shown, dirty) = (None, None, true);
             last_report = now;
@@ -448,10 +555,10 @@ fn run(
         match work {
             Ok(Work::Session {
                 generation: g,
-                peer,
+                peer: p,
             }) if g == generation => {
-                presenter.set_status(peer.map_or(Status::Waiting, Status::Connected));
-                connected = peer.is_some();
+                presenter.set_status(p.map_or(Status::Waiting, Status::Connected));
+                peer = p;
             }
             Ok(Work::ResetDecoder(g)) if g == generation => {
                 pl.reset_decoder();
@@ -476,8 +583,43 @@ fn run(
                         waiting = true;
                         let _ = cmd.send(Cmd::DecodeLost(generation));
                     }
+                    // The next path takes over from the next IDR, or none is left.
                     Outcome::Failed(why) => {
-                        let _ = cmd.send(Cmd::Halt(generation, why));
+                        (pending, shown, dirty) = (None, None, true);
+                        paths.fail(why);
+                        let mut old = Some(presenter);
+                        match open(&runtime, &mut paths, &adapters, &mut old, ui, name) {
+                            Ok((path, gpu, p)) => {
+                                presenter = p;
+                                presenter
+                                    .set_status(peer.map_or(Status::Waiting, Status::Connected));
+                                if let Some(img) = &sprite
+                                    && let Err(e) = presenter.set_cursor(img)
+                                {
+                                    log::warn!("cursor sprite rejected: {e}");
+                                }
+                                ui.set_video(presenter.video_rect, None, generation);
+                                let software = path == Path::Software;
+                                pl.switch(gpu, software, describe(path, &adapters));
+                                if shared.software_decode.swap(software, Ordering::AcqRel)
+                                    != software
+                                {
+                                    let max = path::SOFTWARE_MAX;
+                                    log::info!(
+                                        "software decode: asking for at most {}x{}",
+                                        max.0,
+                                        max.1
+                                    );
+                                    let _ = cmd.send(Cmd::Rehello);
+                                }
+                                waiting = true;
+                                let _ = cmd.send(Cmd::DecodeLost(generation));
+                            }
+                            Err(why) => {
+                                presenter = old.ok_or_else(|| why.clone())?;
+                                let _ = cmd.send(Cmd::Halt(generation, why));
+                            }
+                        }
                     }
                 }
             }
@@ -492,6 +634,7 @@ fn run(
                 if let Err(e) = presenter.set_cursor(&img) {
                     log::warn!("cursor sprite rejected: {e}");
                 }
+                sprite = Some(img);
                 dirty = true;
             }
             Ok(Work::Cursor) => shared.cursor.woken.store(false, Ordering::Release),
@@ -543,7 +686,7 @@ fn run(
                     shared.queued.load(Ordering::Relaxed),
                     &link,
                 );
-                if connected {
+                if peer.is_some() {
                     sender_lines(&mut text, &link);
                 }
                 wide.clear();
@@ -584,7 +727,7 @@ fn run(
             }
         }
         if now - last_report >= STATS_EVERY {
-            if connected {
+            if peer.is_some() {
                 let (line, msg) = pl.report(now - last_report);
                 let l = shared.link();
                 log::info!(
