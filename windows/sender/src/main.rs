@@ -100,6 +100,9 @@ enum Command {
     },
     /// List monitors and their modes.
     Monitors,
+    /// Check the virtual display driver, firewall, USB services and GPU
+    /// encoders, for a bug report.
+    Doctor,
     /// Connect to a receiver and stream (the default without a command).
     Run(RunArgs),
     /// Switch the virtual monitor on (attached to the desktop, sized) or off,
@@ -356,6 +359,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 println!("  {l}");
             }
         }
+        Command::Doctor => od_windows_sender::doctor::doctor(),
         Command::Run(args) => run(args, false)?,
         Command::VirtualDisplay {
             state,

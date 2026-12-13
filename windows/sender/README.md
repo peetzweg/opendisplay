@@ -140,6 +140,7 @@ devcon needed.
 
 ```
 od-sender list                      # receivers on Wi-Fi + USB, local monitors
+od-sender doctor                    # driver, modes, firewall, USB services, GPU encoders
 od-sender run                       # the receiver: over USB when cabled, else Wi-Fi
 od-sender run --to iPad             # by Bonjour name (or id fragment)
 od-sender run --to 192.168.1.50     # by address

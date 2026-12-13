@@ -233,7 +233,7 @@ fn install_elevated() -> Result<()> {
 }
 
 /// Windows Firewall rules, one per exe, named like this.
-const FIREWALL_RULE: &str = "OpenDisplay sender";
+pub const FIREWALL_RULE: &str = "OpenDisplay sender";
 
 /// Let Bonjour replies in. The sender only dials out, but mDNS answers
 /// arrive as inbound UDP, and an unsigned app otherwise gets Windows'
@@ -259,6 +259,10 @@ fn allow_discovery() {
             println!("Windows Firewall: adding the rule for {exe} failed");
         }
     }
+}
+
+pub fn firewall_rule_present() -> bool {
+    netsh(&format!("show rule name=\"{FIREWALL_RULE}\""))
 }
 
 fn remove_firewall_rules() {
