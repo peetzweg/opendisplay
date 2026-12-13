@@ -3,3 +3,10 @@
 [workspace]
 members = ["receiver", "sender"]
 resolver = "3"
+
+# Same as linux/Cargo.toml. Was the sender's own profile, which Cargo
+# ignores in a workspace member.
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
