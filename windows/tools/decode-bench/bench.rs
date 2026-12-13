@@ -1,6 +1,6 @@
-use od_windows_receiver::h264::access_units;
 use od_windows_receiver::mf::Gpu;
 use od_windows_receiver::video::{Pipeline, percentile};
+use opendisplay_proto::video::access_units;
 use std::error::Error;
 use std::time::{Duration, Instant};
 use std::{env, fs};
@@ -42,20 +42,20 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     let wall = Instant::now();
     for (fi, path) in files.iter().enumerate() {
         let aus = access_units(&fs::read(path)?);
-        for (_, au) in aus.iter().skip(if fi == 0 { start_k } else { 0 }) {
+        for au in aus.iter().skip(if fi == 0 { start_k } else { 0 }) {
             if let Some(p) = pace {
                 std::thread::sleep((wall + p * fed).saturating_duration_since(Instant::now()));
             }
             fed += 1;
             let t0 = Instant::now();
-            let (frame, k) = pl.frame(au, 0.0, t0, None);
+            let (frame, k) = pl.frame(&au.annexb, 0.0, t0, None);
             kf += k as u32;
             let Some(f) = frame.map(|d| d.frame) else {
                 continue;
             };
             cpu_us.push(t0.elapsed().as_micros() as u32);
             if *cpu_us.last().unwrap() > 4000 && slow.len() < 40 {
-                slow.push((out_n, cpu_us.last().unwrap() / 1000, au.len() / 1024));
+                slow.push((out_n, cpu_us.last().unwrap() / 1000, au.annexb.len() / 1024));
             }
             if !throughput {
                 pl.gpu.finish()?;

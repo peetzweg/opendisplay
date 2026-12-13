@@ -13,9 +13,9 @@
 //! Input messages carrying `t` are printed with their age (our clock minus `t`).
 
 use mdns_sd::{ServiceDaemon, ServiceEvent};
-use od_windows_receiver::clock::now_ms;
-use od_windows_receiver::framing::FrameReader;
-use od_windows_receiver::h264::access_units;
+use od_windows_receiver::net::now_ms;
+use opendisplay_proto::Deframer;
+use opendisplay_proto::video::access_units;
 use serde_json::{Value, json};
 use std::error::Error;
 use std::io::{self, ErrorKind, Read, Write};
@@ -38,7 +38,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let fps: f64 = args.get(3).map_or(Ok(60.0), |s| s.parse())?;
     let aus = access_units(&fs::read(path)?);
-    let idr_count = aus.iter().filter(|a| a.0).count();
+    let idr_count = aus.iter().filter(|a| a.is_idr).count();
     println!("{path}: {} access units, {idr_count} IDR", aus.len());
     if idr_count == 0 {
         return Err("stream has no IDR frame".into());
@@ -52,7 +52,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     stream.set_nodelay(true)?;
     println!("connected to {addr}");
     let writer = Arc::new(Mutex::new(stream.try_clone()?));
-    let mut frames = FrameReader::default();
+    let mut frames = Deframer::for_sender();
     let hello = read_msg(&mut stream, &mut frames)?;
     println!("<- {hello}");
     if welcome {
@@ -114,7 +114,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let period = Duration::from_secs_f64(1.0 / fps);
     let mut i = match args.get(4) {
         Some(s) => s.parse::<usize>()? % aus.len(),
-        None => aus.iter().position(|a| a.0).unwrap(),
+        None => aus.iter().position(|a| a.is_idr).unwrap(),
     };
     let mut next = Instant::now();
     let mut buf = Vec::new();
@@ -122,16 +122,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         if kf.swap(false, Ordering::Relaxed) {
             i = (0..aus.len())
                 .map(|d| (i + d) % aus.len())
-                .find(|&j| aus[j].0)
+                .find(|&j| aus[j].is_idr)
                 .unwrap();
             println!("kf requested: jumping to IDR at {i}");
         }
         let ts = now_ms() as u64;
         let prefix = format!(r#"{{"cap":{ts},"snd":{ts}}}"#);
         buf.clear();
-        buf.extend_from_slice(&((prefix.len() + aus[i].1.len()) as u32).to_be_bytes());
+        buf.extend_from_slice(&((prefix.len() + aus[i].annexb.len()) as u32).to_be_bytes());
         buf.extend_from_slice(prefix.as_bytes());
-        buf.extend_from_slice(&aus[i].1);
+        buf.extend_from_slice(&aus[i].annexb);
         writer.lock().unwrap().write_all(&buf)?;
         i = (i + 1) % aus.len();
         next += period;
@@ -206,17 +206,19 @@ fn send(w: &Mutex<TcpStream>, msg: &Value) -> io::Result<()> {
 }
 
 /// Receiver-to-sender frames are always JSON (§4).
-fn read_msg(r: &mut impl Read, frames: &mut FrameReader) -> io::Result<Value> {
+fn read_msg(r: &mut impl Read, frames: &mut Deframer) -> io::Result<Value> {
+    let mut buf = [0; 4096];
     loop {
         if let Some(p) = frames
             .next_frame()
-            .map_err(|e| io::Error::new(ErrorKind::InvalidData, format!("{e:?}")))?
+            .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?
         {
-            return serde_json::from_slice(p)
+            return serde_json::from_slice(&p)
                 .map_err(|e| io::Error::new(ErrorKind::InvalidData, e));
         }
-        if frames.read_from(r)? == 0 {
-            return Err(ErrorKind::UnexpectedEof.into());
+        match r.read(&mut buf)? {
+            0 => return Err(ErrorKind::UnexpectedEof.into()),
+            n => frames.push(&buf[..n]),
         }
     }
 }

@@ -1,9 +1,10 @@
 //! Drives the real listener over loopback: hello first, ping cadence, pong -> clock offset,
-//! connection replacement, liveness timeout, oversize frames, video/control routing.
+//! connection replacement, liveness timeout, oversize frames, video/control routing, and the
+//! mixed-version rules (no welcome means pv 1, stylus degrades to touch below pv 3).
 
-use od_windows_receiver::control::{Hello, Incoming, Panel};
-use od_windows_receiver::framing::FrameReader;
 use od_windows_receiver::net::{self, Handler, Session};
+use opendisplay_proto::control::{ControlMessage, Pencil, PencilPhase, Proximity};
+use opendisplay_proto::{Deframer, encode_frame};
 use serde_json::{Value, json};
 use std::io::{ErrorKind, Read, Write};
 use std::net::TcpStream;
@@ -25,7 +26,7 @@ impl Handler for Recorder {
     fn video(&self, _: &Session, p: &[u8]) {
         self.video.lock().unwrap().push(p.to_vec());
     }
-    fn control(&self, _: &Session, m: &Incoming) {
+    fn control(&self, _: &Session, m: &ControlMessage) {
         self.control.lock().unwrap().push(format!("{m:?}"));
     }
 }
@@ -36,23 +37,7 @@ fn start() -> (u16, Arc<Recorder>) {
     let rec = Arc::new(Recorder::default());
     let h = rec.clone();
     thread::spawn(move || {
-        let hello = || Hello {
-            pixels_wide: 2560,
-            pixels_high: 1440,
-            scale: 1.5,
-            panel: Panel {
-                pixels_wide: 2560,
-                pixels_high: 1440,
-                scale: 1.5,
-            },
-            device: "Windows".into(),
-            id: "test-id".into(),
-            pv: 3,
-            display_max_frame_rate: 144,
-            max_encode_wide: 4096,
-            max_encode_high: 2304,
-            cursor_port: None,
-        };
+        let hello = || net::hello("test-id", (2560, 1440, 1.5), 144, (4096, 2304), 0);
         net::serve(listener, hello, h)
     });
     (port, rec)
@@ -60,7 +45,7 @@ fn start() -> (u16, Arc<Recorder>) {
 
 struct Client {
     s: TcpStream,
-    frames: FrameReader,
+    frames: Deframer,
 }
 
 impl Client {
@@ -69,18 +54,19 @@ impl Client {
         s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
         Self {
             s,
-            frames: FrameReader::default(),
+            frames: Deframer::for_sender(),
         }
     }
     /// Next message, or None on EOF/reset.
     fn recv(&mut self) -> Option<Value> {
+        let mut buf = [0; 4096];
         loop {
             if let Some(p) = self.frames.next_frame().unwrap() {
-                return Some(serde_json::from_slice(p).unwrap());
+                return Some(serde_json::from_slice(&p).unwrap());
             }
-            match self.frames.read_from(&mut self.s) {
+            match self.s.read(&mut buf) {
                 Ok(0) => return None,
-                Ok(_) => {}
+                Ok(n) => self.frames.push(&buf[..n]),
                 Err(e) if e.kind() == ErrorKind::TimedOut || e.kind() == ErrorKind::WouldBlock => {
                     panic!("client read timed out")
                 }
@@ -89,9 +75,16 @@ impl Client {
         }
     }
     fn send_raw(&mut self, payload: &[u8]) {
-        let mut b = (payload.len() as u32).to_be_bytes().to_vec();
-        b.extend_from_slice(payload);
-        self.s.write_all(&b).unwrap();
+        self.s.write_all(&encode_frame(payload)).unwrap();
+    }
+    /// Next message that is not a `ping`.
+    fn recv_input(&mut self) -> Value {
+        loop {
+            let m = self.recv().unwrap();
+            if m["type"] != "ping" {
+                return m;
+            }
+        }
     }
     fn send(&mut self, v: Value) {
         self.send_raw(v.to_string().as_bytes());
@@ -129,10 +122,10 @@ fn hello_first_then_ping_and_clock_sync() {
     assert_eq!(ping["type"], "ping");
     let t = ping["t"].as_f64().unwrap();
     // Pretend the sender clock is 1000 ms ahead.
-    c.send(json!({"type": "pong", "t": t, "mt": od_windows_receiver::clock::now_ms() + 1000.0}));
+    c.send(json!({"type": "pong", "t": t, "mt": net::now_ms() + 1000.0}));
     let s = rec.sessions.lock().unwrap()[0].clone();
-    wait_for(|| s.clock.lock().unwrap().offset().is_some());
-    let off = s.clock.lock().unwrap().offset().unwrap();
+    wait_for(|| s.clock.lock().unwrap().offset_ms().is_some());
+    let off = s.clock.lock().unwrap().offset_ms().unwrap();
     assert!((off - 1000.0).abs() < 50.0, "offset {off}");
 
     c.send(json!({"type": "welcome", "pv": 3, "min": 1}));
@@ -160,6 +153,103 @@ fn routes_video_and_control_frames() {
     wait_for(|| rec.control.lock().unwrap().len() == 2);
     assert_eq!(rec.video.lock().unwrap().len(), 1);
     assert!(rec.control.lock().unwrap()[0].starts_with("Cursor"));
+}
+
+#[test]
+fn reassembles_split_and_coalesced_frames() {
+    let (port, rec) = start();
+    let mut c = Client::connect(port);
+    c.recv().unwrap();
+    let video = b"{\"cap\":1}\x00\x00\x00\x01\x65\x88".to_vec();
+    let mut wire = encode_frame(&video);
+    wire.extend(encode_frame(br#"{"type":"cursor","v":0}"#));
+    // Malformed known type and garbage are ignored without dropping the connection (§6).
+    wire.extend(encode_frame(br#"{"type":"pong","t":"soon"}"#));
+    wire.extend(encode_frame(b"{not json"));
+    wire.extend(encode_frame(br#"{"type":"ping"}"#));
+    c.s.write_all(&wire).unwrap(); // coalesced into one write
+    for b in &encode_frame(&video) {
+        c.s.write_all(&[*b]).unwrap(); // and one byte per write
+        c.s.flush().unwrap();
+    }
+    wait_for(|| rec.video.lock().unwrap().len() == 2);
+    assert_eq!(rec.video.lock().unwrap()[1], video);
+    assert_eq!(rec.control.lock().unwrap().len(), 2, "cursor and ping");
+    assert!(!rec.sessions.lock().unwrap()[0].is_closed());
+}
+
+/// Sends a stylus stroke the way the UI thread does and returns what the sender receives.
+fn stylus(s: &Session, c: &mut Client) -> Vec<Value> {
+    let pencil = |phase| {
+        ControlMessage::Pencil(Pencil {
+            phase,
+            x: 0.25,
+            y: 0.5,
+            pressure: 0.5,
+            azimuth: 0.0,
+            altitude: 1.0,
+            rotation: 0.0,
+            t: None,
+        })
+    };
+    let near = ControlMessage::Proximity(Proximity {
+        entering: true,
+        x: 0.25,
+        y: 0.5,
+    });
+    for m in [near, pencil(PencilPhase::Hover), pencil(PencilPhase::Down)] {
+        s.send_input(m, net::now_ms()).unwrap();
+    }
+    s.send(&ControlMessage::Kf).unwrap(); // marks the end
+    let mut got = Vec::new();
+    loop {
+        let m = c.recv_input();
+        if m["type"] == "kf" {
+            return got;
+        }
+        got.push(m);
+    }
+}
+
+#[test]
+fn mixed_versions_degrade_the_stylus() {
+    let (port, rec) = start();
+    let mut c = Client::connect(port);
+    c.recv().unwrap();
+    wait_for(|| rec.sessions.lock().unwrap().len() == 1);
+    let s = rec.sessions.lock().unwrap()[0].clone();
+
+    // No welcome: a pv 1 sender gets touch only, no hover or proximity (§6.1, §6.2).
+    assert_eq!(s.sender_pv(), 1);
+    let got = stylus(&s, &mut c);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(
+        (&got[0]["type"], &got[0]["phase"]),
+        (&json!("touch"), &json!("began"))
+    );
+
+    // `min` is a required field: a welcome without it is malformed and ignored.
+    c.send(json!({"type": "welcome", "pv": 3}));
+    c.send(json!({"type": "cursor", "v": 0}));
+    wait_for(|| !rec.control.lock().unwrap().is_empty());
+    assert!(rec.control.lock().unwrap()[0].starts_with("Cursor"));
+    assert_eq!(s.sender_pv(), 1);
+
+    c.send(json!({"type": "welcome", "pv": 2, "min": 1}));
+    wait_for(|| s.sender_pv() == 2);
+    assert_eq!(
+        stylus(&s, &mut c)[0]["type"],
+        "touch",
+        "pv 2 still gets touch"
+    );
+
+    c.send(json!({"type": "welcome", "pv": 3, "min": 1}));
+    wait_for(|| s.sender_pv() == 3);
+    let got: Vec<_> = stylus(&s, &mut c)
+        .iter()
+        .map(|m| m["type"].clone())
+        .collect();
+    assert_eq!(got, [json!("proximity"), json!("pencil"), json!("pencil")]);
 }
 
 #[test]

@@ -5,8 +5,8 @@
 //! HLSL is compiled once at startup with `D3DCompile` (d3dcompiler_47.dll ships with Windows 10),
 //! which needs no build step.
 
-use crate::cursor::Sprite;
 use crate::mf::{Frame, Gpu};
+use opendisplay_proto::control::CursorImg;
 use std::ffi::c_void;
 use std::mem::ManuallyDrop;
 use std::net::IpAddr;
@@ -449,7 +449,7 @@ impl Presenter {
 
     /// Decodes a `cursorImg` sprite (base64 PNG) into a texture; once per image. On error no
     /// cursor is drawn until the next valid sprite.
-    pub fn set_cursor(&mut self, s: &Sprite) -> Result<()> {
+    pub fn set_cursor(&mut self, s: &CursorImg) -> Result<()> {
         self.sprite = None;
         let g = [s.nw, s.nh, s.ax, s.ay];
         if g.iter().any(|v| !v.is_finite()) {

@@ -1,7 +1,6 @@
 //! The od-receiver tray app: config, logging, Bonjour, listener and the video worker.
 
 use od_windows_receiver::config::Config;
-use od_windows_receiver::control::{Hello, Panel};
 use od_windows_receiver::monitor::{self, MonitorInfo};
 use od_windows_receiver::{net, video, window};
 use std::error::Error;
@@ -97,34 +96,18 @@ fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn hello(id: &str, cursor_port: u16, max_encode: (u32, u32)) -> Hello {
+fn hello(id: &str, cursor_port: u16, max_encode: (u32, u32)) -> opendisplay_proto::control::Hello {
     let m = monitor::current().unwrap_or_else(|e| {
         log::warn!("monitor query failed ({e}); announcing 1920x1080@60");
         MonitorInfo::FALLBACK
     });
-    // Limits are in the current orientation (§6.5).
-    let max = if m.height > m.width {
-        (max_encode.1, max_encode.0)
-    } else {
-        max_encode
-    };
-    Hello {
-        pixels_wide: m.width,
-        pixels_high: m.height,
-        scale: m.scale,
-        panel: Panel {
-            pixels_wide: m.width,
-            pixels_high: m.height,
-            scale: m.scale,
-        },
-        device: "Windows".into(),
-        id: id.into(),
-        pv: od_windows_receiver::PV,
-        display_max_frame_rate: m.refresh_hz,
-        max_encode_wide: max.0,
-        max_encode_high: max.1,
-        cursor_port: (cursor_port != 0).then_some(cursor_port),
-    }
+    net::hello(
+        id,
+        (m.width, m.height, m.scale),
+        m.refresh_hz,
+        max_encode,
+        cursor_port,
+    )
 }
 
 /// Stable per-install UUID, shared by the TXT record and hello (§2.1).

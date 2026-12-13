@@ -1,27 +1,77 @@
 //! TCP session handling (PROTOCOL.md §1, §6, §8.2) and Bonjour advertisement (§2.1).
 
-use crate::PV;
-use crate::clock::{ClockSync, now_ms};
-use crate::control::{ControlParser, Hello, Incoming, Outgoing, SenderHealth};
-use crate::framing::{FrameKind, FrameReader, classify, write_frame};
+use opendisplay_proto::control::{
+    ControlMessage, Hello, Panel, Pencil, PencilPhase, Ping, Touch, TouchPhase,
+};
+use opendisplay_proto::{Channel, Deframer, SERVICE_TYPE, classify, encode_frame, version};
+use opendisplay_session::clock::ClockSync;
 use socket2::{Domain, Socket, Type};
-use std::io::{self, ErrorKind, Write};
+use std::collections::HashSet;
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Drop the sender after this long without any bytes (§8.2).
 pub const LIVENESS: Duration = Duration::from_secs(5);
 const PING_EVERY: Duration = Duration::from_secs(2);
+/// Distinct ignored control types logged per connection; more are dropped silently.
+const LOGGED_TYPES: usize = 32;
+
+/// Milliseconds since the Unix epoch on this machine's clock, as `t`, `mt`, `cap` and `snd` use it.
+pub fn now_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+        * 1000.0
+}
+
+/// The `hello` this receiver sends (§6.1): the panel in its current orientation and the
+/// encode limit in that orientation too (§6.5, §6.7). `cursor_port` 0 means no UDP channel.
+pub fn hello(
+    id: &str,
+    (width, height, scale): (u32, u32, f64),
+    refresh_hz: u32,
+    max_encode: (u32, u32),
+    cursor_port: u16,
+) -> Hello {
+    let max = if height > width {
+        (max_encode.1, max_encode.0)
+    } else {
+        max_encode
+    };
+    Hello {
+        // Deprecated in favor of `panel`; still sent for older senders (physical pixels).
+        pixels_wide: width,
+        pixels_high: height,
+        scale,
+        panel: Some(Panel {
+            pixels_wide: Some(width),
+            pixels_high: Some(height),
+            scale: Some(scale),
+            ..Default::default()
+        }),
+        device: Some("Windows".into()),
+        id: Some(id.into()),
+        pv: Some(version::PV),
+        display_max_frame_rate: Some(refresh_hz),
+        max_encode_wide: Some(max.0),
+        max_encode_high: Some(max.1),
+        cursor_port: (cursor_port != 0).then_some(cursor_port.into()),
+        ..Default::default()
+    }
+}
 
 /// What the app does with a session's traffic. Called on the network thread, so it must not block.
 pub trait Handler: Send + Sync + 'static {
     /// A new sender is connected (hello already sent); reset decoder state. No frame of it has been delivered yet.
     fn connected(&self, session: &Arc<Session>);
     fn video(&self, session: &Session, payload: &[u8]);
-    fn control(&self, session: &Session, msg: &Incoming);
+    /// Every parsed sender-to-receiver message except unknown types.
+    fn control(&self, session: &Session, msg: &ControlMessage);
 }
 
 /// One sender connection. Send from any thread.
@@ -32,17 +82,21 @@ pub struct Session {
     closed: AtomicBool,
     pub clock: Mutex<ClockSync>,
     /// Counters from the sender's last `ping` (§6.2), for the overlay.
-    pub health: Mutex<SenderHealth>,
-    /// Sender pv from `welcome`; 1 until one arrives (§6.4: no welcome means pv 1).
+    pub health: Mutex<Ping>,
+    /// Sender pv from `welcome`; 1 until one arrives (§6.2: no welcome means pv 1).
     sender_pv: AtomicU32,
 }
 
 impl Session {
-    pub fn send(&self, msg: &Outgoing) -> io::Result<()> {
-        let mut buf = Vec::new();
-        write_frame(&mut buf, &msg.to_json())
-            .map_err(|e| io::Error::new(ErrorKind::InvalidInput, format!("{e:?}")))?;
-        let r = self.writer.lock().unwrap().write_all(&buf);
+    pub fn send(&self, msg: &ControlMessage) -> io::Result<()> {
+        let payload = msg
+            .to_payload()
+            .map_err(|e| io::Error::new(ErrorKind::InvalidInput, e))?;
+        let r = self
+            .writer
+            .lock()
+            .unwrap()
+            .write_all(&encode_frame(&payload));
         if r.is_err() {
             self.close();
         }
@@ -63,18 +117,53 @@ impl Session {
         self.sender_pv.load(Ordering::Relaxed)
     }
 
-    fn handle(&self, msg: &Incoming) {
-        match msg {
-            Incoming::Pong { t, mt } => self.clock.lock().unwrap().add(*t, *mt, now_ms()),
-            Incoming::Ping(h) => *self.health.lock().unwrap() = *h,
-            Incoming::Welcome { pv, min } => {
-                self.sender_pv.store(*pv as u32, Ordering::Relaxed);
-                log::info!("welcome: sender pv {pv}, min {min}");
+    /// Sends user input captured at `at` (our clock, ms). Stamps `t` in the sender's clock
+    /// (§8.1) and degrades the stylus to `touch` for senders below pv 3 (§6.1).
+    pub fn send_input(&self, msg: ControlMessage, at: f64) -> io::Result<()> {
+        let mut msg = if version::sender_accepts_pencil(self.sender_pv()) {
+            msg
+        } else {
+            match msg {
+                ControlMessage::Pencil(p) => {
+                    let phase = match p.phase {
+                        PencilPhase::Down => TouchPhase::Began,
+                        PencilPhase::Move => TouchPhase::Moved,
+                        PencilPhase::Up => TouchPhase::Ended,
+                        PencilPhase::Hover => return Ok(()),
+                    };
+                    ControlMessage::Touch(Touch {
+                        phase,
+                        x: p.x,
+                        y: p.y,
+                        t: None,
+                    })
+                }
+                ControlMessage::Proximity(_) => return Ok(()),
+                m => m,
             }
-            Incoming::UpdateRequired { message, store, .. } => log::error!(
+        };
+        if let ControlMessage::Touch(Touch { t, .. }) | ControlMessage::Pencil(Pencil { t, .. }) =
+            &mut msg
+        {
+            *t = self.clock.lock().unwrap().to_sender(at);
+        }
+        self.send(&msg)
+    }
+
+    fn handle(&self, msg: &ControlMessage) {
+        match msg {
+            ControlMessage::Pong(p) => {
+                self.clock.lock().unwrap().add_sample(p.t, p.mt, now_ms());
+            }
+            ControlMessage::Ping(h) => *self.health.lock().unwrap() = h.clone(),
+            ControlMessage::Welcome(w) => {
+                self.sender_pv.store(w.pv, Ordering::Relaxed);
+                log::info!("welcome: sender pv {}, min {}", w.pv, w.min);
+            }
+            ControlMessage::UpdateRequired(u) => log::error!(
                 "sender requires an update of this receiver: {} {}",
-                message.as_deref().unwrap_or("please update"),
-                store.as_deref().unwrap_or("")
+                u.message,
+                u.store
             ),
             _ => {}
         }
@@ -141,15 +230,21 @@ fn start(
         closed: AtomicBool::new(false),
         clock: Mutex::default(),
         health: Mutex::default(),
-        sender_pv: AtomicU32::new(1),
+        sender_pv: AtomicU32::new(version::IMPLICIT_PV),
     });
-    s.send(&Outgoing::Hello(hello()))?; // hello first, always (§6.1)
+    s.send(&ControlMessage::Hello(hello()))?; // hello first, always (§6.1)
     log::info!("sender connected from {}", s.peer);
     handler.connected(&s);
 
     let ping = s.clone();
     thread::Builder::new().name("ping".into()).spawn(move || {
-        while !ping.is_closed() && ping.send(&Outgoing::Ping { t: now_ms() as u64 }).is_ok() {
+        let ping_now = || {
+            ControlMessage::Ping(Ping {
+                t: Some(now_ms()),
+                ..Default::default()
+            })
+        };
+        while !ping.is_closed() && ping.send(&ping_now()).is_ok() {
             thread::sleep(PING_EVERY);
         }
     })?;
@@ -173,26 +268,40 @@ fn start(
     Ok((s, reader))
 }
 
-/// Hot path: no logging, no per-frame allocation for video.
+/// Hot path: no logging per video frame. Unknown and malformed control messages are ignored
+/// (§6), each distinct kind logged once.
 fn read_loop(mut stream: TcpStream, s: &Session, h: &dyn Handler) -> io::Result<()> {
-    let mut frames = FrameReader::default();
-    let mut parser = ControlParser::default();
+    let mut frames = Deframer::for_receiver();
+    let mut buf = vec![0; 256 * 1024];
+    let mut logged = HashSet::new();
+    let mut ignore = |what: String| {
+        if logged.len() < LOGGED_TYPES && logged.insert(what.clone()) {
+            log::info!("ignoring control message: {what}");
+        }
+    };
     loop {
-        if frames.read_from(&mut stream)? == 0 {
+        let n = stream.read(&mut buf)?;
+        if n == 0 {
             return Ok(());
         }
+        frames.push(&buf[..n]);
         while let Some(p) = frames
             .next_frame()
-            .map_err(|e| io::Error::new(ErrorKind::InvalidData, format!("{e:?}")))?
+            .map_err(|e| io::Error::new(ErrorKind::InvalidData, e))?
         {
-            match classify(p) {
-                FrameKind::Video => h.video(s, p),
-                FrameKind::Control => {
-                    if let Some(m) = parser.parse(p) {
-                        s.handle(&m);
-                        h.control(s, &m);
-                    }
+            if classify(&p) == Channel::Video {
+                h.video(s, &p);
+                continue;
+            }
+            match ControlMessage::parse(&p) {
+                Ok(ControlMessage::Unknown { kind, .. }) => {
+                    ignore(format!("unknown type {kind:?}"))
                 }
+                Ok(m) => {
+                    s.handle(&m);
+                    h.control(s, &m);
+                }
+                Err(e) => ignore(e.to_string()),
             }
         }
     }
@@ -216,9 +325,9 @@ pub fn advertise(
             .unwrap_or_else(|_| "od-receiver".into())
             .to_lowercase()
     );
-    let pv = PV.to_string();
+    let pv = version::PV.to_string();
     let info = mdns_sd::ServiceInfo::new(
-        "_opensidecar._tcp.local.",
+        &format!("{SERVICE_TYPE}.local."),
         name,
         &host,
         "",
@@ -228,4 +337,39 @@ pub fn advertise(
     .enable_addr_auto();
     daemon.register(info)?;
     Ok(daemon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn hello_wire_shape() {
+        let h = hello("abc", (2560, 1440, 1.5), 144, (4096, 2304), 9001);
+        let payload = ControlMessage::Hello(h.clone()).to_payload().unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&payload).unwrap(),
+            json!({"type":"hello","pixelsWide":2560,"pixelsHigh":1440,"scale":1.5,
+                   "panel":{"pixelsWide":2560,"pixelsHigh":1440,"scale":1.5},
+                   "device":"Windows","id":"abc","pv":3,"displayMaxFrameRate":144,
+                   "maxEncodeWide":4096,"maxEncodeHigh":2304,"cursorPort":9001})
+        );
+        // What a sender's parser makes of it (§6.7).
+        let ControlMessage::Hello(parsed) = ControlMessage::parse(&payload).unwrap() else {
+            panic!("not a hello");
+        };
+        assert_eq!(parsed, h);
+        assert!(parsed.panel_facts().is_some());
+    }
+
+    #[test]
+    fn hello_in_portrait_without_cursor_port() {
+        let h = hello("abc", (1440, 2560, 1.0), 60, (4096, 2304), 0);
+        assert_eq!(
+            (h.max_encode_wide, h.max_encode_high),
+            (Some(2304), Some(4096))
+        );
+        assert_eq!(h.cursor_port, None);
+    }
 }

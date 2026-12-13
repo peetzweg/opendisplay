@@ -6,8 +6,10 @@
 //! The decode thread presents into the window (DXGI allows presenting from any thread) and polls
 //! the flags in [`Ui`].
 
-use crate::control::{Outgoing, PencilPhase, TouchPhase};
 use crate::monitor::{self, MonitorInfo};
+use opendisplay_proto::control::{
+    ControlMessage, Pencil, PencilPhase, Proximity, Scroll, Touch, TouchPhase,
+};
 use std::cell::{OnceCell, RefCell};
 use std::ffi::c_void;
 use std::io;
@@ -45,8 +47,8 @@ const MENU_QUIT: usize = 1;
 pub enum Event {
     /// The monitor's size, position, refresh rate or DPI scale changed.
     DisplayChanged,
-    /// Input for the sender, `t` unset.
-    Input(Outgoing),
+    /// Input for the sender, `t` unset. Boxed: a `ControlMessage` can be a large `hello`.
+    Input(Box<ControlMessage>),
     /// The user quit; the process exits when the handler returns.
     Quit,
     /// The Windows session was locked (true) or unlocked (false).
@@ -356,12 +358,12 @@ fn touch(src: Contact, phase: TouchPhase, px: i32, py: i32) -> bool {
         };
         s.touching = matches!(phase, TouchPhase::Began | TouchPhase::Moved).then_some(src);
         s.last = (x, y);
-        (s.on_event)(Event::Input(Outgoing::Touch {
+        (s.on_event)(Event::Input(Box::new(ControlMessage::Touch(Touch {
             phase,
             x,
             y,
             t: None,
-        }));
+        }))));
         true
     })
 }
@@ -385,17 +387,17 @@ fn scroll(horizontal: bool, delta: f64) {
     }
     let px = delta / 120.0 * NOTCH_PX;
     let msg = if horizontal {
-        Outgoing::Scroll {
+        ControlMessage::Scroll(Scroll {
             dx: -px * (size & 0xFFFF_FFFF) as f64 / rw,
             dy: 0.0,
-        }
+        })
     } else {
-        Outgoing::Scroll {
+        ControlMessage::Scroll(Scroll {
             dx: 0.0,
             dy: px * (size >> 32) as f64 / rh,
-        }
+        })
     };
-    emit(Event::Input(msg));
+    emit(Event::Input(Box::new(msg)));
 }
 
 fn emit(e: Event) {
@@ -551,7 +553,7 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
     STATE.with_borrow_mut(|s| {
         let Some(s) = s else { return };
         let mut send = |phase, pressure| {
-            (s.on_event)(Event::Input(Outgoing::Pencil {
+            (s.on_event)(Event::Input(Box::new(ControlMessage::Pencil(Pencil {
                 phase,
                 x,
                 y,
@@ -560,7 +562,7 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
                 altitude,
                 rotation: 0.0,
                 t: None,
-            }))
+            }))))
         };
         let pressure = if has(PEN_MASK_PRESSURE) {
             pen.pressure as f64 / 1024.0
@@ -583,11 +585,13 @@ fn pen_event(msg: u32, px: i32, py: i32, pen: &POINTER_PEN_INFO) {
         let near = msg != WM_POINTERLEAVE && inside;
         if near != s.pen_near && !s.pen_down {
             s.pen_near = near;
-            (s.on_event)(Event::Input(Outgoing::Proximity {
-                entering: near,
-                x,
-                y,
-            }));
+            (s.on_event)(Event::Input(Box::new(ControlMessage::Proximity(
+                Proximity {
+                    entering: near,
+                    x,
+                    y,
+                },
+            ))));
         }
     });
 }

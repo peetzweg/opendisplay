@@ -1,14 +1,14 @@
 //! Video path (PROTOCOL.md §5): network thread -> bounded hand-off -> decode thread.
 
-use crate::clock::now_ms;
-use crate::control::{self, Hello, Incoming, Outgoing, PencilPhase, SenderHealth, TouchPhase};
-use crate::cursor::{Cursor, Datagram, Sprite};
-use crate::h264::{scan, split_prefix, telemetry};
+use crate::cursor::{self, Cursor};
 use crate::mf::{Decoder, Frame, Gpu};
 use crate::monitor;
-use crate::net::{Handler, Session};
+use crate::net::{Handler, Session, now_ms};
 use crate::present::Presenter;
+use crate::stats;
 use crate::window::{self, Event, Ui};
+use opendisplay_proto::control::{ControlMessage, Hello, Ping};
+use opendisplay_proto::video::{ParameterSetChange, ParameterSetTracker, VideoFrame};
 use std::fmt::Write;
 use std::io;
 use std::net::UdpSocket;
@@ -131,8 +131,8 @@ pub struct Pipeline {
     decoder: Option<Decoder>,
     /// Decoders created so far; a new one means a new surface pool.
     pub builds: u64,
-    /// Last SPS followed by PPS; a change means a new stream (§5.2).
-    params: Vec<u8>,
+    /// A parameter-set change means a new stream (§5.2).
+    params: ParameterSetTracker,
     resync: Resync,
     pub stats: Stats,
 }
@@ -151,7 +151,7 @@ impl Pipeline {
             gpu,
             decoder: None,
             builds: 0,
-            params: Vec::with_capacity(256),
+            params: ParameterSetTracker::default(),
             resync: Resync::new(Instant::now()),
             stats,
         }
@@ -172,7 +172,7 @@ impl Pipeline {
             s.bytes,
         ) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
         self.decoder = None;
-        self.params.clear();
+        self.params.reset();
         self.resync = Resync::new(now);
     }
 
@@ -198,36 +198,27 @@ impl Pipeline {
         now: Instant,
         offset: Option<f64>,
     ) -> (Option<Decoded>, bool) {
-        let (prefix, annexb) = split_prefix(payload);
-        if annexb.is_empty() {
+        let Ok(vf) = VideoFrame::parse(payload) else {
             return (None, false);
-        }
+        };
         self.stats.frames_in += 1;
         self.stats.bytes += payload.len() as u64;
-        let tel = telemetry(prefix);
-        if let (Some(off), Some(snd)) = (offset, tel.as_ref().and_then(|t| t.snd)) {
+        if let (Some(off), Some(snd)) = (offset, vf.telemetry.snd) {
             self.stats.net_ms.push((arrival + off - snd) as f32);
         }
-        let info = scan(annexb);
         let mut kf = false;
-        if let (Some(sps), Some(pps)) = (info.sps, info.pps)
-            && (self.params.len() != sps.len() + pps.len()
-                || self.params[..sps.len()] != *sps
-                || self.params[sps.len()..] != *pps)
-        {
-            if !self.params.is_empty() {
+        let change = self.params.observe(&vf);
+        if change != ParameterSetChange::Unchanged {
+            if change == ParameterSetChange::Changed {
                 log::info!("parameter sets changed: rebuilding decoder");
                 self.stats.rebuilds += 1;
             }
-            self.params.clear();
-            self.params.extend_from_slice(sps);
-            self.params.extend_from_slice(pps);
             self.decoder = None;
-            if !info.idr {
+            if !vf.is_idr {
                 kf |= self.resync.lost(now);
             }
         }
-        let (decode, k) = self.resync.on_frame(info.idr, now);
+        let (decode, k) = self.resync.on_frame(vf.is_idr, now);
         kf |= k;
         if !decode {
             self.stats.skipped += 1;
@@ -255,7 +246,7 @@ impl Pipeline {
             }
         }
         let t0 = Instant::now();
-        let out = match self.decoder.as_mut().unwrap().decode(annexb) {
+        let out = match self.decoder.as_mut().unwrap().decode(vf.annexb) {
             Ok(f) => f,
             Err(e) => {
                 log::warn!("decode error ({e}); waiting for an IDR");
@@ -277,7 +268,7 @@ impl Pipeline {
         (
             out.map(|frame| Decoded {
                 frame,
-                cap: tel.and_then(|t| t.cap),
+                cap: vf.telemetry.cap,
             }),
             kf,
         )
@@ -335,11 +326,11 @@ impl Pipeline {
 
     /// One summary line and the `stats` message (transport, rtt and offsetKnown left for the
     /// caller); clears the per-interval samples.
-    pub fn report(&mut self, period: Duration) -> (String, control::Stats) {
+    pub fn report(&mut self, period: Duration) -> (String, stats::Stats) {
         let s = &mut self.stats;
         let secs = period.as_secs_f64();
         let ms_of = |v: Option<u32>| v.map(|x| x as f64 / 1000.0);
-        let msg = control::Stats {
+        let msg = stats::Stats {
             fps: s.present_us.len() as f64 / secs,
             mbps: s.bytes as f64 * 8.0 / secs / 1e6,
             dec50: ms_of(percentile(&mut s.dec_us, 0.5)),
@@ -439,11 +430,11 @@ pub fn spawn(
         Event::Input(m) => {
             let _ = input_tx.try_send((m, now_ms()));
         }
-        Event::Quit => end(&live, &Outgoing::Closing, "quitting"),
+        Event::Quit => end(&live, &ControlMessage::Closing, "quitting"),
         Event::Locked(on) => {
             l.store(on, Ordering::Release);
             if on {
-                end(&live, &Outgoing::Sleeping, "session locked");
+                end(&live, &ControlMessage::Sleeping, "session locked");
             }
         }
     })?;
@@ -481,7 +472,7 @@ pub fn spawn(
 }
 
 /// Sends `msg` (`closing` or `sleeping`, §6.1) best-effort and closes the live session.
-fn end(session: &Mutex<Option<Arc<Session>>>, msg: &Outgoing, why: &str) {
+fn end(session: &Mutex<Option<Arc<Session>>>, msg: &ControlMessage, why: &str) {
     let live = session.lock().unwrap().clone();
     if let Some(s) = live.filter(|s| !s.is_closed()) {
         log::info!("{why}: closing the session");
@@ -490,37 +481,12 @@ fn end(session: &Mutex<Option<Arc<Session>>>, msg: &Outgoing, why: &str) {
     }
 }
 
-/// Sends input off the UI thread, so a stalled connection never freezes the window. Stamps `t`
-/// in the sender's clock (§8.1) and degrades the stylus to `touch` for senders below pv 3 (§6.1).
-fn send_input(rx: Receiver<(Outgoing, f64)>, live: &Mutex<Option<Arc<Session>>>) {
-    for (mut msg, at) in rx {
-        let Some(s) = live.lock().unwrap().clone().filter(|s| !s.is_closed()) else {
-            continue;
-        };
-        if s.sender_pv() < 3 {
-            msg = match msg {
-                Outgoing::Pencil { phase, x, y, .. } => {
-                    let phase = match phase {
-                        PencilPhase::Down => TouchPhase::Began,
-                        PencilPhase::Move => TouchPhase::Moved,
-                        PencilPhase::Up => TouchPhase::Ended,
-                        PencilPhase::Hover => continue,
-                    };
-                    Outgoing::Touch {
-                        phase,
-                        x,
-                        y,
-                        t: None,
-                    }
-                }
-                Outgoing::Proximity { .. } => continue,
-                m => m,
-            };
+/// Sends input off the UI thread, so a stalled connection never freezes the window.
+fn send_input(rx: Receiver<(Box<ControlMessage>, f64)>, live: &Mutex<Option<Arc<Session>>>) {
+    for (msg, at) in rx {
+        if let Some(s) = live.lock().unwrap().clone().filter(|s| !s.is_closed()) {
+            let _ = s.send_input(*msg, at);
         }
-        if let Outgoing::Touch { t, .. } | Outgoing::Pencil { t, .. } = &mut msg {
-            *t = s.clock.lock().unwrap().offset().map(|o| at + o);
-        }
-        let _ = s.send(&msg);
     }
 }
 
@@ -529,7 +495,7 @@ fn rehello(session: &Mutex<Option<Arc<Session>>>, hello: &dyn Fn() -> Hello, why
     let live = session.lock().unwrap().clone();
     if let Some(s) = live.filter(|s| !s.is_closed()) {
         log::info!("{why}: re-sending hello");
-        let _ = s.send(&Outgoing::Hello(hello()));
+        let _ = s.send(&ControlMessage::Hello(hello()));
     }
 }
 
@@ -572,24 +538,21 @@ impl VideoIn {
             if session.peer.ip().to_canonical() != from.ip().to_canonical() {
                 continue;
             }
-            let Ok(d) = serde_json::from_slice::<Datagram>(&buf[..n]) else {
+            let Some(d) = cursor::datagram(&buf[..n]) else {
                 continue;
             };
-            if d.t != "cursor" {
-                continue;
-            }
             let c = self.cursor.conn.load(Ordering::Acquire);
             if flow != Some(from) || conn != c {
                 (flow, conn, acked) = (Some(from), c, false);
                 self.cursor.new_flow();
             }
-            let (accepted, changed) = self.cursor.apply(d.x, d.y, d.v, Some(d.s));
+            let (accepted, changed) = self.cursor.apply(&d);
             if changed {
                 self.wake();
             }
             if accepted && !acked {
                 acked = true;
-                let _ = session.send(&Outgoing::CursorAck);
+                let _ = session.send(&ControlMessage::CursorAck);
             }
         }
     }
@@ -599,7 +562,7 @@ impl Handler for VideoIn {
     fn connected(&self, session: &Arc<Session>) {
         if self.locked.load(Ordering::Acquire) {
             log::info!("session locked: turning the sender away with sleeping");
-            let _ = session.send(&Outgoing::Sleeping);
+            let _ = session.send(&ControlMessage::Sleeping);
             session.close();
             return;
         }
@@ -638,37 +601,26 @@ impl Handler for VideoIn {
         }
     }
 
-    fn control(&self, _: &Session, msg: &Incoming) {
+    fn control(&self, _: &Session, msg: &ControlMessage) {
         match msg {
-            Incoming::Cursor { x, y, v, s } => {
-                let (_, changed) = self.cursor.apply(*x, *y, *v, *s);
+            ControlMessage::Cursor(c) => {
+                let (_, changed) = self.cursor.apply(c);
                 if changed {
                     self.wake();
                 }
             }
-            Incoming::CursorImg {
-                nw,
-                nh,
-                ax,
-                ay,
-                png,
-            } => {
-                *self.cursor.sprite.lock().unwrap() = Some(Sprite {
-                    nw: *nw,
-                    nh: *nh,
-                    ax: *ax,
-                    ay: *ay,
-                    png: png.clone(),
-                });
+            ControlMessage::CursorImg(i) => {
+                *self.cursor.sprite.lock().unwrap() = Some(i.clone());
                 self.wake();
             }
             // §6.2: surface it prominently; the sender may keep streaming, so nothing else changes.
-            Incoming::UpdateRequired { message, store, .. } => {
-                let mut text = message
-                    .clone()
-                    .unwrap_or_else(|| "The sender requires an update of this receiver.".into());
-                if let Some(url) = store {
-                    text = format!("{text}\n\n{url}");
+            ControlMessage::UpdateRequired(u) => {
+                let mut text = match u.message.as_str() {
+                    "" => "The sender requires an update of this receiver.".to_owned(),
+                    m => m.to_owned(),
+                };
+                if !u.store.is_empty() {
+                    text = format!("{text}\n\n{}", u.store);
                 }
                 window::alert(text);
             }
@@ -712,7 +664,7 @@ fn run(
     let (mut text, mut wide) = (String::with_capacity(1024), Vec::<u16>::with_capacity(1024));
     let send_kf = |s: &Option<Arc<Session>>| {
         if let Some(s) = s {
-            let _ = s.send(&Outgoing::Kf);
+            let _ = s.send(&ControlMessage::Kf);
         }
     };
     loop {
@@ -792,8 +744,8 @@ fn run(
                 if let Some(s) = &session {
                     sender_lines(
                         &mut text,
-                        s.clock.lock().unwrap().rtt(),
-                        *s.health.lock().unwrap(),
+                        s.clock.lock().unwrap().best_rtt_ms(),
+                        &s.health.lock().unwrap(),
                         cursor.stale.load(Ordering::Relaxed),
                     );
                 }
@@ -825,7 +777,7 @@ fn run(
         if now - last_report >= STATS_EVERY {
             offset = session
                 .as_ref()
-                .and_then(|s| s.clock.lock().unwrap().offset());
+                .and_then(|s| s.clock.lock().unwrap().offset_ms());
             if let Some(s) = session.as_ref().filter(|s| !s.is_closed()) {
                 let (line, mut msg) = pl.report(now - last_report);
                 log::info!(
@@ -838,9 +790,9 @@ fn run(
                 } else {
                     "wifi"
                 };
-                msg.rtt = s.clock.lock().unwrap().rtt();
+                msg.rtt = s.clock.lock().unwrap().best_rtt_ms();
                 msg.offset_known = offset.is_some();
-                let _ = s.send(&Outgoing::Stats(msg));
+                let _ = s.send(&msg.message());
             }
             last_report = now;
         }
@@ -848,7 +800,7 @@ fn run(
 }
 
 /// Overlay lines about the link and the sender's own health (from its `ping`).
-fn sender_lines(out: &mut String, rtt: Option<f64>, h: SenderHealth, cursor_stale: u64) {
+fn sender_lines(out: &mut String, rtt: Option<f64>, h: &Ping, cursor_stale: u64) {
     let opt = |out: &mut String, v: Option<f64>| match v {
         Some(v) => write!(out, "{v:.1}"),
         None => out.write_str("-"),
