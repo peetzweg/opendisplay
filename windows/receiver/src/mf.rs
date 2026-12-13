@@ -5,7 +5,7 @@
 use crate::nv12::{self, Nv12};
 use std::ffi::c_void;
 use std::marker::PhantomData;
-use std::mem::ManuallyDrop;
+use std::mem::{ManuallyDrop, MaybeUninit};
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, HMODULE};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0,
@@ -276,10 +276,11 @@ impl Frame {
                 .ok_or_else(|| {
                     Error::new(E_FAIL, "mapped NV12 picture does not fit its surface")
                 })?;
-            let mapped = std::slice::from_raw_parts(m.pData as *const u8, layout.span());
+            // Row by row: the pitch padding between rows is never written, so no slice covers it.
             let mut out = Vec::with_capacity(layout.packed_len());
             for r in layout.rows() {
-                out.extend_from_slice(&mapped[r]);
+                let row = (m.pData as *const u8).add(r.start);
+                out.extend_from_slice(std::slice::from_raw_parts(row, r.len()));
             }
             Ok(out)
         }
@@ -731,7 +732,8 @@ impl Decoder {
             let unmap = Unmap(&self.context, staging);
             let to = Nv12::new(self.size, size, m.RowPitch as usize)
                 .ok_or_else(|| bad("does not fit the upload texture"))?;
-            let dst = std::slice::from_raw_parts_mut(m.pData as *mut u8, to.span());
+            // A new staging texture has undefined contents (CreateTexture2D without initial data).
+            let dst = std::slice::from_raw_parts_mut(m.pData.cast::<MaybeUninit<u8>>(), to.span());
             let copied = nv12::copy(src.bytes(), &from, dst, &to);
             drop(unmap);
             if !copied {

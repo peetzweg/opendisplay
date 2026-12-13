@@ -562,8 +562,13 @@ fn tray(hwnd: HWND, op: NOTIFY_ICON_MESSAGE) {
         uID: 1,
         uFlags: NIF_ICON | NIF_MESSAGE | NIF_TIP,
         uCallbackMessage: WM_TRAY,
-        // SAFETY: reading a system metric.
-        hIcon: icon(unsafe { GetSystemMetrics(SM_CXSMICON) }),
+        // Only adding needs an icon.
+        hIcon: if op == NIM_ADD {
+            // SAFETY: reading a system metric.
+            icon(unsafe { GetSystemMetrics(SM_CXSMICON) })
+        } else {
+            HICON::default()
+        },
         ..Default::default()
     };
     for (d, c) in nid.szTip.iter_mut().zip(crate::NAME_VERSION.encode_utf16()) {
@@ -572,6 +577,10 @@ fn tray(hwnd: HWND, op: NOTIFY_ICON_MESSAGE) {
     // SAFETY: `nid` is fully initialized and outlives the call.
     if !unsafe { Shell_NotifyIconW(op, &nid) }.as_bool() && op == NIM_ADD {
         log::warn!("tray icon could not be added");
+    }
+    if !nid.hIcon.is_invalid() {
+        // SAFETY: the shell keeps its own copy of the icon; ours is no longer used.
+        let _ = unsafe { DestroyIcon(nid.hIcon) };
     }
 }
 
@@ -590,11 +599,28 @@ fn ico_entry(ico: &[u8], size: u32) -> Option<&[u8]> {
         .map(|(_, data)| data)
 }
 
+/// `bytes` in DWORD-aligned storage, as [CreateIconFromResourceEx] requires: an entry inside the
+/// embedded .ico starts wherever the file puts it.
+///
+/// [CreateIconFromResourceEx]: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createiconfromresourceex
+fn aligned(bytes: &[u8]) -> Vec<u32> {
+    let mut words = vec![0u32; bytes.len().div_ceil(4)];
+    for (w, b) in words.iter_mut().zip(bytes.chunks(4)) {
+        let mut le = [0; 4];
+        le[..b.len()].copy_from_slice(b);
+        *w = u32::from_ne_bytes(le);
+    }
+    words
+}
+
 /// The app icon at `size` px; the default (no icon) if it cannot be built.
 fn icon(size: i32) -> HICON {
     let Some(data) = ico_entry(ICO, size as u32) else {
         return HICON::default();
     };
+    let words = aligned(data);
+    // SAFETY: the words hold `data`'s bytes in order and outlive the call.
+    let data = unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), data.len()) };
     // SAFETY: `data` is one complete icon image (PNG or DIB) from our embedded .ico.
     unsafe { CreateIconFromResourceEx(data, true, 0x0003_0000, size, size, LR_DEFAULTCOLOR) }
         .unwrap_or_default()
@@ -826,6 +852,14 @@ mod tests {
         assert_eq!(side(20), side(24), "rounds up");
         assert_eq!(side(500), side(256), "largest when nothing is big enough");
         assert_eq!(ico_entry(b"short", 16), None);
+        for s in [16, 24, 32, 48] {
+            let data = ico_entry(ICO, s).unwrap();
+            let words = aligned(data);
+            // SAFETY: reading the words' own bytes.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), data.len()) };
+            assert_eq!(bytes, data, "{s} px kept byte for byte");
+        }
     }
 
     #[test]

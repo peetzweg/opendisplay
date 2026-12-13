@@ -5,7 +5,9 @@
 //!
 //! [DXGI_FORMAT_NV12]: https://learn.microsoft.com/en-us/windows/win32/api/dxgiformat/ne-dxgiformat-dxgi_format
 
+use std::mem::MaybeUninit;
 use std::ops::Range;
+use std::ptr;
 
 /// Where the visible picture lies in a mapping of an NV12 surface.
 #[derive(Debug, PartialEq)]
@@ -72,15 +74,20 @@ impl Nv12 {
 
 /// Copies the visible picture from `src` laid out as `from` into `dst` laid out as `to` (each
 /// with its own pitch and padded height). False, copying nothing, unless both describe the same
-/// visible size and each buffer holds its span.
-pub fn copy(src: &[u8], from: &Nv12, dst: &mut [u8], to: &Nv12) -> bool {
+/// visible size and each buffer holds its span. `dst` may be uninitialized, as a freshly mapped
+/// texture is: only the visible rows are written, and nothing is read from it.
+pub fn copy(src: &[u8], from: &Nv12, dst: &mut [MaybeUninit<u8>], to: &Nv12) -> bool {
     let same =
         (from.rows, from.row_bytes, from.chroma_rows) == (to.rows, to.row_bytes, to.chroma_rows);
     if !same || src.len() < from.span() || dst.len() < to.span() {
         return false;
     }
     for (s, d) in from.rows().zip(to.rows()) {
-        dst[d].copy_from_slice(&src[s]);
+        let (s, d) = (&src[s], &mut dst[d]);
+        assert_eq!(s.len(), d.len());
+        // SAFETY: both rows are in bounds (the indexing checked them) and equally long; a shared
+        // and an exclusive borrow cannot overlap; `MaybeUninit<u8>` has the layout of `u8`.
+        unsafe { ptr::copy_nonoverlapping(s.as_ptr(), d.as_mut_ptr().cast::<u8>(), s.len()) };
     }
     true
 }
@@ -122,8 +129,10 @@ mod tests {
         let from = Nv12::new((6, 4), (8, 6), 8).unwrap();
         let to = Nv12::new((6, 4), (6, 4), 16).unwrap();
         let src: Vec<u8> = (0..8 * 6 * 3 / 2).map(|i| i as u8).collect();
-        let mut dst = vec![0xee; to.span()];
-        assert!(copy(&src, &from, &mut dst, &to));
+        let mut out = vec![MaybeUninit::new(0xee); to.span()];
+        assert!(copy(&src, &from, &mut out, &to));
+        // SAFETY: every byte was initialized above.
+        let dst: Vec<u8> = out.iter().map(|b| unsafe { b.assume_init() }).collect();
         assert_eq!(&dst[16..22], &src[8..14], "luma row 1");
         assert_eq!(&dst[22..32], &[0xee; 10], "pitch padding untouched");
         assert_eq!(
@@ -134,13 +143,38 @@ mod tests {
         assert_eq!(&dst[80..86], &src[56..62], "chroma row 1");
 
         assert!(
-            !copy(&src[..from.span() - 1], &from, &mut dst, &to),
+            !copy(&src[..from.span() - 1], &from, &mut out, &to),
             "short source"
         );
-        let mut short = vec![0; to.span() - 1];
+        let mut short = vec![MaybeUninit::new(0); to.span() - 1];
         assert!(!copy(&src, &from, &mut short, &to), "short target");
         let other = Nv12::new((6, 2), (6, 4), 16).unwrap();
-        assert!(!copy(&src, &from, &mut dst, &other), "different picture");
+        assert!(!copy(&src, &from, &mut out, &other), "different picture");
+    }
+
+    /// A mapped upload texture starts with undefined contents: the copy fills the visible rows
+    /// of uninitialized memory, coded height and pitch differing on both sides, and the rows
+    /// come out whole while the padding is never touched.
+    #[test]
+    fn copies_into_uninitialized_memory() {
+        // 1920x1080 decoded into 1920x1088 (pitch 1920) and uploaded with a 2048-byte pitch.
+        let from = Nv12::new((1920, 1080), (1920, 1088), 1920).unwrap();
+        let to = Nv12::new((1920, 1080), (1920, 1080), 2048).unwrap();
+        let src: Vec<u8> = (0..from.span()).map(|i| (i % 251) as u8).collect();
+        let mut dst = Vec::<u8>::with_capacity(to.span());
+        assert!(copy(
+            &src,
+            &from,
+            &mut dst.spare_capacity_mut()[..to.span()],
+            &to
+        ));
+        let rows = from.rows().zip(to.rows());
+        for (s, d) in rows {
+            let row = &dst.spare_capacity_mut()[d];
+            // SAFETY: the copy wrote every byte of each visible row.
+            let row: Vec<u8> = row.iter().map(|b| unsafe { b.assume_init() }).collect();
+            assert_eq!(row, src[s]);
+        }
     }
 
     #[test]
