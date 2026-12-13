@@ -71,10 +71,12 @@ software. The installer:
 - creates the virtual display device;
 - adds the [firewall rule](#windows-firewall).
 
-OpenDisplay changes only the driver it installed. If another app already
-installed the same driver, the installer stops and leaves it alone; run
-`od-sender install-driver --adopt` to hand it over. Other apps' virtual
-displays, such as Parsec's, are never used, resized or removed.
+OpenDisplay changes only the virtual display device it installed. If
+another app already installed the same driver, the installer stops and
+leaves it alone; run `od-sender install-driver --adopt` to hand it over.
+Extend waits while the driver shows more than one monitor, since it cannot
+tell which is its own. Other apps' virtual displays, such as Parsec's, are
+never used, resized or removed.
 
 Run `od-sender install-driver` again after updating the sender, or when the
 virtual monitor stops working: it repairs the device and refreshes the

@@ -17,6 +17,7 @@ use crate::args::{Cli, Command, RunArgs};
 
 use desktop::DesktopOptions;
 use display::{DisplayBackend, ExistingMonitor};
+use monitor::Screens;
 
 static STOP: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
 static CLEANED_UP: AtomicBool = AtomicBool::new(false);
@@ -230,7 +231,7 @@ fn real_main(cli: Cli) -> Result<()> {
             scale,
         } => {
             println!("driver installed: {}", driver::installed());
-            let mut v = display::VirtualMonitor::new();
+            let mut v = display::VirtualMonitor::new(display::Win32);
             if state == "on" {
                 let m = v.ensure(&desktop::OutputMode {
                     width,
@@ -250,12 +251,8 @@ fn real_main(cli: Cli) -> Result<()> {
             } else {
                 // Only OpenDisplay's own monitor, never Parsec's and the like.
                 match monitor::own_monitor(display::monitors()) {
-                    Some(m) if !driver::owned() => bail!(
-                        "{} belongs to a virtual display driver another app installed; \
-                         OpenDisplay leaves it alone",
-                        m.device_name
-                    ),
                     Some(m) => {
+                        display::Win32.gate()?;
                         display::detach(&m.device_name)?;
                         println!("off: {} detached", m.device_name);
                     }

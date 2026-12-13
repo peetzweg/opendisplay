@@ -11,7 +11,7 @@ use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
 pub use crate::monitor::{DisplayBackend, Monitor, Rect, Source, looks_virtual};
-use crate::monitor::{is_ours, own_monitor, pick};
+use crate::monitor::{Screens, best_mode, is_ours, pick};
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -361,16 +361,17 @@ pub fn set_scaling(device_name: &str, percent: u32) -> Result<u32> {
     }
 }
 
-/// Whether the bundled driver's monitor is connected, even if it is not
-/// part of the desktop right now.
-pub fn virtual_monitor_connected() -> bool {
-    display_paths(QDC_ALL_PATHS)
-        .iter()
-        .any(|p| is_ours(&p.device_path))
-}
-
-fn attached_virtual() -> Option<Monitor> {
-    own_monitor(monitors())
+/// How many of the bundled driver's monitors are connected, part of the
+/// desktop right now or not.
+pub fn virtual_monitors() -> usize {
+    let mut ours: Vec<String> = display_paths(QDC_ALL_PATHS)
+        .into_iter()
+        .map(|p| p.device_path)
+        .filter(|p| is_ours(p))
+        .collect();
+    ours.sort();
+    ours.dedup();
+    ours.len()
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
@@ -571,108 +572,38 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
     }
 }
 
-/// The bundled driver's monitor (MTT Virtual Display Driver, installed by
-/// `install-driver`), attached to the desktop for the session: extended
-/// (Win+P "Extend"), sized to the receiver's desktop and scaled like it, and
-/// taken off the desktop again when the session ends.
-pub struct VirtualMonitor {
-    attached: Option<String>,
-}
+/// The Win32 side of `monitor::VirtualMonitor`.
+pub struct Win32;
 
-impl VirtualMonitor {
-    pub fn new() -> Self {
-        Self { attached: None }
-    }
-}
-
-impl Default for VirtualMonitor {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DisplayBackend for VirtualMonitor {
-    fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
-        self.available()?;
-        let m = match attached_virtual() {
-            Some(m) => m,
-            None => {
-                // Right after a driver (re)install the monitor can take a few
-                // seconds to become available: keep trying.
-                info!("attaching the virtual monitor");
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
-                let mut round = 0;
-                loop {
-                    attach_virtual(mode, round == 0);
-                    round += 1;
-                    let settle = std::time::Instant::now() + std::time::Duration::from_secs(2);
-                    let found = loop {
-                        if let Some(m) = attached_virtual() {
-                            break Some(m);
-                        }
-                        if std::time::Instant::now() > settle {
-                            break None;
-                        }
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                    };
-                    if let Some(m) = found {
-                        break m;
-                    }
-                    if std::time::Instant::now() > deadline {
-                        bail!(
-                            "the virtual monitor did not join the desktop within 15 s. Try Win+P > Extend, \
-                             then check Settings > Display; `od-sender monitors` lists what Windows sees"
-                        );
-                    }
-                }
-            }
-        };
-        self.attached = Some(m.device_name.clone());
-        let Some((w, h)) = best_mode(&modes(&m.device_name), mode.width, mode.height) else {
-            bail!("{} reports no modes", m.device_name);
-        };
-        if (w, h) != (mode.width, mode.height) {
-            tracing::warn!(
-                "{} has no {}x{} mode; using {w}x{h}. `od-sender install-driver` writes this \
-                 version's modes; for a pixel-exact desktop at another size add <resolution> {}x{} \
-                 to C:\\VirtualDisplayDriver\\vdd_settings.xml",
-                m.device_name,
-                mode.width,
-                mode.height,
-                mode.width,
-                mode.height
-            );
-        }
-        if m.size() != (w, h) {
-            set_mode(&m.device_name, w, h, mode.hz, None)?;
-        }
-        if let Err(e) = set_scaling(&m.device_name, (mode.scale * 100.0).round() as u32) {
-            tracing::warn!("{e:#}");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(300));
+impl Screens for Win32 {
+    fn monitors(&self) -> Vec<Monitor> {
         monitors()
-            .into_iter()
-            .find(|x| x.device_name == m.device_name)
-            .context("the virtual monitor went away")
     }
-    fn release(&mut self) {
-        if let Some(name) = self.attached.take()
-            && let Err(e) = detach(&name)
-        {
-            tracing::warn!("{e:#}");
-        }
+    fn attach(&self, mode: &OutputMode, loud: bool) {
+        attach_virtual(mode, loud)
     }
-    fn available(&self) -> Result<()> {
+    fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)> {
+        modes(device_name)
+    }
+    fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()> {
+        set_mode(device_name, w, h, hz, None)
+    }
+    fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32> {
+        set_scaling(device_name, percent)
+    }
+    fn detach(&self, device_name: &str) -> Result<()> {
+        detach(device_name)
+    }
+    fn gate(&self) -> Result<()> {
         crate::monitor::virtual_gate(
             crate::driver::EXTEND,
-            virtual_monitor_connected(),
+            virtual_monitors(),
             crate::driver::owned(),
         )
     }
-    fn name(&self) -> &'static str {
-        "virtual monitor (extended desktop)"
-    }
 }
+
+pub type VirtualMonitor = crate::monitor::VirtualMonitor<Win32>;
 
 /// `--display auto`: the virtual monitor whenever it may be used, decided
 /// per connection; mirror the primary monitor when it may not or cannot be
@@ -685,7 +616,7 @@ pub struct AutoDisplay {
 impl Default for AutoDisplay {
     fn default() -> Self {
         Self {
-            virt: VirtualMonitor::new(),
+            virt: VirtualMonitor::new(Win32),
             mirror: ExistingMonitor::new(Source::Primary, false),
         }
     }
@@ -729,24 +660,6 @@ impl ExistingMonitor {
     fn find(&self) -> Result<Monitor> {
         pick(monitors(), &self.source)
     }
-}
-
-/// The supported mode closest to `w`x`h`: exact if offered, else the largest
-/// mode with the same orientation that fits inside it, else the largest.
-fn best_mode(modes: &[(u32, u32, u32)], w: u32, h: u32) -> Option<(u32, u32)> {
-    if modes.iter().any(|&(mw, mh, _)| (mw, mh) == (w, h)) {
-        return Some((w, h));
-    }
-    let landscape = w >= h;
-    modes
-        .iter()
-        .filter(|&&(mw, mh, _)| (mw >= mh) == landscape)
-        .map(|&(mw, mh, _)| (mw, mh))
-        .max_by_key(|&(mw, mh)| {
-            let fits = mw <= w && mh <= h;
-            let aspect_err = ((mw as f64 / mh as f64) - (w as f64 / h as f64)).abs();
-            (fits, -(aspect_err * 1000.0) as i64, mw as u64 * mh as u64)
-        })
 }
 
 impl DisplayBackend for ExistingMonitor {
@@ -793,26 +706,5 @@ impl DisplayBackend for ExistingMonitor {
         } else {
             "existing monitor (mirror)"
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::best_mode;
-
-    #[test]
-    fn picks_exact_then_same_aspect_that_fits() {
-        let modes = [
-            (1920, 1080, 60),
-            (1600, 1200, 60),
-            (2224, 1668, 60),
-            (1024, 768, 60),
-        ];
-        assert_eq!(best_mode(&modes, 2224, 1668), Some((2224, 1668)));
-        assert_eq!(best_mode(&modes[..2], 2224, 1668), Some((1600, 1200)));
-        assert_eq!(
-            best_mode(&[(1920, 1080, 60), (1080, 1920, 60)], 1668, 2224),
-            Some((1080, 1920))
-        );
     }
 }

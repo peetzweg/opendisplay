@@ -21,8 +21,9 @@ pub use crate::monitor::{EXTEND, NO_EXTEND_WHY};
 pub const INSTALL_DIR: &str = r"C:\VirtualDisplayDriver";
 const FILES: [&str; 3] = ["MttVDD.inf", "MttVDD.dll", "mttvdd.cat"];
 const SETTINGS: &str = "vdd_settings.xml";
-/// Written into `INSTALL_DIR` by `install-driver`. Other apps install the
-/// same driver; without this file it is theirs and is never changed.
+/// Written into `INSTALL_DIR` by `install-driver`: the version, then the
+/// instance id of each device OpenDisplay installed. Other apps install the
+/// same driver; a device not listed is theirs and is never changed.
 const OWNER_MARKER: &str = "opendisplay.owner";
 
 fn wide(s: &str) -> Vec<u16> {
@@ -101,9 +102,33 @@ pub fn installed() -> bool {
     for_each_device(true, |_, _| {}).unwrap_or(0) > 0
 }
 
-/// Whether OpenDisplay installed (or was handed) the driver.
+/// A device's instance id, such as `ROOT\DISPLAY\0000`.
+fn instance_id(set: HDEVINFO, did: &SP_DEVINFO_DATA) -> Option<String> {
+    let mut buf = [0u16; 256];
+    unsafe { SetupDiGetDeviceInstanceIdW(set, did, Some(&mut buf), None).ok()? };
+    let end = buf.iter().position(|&c| c == 0)?;
+    Some(String::from_utf16_lossy(&buf[..end]))
+}
+
+/// The instance ids of the driver's present devices.
+fn instances() -> Vec<String> {
+    let mut ids = Vec::new();
+    let _ = for_each_device(true, |set, did| ids.extend(instance_id(set, did)));
+    ids
+}
+
+fn marker() -> String {
+    std::fs::read_to_string(Path::new(INSTALL_DIR).join(OWNER_MARKER)).unwrap_or_default()
+}
+
+/// The present devices OpenDisplay installed (or was handed).
+fn ours() -> Vec<String> {
+    crate::monitor::owned_instances(&marker(), &instances())
+}
+
+/// Whether OpenDisplay installed (or was handed) the driver's device.
 pub fn owned() -> bool {
-    Path::new(INSTALL_DIR).join(OWNER_MARKER).exists()
+    !ours().is_empty()
 }
 
 fn is_admin() -> bool {
@@ -238,7 +263,9 @@ pub fn set_adopt(on: bool) {
 
 fn install_elevated() -> Result<()> {
     let present = installed();
-    if present && !owned() && !ADOPT.load(std::sync::atomic::Ordering::Relaxed) {
+    let adopt = ADOPT.load(std::sync::atomic::Ordering::Relaxed);
+    let had = ours();
+    if present && had.is_empty() && !adopt {
         bail!(
             "another app installed this virtual display driver; OpenDisplay leaves it and its \
              settings alone. To let OpenDisplay manage it (its settings are kept as {SETTINGS}.bak), \
@@ -252,7 +279,13 @@ fn install_elevated() -> Result<()> {
         saved.restore();
         return Err(e);
     }
-    std::fs::write(Path::new(INSTALL_DIR).join(OWNER_MARKER), NAME_VERSION)
+    // Ours: the device created here, the ones we had, or all when adopting.
+    let ids = if present && !adopt { had } else { instances() };
+    let marker = std::iter::once(NAME_VERSION.trim_end().to_string())
+        .chain(ids)
+        .map(|l| l + "\n")
+        .collect::<String>();
+    std::fs::write(Path::new(INSTALL_DIR).join(OWNER_MARKER), marker)
         .context("marking the driver as OpenDisplay's")?;
     allow_discovery()
 }
@@ -502,14 +535,26 @@ fn uninstall_elevated() -> Result<()> {
         }
         return Ok(());
     }
-    let removed = for_each_device(false, |set, did| unsafe {
-        if let Err(e) = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(did)) {
-            println!("removing a device failed: {e}");
+    // Only the devices the marker lists, also those Windows no longer has.
+    let marker = marker();
+    let mut removed = 0;
+    for_each_device(false, |set, did| unsafe {
+        let Some(id) = instance_id(set, did) else {
+            return;
+        };
+        if crate::monitor::owned_instances(&marker, &[id]).is_empty() {
+            return;
+        }
+        match SetupDiCallClassInstaller(DIF_REMOVE, set, Some(did)) {
+            Ok(()) => removed += 1,
+            Err(e) => println!("removing a device failed: {e}"),
         }
     })?;
     println!("removed {removed} device(s)");
     let inf = Path::new(INSTALL_DIR).join("MttVDD.inf");
-    if inf.exists() {
+    if installed() {
+        println!("kept the driver package: another app's virtual display device uses it");
+    } else if inf.exists() {
         let w = wide(&inf.to_string_lossy());
         match unsafe {
             DiUninstallDriverW(None, PCWSTR(w.as_ptr()), DIUNINSTALLDRIVER_FLAGS(0), None)
@@ -578,13 +623,13 @@ pub fn install() -> Result<()> {
 }
 
 pub fn uninstall() -> Result<()> {
-    let ours = owned();
+    let had = ours();
     elevate_or("uninstall-driver", uninstall_elevated)?;
-    if !ours {
+    if had.is_empty() {
         return Ok(());
     }
-    if installed() {
-        bail!("the virtual display device is still present")
+    if instances().iter().any(|i| had.contains(i)) {
+        bail!("OpenDisplay's virtual display device is still present")
     }
     println!("Virtual display driver removed.");
     Ok(())
