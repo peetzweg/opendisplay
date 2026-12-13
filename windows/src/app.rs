@@ -11,7 +11,7 @@ use std::sync::{Arc, mpsc};
 use std::{env, io};
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
 use windows::Win32::System::Threading::CreateMutexW;
-use windows::core::w;
+use windows::core::PCWSTR;
 
 pub fn main() {
     // Before anything else: a second start would replace the running one's log and cover its
@@ -27,14 +27,26 @@ pub fn main() {
     }
 }
 
-/// One receiver per Windows session. The mutex stays held until the process exits.
+/// One receiver per data folder (its log and id). A second start with the same folder would
+/// replace the running one's log and cover its picture; an instance started with its own
+/// `LOCALAPPDATA` (a second monitor) runs alongside. The mutex stays held until the process exits.
 fn single_instance() -> Result<(), Box<dyn Error>> {
-    // SAFETY: a named mutex with default security; its handle is never closed. GetLastError is
-    // read right after the call that set it.
+    let dir = data_dir()?;
+    // Paths are case-insensitive, and a mutex name takes no backslash after its namespace.
+    let key = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+    let key = key.display().to_string().to_lowercase().replace('\\', "/");
+    let name = format!("Local\\od-receiver:{key}");
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    // SAFETY: a named mutex with default security; `name` is NUL-terminated and outlives the
+    // call; the handle is never closed. GetLastError is read right after the call that set it.
     unsafe {
-        CreateMutexW(None, false, w!("Local\\od-receiver"))?;
+        CreateMutexW(None, false, PCWSTR(name.as_ptr()))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
-            return Err("od-receiver is already running (see its tray icon).".into());
+            return Err(format!(
+                "od-receiver is already running with {} (see its tray icon).",
+                dir.display()
+            )
+            .into());
         }
     }
     Ok(())
