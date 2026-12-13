@@ -7,6 +7,7 @@
 //! (`src/main.rs`) and the `OpenDisplay` tray app (`src/bin/OpenDisplay.rs`).
 
 pub mod adb;
+pub mod annexb;
 pub mod app;
 pub mod capture;
 pub mod cursor;
