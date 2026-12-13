@@ -459,6 +459,31 @@ fn mixed_versions_degrade_the_stylus() {
     assert_eq!(got, [json!("proximity"), json!("pencil"), json!("pencil")]);
 }
 
+/// A new sender starts with its own numbers: the overlay and `stats` never show the health,
+/// round trip or counters the previous sender left behind.
+#[test]
+fn a_new_sender_starts_with_clean_health() {
+    let rx = start(false);
+    let mut a = Client::connect(rx.port);
+    a.recv().unwrap();
+    a.send(json!({"type": "ping", "capFps": 47}));
+    wait_for(|| rx.shared.link().health.cap_fps == Some(47.0));
+    let mut b = Client::connect(rx.port);
+    b.recv().unwrap();
+    b.video(idr());
+    assert_eq!(b.recv_input()["type"], "hello");
+    thread::sleep(Duration::from_millis(330));
+    assert_eq!(rx.shared.link().health.cap_fps, None, "A's health is gone");
+    drop(b);
+    thread::sleep(Duration::from_millis(330));
+    let l = rx.shared.link();
+    assert_eq!(
+        (l.rtt, l.kf, l.skipped, l.drops),
+        (None, 0, 0, 0),
+        "idle shows nothing"
+    );
+}
+
 #[test]
 fn stats_carry_the_link() {
     let rx = start(false);

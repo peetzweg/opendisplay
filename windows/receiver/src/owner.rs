@@ -461,6 +461,8 @@ impl State {
             .generation
             .store(self.generation, Ordering::Release);
         self.shared.cursor.clear();
+        // The overlay and `stats` describe this sender only, never the last one's numbers.
+        *self.shared.link.lock().unwrap() = Link::default();
         self.post(Work::Session {
             generation: self.generation,
             peer,
@@ -837,7 +839,7 @@ impl State {
             self.deadline = Some(Instant::now() + RETRY_EVERY);
             a.extend(self.sess.handle(now, ReceiverEvent::DecodeLost));
         }
-        {
+        if self.conn.is_some() {
             let mut l = self.shared.link.lock().unwrap();
             l.rtt = self.sess.clock().best_rtt_ms();
             l.kf = self.sess.counters.kf_requests;
