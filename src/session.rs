@@ -359,12 +359,16 @@ fn pipeline_loop(
     let mut dirty = false;
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
+    // For the debug log: desktop images captured, frames held back because
+    // the link is behind, and the slowest convert + encode, per window.
+    let (mut captured, mut held, mut slowest) = (0u32, 0u32, Duration::ZERO);
     while !stop.load(Ordering::Relaxed) {
         let earliest = next_due.checked_sub(slack).unwrap_or(next_due);
         let wait = earliest.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
         match cap.grab(wait.as_millis().min(50) as u32)? {
             Grab::New => {
                 dirty = true;
+                captured += 1;
                 cap_ms = wall_ms();
             }
             Grab::Idle => {}
@@ -378,6 +382,7 @@ fn pipeline_loop(
             continue;
         }
         if in_flight.load(Ordering::Relaxed) >= MAX_VIDEO_IN_FLIGHT {
+            held += 1;
             continue; // the link is behind; encode the latest image once it drains
         }
         if idr {
@@ -388,7 +393,9 @@ fn pipeline_loop(
         // desktop was idle, or is slower than the stream): start over from now.
         next_due = (next_due + interval).max(now + interval - slack);
         let nv12 = conv.convert(&cap.frame)?;
-        for e in enc.encode(&nv12, idr)? {
+        let encoded = enc.encode(&nv12, idr)?;
+        slowest = slowest.max(now.elapsed());
+        for e in encoded {
             in_flight.fetch_add(1, Ordering::Relaxed);
             frames += 1;
             if events.send(Event::Encoded { annexb: e.annexb, idr: e.idr, cap_ms }).is_err() {
@@ -397,6 +404,12 @@ fn pipeline_loop(
         }
         if window.elapsed() >= Duration::from_secs(2) {
             let _ = events.send(Event::PipelineFps(frames as f64 / window.elapsed().as_secs_f64()));
+            debug!(
+                "{device_name}: {captured} images captured, {frames} frames encoded, {held} waits for the link, \
+                 slowest encode {:.1} ms",
+                slowest.as_secs_f64() * 1e3
+            );
+            (captured, held, slowest) = (0, 0, Duration::ZERO);
             frames = 0;
             window = Instant::now();
         }
@@ -575,8 +588,12 @@ fn connection(
     // The monitor being streamed: its name, its place on the desktop, and
     // the scaling it is to have (a virtual monitor's).
     let mut streamed: Option<(String, RECT, Option<u32>)> = None;
+    // The size a virtual monitor is to have.
+    let mut streamed_size: Option<(u32, u32)> = None;
     // Times in a row its scaling had to be set again.
     let mut scale_fixes = 0u32;
+    // Times its size had to be set again.
+    let mut size_fixes = 0u32;
     // The scaling Windows settled on when it was last set.
     let mut scale_applied: Option<u32> = None;
     let mut queued_plan: Option<DesktopPlan> = None;
@@ -743,6 +760,9 @@ fn connection(
                     frames_per_second: fps,
                 }));
                 scale_fixes = 0;
+                size_fixes = 0;
+                streamed_size =
+                    crate::display::looks_virtual(&monitor).then_some((plan.output.width, plan.output.height));
                 scale_applied = None;
                 streamed = Some((
                     monitor.device_name.clone(),
@@ -836,7 +856,25 @@ fn connection(
             let monitors = crate::display::monitors();
             crate::display::track_layout(&monitors);
             if let Some((name, rect, scale)) = streamed.as_mut() {
-                let now = monitors.into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
+                let mut now = monitors.into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
+                // Attaching another virtual monitor can put this one back to its
+                // default mode: give it the size it is streamed at again.
+                let off = |wanted: &(u32, u32)| now.as_ref().is_some_and(|m| m.size() != *wanted);
+                if let Some(wanted) = streamed_size.filter(|w| size_fixes < 5 && off(w)) {
+                    match crate::display::restore_modes() {
+                        Ok(true) => {
+                            size_fixes += 1;
+                            info!("{name}: back to {}x{}", wanted.0, wanted.1);
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            size_fixes += 1;
+                            warn!("{e:#}");
+                        }
+                    }
+                    // Look again on the next tick.
+                    now = None;
+                }
                 if let Some(m) = now.as_ref().filter(|m| m.rect != *rect) {
                     info!("{name} is now at {:?}", (m.rect.left, m.rect.top));
                     *rect = m.rect;

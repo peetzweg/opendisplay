@@ -179,6 +179,24 @@ pub fn monitors() -> Vec<Monitor> {
 /// Select `mode` on `device_name`; with `right_of_primary` also place it to
 /// the right of the primary monitor, top-aligned.
 pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i32, i32)>) -> Result<()> {
+    stage_mode(device_name, w, h, hz, position)?;
+    apply_staged()?;
+    info!("{device_name}: mode {w}x{h}@{hz}");
+    Ok(())
+}
+
+/// Apply the modes staged with `stage_mode`.
+fn apply_staged() -> Result<()> {
+    let r = unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
+    if r != DISP_CHANGE_SUCCESSFUL {
+        bail!("applying display settings failed: {}", r.0);
+    }
+    Ok(())
+}
+
+/// Record a mode for `device_name` without changing the desktop yet
+/// (`apply_staged` does, for all that were staged).
+fn stage_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i32, i32)>) -> Result<()> {
     unsafe {
         let name = wide(device_name);
         let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
@@ -210,12 +228,6 @@ pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i3
         } else if r != DISP_CHANGE_SUCCESSFUL {
             bail!("ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}", r.0);
         }
-        // Apply the batched change.
-        let r = ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None);
-        if r != DISP_CHANGE_SUCCESSFUL {
-            bail!("applying display settings failed: {}", r.0);
-        }
-        info!("{device_name}: mode {w}x{h}@{hz}");
         Ok(())
     }
 }
@@ -460,6 +472,53 @@ fn restore_layout() {
     }
     // The next `track_layout` starts over from what is on the desktop now.
     *LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The mode each claimed virtual monitor is to have: claim key -> (width,
+/// height, hz).
+static WANTED_MODES: std::sync::Mutex<Vec<(String, (u32, u32, u32))>> = std::sync::Mutex::new(Vec::new());
+
+fn want_mode(key: &str, mode: Option<(u32, u32, u32)>) {
+    let mut list = WANTED_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+    if let Some(mode) = mode {
+        list.push((key.to_string(), mode));
+    }
+}
+
+/// Give every claimed virtual monitor its mode, all in one display change.
+/// One at a time does not hold: the driver's monitors look alike to Windows,
+/// and applying one's mode puts the others back to their default.
+fn apply_wanted_modes() -> Result<()> {
+    let wanted = WANTED_MODES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let targets: Vec<(Monitor, (u32, u32, u32))> = attached_virtuals()
+        .into_iter()
+        .filter_map(|m| {
+            let key = claim_key(&m);
+            let mode = wanted.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key))?.1;
+            Some((m, mode))
+        })
+        .collect();
+    if targets.iter().all(|(m, (w, h, _))| m.size() == (*w, *h)) {
+        return Ok(());
+    }
+    for (m, (w, h, hz)) in &targets {
+        stage_mode(&m.device_name, *w, *h, *hz, None)?;
+    }
+    apply_staged()
+}
+
+/// Give the claimed virtual monitors the sizes they are streamed at again,
+/// after Windows put one back to its default mode. `false`: not now, a
+/// monitor is being attached.
+pub fn restore_modes() -> Result<bool> {
+    let _guard = match ATTACHING.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+    };
+    apply_wanted_modes()?;
+    Ok(true)
 }
 
 /// Output sizes that sessions asked for and the driver's monitors do not
@@ -711,6 +770,7 @@ impl VirtualMonitor {
 
     fn unclaim(&mut self) {
         if let Some(key) = self.claim.take() {
+            want_mode(&key, None);
             CLAIMED.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| !c.eq_ignore_ascii_case(&key));
         }
     }
@@ -781,9 +841,8 @@ impl DisplayBackend for VirtualMonitor {
                 m.device_name, mode.width, mode.height, mode.width, mode.height
             );
         }
-        if m.size() != (w, h) {
-            set_mode(&m.device_name, w, h, mode.hz, None)?;
-        }
+        want_mode(&claim_key(&m), Some((w, h, mode.hz)));
+        apply_wanted_modes()?;
         if fresh {
             // Windows put it to the right of everything: back where it was.
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -794,10 +853,16 @@ impl DisplayBackend for VirtualMonitor {
             tracing::warn!("{e:#}");
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
-        monitors()
-            .into_iter()
-            .find(|x| x.device_name == m.device_name)
-            .context("the virtual monitor went away")
+        let find = || monitors().into_iter().find(|x| x.device_name == m.device_name);
+        let mut found = find().context("the virtual monitor went away")?;
+        if found.size() != (w, h) {
+            // Another display change came in between (a second virtual
+            // monitor joining puts this one back to its default mode).
+            apply_wanted_modes()?;
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            found = find().context("the virtual monitor went away")?;
+        }
+        Ok(found)
     }
     fn release(&mut self) {
         if let Some(name) = self.attached.take() {

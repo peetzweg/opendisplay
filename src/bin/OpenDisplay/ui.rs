@@ -260,7 +260,7 @@ impl Ui {
             return;
         }
         let needed = if self.paused { 0 } else { self.settings.screens_needed().min(driver::MAX_MONITORS) };
-        if needed > 1 && needed > self.screens_asked && driver::installed() && needed > driver::monitor_count() {
+        if needed > 1 && needed > self.screens_asked && driver::installed() && !driver::monitors_ready(needed) {
             self.screens_asked = needed;
             if run_cli(format!("set-monitors {needed}")) {
                 return;

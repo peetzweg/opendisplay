@@ -31,9 +31,12 @@ impl Write for GatedLog {
     }
 }
 
+/// `OPENDISPLAY_LOG` sets what is logged (a `tracing` filter such as `debug`);
+/// `info` without it.
 pub(crate) fn init_logging() {
+    let filter = std::env::var("OPENDISPLAY_LOG").unwrap_or_else(|_| "info".into());
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::new("info"))
+        .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
         .with_target(false)
         .with_ansi(false)
         .with_writer(|| GatedLog)
