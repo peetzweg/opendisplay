@@ -31,6 +31,8 @@ pub struct Script {
     pub ignore_force: AtomicBool,
     /// `black_keyframe` fails.
     pub black_fails: AtomicBool,
+    /// Encoded frames are padded to this many bytes (0: as they are).
+    pub frame_bytes: AtomicUsize,
     pub opens: AtomicUsize,
     pub encodes: AtomicUsize,
     pub black_attempts: AtomicUsize,
@@ -50,6 +52,7 @@ pub static SCRIPT: Script = Script {
     withhold: AtomicU32::new(0),
     ignore_force: AtomicBool::new(false),
     black_fails: AtomicBool::new(false),
+    frame_bytes: AtomicUsize::new(0),
     opens: AtomicUsize::new(0),
     encodes: AtomicUsize::new(0),
     black_attempts: AtomicUsize::new(0),
@@ -77,6 +80,7 @@ impl Script {
         self.hz.store(60, SeqCst);
         self.withhold.store(0, SeqCst);
         for n in [
+            &self.frame_bytes,
             &self.opens,
             &self.encodes,
             &self.black_attempts,
@@ -274,8 +278,10 @@ pub mod video {
             let keyframe = (idr && !SCRIPT.ignore_force.load(SeqCst)) || !self.started;
             self.started = true;
             let (i, p) = clip();
+            let mut annexb = if keyframe { i.clone() } else { p.clone() };
+            annexb.resize(annexb.len().max(SCRIPT.frame_bytes.load(SeqCst)), 0);
             Ok(vec![Encoded {
-                annexb: if keyframe { i.clone() } else { p.clone() },
+                annexb,
                 idr: keyframe,
             }])
         }

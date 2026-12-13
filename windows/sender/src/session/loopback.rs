@@ -841,3 +841,22 @@ fn a_lower_decoder_limit_during_display_setup_is_honored() {
     assert!(events.iter().any(|e| e.starts_with("160x")), "{events:?}");
     sender.finish().unwrap();
 }
+
+#[test]
+fn no_input_or_streaming_status_until_the_first_keyframe_is_written() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    SCRIPT.frame_bytes.store(4 << 20, SeqCst);
+    // The receiver reads nothing more: the 4 MiB keyframe cannot be written.
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(3) {
+        touch(&mut rx, opendisplay_proto::control::TouchPhase::Began);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(SCRIPT.encodes.load(SeqCst) > 0);
+    assert_eq!(SCRIPT.input.load(SeqCst), 0);
+    let streaming = |s: &Status| matches!(s, Status::Streaming { .. });
+    assert!(!sender.statuses.lock().unwrap().iter().any(streaming));
+    sender.finish().unwrap();
+}
