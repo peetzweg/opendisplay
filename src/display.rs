@@ -397,18 +397,18 @@ fn virtual_positions(all: &[Monitor]) -> Layout {
 static LAST_LAYOUT: std::sync::Mutex<Option<(String, Layout)>> = std::sync::Mutex::new(None);
 
 /// Remember where the virtual monitors are when the user moved one
-/// (Settings > Display). Call it now and then while streaming. A change
+/// (Settings > Display). Call it now and then while streaming, with the
+/// monitors as they are (`monitors()`). A change
 /// that comes with a monitor joining or leaving the desktop is Windows'
 /// doing and is not remembered.
-pub fn track_layout() {
+pub fn track_layout(all: &[Monitor]) {
     // Not while a monitor is being attached and put back in place.
     let _guard = match ATTACHING.try_lock() {
         Ok(g) => g,
         Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
         Err(std::sync::TryLockError::WouldBlock) => return,
     };
-    let all = monitors();
-    let now = (topology(&all), virtual_positions(&all));
+    let now = (topology(all), virtual_positions(all));
     let mut last = LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
     let moved = matches!(&*last, Some((t, p)) if *t == now.0 && *p != now.1);
     if moved && !now.1.is_empty() {
@@ -578,10 +578,13 @@ fn attach_virtual(mode: &OutputMode, loud: bool, want: Option<&str>, taken: &[St
             None => !is_claimed(taken, &path),
         }
     };
-    // What stays as it is: the real monitors and other sessions' virtual ones.
+    // Everything on the desktop stays as it is: the real monitors, other
+    // sessions' virtual ones, and virtual displays of other software.
+    // All but a virtual monitor this call may take, which is attached anew
+    // below (it is there, but duplicating another screen).
     let active: Vec<DISPLAYCONFIG_PATH_INFO> = paths
         .iter()
-        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && (!virt(p) || is_claimed(taken, &device_path(p))))
+        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && !(virt(p) && eligible(p)))
         .copied()
         .collect();
     let free = paths

@@ -833,9 +833,10 @@ fn connection(
             }
             // The user may move the streamed monitor (Settings > Display):
             // the pointer and touches then belong at its new place.
-            crate::display::track_layout();
+            let monitors = crate::display::monitors();
+            crate::display::track_layout(&monitors);
             if let Some((name, rect, scale)) = streamed.as_mut() {
-                let now = crate::display::monitors().into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
+                let now = monitors.into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
                 if let Some(m) = now.as_ref().filter(|m| m.rect != *rect) {
                     info!("{name} is now at {:?}", (m.rect.left, m.rect.top));
                     *rect = m.rect;
