@@ -53,8 +53,9 @@ const POWER_SAVING_BITRATE: f64 = 0.6;
 pub enum Status {
     /// Looking for / dialing the receiver.
     Searching,
-    /// Streaming to `device` (e.g. "iPad").
-    Streaming { device: String, usb: bool, extended: bool, width: u32, height: u32 },
+    /// Streaming to `device` (e.g. "iPad"); `id` is the receiver's identity
+    /// (the one it also advertises on Wi-Fi), when it sent one.
+    Streaming { device: String, id: Option<String>, usb: bool, extended: bool, width: u32, height: u32 },
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
     /// The OpenDisplay app was closed on the device.
@@ -515,6 +516,7 @@ fn connection(
     let mut capture_fps = 0.0;
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
+    let mut device_id: Option<String> = None;
     let mut queued_plan: Option<DesktopPlan> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
@@ -546,6 +548,7 @@ fn connection(
                         debug!("the receiver was connected to another sender");
                     }
                     device_name = h.device.clone().unwrap_or_else(|| "device".into());
+                    device_id = h.id.clone();
                     if let (true, Some(want), Some(got)) = (usb, expected_id, h.id.as_deref()) {
                         if !want.eq_ignore_ascii_case(got) {
                             break 'outer Outcome::WrongDevice;
@@ -662,6 +665,7 @@ fn connection(
                 if let Some(f) = &opts.status {
                     f(Status::Streaming {
                         device: device_name.clone(),
+                        id: device_id.clone(),
                         usb,
                         extended: crate::display::looks_virtual(&monitor),
                         width: monitor.size().0,

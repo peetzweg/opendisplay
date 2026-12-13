@@ -115,6 +115,12 @@ enum Command {
     InstallDriver,
     /// Remove the virtual display driver (asks for admin rights).
     UninstallDriver,
+    /// Set how many screens the virtual display driver provides: one per
+    /// device connected at the same time (asks for admin rights).
+    SetMonitors {
+        #[arg(value_parser = clap::value_parser!(u32).range(1..=4))]
+        count: u32,
+    },
     /// Save a monitor as a lossless PNG (pointer not included), e.g. for docs.
     #[command(hide = true)]
     Screenshot {
@@ -308,6 +314,7 @@ fn real_main(cli: Cli) -> Result<()> {
         }
         Command::InstallDriver => driver::install()?,
         Command::UninstallDriver => driver::uninstall()?,
+        Command::SetMonitors { count } => driver::set_monitor_count(count)?,
         Command::Screenshot { display, out } => screenshot(&display, &out)?,
         Command::Probe { display, width, height, frames, out, software_encoder } => {
             probe(&display, width, height, frames, &out, software_encoder)?;

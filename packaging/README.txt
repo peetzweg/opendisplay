@@ -43,7 +43,13 @@ The icon shows the state:
    grey   waiting for a device (open OpenDisplay on it)
    blue   streaming: the device is your second screen
    amber  mirroring although "Extend" is selected, or a problem
-Hover over it for details, click it (left or right) for the menu:
+Hover over it for details. Click it for the Devices window: the iPads and
+iPhones found on the cable and on Wi-Fi, which one to use, Connect and
+Disconnect. Several devices can be connected at once, each as its own
+screen: select another one and press Connect, or press "Connect all" (the
+first time Windows asks for administrator rights, to add screens to the
+virtual display driver). Right-click the icon for the menu:
+   Devices... / Disconnect (or Connect)
    Extend: use as a second screen / Mirror a screen (the main one, or any
       other screen of this PC: the device shows a copy of it)
    Connection: Automatic (USB, else Wi-Fi) / USB cable only / Wi-Fi only

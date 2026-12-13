@@ -103,7 +103,8 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
         // The bundled settings are known to work (the driver creates no
         // monitor with too many modes); keep a differing old file as .bak.
         let bundled = std::fs::read_to_string(from.join(f)).with_context(|| format!("reading {f}"))?;
-        let new = with_render_gpu(&bundled);
+        // Keep the number of screens chosen with `set-monitors`.
+        let new = with_monitor_count(&with_render_gpu(&bundled), monitor_count());
         if dst.exists() {
             let old = std::fs::read(&dst).unwrap_or_default();
             if old != new.as_bytes() {
@@ -130,6 +131,67 @@ fn with_render_gpu(settings: &str) -> String {
         "<friendlyname>default</friendlyname>",
         &format!("<friendlyname>{escaped}</friendlyname>"),
     )
+}
+
+/// The most virtual monitors `set-monitors` configures: one per device.
+pub const MAX_MONITORS: u32 = 4;
+
+/// The `<count>` value inside `<monitors>` of a `vdd_settings.xml`.
+fn count_range(settings: &str) -> Option<std::ops::Range<usize>> {
+    let block = settings.find("<monitors>")?;
+    let start = block + settings[block..].find("<count>")? + "<count>".len();
+    let end = start + settings[start..].find("</count>")?;
+    Some(start..end)
+}
+
+fn count_in(settings: &str) -> Option<u32> {
+    settings[count_range(settings)?].trim().parse().ok()
+}
+
+fn with_monitor_count(settings: &str, count: u32) -> String {
+    match count_range(settings) {
+        Some(r) => format!("{}{count}{}", &settings[..r.start], &settings[r.end..]),
+        None => settings.to_string(),
+    }
+}
+
+/// How many monitors the installed driver is set up to provide.
+pub fn monitor_count() -> u32 {
+    std::fs::read_to_string(Path::new(INSTALL_DIR).join("vdd_settings.xml"))
+        .ok()
+        .and_then(|s| count_in(&s))
+        .unwrap_or(1)
+        .clamp(1, MAX_MONITORS)
+}
+
+fn set_monitor_count_elevated(count: u32) -> Result<()> {
+    let path = Path::new(INSTALL_DIR).join("vdd_settings.xml");
+    let old = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    if count_range(&old).is_none() {
+        bail!("{} has no <monitors><count>; run install-driver again", path.display());
+    }
+    std::fs::write(&path, with_monitor_count(&old, count)).with_context(|| format!("writing {}", path.display()))?;
+    // The driver reads its settings when the device starts.
+    restart_devices();
+    println!("the virtual display driver now provides {count} screen(s)");
+    Ok(())
+}
+
+/// Set how many monitors the driver provides, one per connected device
+/// (asks for admin rights; the virtual screens blink while it restarts).
+pub fn set_monitor_count(count: u32) -> Result<()> {
+    let count = count.clamp(1, MAX_MONITORS);
+    if !installed() {
+        bail!("the virtual display driver is not installed; run install-driver first");
+    }
+    if monitor_count() == count {
+        return Ok(());
+    }
+    elevate_or(&format!("set-monitors {count}"), move || set_monitor_count_elevated(count))?;
+    if monitor_count() != count {
+        bail!("the number of virtual screens was not changed");
+    }
+    Ok(())
 }
 
 fn install_elevated() -> Result<()> {
@@ -220,7 +282,7 @@ fn uninstall_elevated() -> Result<()> {
     Ok(())
 }
 
-fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
+fn elevate_or(args: &str, f: impl FnOnce() -> Result<()>) -> Result<()> {
     if is_admin() {
         let r = f();
         if let Err(e) = &r {
@@ -255,6 +317,29 @@ pub fn uninstall() -> Result<()> {
     }
     println!("Virtual display driver removed.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SETTINGS: &str = "<vdd_settings>\n  <monitors>\n    <count>1</count>\n  </monitors>\n  <other><count>9</count></other>\n</vdd_settings>";
+
+    #[test]
+    fn monitor_count_is_read_and_replaced() {
+        assert_eq!(count_in(SETTINGS), Some(1));
+        let two = with_monitor_count(SETTINGS, 2);
+        assert_eq!(count_in(&two), Some(2));
+        // Only the count inside <monitors> changes.
+        assert!(two.contains("<other><count>9</count></other>"));
+        assert_eq!(two.len(), SETTINGS.len());
+    }
+
+    #[test]
+    fn settings_without_a_count_are_left_alone() {
+        assert_eq!(count_in("<vdd_settings/>"), None);
+        assert_eq!(with_monitor_count("<vdd_settings/>", 3), "<vdd_settings/>");
+    }
 }
 
 pub fn pause() {

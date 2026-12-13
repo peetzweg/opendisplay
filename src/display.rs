@@ -312,8 +312,40 @@ pub fn virtual_monitor_connected() -> bool {
         .any(|p| looks_virtual_path(&p.friendly, &p.device_path))
 }
 
-fn attached_virtual() -> Option<Monitor> {
-    monitors().into_iter().find(|m| !m.primary && looks_virtual(m))
+/// How many monitors the virtual display driver provides, attached or not.
+pub fn virtual_monitor_count() -> usize {
+    let mut seen: Vec<String> = Vec::new();
+    for p in display_paths(QDC_ALL_PATHS) {
+        if looks_virtual_path(&p.friendly, &p.device_path) && !seen.iter().any(|s| s.eq_ignore_ascii_case(&p.device_path)) {
+            seen.push(p.device_path);
+        }
+    }
+    seen.len()
+}
+
+/// The virtual monitors that are part of the desktop.
+fn attached_virtuals() -> Vec<Monitor> {
+    monitors().into_iter().filter(|m| !m.primary && looks_virtual(m)).collect()
+}
+
+/// Virtual monitors in use by a session of this process, by `claim_key`:
+/// with several devices connected each session streams its own.
+static CLAIMED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Attaching changes the whole display configuration: one session at a time.
+static ATTACHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn claimed() -> Vec<String> {
+    CLAIMED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn is_claimed(list: &[String], key: &str) -> bool {
+    list.iter().any(|c| c.eq_ignore_ascii_case(key))
+}
+
+/// What identifies a virtual monitor across display changes: its device
+/// path, or the GDI name when Windows reports no path.
+fn claim_key(m: &Monitor) -> String {
+    if m.device_path.is_empty() { m.device_name.clone() } else { m.device_path.clone() }
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
@@ -366,7 +398,10 @@ fn source_name_of(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
 /// the legacy attach (giving its source a size and position), and the
 /// "Extend" topology from the database. Failures are logged (`loud`: as
 /// warnings); the caller polls for the monitor.
-fn attach_virtual(mode: &OutputMode, loud: bool) {
+///
+/// `want`: the virtual monitor to attach (a device path), else any that is
+/// not in `taken`. The monitors in `taken` (other sessions') stay attached.
+fn attach_virtual(mode: &OutputMode, loud: bool, want: Option<&str>, taken: &[String]) {
     let report = |what: &str, r: String| {
         if loud {
             tracing::warn!("{what}: {r}");
@@ -397,20 +432,32 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
             && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
             && a.sourceInfo.id == b.sourceInfo.id
     };
+    let device_path = |p: &DISPLAYCONFIG_PATH_INFO| target_path_of(p).1;
+    // A virtual monitor this call may attach: the wanted one, or a free one.
+    let eligible = |p: &DISPLAYCONFIG_PATH_INFO| {
+        let path = device_path(p);
+        match want {
+            Some(w) => path.eq_ignore_ascii_case(w),
+            None => !is_claimed(taken, &path),
+        }
+    };
+    // What stays as it is: the real monitors and other sessions' virtual ones.
     let active: Vec<DISPLAYCONFIG_PATH_INFO> = paths
         .iter()
-        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && !virt(p))
+        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && (!virt(p) || is_claimed(taken, &device_path(p))))
         .copied()
         .collect();
     let free = paths
         .iter()
-        .find(|p| p.targetInfo.targetAvailable.as_bool() && virt(p) && !active.iter().any(|a| same_source(a, p)))
+        .find(|p| {
+            p.targetInfo.targetAvailable.as_bool() && virt(p) && eligible(p) && !active.iter().any(|a| same_source(a, p))
+        })
         .copied();
     // Duplicate mode: the virtual monitor shares another monitor's source and
     // Windows lists no other path for it. Move it to a free source of the same
     // adapter, which turns "duplicate" into "extend".
     let cloned = || {
-        let p = *paths.iter().find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p))?;
+        let p = *paths.iter().find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p) && eligible(p))?;
         let used: Vec<u32> = active
             .iter()
             .filter(|a| a.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
@@ -480,31 +527,69 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
 /// (Win+P "Extend"), sized to the receiver's desktop and scaled like it, and
 /// taken off the desktop again when the session ends.
 pub struct VirtualMonitor {
+    /// GDI name of the monitor while it is attached.
     attached: Option<String>,
+    /// The virtual monitor this session holds (see `CLAIMED`).
+    claim: Option<String>,
 }
 
 impl VirtualMonitor {
     pub fn new() -> Self {
-        Self { attached: None }
+        Self { attached: None, claim: None }
+    }
+
+    /// This session's virtual monitor if it is on the desktop; without a
+    /// claim yet, take one that no other session uses.
+    fn find(&mut self) -> Option<Monitor> {
+        let attached = attached_virtuals();
+        if let Some(key) = &self.claim {
+            return attached.into_iter().find(|m| claim_key(m).eq_ignore_ascii_case(key));
+        }
+        let mut list = CLAIMED.lock().unwrap_or_else(|e| e.into_inner());
+        let m = attached.into_iter().find(|m| !is_claimed(&list, &claim_key(m)))?;
+        list.push(claim_key(&m));
+        self.claim = Some(claim_key(&m));
+        Some(m)
+    }
+
+    fn unclaim(&mut self) {
+        if let Some(key) = self.claim.take() {
+            CLAIMED.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| !c.eq_ignore_ascii_case(&key));
+        }
+    }
+}
+
+impl Drop for VirtualMonitor {
+    fn drop(&mut self) {
+        self.unclaim();
     }
 }
 
 impl DisplayBackend for VirtualMonitor {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
-        let m = match attached_virtual() {
+        let _one_at_a_time = ATTACHING.lock().unwrap_or_else(|e| e.into_inner());
+        let m = match self.find() {
             Some(m) => m,
             None => {
+                let others = claimed();
+                if self.claim.is_none() && virtual_monitor_count() <= others.len() {
+                    bail!(
+                        "all {} virtual monitor(s) are in use by other devices; add screens to the virtual \
+                         display driver (`opendisplay-win set-monitors <count>`)",
+                        others.len()
+                    );
+                }
                 // Right after a driver (re)install the monitor can take a few
                 // seconds to become available: keep trying.
                 info!("attaching the virtual monitor");
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
                 let mut round = 0;
                 loop {
-                    attach_virtual(mode, round == 0);
+                    attach_virtual(mode, round == 0, self.claim.as_deref(), &others);
                     round += 1;
                     let settle = std::time::Instant::now() + std::time::Duration::from_secs(2);
                     let found = loop {
-                        if let Some(m) = attached_virtual() {
+                        if let Some(m) = self.find() {
                             break Some(m);
                         }
                         if std::time::Instant::now() > settle {
@@ -548,10 +633,17 @@ impl DisplayBackend for VirtualMonitor {
     }
     fn release(&mut self) {
         if let Some(name) = self.attached.take() {
+            let _one_at_a_time = ATTACHING.lock().unwrap_or_else(|e| e.into_inner());
+            // Its GDI name can change while other monitors come and go.
+            let name = match self.claim {
+                Some(_) => self.find().map_or(name, |m| m.device_name),
+                None => name,
+            };
             if let Err(e) = detach(&name) {
                 tracing::warn!("{e:#}");
             }
         }
+        self.unclaim();
     }
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
