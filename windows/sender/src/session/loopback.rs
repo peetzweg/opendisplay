@@ -890,3 +890,30 @@ fn a_lock_while_the_display_is_prepared_disconnects_at_once() {
     assert_eq!(rx.frames(), frames);
     sender.finish().unwrap();
 }
+
+#[test]
+fn the_grace_period_runs_from_the_disconnect_not_from_the_display_work() {
+    let (l, addr) = listen();
+    let grace = Duration::from_secs(2);
+    let sender = Sender::start_with(at(addr), |o| o.grace = grace);
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).unwrap();
+    rx.pump(300);
+    // A new plan whose display takes 2.3 s; the receiver leaves meanwhile.
+    sender.displays.ensure_ms.store(2300, SeqCst);
+    let mut h = hello("A");
+    h.video_caps.as_mut().unwrap()[0].max_width = Some(160);
+    let a = rx.session.update_hello(h);
+    rx.apply(a);
+    while sender.displays.ensures.load(SeqCst) < 2 {
+        rx.pump(10);
+    }
+    drop(rx);
+    drop(l);
+    let lost = Instant::now();
+    while sender.releases() == 0 && lost.elapsed() < Duration::from_secs(8) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let after = lost.elapsed();
+    assert!(after < grace + Duration::from_millis(700), "{after:?}");
+    sender.finish().unwrap();
+}

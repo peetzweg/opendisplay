@@ -330,8 +330,6 @@ pub fn run(
         if streamed {
             capture_failed = 0;
         }
-        // Any session may have left the display up.
-        keeper.gone();
         match &greeted {
             Some(id) => target.learn(id.as_deref()),
             // Closed before its hello: as good as a failed dial (the address
@@ -1438,8 +1436,10 @@ fn connection(
     };
 
     session.handle(clock.now(), SenderEvent::Disconnected);
-    // The receiver lets go now, not after the display work below.
+    // The receiver lets go now, and its grace period runs from now, not
+    // after the display work below. Any session may have left the display up.
     let _ = stream.shutdown(std::net::Shutdown::Both);
+    keeper.gone();
     if let Some(h) = display_job {
         let _ = h.join();
     }
