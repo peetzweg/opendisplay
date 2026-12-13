@@ -49,8 +49,8 @@ pub struct Contacts {
     /// The pen pointer that is down.
     pen: Option<u32>,
     pen_last: (f64, f64),
-    /// The sender was told the pen is in range.
-    near: bool,
+    /// The pen pointer the sender was told is in range.
+    near: Option<u32>,
 }
 
 impl Contacts {
@@ -122,9 +122,13 @@ impl Contacts {
             }
             _ => None,
         };
+        // Only the pen in range can take itself out of it.
         let near = inside && !matches!(act, Act::Leave | Act::Cancel);
-        let proximity = (self.pen.is_none() && near != self.near).then(|| {
-            self.near = near;
+        let proximity = (self.pen.is_none()
+            && self.near.is_none_or(|n| n == id)
+            && near != self.near.is_some())
+        .then(|| {
+            self.near = near.then_some(id);
             near
         });
         Pen {
@@ -246,5 +250,15 @@ mod tests {
             (Some(PencilPhase::Hover), Some(true))
         );
         assert_eq!(c.pen(1, 3, Act::Leave, None).proximity, Some(false));
+    }
+
+    #[test]
+    fn only_the_pen_in_range_leaves_it() {
+        let mut c = Contacts::default();
+        assert_eq!(c.pen(1, 11, Act::Move, IN).proximity, Some(true));
+        assert_eq!(c.pen(1, 12, Act::Cancel, None).proximity, None);
+        assert_eq!(c.pen(1, 12, Act::Leave, None).proximity, None);
+        assert_eq!(c.pen(1, 11, Act::Leave, None).proximity, Some(false));
+        assert_eq!(c.pen(1, 12, Act::Move, IN).proximity, Some(true));
     }
 }

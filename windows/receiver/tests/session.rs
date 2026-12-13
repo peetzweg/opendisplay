@@ -1420,6 +1420,33 @@ fn a_halted_sender_is_not_asked_for_keyframes() {
     assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
 }
 
+/// A frame dropped for a full queue just before `updateRequired`, in the same read, asks for no
+/// keyframe either: the halt comes first, and no retry is armed.
+#[test]
+fn a_drop_before_a_halt_asks_for_no_keyframe() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session { .. }));
+    let mut wire = encode_frame(idr());
+    wire.extend(encode_frame(p_frame(0)));
+    wire.extend(encode_frame(p_frame(1)));
+    c.s.write_all(&wire).unwrap();
+    wait_for(|| rx.shared.queued.load(Ordering::Acquire) == owner::QUEUE);
+    let mut wire = encode_frame(p_frame(2));
+    wire.extend(encode_frame(
+        json!({"type": "updateRequired", "target": "ios", "message": "update", "store": ""})
+            .to_string()
+            .as_bytes(),
+    ));
+    c.s.write_all(&wire).unwrap();
+    wait_for(|| !rx.alerts.lock().unwrap().is_empty());
+    next_halt(&rx);
+    let got = c.types_for(Duration::from_millis(1350));
+    assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
+    assert_eq!(rx.shared.link().drops, 1);
+}
+
 /// Windows cancels a pen stroke (palm rejection, capture taken): the sender hears it ended
 /// without a click in the form the stroke began in. Below pv 3 that is a cancelled touch;
 /// `pencil` has no cancel, so it is lifted.

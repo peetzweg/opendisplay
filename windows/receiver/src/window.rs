@@ -42,7 +42,8 @@ const NOTCH_PX: f64 = 48.0;
 const ICO: &[u8] = include_bytes!("../assets/logo.ico");
 /// Tray icon notifications.
 const WM_TRAY: u32 = WM_APP + 1;
-/// The video rect changed: show or hide the arrow even if the pointer does not move.
+/// The video rect changed: show or hide the arrow even if the pointer does not move. wParam 1:
+/// the picture went away.
 const WM_VIDEO: u32 = WM_APP + 2;
 const MENU_QUIT: usize = 1;
 /// WM_POINTERUP's cancel flag in the high word of wParam ([IS_POINTER_CANCELED_WPARAM]): there
@@ -120,8 +121,9 @@ impl Ui {
             },
         );
         if old.rect != rect {
+            let gone = WPARAM((rect == 0) as usize);
             // SAFETY: posting to our own window; nothing waits for it.
-            let _ = unsafe { PostMessageW(Some(self.hwnd()), WM_VIDEO, WPARAM(0), LPARAM(0)) };
+            let _ = unsafe { PostMessageW(Some(self.hwnd()), WM_VIDEO, gone, LPARAM(0)) };
         }
     }
 
@@ -408,6 +410,11 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             LRESULT(1)
         }
         WM_VIDEO => {
+            if wp.0 != 0 {
+                // SAFETY: releasing our own capture, if we hold it: a drag over a picture that
+                // went away ends now, not when the button comes up.
+                let _ = unsafe { ReleaseCapture() };
+            }
             refresh_cursor(hwnd);
             LRESULT(0)
         }

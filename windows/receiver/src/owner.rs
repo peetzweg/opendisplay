@@ -877,8 +877,11 @@ impl State {
         self.want_idr();
     }
 
-    /// Asks for an IDR for the current loss.
+    /// Asks for an IDR for the current loss; a halted connection is asked for nothing.
     fn want_idr(&mut self) {
+        if self.halted {
+            return;
+        }
         self.deadline = Some(Instant::now() + RETRY_EVERY);
         for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
             if let ReceiverAction::Send(b) = a {
