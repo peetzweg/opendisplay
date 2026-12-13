@@ -69,11 +69,21 @@ impl Assembler {
     ) -> Result<Encoded, &'static str> {
         let annexb = normalize_start_codes(raw);
         let nals: Vec<&[u8]> = nal_units(&annexb).collect();
-        let of = |t: NalType| nals.iter().copied().find(|n| NalType::of(n) == Some(t));
+        // Every parameter set counts, not just the first: one pair is kept,
+        // so a second, different set would be lost.
+        let one = |t: NalType| {
+            let mut of = nals.iter().copied().filter(|n| NalType::of(n) == Some(t));
+            let first = of.next();
+            if of.all(|n| Some(n) == first) {
+                Ok(first)
+            } else {
+                Err("an access unit carries two different SPS or PPS")
+            }
+        };
         let idr = nals
             .iter()
             .any(|n| NalType::of(n) == Some(NalType::IdrSlice));
-        let (sps, pps) = (of(NalType::Sps), of(NalType::Pps));
+        let (sps, pps) = (one(NalType::Sps)?, one(NalType::Pps)?);
         if !idr {
             let repeats = |n: &[u8], known: &Option<Vec<u8>>| known.as_deref() == Some(n);
             if sps.is_some_and(|s| !repeats(s, &self.sps))
@@ -188,6 +198,10 @@ mod tests {
         // A changed one would rebuild the receiver's decoder: dropped.
         assert!(a.push(&au(&[AUD, PPS2, SLICE]), none).is_err());
         assert!(a.push(&au(&[SPS2, SLICE]), none).is_err());
+        // Also behind a repeated one, and on a keyframe.
+        assert!(a.push(&au(&[AUD, PPS, PPS2, SLICE]), none).is_err());
+        assert!(a.push(&au(&[SPS, PPS, PPS2, IDR]), none).is_err());
+        assert!(a.push(&au(&[SPS, PPS, PPS, IDR]), none).is_ok());
         // Picture-less output is dropped too.
         assert!(a.push(&au(&[SEI]), none).is_err());
     }
