@@ -1,19 +1,16 @@
 name: Windows release
 
-# The Windows receiver ships as a beta in every OpenDisplay release, like the
-# Linux apps: one version, one release. release.yml calls this workflow with
-# the `vX.Y.Z` tag that release-please just created; the jobs below build
-# od-receiver.exe from that tag for x64 and Arm64, zip each with a README and
-# the licences, attach the zips to the same GitHub release and append the
+# The Windows sender and receiver ship as a beta in every OpenDisplay
+# release, like the Linux apps: one version, one release. release.yml calls
+# this workflow with the `vX.Y.Z` tag that release-please just created; the
+# jobs below build each app in `matrix.app` from that tag for x64 and Arm64,
+# zip it with a README and the licences (the sender also with the virtual
+# display driver), attach the zips to the same GitHub release and append the
 # Windows install notes to its body. See RELEASING.md.
 #
 # Every run uploads the zips as a workflow artifact: the test build for
 # testers, from a pull request or a manual run. Only a run with a `tag`
 # touches a release.
-#
-# Built for each app in `matrix.app`; a second Windows app (the sender) is one
-# more entry there, its own packaging/README.txt, and its names in the
-# release job's file list and notes.
 on:
   workflow_call:
     inputs:
@@ -21,14 +18,15 @@ on:
         description: Release tag (vX.Y.Z) whose existing GitHub release receives the Windows assets
         required: true
         type: string
-  # Anything that changes what goes into the zip: the receiver, the shared
-  # protocol crates it links, the lockfile, the static CRT setting, the
+  # Anything that changes what goes into the zips: the apps, the shared
+  # protocol crates they link, the lockfile, the static CRT setting, the
   # licence script and this file.
   pull_request:
     paths:
       - "windows/Cargo.*"
       - "windows/.cargo/config.toml"
       - "windows/receiver/**"
+      - "windows/sender/**"
       - "linux/crates/opendisplay-proto/**"
       - "linux/crates/opendisplay-session/**"
       - "linux/packaging/third-party-licenses.py"
@@ -57,13 +55,23 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
+        # `exes`: the executables in the zip, each with its PE subsystem
+        # (2 GUI, without a console window; 3 console). `version_env`: read
+        # by the crate's build.rs, the version its executables report.
         app:
           - name: od-receiver
             package: od-windows-receiver
             dir: receiver
+            exes: od-receiver:2
+            version_env: OD_RECEIVER_VERSION
+          - name: od-sender
+            package: od-windows-sender
+            dir: sender
+            exes: OpenDisplay:2 od-sender:3
+            version_env: OD_SENDER_VERSION
         # Native runners, like Linux: each build runs its tests on its own
-        # architecture, so the Arm64 receiver is tested on Windows on Arm
-        # and not only cross-compiled.
+        # architecture, so the Arm64 apps are tested on Windows on Arm and
+        # not only cross-compiled.
         target:
           - runner: windows-latest
             arch: x86_64
@@ -83,6 +91,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       APP: ${{ matrix.app.name }}
       PACKAGE: ${{ matrix.app.package }}
+      EXES: ${{ matrix.app.exes }}
       ZIP_NAME: ${{ matrix.app.name }}-${{ matrix.target.arch }}-pc-windows-msvc
     steps:
       # The release tag itself when called from release.yml (the commit
@@ -102,7 +111,7 @@ jobs:
 
       # Tag v1.34.0 must carry version 1.34.0 in windows/<app>/Cargo.toml
       # (release-please bumps it with windows/Cargo.lock in the release PR).
-      # The exe names the version in its log and tray tooltip (build.rs).
+      # The exes name the version in their logs (build.rs).
       - name: Version
         run: |
           crate="$(cargo pkgid -p "$PACKAGE" | sed 's/.*[#@]//')"
@@ -119,36 +128,89 @@ jobs:
           fi
           echo "VERSION=$ver" >> "$GITHUB_ENV"
           # Read by build.rs.
-          echo "OD_RECEIVER_VERSION=$ver" >> "$GITHUB_ENV"
+          echo "${{ matrix.app.version_env }}=$ver" >> "$GITHUB_ENV"
+
+      # The signed MTT Virtual Display Driver (MIT), which gives Windows the
+      # monitor the sender extends the desktop onto; `od-sender
+      # install-driver` installs it from the zip's driver folder. Pinned to
+      # 25.7.23, the release testers ran: the files and the licence by
+      # SHA-256 (the "x86" zip is the x64 package). Windows refuses a driver
+      # whose catalog signature it cannot verify, so a catalog that is not
+      # validly signed fails the build.
+      - name: Virtual display driver
+        if: matrix.app.name == 'od-sender'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          function Fail($msg) { Write-Output "::error::$msg"; exit 1 }
+          function Get-Pinned($url, $sha256, $out) {
+            Invoke-WebRequest -Uri $url -OutFile $out
+            $got = (Get-FileHash $out -Algorithm SHA256).Hash
+            if ($got -ne $sha256) { Fail "${url}: SHA-256 $got, want $sha256" }
+          }
+          $release = 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/download/25.7.23'
+          $zip, $sha256, $section = @{
+            x86_64  = 'VirtualDisplayDriver-x86.Driver.Only.zip', 'e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a', 'NTamd64'
+            aarch64 = 'VirtualDisplayDriver-ARM64.Driver.Only.zip', 'dcd487161469c726bab60f174a7e7f70ee02afd437cad0d5c0e6755953de5a25', 'NTARM64'
+          }['${{ matrix.target.arch }}']
+          Remove-Item -Recurse -Force target/vdd -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force target/vdd/driver | Out-Null
+          Get-Pinned "$release/$zip" $sha256 target/vdd/driver.zip
+          Expand-Archive target/vdd/driver.zip target/vdd/unpacked
+          foreach ($f in 'MttVDD.inf', 'MttVDD.dll', 'mttvdd.cat') {
+            Copy-Item "target/vdd/unpacked/VirtualDisplayDriver/$f" target/vdd/driver/
+          }
+          Get-Pinned 'https://raw.githubusercontent.com/VirtualDrivers/Virtual-Display-Driver/25.7.23/LICENSE' `
+            'c2285c867ddc9b88f43b4f8fa2c77a9eec66207166c1217b37353a2ccd62ac03' target/vdd/driver/LICENSE.txt
+          if (-not (Select-String -Quiet -SimpleMatch "[Standard.$section]" target/vdd/driver/MttVDD.inf)) {
+            Fail "MttVDD.inf has no [Standard.$section]: not the ${{ matrix.target.arch }} driver"
+          }
+          $sig = Get-AuthenticodeSignature target/vdd/driver/mttvdd.cat
+          Write-Output "mttvdd.cat: $($sig.Status), signed by $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid') { Fail "mttvdd.cat signature: $($sig.Status) ($($sig.StatusMessage))" }
+          Get-ChildItem target/vdd/driver | Format-Table Name, Length
 
       - name: Test
         run: cargo test --locked --release -p "$PACKAGE"
 
       - name: Build
-        run: cargo build --locked --release -p "$PACKAGE" --bin "$APP"
-
-      # The receiver is a tray app without a console or command-line flags,
-      # and it needs a display and Media Foundation to start, so it is not
-      # run here. Instead: the right architecture, the GUI subsystem (no
-      # console window), the version it will report, and a static C runtime
-      # (windows/.cargo/config.toml): no import of the Visual C++
-      # Redistributable's DLLs, which a fresh Windows may not have.
-      - name: Check the executable
         run: |
-          bin="target/release/$APP.exe"
-          pe="$(od -An -tu4 -j60 -N4 "$bin" | tr -d ' ')"
-          machine="$(od -An -tx2 -j$((pe + 4)) -N2 "$bin" | tr -d ' ')"
-          subsystem="$(od -An -tu2 -j$((pe + 24 + 68)) -N2 "$bin" | tr -d ' ')"
-          echo "$bin: machine $machine, subsystem $subsystem, $(stat -c %s "$bin") bytes"
-          [ "$machine" = "${{ matrix.target.machine }}" ] || {
-            echo "::error::machine $machine, want ${{ matrix.target.machine }}"; exit 1; }
-          [ "$subsystem" = 2 ] || { echo "::error::subsystem $subsystem, want 2 (GUI)"; exit 1; }
-          grep -aqF "$APP $VERSION" "$bin" || {
-            echo "::error::$bin does not carry '$APP $VERSION'"; exit 1; }
-          if grep -aiqE 'vcruntime[0-9]+\.dll|api-ms-win-crt-' "$bin"; then
-            echo "::error::$bin imports the dynamic C runtime; is +crt-static lost (RUSTFLAGS set)?"
-            exit 1
-          fi
+          bins=()
+          for exe in $EXES; do bins+=(--bin "${exe%:*}"); done
+          cargo build --locked --release -p "$PACKAGE" "${bins[@]}"
+
+      # The tray apps need a display (and the receiver Media Foundation) to
+      # start, so they are not run here. Instead, for each exe: the right
+      # architecture, the right subsystem (a tray app opens no console
+      # window), the version it will report (a console exe is asked for it),
+      # and a static C runtime (windows/.cargo/config.toml): no import of the
+      # Visual C++ Redistributable's DLLs, which a fresh Windows may not have.
+      - name: Check the executables
+        run: |
+          for exe in $EXES; do
+            name="${exe%:*}" want="${exe#*:}" bin="target/release/${exe%:*}.exe"
+            pe="$(od -An -tu4 -j60 -N4 "$bin" | tr -d ' ')"
+            machine="$(od -An -tx2 -j$((pe + 4)) -N2 "$bin" | tr -d ' ')"
+            subsystem="$(od -An -tu2 -j$((pe + 24 + 68)) -N2 "$bin" | tr -d ' ')"
+            echo "$bin: machine $machine, subsystem $subsystem, $(stat -c %s "$bin") bytes"
+            [ "$machine" = "${{ matrix.target.machine }}" ] || {
+              echo "::error::$bin: machine $machine, want ${{ matrix.target.machine }}"; exit 1; }
+            [ "$subsystem" = "$want" ] || {
+              echo "::error::$bin: subsystem $subsystem, want $want"; exit 1; }
+            if [ "$want" = 3 ]; then
+              got="$("$bin" --version | tr -d '\r')"
+              [ "$got" = "$name $VERSION" ] || {
+                echo "::error::$bin --version prints '$got', want '$name $VERSION'"; exit 1; }
+            else
+              grep -aqF "$name $VERSION" "$bin" || {
+                echo "::error::$bin does not carry '$name $VERSION'"; exit 1; }
+            fi
+            if grep -aiqE 'vcruntime[0-9]+\.dll|api-ms-win-crt-' "$bin"; then
+              echo "::error::$bin imports the dynamic C runtime; is +crt-static lost (RUSTFLAGS set)?"
+              exit 1
+            fi
+          done
 
       # No version in the name, like the Linux files: a fixed name lets the
       # docs link releases/latest/download/<name>.zip. README.txt, the log
@@ -158,13 +220,22 @@ jobs:
           stage="target/dist/$ZIP_NAME"
           rm -rf target/dist
           mkdir -p "$stage"
-          cp "target/release/$APP.exe" ../LICENSE "$stage/"
+          for exe in $EXES; do cp "target/release/${exe%:*}.exe" "$stage/"; done
+          cp ../LICENSE "$stage/"
           sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/${{ matrix.target.arch }}/" \
             "${{ matrix.app.dir }}/packaging/README.txt" > "$stage/README.txt"
-          # Every Rust crate linked into the exe, with its licence texts.
+          # Every Rust crate linked into the exes, with its licence texts.
           # The runner is the target, so the host filter picks its crates.
           python -I -X utf8 ../linux/packaging/third-party-licenses.py . --package "$PACKAGE" \
             > "$stage/THIRD-PARTY-LICENSES.txt"
+          if [ "$APP" = od-sender ]; then
+            cp -R target/vdd/driver "$stage/driver"
+            rule="$(printf '=%.0s' {1..78})"
+            printf '\n%s\n%s\n%s\n%s\n\n' "$rule" \
+              'Virtual Display Driver 25.7.23 by VirtualDrivers/MikeTheTech (MIT), in the driver folder' "$rule" \
+              'https://github.com/VirtualDrivers/Virtual-Display-Driver' >> "$stage/THIRD-PARTY-LICENSES.txt"
+            cat "$stage/driver/LICENSE.txt" >> "$stage/THIRD-PARTY-LICENSES.txt"
+          fi
           # .NET writes `/` separators (Compress-Archive in Windows
           # PowerShell 5 does not) and keeps the folder as the top entry.
           pwsh -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -218,15 +289,16 @@ jobs:
           merge-multiple: true
 
       # Every expected file, each with a matching checksum. The names never
-      # collide with another platform's assets (the Linux receiver is
-      # od-receiver-<arch>.flatpak): --clobber below must only ever replace
-      # Windows files from an earlier attempt of this job.
+      # collide with another platform's assets (the Linux apps are
+      # od-receiver-<arch>.flatpak and od-sender-<arch>-unknown-linux-gnu.tar.gz):
+      # --clobber below must only ever replace Windows files from an earlier
+      # attempt of this job.
       - name: Verify assets
         working-directory: dist
         run: |
           ls -l
           want=""
-          for app in od-receiver; do
+          for app in od-sender od-receiver; do
             for arch in x86_64 aarch64; do
               want+="${app}-${arch}-pc-windows-msvc.zip ${app}-${arch}-pc-windows-msvc.zip.sha256 "
             done
@@ -263,17 +335,20 @@ jobs:
           docs="https://opendisplay.app/docs/windows/"
           cat > windows.md <<EOF
           <!-- windows-release:start -->
-          ## Windows receiver (beta)
+          ## Windows (beta)
 
-          \`od-receiver.exe\` turns a Windows 10 or 11 PC's screen into the display for the Mac app or the Linux sender, version ${ver} like the other apps. It is a **beta**: it has had little testing on real PCs so far, and reports are welcome through the [Windows beta report](https://github.com/${GH_REPO}/issues/new?template=windows-beta.yml), working or not.
+          Two Windows apps for Windows 10 and 11, version ${ver} like the other apps. Both are a **beta**: they have had little testing on real PCs so far, and reports are welcome through the [Windows beta report](https://github.com/${GH_REPO}/issues/new?template=windows-beta.yml), working or not.
 
-          **Install:** download \`od-receiver-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-receiver-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it anywhere and run \`od-receiver.exe\`. There is no installer and no auto-update.
+          - **Sender:** \`OpenDisplay.exe\` extends the PC's desktop onto an iPhone, iPad, Android device or another computer running an OpenDisplay receiver, over Wi-Fi or USB. Download \`od-sender-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-sender-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it to a folder you keep and run \`OpenDisplay.exe\`. Its tray menu installs the virtual display driver, which asks for administrator rights; without it, the sender mirrors the main screen.
+          - **Receiver:** \`od-receiver.exe\` turns the PC's screen into the display for another computer's sender. Download \`od-receiver-x86_64-pc-windows-msvc.zip\` or \`od-receiver-aarch64-pc-windows-msvc.zip\`, unzip it anywhere and run \`od-receiver.exe\`. Windows N editions need the Media Feature Pack.
 
-          - The exe is not signed yet. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and this beta cannot run on that PC.
-          - When Windows Firewall asks, allow access on **private** networks (TCP 9000, and UDP 9001 for the cursor). The stream is not encrypted, so use a network you trust.
-          - Windows N editions need the Media Feature Pack.
+          There is no installer and no auto-update.
 
-          Setup, configuration, limits and troubleshooting: [opendisplay.app/docs/windows](${docs}).
+          - The exes are not signed yet. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and the beta cannot run on that PC.
+          - Allow the apps through Windows Firewall on **private** networks only (the receiver needs TCP 9000, and UDP 9001 for the cursor). The stream is not encrypted, so use a network you trust.
+          - The sender over USB needs Apple Devices (Microsoft Store) for an iPhone or iPad, and Android SDK Platform-Tools (adb, not included) for Android.
+
+          Setup, use and troubleshooting: [opendisplay.app/docs/windows](${docs}).
           <!-- windows-release:end -->
           EOF
           gh release view "$TAG" --json body --jq .body > body.md

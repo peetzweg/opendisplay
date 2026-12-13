@@ -25,6 +25,9 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
+/// Logged at start; windows-release.yml checks that the exe carries it.
+const NAME_VERSION: &str = concat!("OpenDisplay ", env!("OD_SENDER_VERSION"));
+
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_STATUS: u32 = WM_APP + 2;
 /// Open the menu next to the icon (keyboard activation, scripted screenshots).
@@ -916,7 +919,7 @@ fn main() {
     init_logging();
     let settings = Settings::load();
     LOG_ON.store(settings.log_file, Ordering::Relaxed);
-    tracing::info!("OpenDisplay {} starting", env!("CARGO_PKG_VERSION"));
+    tracing::info!("{NAME_VERSION} starting");
 
     unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();

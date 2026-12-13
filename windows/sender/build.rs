@@ -3,13 +3,23 @@ use std::fs;
 
 fn main() {
     println!("cargo:rerun-if-changed=assets");
+    // The version both executables report (`od-sender --version`, the log,
+    // the file properties): `$OD_SENDER_VERSION`, which windows-release.yml
+    // sets to the release tag (or `<crate version>-dev.<commit>` for a test
+    // build), else the crate version, which release-please keeps equal to
+    // the release. Like the receiver's OD_RECEIVER_VERSION.
+    println!("cargo:rerun-if-env-changed=OD_SENDER_VERSION");
+    let ver = std::env::var("OD_SENDER_VERSION")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .unwrap_or_else(|| std::env::var("CARGO_PKG_VERSION").unwrap());
+    println!("cargo:rustc-env=OD_SENDER_VERSION={ver}");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     // The version goes in through a header rather than -D flags: rc.exe,
     // llvm-rc and windres each quote a string macro on the command line differently.
     let out = std::env::var("OUT_DIR").unwrap();
-    let ver = std::env::var("CARGO_PKG_VERSION").unwrap();
     let mut parts = ver
         .split('.')
         .map(|p| p.split('-').next().unwrap_or("0").to_string());
