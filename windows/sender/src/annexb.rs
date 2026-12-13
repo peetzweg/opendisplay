@@ -3,7 +3,7 @@
 //! receiver. Ported from the Annex B checks of martinhoess/opendisplay-win
 //! `tools/mock_receiver.py`. No Windows API, so it unit-tests anywhere.
 
-use opendisplay_proto::video::{NalType, START_CODE, nal_units};
+use opendisplay_proto::video::{NalType, START_CODE, nal_units, normalize_start_codes};
 
 /// One access unit from the encoder, ready for the wire (§5.1).
 pub struct Encoded {
@@ -45,6 +45,105 @@ pub fn problems(au: &[u8]) -> Vec<&'static str> {
     out
 }
 
+/// Turns what the encoder emits into §5.1 access units on the live path.
+/// Keyframes get the SPS and PPS in front, taken from the frame or from the
+/// last complete, matching pair; non-keyframes lose parameter sets that
+/// repeat that pair (Intel Quick Sync puts the PPS on every frame, and the
+/// Android receiver rebuilds its decoder on any parameter set). A frame it
+/// cannot make conform is dropped, and a keyframe is then needed.
+#[derive(Default)]
+pub struct Assembler {
+    /// SPS and PPS of the last good keyframe (each with its start code).
+    sps: Option<Vec<u8>>,
+    pps: Option<Vec<u8>>,
+}
+
+impl Assembler {
+    /// One encoder output as a wire access unit, or why it was dropped.
+    /// `sequence_header`: the encoder's own SPS/PPS, asked only when a
+    /// keyframe comes without them and none are known.
+    pub fn push(
+        &mut self,
+        raw: &[u8],
+        sequence_header: impl FnOnce() -> Vec<u8>,
+    ) -> Result<Encoded, &'static str> {
+        let annexb = normalize_start_codes(raw);
+        let nals: Vec<&[u8]> = nal_units(&annexb).collect();
+        let of = |t: NalType| nals.iter().copied().find(|n| NalType::of(n) == Some(t));
+        let idr = nals
+            .iter()
+            .any(|n| NalType::of(n) == Some(NalType::IdrSlice));
+        let (sps, pps) = (of(NalType::Sps), of(NalType::Pps));
+        if !idr {
+            let repeats = |n: &[u8], known: &Option<Vec<u8>>| known.as_deref() == Some(n);
+            if sps.is_some_and(|s| !repeats(s, &self.sps))
+                || pps.is_some_and(|p| !repeats(p, &self.pps))
+            {
+                return Err("a non-keyframe changes the parameter sets");
+            }
+            let out = join(nals.iter().copied().filter(|n| !is_parameter_set(n)));
+            return checked(out, false);
+        }
+        let (sps, pps) = match (sps, pps) {
+            (Some(s), Some(p)) => (s.to_vec(), p.to_vec()),
+            // The PPS alone may change; the SPS it refers to is known.
+            (None, Some(p)) if self.sps.is_some() => (self.sps.clone().unwrap(), p.to_vec()),
+            (Some(s), None) if self.sps.as_deref() == Some(s) && self.pps.is_some() => {
+                (s.to_vec(), self.pps.clone().unwrap())
+            }
+            (Some(_), None) => {
+                // A new SPS without its PPS: what is known no longer fits.
+                (self.sps, self.pps) = (None, None);
+                return Err("a keyframe has a new SPS but no PPS");
+            }
+            (None, None) if self.sps.is_some() && self.pps.is_some() => {
+                (self.sps.clone().unwrap(), self.pps.clone().unwrap())
+            }
+            _ => {
+                let header = sequence_header();
+                let units: Vec<&[u8]> = nal_units(&header).collect();
+                let find = |t| units.iter().find(|n| NalType::of(n) == Some(t));
+                match (find(NalType::Sps), find(NalType::Pps)) {
+                    (Some(s), Some(p)) if pps.is_none_or(|q| q == *p) => (s.to_vec(), p.to_vec()),
+                    _ => return Err("a keyframe without SPS and PPS"),
+                }
+            }
+        };
+        // AUD first (H.264 7.4.1.2.3), then SPS, PPS and the rest.
+        let aud = nals
+            .iter()
+            .copied()
+            .filter(|n| NalType::of(n) == Some(NalType::AccessUnitDelimiter));
+        let rest = nals.iter().copied().filter(|n| {
+            !is_parameter_set(n) && NalType::of(n) != Some(NalType::AccessUnitDelimiter)
+        });
+        let out = join(aud.chain([&sps[..], &pps[..]]).chain(rest));
+        let au = checked(out, true)?;
+        (self.sps, self.pps) = (Some(sps), Some(pps));
+        Ok(au)
+    }
+}
+
+fn is_parameter_set(nal: &[u8]) -> bool {
+    matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps))
+}
+
+fn join<'a>(nals: impl Iterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut out = Vec::new();
+    for n in nals {
+        out.extend_from_slice(&START_CODE);
+        out.extend_from_slice(n);
+    }
+    out
+}
+
+fn checked(annexb: Vec<u8>, idr: bool) -> Result<Encoded, &'static str> {
+    match problems(&annexb).first() {
+        Some(p) => Err(p),
+        None => Ok(Encoded { annexb, idr }),
+    }
+}
+
 /// NAL units as Intel Quick Sync emits them, from arifburhan's report and
 /// fix (arifburhan/opendisplay-win b257eb3), shared with `encoder`'s tests.
 #[cfg(test)]
@@ -67,7 +166,67 @@ pub(crate) mod fixtures {
 #[cfg(test)]
 mod tests {
     use super::fixtures::*;
-    use super::problems;
+    use super::{Assembler, problems};
+
+    const PPS2: &[u8] = &[0x28, 0xee, 0x3c, 0x80];
+    const SPS2: &[u8] = &[0x27, 0x64, 0x00, 0x1f, 0xac];
+
+    fn none() -> Vec<u8> {
+        Vec::new()
+    }
+
+    #[test]
+    fn the_live_path_strips_repeated_and_drops_changed_parameter_sets() {
+        let mut a = Assembler::default();
+        assert_eq!(
+            a.push(&au(&[SPS, PPS, IDR]), none).unwrap().annexb,
+            au(&[SPS, PPS, IDR])
+        );
+        // Quick Sync's PPS on every frame goes.
+        let p = a.push(&au(&[AUD, PPS, SEI, SLICE]), none).unwrap();
+        assert_eq!(p.annexb, au(&[AUD, SEI, SLICE]));
+        // A changed one would rebuild the receiver's decoder: dropped.
+        assert!(a.push(&au(&[AUD, PPS2, SLICE]), none).is_err());
+        assert!(a.push(&au(&[SPS2, SLICE]), none).is_err());
+        // Picture-less output is dropped too.
+        assert!(a.push(&au(&[SEI]), none).is_err());
+    }
+
+    #[test]
+    fn a_keyframe_needs_a_complete_matching_pair() {
+        let mut a = Assembler::default();
+        // Nothing known and nothing from the encoder: no bare keyframe.
+        assert!(a.push(&au(&[IDR]), none).is_err());
+        // The encoder's sequence header completes it.
+        let got = a.push(&au(&[AUD, IDR]), || au(&[SPS, PPS])).unwrap();
+        assert_eq!(got.annexb, au(&[AUD, SPS, PPS, IDR]));
+        assert!(got.idr);
+        // Known now: a bare keyframe gets the pair.
+        assert_eq!(
+            a.push(&au(&[IDR]), none).unwrap().annexb,
+            au(&[SPS, PPS, IDR])
+        );
+        // The same SPS alone gets the known PPS.
+        assert_eq!(
+            a.push(&au(&[SPS, IDR]), none).unwrap().annexb,
+            au(&[SPS, PPS, IDR])
+        );
+        // A new PPS alone is fine with the known SPS, and becomes known.
+        assert_eq!(
+            a.push(&au(&[PPS2, IDR]), none).unwrap().annexb,
+            au(&[SPS, PPS2, IDR])
+        );
+        assert!(a.push(&au(&[PPS2, SLICE]), none).is_ok());
+        // A new SPS without its PPS: dropped, and the old pair is no longer
+        // trusted for the bare keyframe that follows.
+        assert!(a.push(&au(&[SPS2, IDR]), none).is_err());
+        assert!(a.push(&au(&[IDR]), none).is_err());
+        // Parameter sets behind the slice are moved in front.
+        assert_eq!(
+            a.push(&au(&[IDR, SPS, PPS]), none).unwrap().annexb,
+            au(&[SPS, PPS, IDR])
+        );
+    }
 
     #[test]
     fn a_keyframe_with_its_parameter_sets_and_a_plain_p_frame_conform() {

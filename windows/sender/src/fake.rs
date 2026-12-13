@@ -254,6 +254,10 @@ pub mod video {
             true
         }
 
+        pub fn wants_keyframe(&mut self) -> bool {
+            false
+        }
+
         pub fn encode(&mut self, idr: bool) -> Result<Vec<Encoded>> {
             SCRIPT.encodes.fetch_add(1, SeqCst);
             if take(&SCRIPT.withhold) {

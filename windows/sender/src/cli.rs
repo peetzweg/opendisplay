@@ -417,7 +417,7 @@ fn probe(
     let mut file = std::fs::File::create(out).with_context(|| format!("creating {out}"))?;
     let (mut n, mut bytes, mut idrs) = (0u32, 0usize, 0u32);
     // Frames that break PROTOCOL.md §5.1, checked as a receiver would.
-    let (mut emitted, mut bad) = (0u32, 0u32);
+    let (mut emitted, mut bad, mut dropped) = (0u32, 0u32, 0u32);
     let start = Instant::now();
     while n < frames {
         cap.grab(20)?;
@@ -445,6 +445,8 @@ fn probe(
             bytes += e.annexb.len();
             idrs += e.idr as u32;
         }
+        // Outputs the live path drops (and answers with a keyframe).
+        dropped += enc.take_wants_keyframe() as u32;
         n += 1;
         std::thread::sleep(Duration::from_millis(16));
     }
@@ -452,6 +454,9 @@ fn probe(
         "wrote {out}: {n} frames, {idrs} IDR, {bytes} bytes in {:.2}s",
         start.elapsed().as_secs_f64()
     );
+    if dropped > 0 {
+        println!("{dropped} outputs could not be made to follow PROTOCOL.md §5.1 and were dropped");
+    }
     if emitted == 0 {
         bail!("{} produced no frames", enc.name);
     }

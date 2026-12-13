@@ -71,6 +71,12 @@ impl Video {
         let nv12 = self.conv.convert(&self.cap.frame)?;
         self.enc.encode(&nv12, idr)
     }
+
+    /// Whether the encoder dropped an output it could not make conform
+    /// (§5.1) since the last call: the receiver needs a keyframe.
+    pub fn wants_keyframe(&mut self) -> bool {
+        self.enc.take_wants_keyframe()
+    }
 }
 
 /// Encode a black picture at the stream size on the GPU that scans out

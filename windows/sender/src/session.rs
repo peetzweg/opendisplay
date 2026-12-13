@@ -582,7 +582,12 @@ fn pipeline_loop(
         }
         dirty = false;
         next_due = Instant::now().max(next_due) + interval;
-        for e in video.encode(idr)? {
+        let out = video.encode(idr)?;
+        if video.wants_keyframe() && owed.is_none() {
+            owed = Some(Instant::now());
+            forced = None;
+        }
+        for e in out {
             if e.idr {
                 owed = None;
             }

@@ -8,7 +8,7 @@ use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
-use opendisplay_proto::video::{NalType, nal_units, normalize_start_codes};
+use opendisplay_proto::video::normalize_start_codes;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::{LUID, RECT, TRUE};
 use windows::Win32::Graphics::Direct3D11::*;
@@ -18,7 +18,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoTaskMe
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::{GUID, Interface};
 
-use crate::annexb::Encoded;
+use crate::annexb::{Assembler, Encoded};
 use crate::capture::{Gpu, create_device, other_adapters};
 
 /// How many NV12 surfaces the converter rotates through, so the encoder can
@@ -285,7 +285,10 @@ pub struct Encoder {
     /// The frame rate the encoder was set up for (software: capped).
     pub fps: u32,
     frame_index: u64,
-    sequence_header: Vec<u8>,
+    /// Keeps the output within §5.1.
+    assembler: Assembler,
+    /// An output was dropped (see `Assembler`): a keyframe is needed.
+    wants_keyframe: bool,
 }
 
 fn set_codec(codec: &ICodecAPI, api: &GUID, v: VARIANT, what: &str) {
@@ -732,7 +735,7 @@ impl Encoder {
             & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0)
                 as u32
             != 0;
-        let mut enc = Self {
+        Ok(Self {
             name,
             hardware,
             mft,
@@ -749,10 +752,9 @@ impl Encoder {
             cfg_h: cfg.height,
             fps: cfg.fps,
             frame_index: 0,
-            sequence_header: Vec::new(),
-        };
-        enc.refresh_sequence_header();
-        Ok(enc)
+            assembler: Assembler::default(),
+            wants_keyframe: false,
+        })
     }
 
     fn start(&mut self) -> Result<()> {
@@ -775,19 +777,10 @@ impl Encoder {
         Ok(())
     }
 
-    fn refresh_sequence_header(&mut self) {
-        unsafe {
-            if let Ok(t) = self.mft.GetOutputCurrentType(0)
-                && let Ok(size) = t.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER)
-            {
-                let mut buf = vec![0u8; size as usize];
-                if t.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buf, None)
-                    .is_ok()
-                {
-                    self.sequence_header = normalize_start_codes(&buf);
-                }
-            }
-        }
+    /// Whether an output was dropped since the last call, so the caller
+    /// asks for a keyframe.
+    pub fn take_wants_keyframe(&mut self) -> bool {
+        std::mem::take(&mut self.wants_keyframe)
     }
 
     fn make_input(&mut self, nv12: &ID3D11Texture2D) -> Result<IMFSample> {
@@ -965,7 +958,6 @@ impl Encoder {
                 if e.code() == MF_E_TRANSFORM_STREAM_CHANGE {
                     let t = self.mft.GetOutputAvailableType(0, 0)?;
                     self.mft.SetOutputType(0, &t, 0)?;
-                    self.refresh_sequence_header();
                     return Ok(None);
                 }
                 return Err(anyhow!(e));
@@ -977,65 +969,34 @@ impl Encoder {
             buffer.Lock(&mut ptr, None, Some(&mut len))?;
             let raw = std::slice::from_raw_parts(ptr, len as usize).to_vec();
             buffer.Unlock()?;
-            Ok(Some(self.build_access_unit(&raw)))
-        }
-    }
-
-    /// Normalize to 4-byte start codes and make sure an IDR carries SPS/PPS (§5.1).
-    fn build_access_unit(&mut self, raw: &[u8]) -> Encoded {
-        let mut annexb = normalize_start_codes(raw);
-        let (mut idr, mut sps) = (false, false);
-        for nal in nal_units(&annexb) {
-            match NalType::of(nal) {
-                Some(NalType::IdrSlice) => idr = true,
-                Some(NalType::Sps) => sps = true,
-                _ => {}
-            }
-        }
-        if sps && idr {
-            // Remember the encoder's current parameter sets.
-            let mut header = Vec::new();
-            for nal in nal_units(&annexb) {
-                if matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps)) {
-                    header.extend_from_slice(&[0, 0, 0, 1]);
-                    header.extend_from_slice(nal);
+            let mft = &self.mft;
+            match self.assembler.push(&raw, || sequence_header(mft)) {
+                Ok(au) => Ok(Some(au)),
+                Err(why) => {
+                    debug!("dropped an encoder output: {why}");
+                    self.wants_keyframe = true;
+                    Ok(None)
                 }
             }
-            self.sequence_header = header;
-        } else if idr && !sps {
-            if self.sequence_header.is_empty() {
-                self.refresh_sequence_header();
-            }
-            let mut with = self.sequence_header.clone();
-            with.extend_from_slice(&annexb);
-            annexb = with;
-        } else if !idr {
-            annexb = strip_repeated_parameter_sets(annexb, &self.sequence_header);
         }
-        Encoded { annexb, idr }
     }
 }
 
-/// Drop SPS/PPS that a non-IDR frame repeats unchanged from the last IDR.
-/// Intel Quick Sync puts the PPS in front of every frame. §5.1 has
-/// non-keyframes carry picture data only, and the Android receiver takes a
-/// parameter-set change as a new stream: it rebuilt its decoder on every
-/// frame and showed a frozen picture. A parameter set that differs from the
-/// last IDR's is kept: dropping it could break decoding.
-fn strip_repeated_parameter_sets(annexb: Vec<u8>, header: &[u8]) -> Vec<u8> {
-    let known: Vec<&[u8]> = nal_units(header).collect();
-    let repeated = |nal: &[u8]| {
-        matches!(NalType::of(nal), Some(NalType::Sps | NalType::Pps)) && known.contains(&nal)
-    };
-    if !nal_units(&annexb).any(repeated) {
-        return annexb;
+/// The encoder's own SPS/PPS (MF_MT_MPEG_SEQUENCE_HEADER), if it says.
+fn sequence_header(mft: &IMFTransform) -> Vec<u8> {
+    unsafe {
+        if let Ok(t) = mft.GetOutputCurrentType(0)
+            && let Ok(size) = t.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER)
+        {
+            let mut buf = vec![0u8; size as usize];
+            if t.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buf, None)
+                .is_ok()
+            {
+                return normalize_start_codes(&buf);
+            }
+        }
+        Vec::new()
     }
-    let mut out = Vec::with_capacity(annexb.len());
-    for nal in nal_units(&annexb).filter(|n| !repeated(n)) {
-        out.extend_from_slice(&[0, 0, 0, 1]);
-        out.extend_from_slice(nal);
-    }
-    out
 }
 
 impl Drop for Encoder {
@@ -1049,37 +1010,5 @@ impl Drop for Encoder {
                 let _ = s.Shutdown();
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::strip_repeated_parameter_sets;
-    use crate::annexb::{self, fixtures::*};
-
-    #[test]
-    fn drops_a_pps_repeated_from_the_last_idr() {
-        // What Intel Quick Sync emits for a P frame: AUD, PPS, SEI, slice.
-        let header = au(&[SPS, PPS]);
-        let quick_sync = au(&[AUD, PPS, SEI, SLICE]);
-        assert!(!annexb::problems(&quick_sync).is_empty());
-        let got = strip_repeated_parameter_sets(quick_sync, &header);
-        assert_eq!(got, au(&[AUD, SEI, SLICE]));
-        assert!(annexb::problems(&got).is_empty());
-    }
-
-    #[test]
-    fn keeps_frames_without_parameter_sets_and_changed_ones() {
-        let header = au(&[SPS, PPS]);
-        let plain = au(&[AUD, SLICE]);
-        assert_eq!(strip_repeated_parameter_sets(plain.clone(), &header), plain);
-        let changed = au(&[AUD, &[0x28, 0xee, 0x3c, 0x80], SLICE]);
-        assert_eq!(
-            strip_repeated_parameter_sets(changed.clone(), &header),
-            changed
-        );
-        // No IDR seen yet: nothing is known, nothing is dropped.
-        let early = au(&[PPS, SLICE]);
-        assert_eq!(strip_repeated_parameter_sets(early.clone(), &[]), early);
     }
 }
