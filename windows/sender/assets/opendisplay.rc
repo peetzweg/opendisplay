@@ -1,3 +1,6 @@
+// VER_MAJOR, VER_MINOR, VER_PATCH and VER_STRING, written by build.rs.
+#include "version.h"
+
 // Icons: 1 = app / waiting, 2 = streaming, 3 = warning (see packaging/make_icons.py).
 1 ICON "opendisplay.ico"
 2 ICON "active.ico"
