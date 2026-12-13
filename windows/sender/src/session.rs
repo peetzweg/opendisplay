@@ -19,7 +19,7 @@ use tracing::{debug, error, info, warn};
 use crate::console;
 use crate::cursor::{self, CursorPos};
 use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
-use crate::discover::{self, Target};
+use crate::discover::{self, Cable, Net, Target};
 use crate::input::Injector;
 use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
 use crate::pause::{Pause, Step};
@@ -57,6 +57,8 @@ pub enum Status {
     /// Streaming `source` (the monitor's name) to `device` (e.g. "iPad").
     Streaming {
         device: String,
+        /// Its `hello.id`, if it sent one.
+        receiver: Option<String>,
         usb: bool,
         extended: bool,
         source: String,
@@ -104,8 +106,8 @@ enum Event {
 pub type SharedDisplay = Arc<Mutex<Box<dyn DisplayBackend>>>;
 
 enum Outcome {
-    /// A USB session reached a device other than the one asked for.
-    WrongDevice,
+    /// Another receiver than the one asked for answered (its `hello.id`).
+    WrongReceiver(Option<String>),
     /// Ctrl+C / `--for` on this side.
     Stopped,
     Lost,
@@ -199,6 +201,14 @@ pub fn run(
         if failures == 0 {
             info!("dialing {}", target.describe());
         }
+        if target.net == Net::Found(None) && target.cable == Cable::Off {
+            // Only the network, and the receiver is not seen there yet.
+            if !target.found_again(Duration::from_secs(3), false) {
+                std::thread::sleep(Duration::from_secs(1));
+                continue;
+            }
+            info!("found the receiver at {}", target.describe());
+        }
         let was_blocked = usb_gate.is_blocked();
         let allow_usb = usb_gate.allows(discover::cable_devices);
         if was_blocked && allow_usb {
@@ -211,11 +221,10 @@ pub fn run(
                 if failures == 1 || failures.is_multiple_of(10) {
                     warn!("{e:#}");
                 }
-                if redial::rebrowse_due(failures)
-                    && let Some(moved) = target.found_again(Duration::from_secs(3))
+                if (redial::rebrowse_due(failures) || target.net == Net::Found(None))
+                    && target.found_again(Duration::from_secs(3), false)
                 {
-                    info!("the receiver moved; dialing {}", moved.describe());
-                    target = moved;
+                    info!("the receiver moved; dialing {}", target.describe());
                     failures = 0;
                     continue;
                 }
@@ -228,17 +237,34 @@ pub fn run(
         info!("connected over {}", if usb { "USB" } else { "Wi-Fi/LAN" });
         let started = Instant::now();
         let mut rival = false;
+        let mut greeted: Option<Option<String>> = None;
         let outcome = connection(
             &clock,
             stream,
             peer,
             usb,
-            target.expected_id(),
+            &target,
             &backend,
             &opts,
             &stop,
             &mut rival,
+            &mut greeted,
         );
+        match &greeted {
+            Some(id) => target.learn(id.as_deref()),
+            // Closed before its hello: as good as a failed dial (the address
+            // may belong to something else now).
+            None if matches!(outcome, Ok(Outcome::Lost)) => {
+                failures += 1;
+                if redial::rebrowse_due(failures)
+                    && target.found_again(Duration::from_secs(3), false)
+                {
+                    info!("the receiver moved; dialing {}", target.describe());
+                    failures = 0;
+                }
+            }
+            None => {}
+        }
         if rival && matches!(outcome, Ok(Outcome::Lost)) {
             contested += 1;
             if contested == 3 {
@@ -252,12 +278,23 @@ pub fn run(
             contested = 0;
         }
         match outcome {
-            Ok(Outcome::WrongDevice) => {
-                warn!(
-                    "the device on USB is not the requested receiver; using Wi-Fi until the \
-                     devices on the cable change"
-                );
-                usb_gate.block(discover::cable_devices());
+            Ok(Outcome::WrongReceiver(got)) => {
+                let got = got.as_deref().unwrap_or("without an id");
+                if usb {
+                    warn!(
+                        "the device on USB (receiver {got}) is not the requested receiver; not \
+                         using the cable until the devices on it change"
+                    );
+                    usb_gate.block(discover::cable_devices());
+                } else {
+                    warn!(
+                        "another receiver ({got}) answers at {}; looking for the requested one",
+                        target.describe()
+                    );
+                    if !target.found_again(Duration::from_secs(3), true) {
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
                 continue;
             }
             Ok(Outcome::Stopped) => break,
@@ -609,11 +646,12 @@ fn connection(
     stream: TcpStream,
     peer: Option<IpAddr>,
     usb: bool,
-    expected_id: Option<&str>,
+    target: &Target,
     backend: &SharedDisplay,
     opts: &Options,
     stop: &AtomicBool,
     rival: &mut bool,
+    greeted: &mut Option<Option<String>>,
 ) -> Result<Outcome> {
     let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let connected_at = Instant::now();
@@ -702,6 +740,9 @@ fn connection(
         let mut plan_now: Option<DesktopPlan> = None;
         for action in pending.drain(..) {
             match action {
+                // Nothing reaches a receiver before its hello passed: any
+                // byte would make it adopt this sender (§1).
+                SenderAction::Send(_) if greeted.is_none() => {}
                 SenderAction::Send(bytes) => {
                     let _ = wtx.send((bytes, false));
                 }
@@ -721,12 +762,12 @@ fn connection(
                         *rival = true;
                         debug!("the receiver was connected to another sender");
                     }
-                    device_name = h.device.clone().unwrap_or_else(|| "device".into());
-                    if let (true, Some(want), Some(got)) = (usb, expected_id, h.id.as_deref())
-                        && !want.eq_ignore_ascii_case(got)
-                    {
-                        break 'outer Outcome::WrongDevice;
+                    // Every hello, before the welcome that follows it.
+                    if !target.accepts(h.id.as_deref()) {
+                        break 'outer Outcome::WrongReceiver(h.id.clone());
                     }
+                    *greeted = Some(h.id.clone());
+                    device_name = h.device.clone().unwrap_or_else(|| "device".into());
                     info!(
                         "hello from {} ({}), pv {}",
                         h.device.as_deref().unwrap_or("receiver"),
@@ -854,6 +895,7 @@ fn connection(
                 if let Some(f) = &opts.status {
                     f(Status::Streaming {
                         device: device_name.clone(),
+                        receiver: greeted.clone().flatten(),
                         usb,
                         extended: looks_virtual(&monitor),
                         source: crate::monitor::label(&monitor),

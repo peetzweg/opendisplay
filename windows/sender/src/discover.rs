@@ -64,80 +64,147 @@ pub fn browse(timeout: Duration) -> Result<Vec<WifiReceiver>> {
     Ok(out)
 }
 
-/// Where to dial, redialed on every reconnect. A receiver found on Bonjour
-/// is looked up again by its id when dials keep failing (`found_again`).
-#[derive(Debug, Clone)]
-pub enum Target {
-    Tcp(SocketAddr),
-    /// A usbmuxd device id; `None` means "the first USB device present".
-    Usb(Option<u64>),
-    /// An Android device over ADB, by serial; `None` means the first one
-    /// whose OpenDisplay app answers.
-    Adb(Option<String>),
-    /// The cable when a device answers on it, else Wi-Fi. `id` is the
-    /// receiver's Bonjour/`hello` id: a USB session whose `hello.id` differs
-    /// is a different device (§2.1: `id` is the device identity).
-    Auto {
-        wifi: Option<SocketAddr>,
-        id: Option<String>,
-    },
+/// Where to dial and who must answer, redialed on every reconnect.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Target {
+    pub net: Net,
+    pub cable: Cable,
+    /// The receiver identity (§2.1: Bonjour `id`, equal to `hello.id`)
+    /// every connection must present, over any transport; `None` takes
+    /// whoever answers. A receiver chosen by name or picked in the tray has
+    /// one; an address the user typed gets one from its first `hello`.
+    pub id: Option<String>,
+}
+
+/// The network leg.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Net {
+    Off,
+    /// An address the user gave.
+    Addr(SocketAddr),
+    /// Found on Bonjour by `Target::id`, looked up again when dials fail or
+    /// another receiver answers there; `None` until it is seen.
+    Found(Option<SocketAddr>),
+}
+
+/// Which cabled device may be dialed. Plugging a device in is a choice, so
+/// `Any` takes whichever answers unless `Target::id` names one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Cable {
+    Off,
+    /// An iPhone/iPad through usbmuxd, else an Android device through ADB.
+    Any,
+    /// An iPhone/iPad by its UDID (usbmuxd gives it a new device id on
+    /// every replug), or the first one.
+    Apple(Option<String>),
+    /// An Android device by its ADB serial, or the first one.
+    Android(Option<String>),
 }
 
 impl Target {
     pub fn describe(&self) -> String {
-        match self {
-            Target::Tcp(a) => format!("{a} (Wi-Fi/LAN)"),
-            Target::Usb(Some(id)) => format!("USB device {id}"),
-            Target::Usb(None) => "first USB device".into(),
-            Target::Adb(Some(s)) => format!("Android device {s} over USB"),
-            Target::Adb(None) => "first Android device over USB".into(),
-            Target::Auto { wifi: Some(a), .. } => format!("USB, else {a} (Wi-Fi/LAN)"),
-            Target::Auto { wifi: None, .. } => "USB".into(),
-        }
-    }
-
-    /// The receiver identity a USB session must present, if any.
-    pub fn expected_id(&self) -> Option<&str> {
-        match self {
-            Target::Auto { id, .. } => id.as_deref(),
-            _ => None,
-        }
-    }
-
-    /// Browse for this receiver's Bonjour id again; the same receiver at its
-    /// new address when it moved (DHCP, another network).
-    pub fn found_again(&self, timeout: Duration) -> Option<Target> {
-        let Target::Auto { wifi, id: Some(id) } = self else {
-            return None;
+        let cable = match &self.cable {
+            Cable::Off => None,
+            Cable::Any => Some("USB".to_string()),
+            Cable::Apple(Some(s)) => Some(format!("USB device {s}")),
+            Cable::Apple(None) => Some("the first iPhone/iPad on USB".into()),
+            Cable::Android(Some(s)) => Some(format!("Android device {s} over USB")),
+            Cable::Android(None) => Some("the first Android device on USB".into()),
         };
-        let found = browse(timeout).ok()?;
+        let net = match &self.net {
+            Net::Off => None,
+            Net::Addr(a) | Net::Found(Some(a)) => Some(format!("{a} (Wi-Fi/LAN)")),
+            Net::Found(None) => Some("Wi-Fi/LAN once it is seen".into()),
+        };
+        let whom = match &self.id {
+            Some(id) => format!("receiver {id}"),
+            None => "the receiver".into(),
+        };
+        match (cable, net) {
+            (Some(c), Some(n)) => format!("{whom}: {c}, else {n}"),
+            (Some(c), None) => format!("{whom}: {c}"),
+            (None, Some(n)) => format!("{whom}: {n}"),
+            (None, None) => whom,
+        }
+    }
+
+    /// Whether `hello_id` is the receiver this target is for.
+    pub fn accepts(&self, hello_id: Option<&str>) -> bool {
+        match (&self.id, hello_id) {
+            (None, _) => true,
+            (Some(want), Some(got)) => want.eq_ignore_ascii_case(got),
+            (Some(_), None) => false,
+        }
+    }
+
+    /// After a session's first `hello`: an address the user typed keeps
+    /// that receiver from now on, so another device given the address
+    /// later (DHCP) is not streamed to.
+    pub fn learn(&mut self, hello_id: Option<&str>) {
+        if self.id.is_none()
+            && matches!(self.net, Net::Addr(_))
+            && let Some(id) = hello_id
+        {
+            self.id = Some(id.to_string());
+        }
+    }
+
+    /// Look the pinned receiver up on Bonjour again: whether it is at
+    /// another address now (DHCP, another network). A receiver that is not
+    /// seen leaves the network leg waiting.
+    pub fn found_again(&mut self, timeout: Duration, mismatch: bool) -> bool {
+        let Some(id) = self.id.clone() else {
+            return false;
+        };
+        let current = match self.net {
+            Net::Off => return false,
+            Net::Addr(a) | Net::Found(Some(a)) => Some(a),
+            Net::Found(None) => None,
+        };
+        let Ok(found) = browse(timeout) else {
+            return false;
+        };
         let found: Vec<_> = found.iter().map(|r| (r.id.as_deref(), r.addr)).collect();
-        let addr = redial::moved(id, *wifi, &found)?;
-        Some(Target::Auto {
-            wifi: Some(addr),
-            id: Some(id.clone()),
-        })
-    }
-
-    fn dial_usb(id: Option<u64>) -> Result<TcpStream> {
-        let id = match id {
-            Some(id) => id,
-            None => match usbmux::list_devices()?.first() {
-                Some(d) => d.device_id,
-                None => bail!("no iPhone/iPad attached over USB"),
-            },
-        };
-        usbmux::connect(id, DEFAULT_PORT)
-    }
-
-    /// Whatever answers on a cable: an iPhone/iPad through usbmuxd first,
-    /// then an Android device through ADB.
-    fn dial_cable() -> Result<TcpStream> {
-        match Self::dial_usb(None) {
-            Ok(s) => Ok(s),
-            Err(apple) => {
-                adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}"))
+        match redial::moved(&id, current, &found) {
+            Some(addr) => {
+                self.net = Net::Found(Some(addr));
+                true
             }
+            None => {
+                // Another receiver answers at an address Bonjour gave:
+                // never dial it again; wait until this one is seen. A typed
+                // address stays (nothing is sent before its hello is checked).
+                if mismatch && matches!(self.net, Net::Found(_)) {
+                    self.net = Net::Found(None);
+                }
+                false
+            }
+        }
+    }
+
+    fn dial_apple(udid: Option<&str>) -> Result<TcpStream> {
+        let devices = usbmux::list_devices()?;
+        let dev = match udid {
+            Some(u) => devices.iter().find(|d| d.serial.eq_ignore_ascii_case(u)),
+            None => devices.first(),
+        };
+        match (dev, udid) {
+            (Some(d), _) => usbmux::connect(d.device_id, DEFAULT_PORT),
+            (None, Some(u)) => bail!("USB device {u} is not attached"),
+            (None, None) => bail!("no iPhone/iPad attached over USB"),
+        }
+    }
+
+    fn dial_cable(&self) -> Result<TcpStream> {
+        match &self.cable {
+            Cable::Off => bail!("the cable is not used"),
+            Cable::Apple(u) => Self::dial_apple(u.as_deref()),
+            Cable::Android(s) => adb::connect(s.as_deref()),
+            // Whatever answers on a cable: an iPhone/iPad through usbmuxd
+            // first, then an Android device through ADB.
+            Cable::Any => Self::dial_apple(None).or_else(|apple| {
+                adb::connect(None).map_err(|android| anyhow::anyhow!("{apple:#}; {android:#}"))
+            }),
         }
     }
 
@@ -147,30 +214,25 @@ impl Target {
     }
 
     /// Dial the receiver; returns the socket and whether it runs over USB.
-    /// `allow_usb: false` skips the cable for `Auto` (it reached another device).
+    /// `allow_usb: false` skips the cable (it reached another device).
     pub fn dial(&self, allow_usb: bool) -> Result<(TcpStream, bool)> {
-        let (stream, usb) = match self {
-            Target::Tcp(addr) => (Self::dial_tcp(addr)?, false),
-            Target::Usb(id) => (Self::dial_usb(*id)?, true),
-            Target::Adb(serial) => (adb::connect(serial.as_deref())?, true),
-            Target::Auto { wifi, .. } => {
-                let usb = if allow_usb {
-                    match Self::dial_cable() {
-                        Ok(s) => Some(s),
-                        Err(e) => {
-                            tracing::debug!("USB: {e:#}");
-                            None
-                        }
-                    }
-                } else {
+        let cable = if allow_usb && self.cable != Cable::Off {
+            match self.dial_cable() {
+                Ok(s) => Some(s),
+                Err(e) if self.net == Net::Off => return Err(e),
+                Err(e) => {
+                    tracing::debug!("USB: {e:#}");
                     None
-                };
-                match (usb, wifi) {
-                    (Some(s), _) => (s, true),
-                    (None, Some(addr)) => (Self::dial_tcp(addr)?, false),
-                    (None, None) => bail!("no receiver on USB"),
                 }
             }
+        } else {
+            None
+        };
+        let (stream, usb) = match (cable, &self.net) {
+            (Some(s), _) => (s, true),
+            (None, Net::Addr(a) | Net::Found(Some(a))) => (Self::dial_tcp(a)?, false),
+            (None, Net::Found(None)) => bail!("the receiver is not seen on the network yet"),
+            (None, Net::Off) => bail!("no receiver on USB"),
         };
         stream.set_nodelay(true)?;
         Ok((stream, usb))
@@ -188,105 +250,98 @@ pub fn cable_devices() -> Vec<String> {
         .collect()
 }
 
-/// Whether any device is on a cable: an iPhone/iPad, or an Android device
-/// with USB debugging on.
-fn cabled() -> bool {
-    usbmux::list_devices().is_ok_and(|d| !d.is_empty())
-        || adb::list_devices().is_ok_and(|d| !d.is_empty())
-}
-
-/// Turn `--to` into a dial target: `usb` (iPhone/iPad or Android, whichever
-/// answers on the cable), `usb:<id|serial>`, `adb`, `adb:<serial>`,
-/// `ip[:port]`, or a Bonjour name/id fragment.
-pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
+/// Turn `--to` (and, from the tray, the receiver the user picked) into a
+/// dial target. `to`: `usb` (whatever answers on the cable), `usb:<udid>`,
+/// `adb`, `adb:<serial>`, `wifi` (the only receiver on the network),
+/// `ip[:port]`, a Bonjour name or id, or `None`: the cable, and the network
+/// only for a receiver the user picked (`pick`, its id).
+pub fn resolve(to: Option<&str>, pick: Option<&str>, timeout: Duration) -> Result<Target> {
+    let cable_only = |cable| Target {
+        net: Net::Off,
+        cable,
+        id: pick.map(str::to_owned),
+    };
     match to {
-        Some("usb") => {
-            return Ok(Target::Auto {
-                wifi: None,
-                id: None,
-            });
+        Some("usb") => return Ok(cable_only(Cable::Any)),
+        Some("adb") => return Ok(cable_only(Cable::Android(None))),
+        Some(t) if t.starts_with("adb:") => {
+            return Ok(cable_only(Cable::Android(Some(t[4..].to_string()))));
         }
-        Some("adb") => return Ok(Target::Adb(None)),
-        Some(t) if t.starts_with("adb:") => return Ok(Target::Adb(Some(t[4..].to_string()))),
         Some(t) if t.starts_with("usb:") => {
             let want = &t[4..];
             let dev = usbmux::list_devices()?
                 .into_iter()
                 .find(|d| d.device_id.to_string() == want || d.serial.eq_ignore_ascii_case(want))
                 .with_context(|| format!("no USB device {want:?}"))?;
-            return Ok(Target::Usb(Some(dev.device_id)));
-        }
-        Some("wifi") => {
-            // Wi-Fi only: the only receiver on the network.
-            let found = browse(timeout)?;
-            return match found.as_slice() {
-                [one] => Ok(Target::Tcp(one.addr)),
-                [] => bail!("no receiver found on Wi-Fi within {timeout:?}"),
-                _ => bail!("several receivers on Wi-Fi; pick one with --to <name>"),
-            };
+            return Ok(cable_only(Cable::Apple(Some(dev.serial))));
         }
         Some(t) => {
             if let Ok(a) = t.parse::<SocketAddr>() {
-                return Ok(Target::Tcp(a));
+                return Ok(explicit(a));
             }
             if let Ok(ip) = t.parse::<std::net::IpAddr>() {
-                return Ok(Target::Tcp(SocketAddr::new(ip, DEFAULT_PORT)));
+                return Ok(explicit(SocketAddr::new(ip, DEFAULT_PORT)));
             }
         }
         None => {}
     }
-    let found = browse(timeout)?;
-    let mut matching: Vec<_> = found
+    if let (None | Some("wifi"), Some(id)) = (to, pick) {
+        // A receiver the user picked: wherever it shows up.
+        return Ok(Target {
+            net: Net::Found(None),
+            cable: if to.is_none() { Cable::Any } else { Cable::Off },
+            id: Some(id.to_string()),
+        });
+    }
+    if to.is_none() {
+        // Nothing picked yet: only a device the user plugged in.
+        return Ok(cable_only(Cable::Any));
+    }
+    choose(to.unwrap_or_default(), &browse(timeout)?, timeout)
+}
+
+/// An address the user typed, with no Bonjour identity to check yet.
+fn explicit(addr: SocketAddr) -> Target {
+    Target {
+        net: Net::Addr(addr),
+        cable: Cable::Off,
+        id: None,
+    }
+}
+
+/// `to` (`wifi`, a name or an id) among the receivers `found` on Bonjour.
+/// A miss is an error: it never falls through to whatever is on the cable.
+fn choose(to: &str, found: &[WifiReceiver], timeout: Duration) -> Result<Target> {
+    let matching: Vec<&WifiReceiver> = found
         .iter()
-        .filter(|r| match to {
-            Some(t) => {
-                r.name.to_lowercase().contains(&t.to_lowercase())
-                    || r.id.as_deref().is_some_and(|id| id.eq_ignore_ascii_case(t))
-            }
-            None => true,
+        .filter(|r| {
+            to == "wifi"
+                || r.name.to_lowercase().contains(&to.to_lowercase())
+                || r.id
+                    .as_deref()
+                    .is_some_and(|id| id.eq_ignore_ascii_case(to))
         })
         .collect();
-    match matching.len() {
-        // Prefer the cable whenever this receiver is also plugged in.
-        1 => {
-            let r = matching.remove(0);
-            Ok(Target::Auto {
-                wifi: Some(r.addr),
-                id: r.id.clone(),
-            })
-        }
-        0 if to.is_none() => {
-            // Nothing on Wi-Fi: a cabled device is the next best guess.
-            if cabled() {
-                return Ok(Target::Auto {
-                    wifi: None,
-                    id: None,
-                });
-            }
-            bail!(
-                "no receiver found within {timeout:?}. Is OpenDisplay open in the foreground \
-                 on the device, on the same network, with Local Network access allowed? Does \
-                 Windows Firewall let OpenDisplay in on this network (`od-sender install-driver` \
-                 allows it on private networks)? Or connect with --to <ip> / --to usb \
-                 (Android: turn on USB debugging)."
-            )
-        }
-        0 => {
-            // A busy receiver can miss a browse window; the cable is still worth a try.
-            if cabled() {
-                tracing::warn!(
-                    "{:?} not seen on Wi-Fi; trying the USB device",
-                    to.unwrap_or_default()
-                );
-                return Ok(Target::Auto {
-                    wifi: None,
-                    id: None,
-                });
-            }
-            bail!("no receiver matching {:?}", to.unwrap_or_default())
-        }
-        _ => {
-            let names: Vec<_> = matching
+    match matching.as_slice() {
+        [r] => Ok(match &r.id {
+            // Its cable too, when this receiver is plugged in.
+            Some(id) => Target {
+                net: Net::Found(Some(r.addr)),
+                cable: if to == "wifi" { Cable::Off } else { Cable::Any },
+                id: Some(id.clone()),
+            },
+            // A receiver too old to advertise an id: pinned at its first hello.
+            None => explicit(r.addr),
+        }),
+        [] if to == "wifi" => bail!("no receiver found on Wi-Fi within {timeout:?}"),
+        [] => bail!(
+            "no receiver matching {to:?} found within {timeout:?}. Is OpenDisplay open in the \
+             foreground on the device, on the same network, with Local Network access allowed? \
+             Does Windows Firewall let OpenDisplay in on this network (`od-sender install-driver` \
+             allows it on private networks)? `od-sender list` shows what is found."
+        ),
+        several => {
+            let names: Vec<_> = several
                 .iter()
                 .map(|r| format!("{} ({})", r.name, r.addr))
                 .collect();
@@ -295,5 +350,76 @@ pub fn resolve(to: Option<&str>, timeout: Duration) -> Result<Target> {
                 names.join(", ")
             )
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rx(name: &str, id: Option<&str>, addr: &str) -> WifiReceiver {
+        WifiReceiver {
+            name: name.into(),
+            addr: addr.parse().unwrap(),
+            id: id.map(str::to_owned),
+            pv: 3,
+        }
+    }
+
+    const T: Duration = Duration::from_secs(3);
+
+    #[test]
+    fn a_chosen_receiver_keeps_its_id_on_every_transport() {
+        let found = [
+            rx("Kitchen iPad", Some("AAAA"), "192.168.1.20:9000"),
+            rx("Phone", Some("BBBB"), "192.168.1.30:9000"),
+        ];
+        let t = choose("kitchen", &found, T).unwrap();
+        assert_eq!(t.id.as_deref(), Some("AAAA"));
+        assert_eq!(t.cable, Cable::Any);
+        assert!(t.accepts(Some("aaaa")));
+        assert!(!t.accepts(Some("BBBB")));
+        assert!(
+            !t.accepts(None),
+            "a pinned target refuses a hello without id"
+        );
+        // Wi-Fi only keeps the identity it found.
+        let only = choose("wifi", &found[1..], T).unwrap();
+        assert_eq!(only.id.as_deref(), Some("BBBB"));
+        assert_eq!(only.cable, Cable::Off);
+    }
+
+    #[test]
+    fn a_named_miss_never_falls_through_to_the_cable() {
+        let found = [rx("Phone", Some("BBBB"), "192.168.1.30:9000")];
+        assert!(choose("kitchen", &found, T).is_err());
+        assert!(choose("kitchen", &[], T).is_err());
+        assert!(choose("wifi", &[], T).is_err());
+    }
+
+    #[test]
+    fn nothing_picked_means_the_cable_only() {
+        let t = resolve(None, None, T).unwrap();
+        assert_eq!((t.net, t.cable, t.id), (Net::Off, Cable::Any, None));
+        let t = resolve(None, Some("AAAA"), T).unwrap();
+        assert_eq!(t.net, Net::Found(None));
+        assert_eq!(t.cable, Cable::Any);
+        assert_eq!(t.id.as_deref(), Some("AAAA"));
+        let t = resolve(Some("wifi"), Some("AAAA"), T).unwrap();
+        assert_eq!((t.net, t.cable), (Net::Found(None), Cable::Off));
+        let t = resolve(Some("usb"), Some("AAAA"), T).unwrap();
+        assert_eq!((t.net, t.cable), (Net::Off, Cable::Any));
+    }
+
+    #[test]
+    fn a_typed_address_is_pinned_at_its_first_hello() {
+        let mut t = resolve(Some("192.168.1.20"), None, T).unwrap();
+        assert!(t.accepts(Some("AAAA")));
+        t.learn(Some("AAAA"));
+        assert!(!t.accepts(Some("BBBB")));
+        // A cabled device is never pinned this way: plugging another in is a choice.
+        let mut cable = resolve(Some("usb"), None, T).unwrap();
+        cable.learn(Some("AAAA"));
+        assert!(cable.accepts(Some("BBBB")));
     }
 }

@@ -19,8 +19,11 @@ use crate::{discover, driver};
 
 #[derive(Clone)]
 pub struct RunConfig {
-    /// See `discover::resolve`: name/id, ip, `usb`, `wifi`, or `None` (USB, else Wi-Fi).
+    /// See `discover::resolve`: name/id, ip, `usb`, `wifi`, or `None` (the
+    /// cable, and the network only for `receiver`).
     pub to: Option<String>,
+    /// The id of the receiver the user picked: only it is streamed to.
+    pub receiver: Option<String>,
     /// `virtual`, `primary`, `DISPLAYn`, `path:<monitor device path>`, or
     /// `auto` (virtual when there is one, else the primary monitor).
     pub display: String,
@@ -40,6 +43,7 @@ impl Default for RunConfig {
     fn default() -> Self {
         Self {
             to: None,
+            receiver: None,
             display: "virtual".into(),
             resize: None,
             desktop: DesktopOptions {
@@ -98,7 +102,11 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             report(Status::Stopped);
             return Ok(());
         }
-        match discover::resolve(cfg.to.as_deref(), Duration::from_secs(3)) {
+        match discover::resolve(
+            cfg.to.as_deref(),
+            cfg.receiver.as_deref(),
+            Duration::from_secs(3),
+        ) {
             Ok(t) => break t,
             Err(e) if cfg.wait => {
                 info!("{e:#}; looking again");

@@ -281,6 +281,7 @@ fn run(args: RunArgs, silent: bool) -> Result<()> {
     let _instance = SingleInstance::acquire()?;
     let cfg = RunConfig {
         to,
+        receiver: None,
         display,
         resize,
         desktop: DesktopOptions { scale, max_fps },

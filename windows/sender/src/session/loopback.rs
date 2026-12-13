@@ -20,7 +20,7 @@ use opendisplay_session::receiver::{
 
 use super::{Options, Status, run};
 use crate::desktop::{DesktopOptions, OutputMode, ScalePolicy};
-use crate::discover::Target;
+use crate::discover::{Cable, Net, Target};
 use crate::fake::{SCRIPT, SERIAL};
 use crate::monitor::{DisplayBackend, Monitor, Rect};
 
@@ -68,6 +68,15 @@ impl DisplayBackend for FakeDisplay {
             anyhow::bail!("no virtual monitor");
         }
         Ok(())
+    }
+}
+
+/// An address the user typed.
+pub fn at(addr: SocketAddr) -> Target {
+    Target {
+        net: Net::Addr(addr),
+        cable: Cable::Off,
+        id: None,
     }
 }
 
@@ -196,6 +205,8 @@ pub struct Rx {
     pub actions: Vec<ReceiverAction>,
     begin: Instant,
     pub closed: bool,
+    /// Bytes the sender wrote.
+    pub received: usize,
 }
 
 impl Rx {
@@ -220,6 +231,7 @@ impl Rx {
             actions: Vec::new(),
             begin: Instant::now(),
             closed: false,
+            received: 0,
         };
         let a = rx.session.handle(rx.now(), ReceiverEvent::Connected);
         rx.apply(a);
@@ -252,6 +264,7 @@ impl Rx {
             match self.stream.read(&mut buf) {
                 Ok(0) => self.closed = true,
                 Ok(n) => {
+                    self.received += n;
                     let a = self
                         .session
                         .handle(self.now(), ReceiverEvent::Bytes(&buf[..n]));
@@ -295,7 +308,7 @@ impl Rx {
 #[test]
 fn streams_a_keyframe_after_hello() {
     let (l, addr) = listen();
-    let sender = Sender::start(Target::Tcp(addr));
+    let sender = Sender::start(at(addr));
     let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
     rx.pump(400);
     assert!(rx.welcomed());
@@ -317,7 +330,7 @@ fn streams_a_keyframe_after_hello() {
 #[test]
 fn a_missing_screen_is_never_dialed_and_never_replaced() {
     let (l, addr) = listen();
-    let sender = Sender::start_with_display(Target::Tcp(addr), |d| {
+    let sender = Sender::start_with_display(at(addr), |d| {
         d.unavailable.store(true, SeqCst);
     });
     // No dial while there is nothing to stream; the user is told why.
@@ -336,7 +349,7 @@ fn a_missing_screen_is_never_dialed_and_never_replaced() {
 #[test]
 fn a_screen_that_fails_to_come_up_ends_the_session_without_video() {
     let (l, addr) = listen();
-    let sender = Sender::start_with_display(Target::Tcp(addr), |d| {
+    let sender = Sender::start_with_display(at(addr), |d| {
         d.ensure_fails.store(true, SeqCst);
     });
     let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
@@ -344,5 +357,49 @@ fn a_screen_that_fails_to_come_up_ends_the_session_without_video() {
     assert!(rx.closed, "the receiver is let go");
     assert_eq!(rx.frames(), 0);
     assert!(sender.saw(|s| matches!(s, Status::NoScreen(_))));
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_pinned_sender_says_nothing_to_another_receiver() {
+    let (l, addr) = listen();
+    let target = Target {
+        id: Some("expected-A".into()),
+        ..at(addr)
+    };
+    let sender = Sender::start(target);
+    // DHCP gave A's old address to B.
+    let mut rx = Rx::accept(&l, hello("different-B"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(500);
+    assert_eq!(
+        rx.received, 0,
+        "not one byte, so B never adopts this sender (§1)"
+    );
+    assert!(rx.closed);
+    // Nor without an id at all.
+    let mut anonymous = hello("x");
+    anonymous.id = None;
+    let mut rx = Rx::accept(&l, anonymous, Duration::from_secs(8)).expect("a redial");
+    rx.pump(500);
+    assert_eq!(rx.received, 0);
+    // A itself is served.
+    let mut rx = Rx::accept(&l, hello("EXPECTED-a"), Duration::from_secs(8)).expect("a redial");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
+    sender.finish().unwrap();
+}
+
+#[test]
+fn a_typed_address_keeps_its_first_receiver() {
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("A"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.keyframes() >= 1);
+    drop(rx);
+    // Later another receiver has that address.
+    let mut rx = Rx::accept(&l, hello("B"), Duration::from_secs(8)).expect("a redial");
+    rx.pump(500);
+    assert_eq!(rx.received, 0);
     sender.finish().unwrap();
 }
