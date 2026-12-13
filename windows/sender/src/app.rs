@@ -13,7 +13,7 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::core::w;
 
 use crate::desktop::{DesktopOptions, ScalePolicy};
-use crate::display::{self, DisplayBackend, ExistingMonitor};
+use crate::display::{self, DisplayBackend, ExistingMonitor, Source};
 use crate::session::{self, Status, StatusFn};
 use crate::{discover, driver};
 
@@ -21,7 +21,8 @@ use crate::{discover, driver};
 pub struct RunConfig {
     /// See `discover::resolve`: name/id, ip, `usb`, `wifi`, or `None` (USB, else Wi-Fi).
     pub to: Option<String>,
-    /// `auto`, `virtual`, `primary`, `DISPLAYn`, or `path:<monitor device path>`.
+    /// `virtual`, `primary`, `DISPLAYn`, `path:<monitor device path>`, or
+    /// `auto` (virtual when there is one, else the primary monitor).
     pub display: String,
     pub resize: Option<bool>,
     pub desktop: DesktopOptions,
@@ -39,7 +40,7 @@ impl Default for RunConfig {
     fn default() -> Self {
         Self {
             to: None,
-            display: "auto".into(),
+            display: "virtual".into(),
             resize: None,
             desktop: DesktopOptions {
                 scale: ScalePolicy::Mac,
@@ -54,11 +55,13 @@ impl Default for RunConfig {
     }
 }
 
-pub fn monitor_name(display: &str) -> Option<String> {
+/// `primary`, `DISPLAYn` / `\\.\DISPLAYn`, or `path:<monitor device path>`.
+pub fn monitor_source(display: &str) -> Source {
     match display {
-        "primary" => None,
-        d if d.starts_with(r"\\.\") => Some(d.to_string()),
-        d => Some(format!(r"\\.\{}", d.to_uppercase())),
+        "primary" => Source::Primary,
+        d if d.starts_with("path:") => Source::Path(d[5..].to_string()),
+        d if d.starts_with(r"\\.\") => Source::Name(d.to_string()),
+        d => Source::Name(format!(r"\\.\{}", d.to_uppercase())),
     }
 }
 
@@ -68,12 +71,9 @@ pub fn backend(display: &str, resize: Option<bool>) -> Box<dyn DisplayBackend> {
         "virtual" => return Box::new(display::VirtualMonitor::new()),
         _ => {}
     }
-    if let Some(path) = display.strip_prefix("path:") {
-        return Box::new(ExistingMonitor::by_path(path.to_string()));
-    }
-    let name = monitor_name(display);
-    let resize = resize.unwrap_or(false) && name.is_some();
-    Box::new(ExistingMonitor::new(name, resize))
+    let source = monitor_source(display);
+    let resize = resize.unwrap_or(false) && matches!(source, Source::Name(_));
+    Box::new(ExistingMonitor::new(source, resize))
 }
 
 /// Physical pixels everywhere: capture, cursor and input share one space.

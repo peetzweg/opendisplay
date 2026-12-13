@@ -2,7 +2,7 @@
 //! Win32 calls that find or create it (`display`). No Windows API, so it
 //! unit-tests anywhere.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 
 use crate::desktop::OutputMode;
 
@@ -46,6 +46,47 @@ pub trait DisplayBackend: Send {
     /// Remove whatever was created (session over, or exit).
     fn release(&mut self);
     fn name(&self) -> &'static str;
+    /// Whether there is anything to stream now; why not, for the user. The
+    /// session dials only when there is, so a missing screen never reaches
+    /// the receiver (and nothing else is streamed in its place).
+    fn available(&self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Which existing monitor to mirror.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Source {
+    /// The primary ("main") monitor.
+    Primary,
+    /// `\\.\DISPLAYn`; the numbers can change when monitors come and go.
+    Name(String),
+    /// The monitor's device interface path, which survives that.
+    Path(String),
+}
+
+/// The monitor `source` names among `all`. Never another one: a missing
+/// monitor is an error, not a reason to stream the primary one instead.
+pub fn pick(all: Vec<Monitor>, source: &Source) -> Result<Monitor> {
+    let found = all.into_iter().find(|m| match source {
+        Source::Primary => m.primary,
+        Source::Name(n) => m.device_name.eq_ignore_ascii_case(n),
+        Source::Path(p) => m.device_path.eq_ignore_ascii_case(p),
+    });
+    found.with_context(|| match source {
+        Source::Primary => "no main screen".to_string(),
+        Source::Name(n) => format!("no monitor {n}"),
+        Source::Path(_) => "the chosen screen is not connected".to_string(),
+    })
+}
+
+/// How a monitor is named to the user: its own name, else `DISPLAYn`.
+pub fn label(m: &Monitor) -> String {
+    if m.friendly.is_empty() {
+        m.device_name.trim_start_matches(r"\\.\").to_string()
+    } else {
+        m.friendly.clone()
+    }
 }
 
 /// Heuristic: monitors created by virtual display drivers (IddCx samples,
@@ -59,4 +100,41 @@ pub fn looks_virtual_path(friendly: &str, device_path: &str) -> bool {
     ["virtual", "vdd", "mtt1337", "idd", "parsec", "psccdd"]
         .iter()
         .any(|k| hay.contains(k))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitor(name: &str, path: &str, primary: bool) -> Monitor {
+        Monitor {
+            device_name: name.into(),
+            rect: Rect::default(),
+            primary,
+            friendly: String::new(),
+            device_path: path.into(),
+            dpi: 96,
+        }
+    }
+
+    #[test]
+    fn a_missing_mirror_target_is_an_error_not_the_main_screen() {
+        let all = || {
+            vec![
+                monitor(r"\\.\DISPLAY1", r"\\?\DISPLAY#MAIN#1", true),
+                monitor(r"\\.\DISPLAY2", r"\\?\DISPLAY#SIDE#2", false),
+            ]
+        };
+        let side = Source::Path(r"\\?\display#side#2".into());
+        assert_eq!(pick(all(), &side).unwrap().device_name, r"\\.\DISPLAY2");
+        assert_eq!(
+            pick(all(), &Source::Primary).unwrap().device_name,
+            r"\\.\DISPLAY1"
+        );
+        // Unplugged: the main screen is never streamed in its place.
+        let gone = Source::Path(r"\\?\DISPLAY#GONE#3".into());
+        assert!(pick(all(), &gone).is_err());
+        assert!(pick(all(), &Source::Name(r"\\.\DISPLAY7".into())).is_err());
+        assert!(pick(vec![], &Source::Primary).is_err());
+    }
 }

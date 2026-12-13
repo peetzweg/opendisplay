@@ -105,11 +105,7 @@ fn mirror_screens() -> Vec<(String, String)> {
         .into_iter()
         .filter(|m| !display::looks_virtual(m) && !m.device_path.is_empty())
         .map(|m| {
-            let name = if m.friendly.is_empty() {
-                m.device_name.trim_start_matches(r"\\.\").to_string()
-            } else {
-                m.friendly.clone()
-            };
+            let name = od_windows_sender::monitor::label(&m);
             let (w, h) = m.size();
             let main = if m.primary { ", main" } else { "" };
             (m.device_path.clone(), format!("{name} ({w}x{h}{main})"))
@@ -123,8 +119,6 @@ struct Settings {
     display: DisplayMode,
     /// With `Mirror`: the device path of the screen to mirror, or the main screen.
     mirror_screen: Option<String>,
-    /// Its name for the status text.
-    mirror_label: String,
     connection: Connection,
     battery_saver: BatterySaver,
     log_file: bool,
@@ -178,7 +172,9 @@ impl Settings {
                 Connection::Wifi => Some("wifi".into()),
             },
             display: match self.display {
-                DisplayMode::Extend => "auto".into(),
+                // Strict: without a virtual monitor nothing is streamed, never
+                // the main screen in its place.
+                DisplayMode::Extend => "virtual".into(),
                 DisplayMode::Mirror => match &self.mirror_screen {
                     Some(path) => format!("path:{path}"),
                     None => "primary".into(),
@@ -364,28 +360,22 @@ impl Ui {
                 device,
                 usb,
                 extended,
+                source,
                 width,
                 height,
             }) => {
                 let link = if *usb { "USB" } else { "Wi-Fi" };
-                if *extended {
+                if *extended && !mirror_chosen {
                     (
                         format!("{device} over {link}: second screen {width}x{height}"),
                         2,
                     )
                 } else {
-                    let what = match (&self.settings.mirror_screen, mirror_chosen) {
-                        (Some(_), true) if !self.settings.mirror_label.is_empty() => {
-                            self.settings.mirror_label.clone()
-                        }
-                        _ => "the main screen".into(),
-                    };
-                    (
-                        format!("{device} over {link}: mirroring {what}"),
-                        if mirror_chosen { 2 } else { 3 },
-                    )
+                    // The screen actually streamed, as Windows names it now.
+                    (format!("{device} over {link}: mirroring {source}"), 2)
                 }
             }
+            TrayStatus::Status(Status::NoScreen(why)) => (format!("Not streaming: {why}"), 3),
             TrayStatus::Status(Status::DeviceAsleep) => {
                 ("Device locked; reconnects when unlocked".into(), 1)
             }
@@ -489,7 +479,7 @@ impl Ui {
                     mirror,
                     MF_STRING | check(mirroring && chosen.is_none()),
                     ID_MIRROR,
-                    "&Main screen",
+                    "Mirror the &main screen",
                 );
                 let screens = mirror_screens();
                 for (i, (path, label)) in screens.iter().enumerate() {
@@ -604,7 +594,6 @@ impl Ui {
             ID_MIRROR if s.display != DisplayMode::Mirror || s.mirror_screen.is_some() => {
                 s.display = DisplayMode::Mirror;
                 s.mirror_screen = None;
-                s.mirror_label.clear();
                 self.apply();
             }
             id if (ID_MIRROR_SCREEN..ID_MIRROR_SCREEN + 64).contains(&id) => {
@@ -613,13 +602,12 @@ impl Ui {
                     .unwrap_or_else(|e| e.into_inner())
                     .get(id - ID_MIRROR_SCREEN)
                     .cloned();
-                if let Some((path, label)) = choice
+                if let Some((path, _)) = choice
                     && (s.display != DisplayMode::Mirror
                         || s.mirror_screen.as_deref() != Some(path.as_str()))
                 {
                     s.display = DisplayMode::Mirror;
                     s.mirror_screen = Some(path);
-                    s.mirror_label = label;
                     self.apply();
                 }
             }
