@@ -2,15 +2,21 @@
 //! part of the duplicated image; it travels as `cursor`/`cursorImg` (§6.2).
 
 use anyhow::{Context, Result, bail};
-use windows::Win32::Foundation::{HMODULE, LUID};
+use windows::Win32::Foundation::{HANDLE, HMODULE, LUID};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::RemoteDesktop::{
+    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW,
+    WTSQuerySessionInformationW, WTSSessionInfoEx,
+};
 use windows::Win32::System::StationsAndDesktops::{
-    DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, OpenInputDesktop, SetThreadDesktop,
+    CloseDesktop, DESKTOP_ACCESS_FLAGS, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS,
+    GetUserObjectInformationW, OpenInputDesktop, SetThreadDesktop, UOI_NAME,
 };
 use windows::core::Interface;
+use windows::core::PWSTR;
 
 pub struct Gpu {
     pub device: ID3D11Device,
@@ -113,6 +119,12 @@ fn find_output(device_name: &str) -> Result<(IDXGIAdapter1, IDXGIOutput)> {
     }
 }
 
+/// A device on the GPU that scans out `device_name`, without duplicating it
+/// (which the lock screen denies).
+pub fn output_gpu(device_name: &str) -> Result<Gpu> {
+    create_device(&find_output(device_name)?.0)
+}
+
 pub fn create_device(adapter: &IDXGIAdapter1) -> Result<Gpu> {
     unsafe {
         let mut device = None;
@@ -201,6 +213,67 @@ fn attach_input_desktop() {
             let _ = SetThreadDesktop(desk);
         }
     }
+}
+
+/// Whether Windows shows the lock screen or a secure prompt (UAC,
+/// Ctrl+Alt+Del): the input desktop is not this session's Default desktop
+/// (a desktop we may not open is the secure one), or the session is locked.
+pub fn screen_locked() -> bool {
+    unsafe {
+        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
+        else {
+            return true;
+        };
+        let mut name = [0u16; 32];
+        let named = GetUserObjectInformationW(
+            HANDLE(desk.0),
+            UOI_NAME,
+            Some(name.as_mut_ptr().cast()),
+            size_of_val(&name) as u32,
+            None,
+        )
+        .is_ok();
+        let _ = CloseDesktop(desk);
+        let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        if named && !String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case("Default") {
+            return true;
+        }
+        let mut info = PWSTR::null();
+        let mut bytes = 0u32;
+        if WTSQuerySessionInformationW(
+            None,
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut info,
+            &mut bytes,
+        )
+        .is_err()
+            || info.is_null()
+        {
+            return false;
+        }
+        let ex = &*(info.0 as *const WTSINFOEXW);
+        let locked = bytes as usize >= size_of::<WTSINFOEXW>()
+            && ex.Level == 1
+            && ex.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+        WTSFreeMemory(info.0.cast());
+        locked
+    }
+}
+
+/// An opaque black image to stand in for the desktop while it may not be
+/// shown (see `screen_locked`).
+pub fn black_frame(gpu: &Gpu, width: u32, height: u32) -> Result<ID3D11Texture2D> {
+    let frame = frame_texture(&gpu.device, width, height)?;
+    unsafe {
+        let mut view = None;
+        gpu.device
+            .CreateRenderTargetView(&frame, None, Some(&mut view))?;
+        let view = view.context("no render target view")?;
+        gpu.context
+            .ClearRenderTargetView(&view, &[0.0, 0.0, 0.0, 1.0]);
+    }
+    Ok(frame)
 }
 
 impl Capturer {

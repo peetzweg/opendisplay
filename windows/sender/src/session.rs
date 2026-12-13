@@ -17,13 +17,14 @@ use opendisplay_session::{CloseReason, Now};
 use tracing::{debug, error, info, warn};
 use windows::Win32::Foundation::RECT;
 
-use crate::capture::{Capturer, Grab};
+use crate::capture::{self, Capturer, Grab};
 use crate::cursor::{self, CursorPos};
 use crate::desktop::{self, Debounce, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
 use crate::discover::{self, Target};
 use crate::display::{DisplayBackend, Monitor};
 use crate::encoder::{self, Converter, Encoder, EncoderConfig};
 use crate::input::Injector;
+use crate::pause::{Pause, Step};
 use crate::redial::{self, UsbGate};
 
 /// Encoded frames allowed in the writer queue before capture waits. Frames
@@ -315,6 +316,7 @@ impl Pipeline {
         low_power: bool,
         force_idr: Arc<AtomicBool>,
         in_flight: Arc<AtomicUsize>,
+        screen_locked: Arc<AtomicBool>,
         events: Sender<Event>,
     ) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
@@ -334,13 +336,46 @@ impl Pipeline {
                     prefer_software: software,
                     low_power,
                 };
+                let mut pause = Pause::default();
                 while !s.load(Ordering::Relaxed) {
-                    if let Err(e) =
-                        pipeline_loop(&device_name, &cfg, &s, &force_idr, &in_flight, &events)
-                    {
-                        warn!("capture/encode restarting: {e:#}");
-                        force_idr.store(true, Ordering::Relaxed);
-                        std::thread::sleep(Duration::from_millis(500));
+                    let locked = capture::screen_locked();
+                    match pause.step(locked, force_idr.load(Ordering::Relaxed)) {
+                        Step::Blank => {
+                            if !screen_locked.swap(true, Ordering::Relaxed) {
+                                info!(
+                                    "Windows is locked or shows a secure prompt: the receiver \
+                                     shows black until it is back"
+                                );
+                            }
+                            force_idr.store(false, Ordering::Relaxed);
+                            if let Err(e) = send_black(&device_name, &cfg, &in_flight, &events) {
+                                warn!("black screen for the lock: {e:#}");
+                            }
+                        }
+                        Step::Wait => std::thread::sleep(LOCK_POLL),
+                        step @ (Step::Stream | Step::Resume) => {
+                            if step == Step::Resume {
+                                info!("Windows is unlocked: streaming the desktop again");
+                                screen_locked.store(false, Ordering::Relaxed);
+                                force_idr.store(true, Ordering::Relaxed);
+                            }
+                            if let Err(e) = pipeline_loop(
+                                &device_name,
+                                &cfg,
+                                &s,
+                                &force_idr,
+                                &in_flight,
+                                &events,
+                            ) {
+                                force_idr.store(true, Ordering::Relaxed);
+                                // Duplication fails when the secure desktop
+                                // comes up; the next step pauses.
+                                if !capture::screen_locked() {
+                                    warn!("capture/encode restarting: {e:#}");
+                                    std::thread::sleep(Duration::from_millis(500));
+                                }
+                            }
+                        }
                     }
                 }
             })
@@ -398,7 +433,14 @@ fn pipeline_loop(
     let mut dirty = false;
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
+    let mut lock_checked = Instant::now();
     while !stop.load(Ordering::Relaxed) {
+        if lock_checked.elapsed() >= LOCK_POLL {
+            lock_checked = Instant::now();
+            if capture::screen_locked() {
+                return Ok(()); // the caller pauses
+            }
+        }
         let wait = next_due
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1));
@@ -450,6 +492,56 @@ fn pipeline_loop(
     Ok(())
 }
 
+/// How often the pipeline checks for the lock screen.
+const LOCK_POLL: Duration = Duration::from_millis(250);
+
+/// One black keyframe at the stream size, so the receiver stops showing the
+/// last desktop image while Windows is locked (credit: the pause mode of
+/// martinhoess/opendisplay-win by Michael Sciscenti). Built without Desktop
+/// Duplication, which the lock screen denies.
+fn send_black(
+    device_name: &str,
+    cfg: &EncoderConfig,
+    in_flight: &AtomicUsize,
+    events: &Sender<Event>,
+) -> Result<()> {
+    let gpu = capture::output_gpu(device_name)?;
+    let black = capture::black_frame(&gpu, cfg.width, cfg.height)?;
+    let mut conv = Converter::new(
+        &gpu,
+        cfg.width,
+        cfg.height,
+        cfg.width,
+        cfg.height,
+        cfg.fps,
+        windows::Win32::Graphics::Dxgi::Common::DXGI_MODE_ROTATION_IDENTITY,
+    )?;
+    let mut enc = Encoder::new(&gpu, cfg)?;
+    let _ = events.send(Event::EncoderReady { fps: enc.fps });
+    // An asynchronous hardware encoder can hold the first frames back.
+    for i in 0..8 {
+        let nv12 = conv.convert(&black)?;
+        let mut keyframe = false;
+        for e in enc.encode(&nv12, i == 0)? {
+            keyframe |= e.idr;
+            in_flight.fetch_add(1, Ordering::Relaxed);
+            let frame = Event::Encoded {
+                annexb: e.annexb,
+                idr: e.idr,
+                cap_ms: wall_ms(),
+            };
+            if events.send(frame).is_err() {
+                return Ok(());
+            }
+        }
+        if keyframe {
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_secs_f64(1.0 / enc.fps as f64));
+    }
+    anyhow::bail!("{} produced no keyframe", enc.name)
+}
+
 /// A virtual monitor rendered on the discrete GPU keeps it awake (and the
 /// driver picks the GPU with the most memory unless told otherwise).
 fn warn_if_discrete(gpu: &crate::capture::Gpu) {
@@ -471,6 +563,7 @@ fn cursor_thread(
     rect: Arc<Mutex<RECT>>,
     resend: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
+    screen_locked: Arc<AtomicBool>,
     events: Sender<Event>,
     poll: Duration,
 ) {
@@ -481,7 +574,10 @@ fn cursor_thread(
     let mut last_sent = std::time::Instant::now();
     while !stop.load(Ordering::Relaxed) {
         let r = *rect.lock().unwrap();
-        let (pos, handle) = cursor::poll(&r);
+        let (mut pos, handle) = cursor::poll(&r);
+        if screen_locked.load(Ordering::Relaxed) {
+            pos.visible = false;
+        }
         if resend.swap(false, Ordering::Relaxed) {
             last = None;
             last_handle = None;
@@ -634,6 +730,7 @@ fn connection(
     let cursor_rect = Arc::new(Mutex::new(RECT::default()));
     let cursor_resend = Arc::new(AtomicBool::new(false));
     let cursor_stop = Arc::new(AtomicBool::new(false));
+    let screen_locked = Arc::new(AtomicBool::new(false));
     let mut cursor_handle: Option<JoinHandle<()>> = None;
     let mut injector: Option<Injector> = None;
     let mut pipeline: Option<Pipeline> = None;
@@ -832,15 +929,17 @@ fn connection(
                     None => injector = Some(Injector::new(monitor.rect)),
                 }
                 if cursor_handle.is_none() {
-                    let (r, s, st, t) = (
+                    let (r, s, st, l, t) = (
                         cursor_rect.clone(),
                         cursor_resend.clone(),
                         cursor_stop.clone(),
+                        screen_locked.clone(),
                         tx.clone(),
                     );
                     let poll = Duration::from_millis(if opts.power_saving { 16 } else { 8 });
-                    cursor_handle =
-                        Some(std::thread::spawn(move || cursor_thread(r, s, st, t, poll)));
+                    cursor_handle = Some(std::thread::spawn(move || {
+                        cursor_thread(r, s, st, l, t, poll)
+                    }));
                 }
                 force_idr.store(true, Ordering::Relaxed);
                 pipeline = Some(Pipeline::start(
@@ -853,6 +952,7 @@ fn connection(
                     opts.power_saving,
                     force_idr.clone(),
                     in_flight.clone(),
+                    screen_locked.clone(),
                     tx.clone(),
                 ));
                 Vec::new()
