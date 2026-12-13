@@ -1257,6 +1257,72 @@ fn update_required_blocks_video_and_input() {
     assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
 }
 
+/// A halted connection is asked for nothing: video that keeps coming after `updateRequired`,
+/// later or in the same read, makes the session want a keyframe, and that request is dropped.
+#[test]
+fn a_halted_sender_is_not_asked_for_keyframes() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    assert!(matches!(rx.next(), Work::Session { .. }));
+    let mut wire = encode_frame(
+        json!({"type": "updateRequired", "target": "ios", "message": "update", "store": ""})
+            .to_string()
+            .as_bytes(),
+    );
+    wire.extend(encode_frame(p_frame(0)));
+    c.s.write_all(&wire).unwrap();
+    next_halt(&rx);
+    thread::sleep(Duration::from_millis(400));
+    c.video(p_frame(1));
+    thread::sleep(Duration::from_millis(400));
+    c.video(p_frame(2));
+    let got = c.types_for(Duration::from_millis(450));
+    assert!(got.iter().all(|(t, _)| t == "ping"), "{got:?}");
+}
+
+/// Windows cancels a pen stroke (palm rejection, capture taken): the sender hears it ended
+/// without a click in the form the stroke began in. Below pv 3 that is a cancelled touch;
+/// `pencil` has no cancel, so it is lifted.
+#[test]
+fn a_cancelled_pen_stroke_ends_without_a_click() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    let down = ControlMessage::Pencil(Pencil {
+        phase: PencilPhase::Down,
+        x: 0.25,
+        y: 0.5,
+        pressure: 0.5,
+        azimuth: 0.0,
+        altitude: 1.0,
+        rotation: 0.0,
+        t: None,
+    });
+    let cancel = || {
+        let g = rx.shared.generation();
+        rx.cmd.send(Cmd::PenCancel(g, net::now_ms())).unwrap();
+    };
+    let kind = |m: Value| format!("{} {} {}", m["type"], m["phase"], m["x"]);
+
+    rx.input(down.clone());
+    assert_eq!(kind(c.recv_input()), r#""touch" "began" 0.25"#);
+    cancel();
+    assert_eq!(kind(c.recv_input()), r#""touch" "cancelled" 0.25"#);
+
+    welcome(&rx, &mut c, json!({"type": "welcome", "pv": 3, "min": 1}));
+    rx.input(down);
+    assert_eq!(kind(c.recv_input()), r#""pencil" "down" 0.25"#);
+    cancel();
+    let up = c.recv_input();
+    assert_eq!(kind(up.clone()), r#""pencil" "up" 0.25"#);
+    assert_eq!(up["pressure"], 0.0);
+    // Nothing is left to end.
+    cancel();
+    rx.cmd.send(Cmd::Rehello).unwrap();
+    assert_eq!(c.recv_input()["type"], "hello");
+}
+
 /// No decoder path works for A's stream, in the middle of a drag: A hears its touch cancelled
 /// and `closing`, then the connection ends, so it neither keeps the button down nor streams into
 /// nothing. The idle screen keeps the reason; the next sender decodes again.

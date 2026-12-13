@@ -366,6 +366,7 @@ pub fn spawn(
         let _ = c.send(match e {
             Event::DisplayChanged => Cmd::Rehello,
             Event::Input(generation, m) => Cmd::Input(generation, m, now_ms()),
+            Event::PenCancel(generation) => Cmd::PenCancel(generation, now_ms()),
             Event::Locked(on) => Cmd::Lock(on),
             Event::Quit => Cmd::Quit(None),
         });

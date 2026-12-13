@@ -23,6 +23,7 @@ use opendisplay_proto::control::{
     ControlMessage, CursorImg, Hello, Pencil, PencilPhase, Ping, Proximity, Touch, TouchPhase,
     UpdateRequired,
 };
+use opendisplay_proto::encode_frame;
 use opendisplay_session::Now;
 use opendisplay_session::receiver::{
     ReceiverAction, ReceiverConfig, ReceiverEvent, ReceiverSession, VideoOut,
@@ -75,6 +76,9 @@ pub const NEWCOMERS: usize = 4;
 pub enum Cmd {
     /// Input captured at `at` (our clock, ms), `t` unset, against a picture of that generation.
     Input(u64, Box<ControlMessage>, f64),
+    /// Windows cancelled the pen stroke of that generation (palm rejection, capture lost): end
+    /// it without a click ([`State::pen_cancelled`]).
+    PenCancel(u64, f64),
     /// The display or the decode ceiling changed: re-send `hello` (§6.1, §6.7).
     Rehello,
     /// The Windows session was locked (true) or unlocked (false).
@@ -246,6 +250,7 @@ pub fn spawn(
         down: false,
         stroke: None,
         held: Held::default(),
+        kf: encode_frame(&ControlMessage::Kf.to_payload().expect("kf serializes")),
         warned: 0,
         drops: 0,
     };
@@ -315,6 +320,9 @@ struct State {
     /// `welcome` that arrives mid-stroke cannot switch it to another message type.
     stroke: Option<bool>,
     held: Held,
+    /// A `kf` request on the wire: the session asks for one by itself when video arrives, and a
+    /// halted connection gets none.
+    kf: Vec<u8>,
     warned: usize,
     drops: u64,
 }
@@ -619,6 +627,7 @@ impl State {
                 break;
             }
             match a {
+                ReceiverAction::Send(b) if self.halted && b == self.kf => {}
                 ReceiverAction::Send(b) => self.write(&b).await,
                 ReceiverAction::ResetDecoder => self.reset_decoder(),
                 ReceiverAction::Video(v) => gap = self.video(v, gap),
@@ -860,6 +869,11 @@ impl State {
                     }
                 }
             }
+            Cmd::PenCancel(generation, at) => {
+                if self.conn.is_some() && !self.halted && generation == self.generation {
+                    self.pen_cancelled(at).await;
+                }
+            }
             Cmd::Rehello => self.rehello("display or decoder changed").await,
             Cmd::Lock(true) => self.lock().await,
             Cmd::Lock(false) => self.unlock(),
@@ -893,6 +907,36 @@ impl State {
             Cmd::Down(why) => self.down(why).await,
             // Handled by the loop, which stops after it.
             Cmd::Quit(_) => {}
+        }
+    }
+
+    /// `pencil` has no cancelled phase: a stroke sent as `pencil` is lifted, and one sent as
+    /// `touch` (a sender below pv 3) is cancelled, so it does not end in a click.
+    async fn pen_cancelled(&mut self, at: f64) {
+        let m = match self.stroke.take() {
+            Some(true) => self.held.pencil.clone().map(|p| {
+                ControlMessage::Pencil(Pencil {
+                    phase: PencilPhase::Up,
+                    pressure: 0.0,
+                    ..p
+                })
+            }),
+            Some(false) => self.held.touch.map(|(x, y)| {
+                ControlMessage::Touch(Touch {
+                    phase: TouchPhase::Cancelled,
+                    x,
+                    y,
+                    t: None,
+                })
+            }),
+            None => None,
+        };
+        let t = self.sess.clock().to_sender(at);
+        if let Some(m) = m.and_then(|m| net::for_sender(m, true, t)) {
+            self.send(&m).await;
+            if self.conn.is_some() {
+                self.held.sent(&m);
+            }
         }
     }
 

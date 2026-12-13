@@ -227,6 +227,7 @@ pub mod window {
     pub enum Event {
         DisplayChanged,
         Input(u64, Box<ControlMessage>),
+        PenCancel(u64),
         Locked(bool),
         Quit,
     }

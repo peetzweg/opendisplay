@@ -45,6 +45,11 @@ const WM_TRAY: u32 = WM_APP + 1;
 /// The video rect changed: show or hide the arrow even if the pointer does not move.
 const WM_VIDEO: u32 = WM_APP + 2;
 const MENU_QUIT: usize = 1;
+/// WM_POINTERUP's cancel flag in the high word of wParam ([IS_POINTER_CANCELED_WPARAM]): there
+/// even when the pointer can no longer be queried.
+///
+/// [IS_POINTER_CANCELED_WPARAM]: https://learn.microsoft.com/en-us/windows/win32/inputmsg/wm-pointerup
+const POINTER_MESSAGE_FLAG_CANCELED: usize = 0x8000;
 /// Asks Windows again for the lock state while it is unknown.
 const LOCK_TIMER: usize = 1;
 
@@ -56,6 +61,9 @@ pub enum Event {
     /// Input for the sender, `t` unset, against the picture of this session generation.
     /// Boxed: a `ControlMessage` can be a large `hello`.
     Input(u64, Box<ControlMessage>),
+    /// Windows cancelled the pen stroke against the picture of this generation; the owner ends
+    /// it in the form the sender got it in.
+    PenCancel(u64),
     /// The user quit. The window and tray icon are gone already; the app exits once the
     /// sender heard goodbye.
     Quit,
@@ -410,7 +418,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
         | WM_POINTERLEAVE
         | WM_POINTERCAPTURECHANGED => {
             // Touch and pen are read here; anything else gets the default (mouse) promotion.
-            if pointer(hwnd, msg, (wp.0 & 0xFFFF) as u32) {
+            if pointer(hwnd, msg, wp) {
                 LRESULT(0)
             } else {
                 // SAFETY: default handling with the arguments we were given.
@@ -619,11 +627,12 @@ fn tray_menu(hwnd: HWND) -> bool {
 }
 
 /// What a pointer message means for the contact: None for messages that change nothing.
-fn act(msg: u32, flags: POINTER_FLAGS) -> Option<Act> {
+/// `cancelled` is the message's own cancel flag.
+fn act(msg: u32, flags: POINTER_FLAGS, cancelled: bool) -> Option<Act> {
     match msg {
         WM_POINTERDOWN => Some(Act::Down),
         WM_POINTERUPDATE | WM_POINTERENTER => Some(Act::Move),
-        WM_POINTERUP if flags.contains(POINTER_FLAG_CANCELED) => Some(Act::Cancel),
+        WM_POINTERUP if cancelled || flags.contains(POINTER_FLAG_CANCELED) => Some(Act::Cancel),
         WM_POINTERUP => Some(Act::Up),
         WM_POINTERLEAVE => Some(Act::Leave),
         _ => None,
@@ -631,16 +640,24 @@ fn act(msg: u32, flags: POINTER_FLAGS) -> Option<Act> {
 }
 
 /// Handles a touch or pen pointer message; returns false for other pointer types.
-fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
-    // Capture loss ends the contact by id alone: the pointer may be gone, so no query.
+fn pointer(hwnd: HWND, msg: u32, wp: WPARAM) -> bool {
+    let id = (wp.0 & 0xFFFF) as u32;
+    let cancelled = msg == WM_POINTERUP && (wp.0 >> 16) & POINTER_MESSAGE_FLAG_CANCELED != 0;
+    // How a contact ends when the pointer cannot be queried: by id alone, where it was last seen.
+    let up = if cancelled { Act::Cancel } else { Act::Up };
+    let end = |act| {
+        let touched = touch(Pointer::Touch(id), act, None);
+        pen_event(id, act, None, None) || touched
+    };
+    // Capture loss: the pointer may be gone, so no query.
     if msg == WM_POINTERCAPTURECHANGED {
-        let touched = touch(Pointer::Touch(id), Act::Cancel, None);
-        return pen_event(id, Act::Cancel, None, None) || touched;
+        return end(Act::Cancel);
     }
     let mut ty = POINTER_INPUT_TYPE::default();
     // SAFETY: querying a pointer id from the current message.
     if unsafe { GetPointerType(id, &mut ty) }.is_err() {
-        return false;
+        // The end of a contact is never lost; anything else gets the default handling.
+        return msg == WM_POINTERUP && end(up);
     }
     let client = |info: &POINTER_INFO| {
         let mut p = info.ptPixelLocation;
@@ -654,11 +671,11 @@ fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
         if unsafe { GetPointerInfo(id, &mut info) }.is_err() {
             // Nothing known but that it ended: end it where it was last seen.
             if msg == WM_POINTERUP {
-                touch(Pointer::Touch(id), Act::Up, None);
+                touch(Pointer::Touch(id), up, None);
             }
             return true;
         }
-        match act(msg, info.pointerFlags) {
+        match act(msg, info.pointerFlags, cancelled) {
             // The protocol carries one finger: only the primary contact begins one.
             Some(Act::Down) if !info.pointerFlags.contains(POINTER_FLAG_PRIMARY) => {}
             Some(Act::Leave) | None => {}
@@ -675,11 +692,11 @@ fn pointer(hwnd: HWND, msg: u32, id: u32) -> bool {
     // SAFETY: as above, with a local out-param.
     if unsafe { GetPointerPenInfo(id, &mut pen) }.is_err() {
         if msg == WM_POINTERUP {
-            pen_event(id, Act::Up, None, None);
+            pen_event(id, up, None, None);
         }
         return true;
     }
-    if let Some(a) = act(msg, pen.pointerInfo.pointerFlags) {
+    if let Some(a) = act(msg, pen.pointerInfo.pointerFlags, cancelled) {
         pen_event(id, a, Some(client(&pen.pointerInfo)), Some(&pen));
     }
     true
@@ -710,7 +727,9 @@ fn pen_event(id: u32, act: Act, px: Option<(i32, i32)>, pen: Option<&POINTER_PEN
         let Some(s) = s else { return false };
         let out = s.contacts.pen(v.generation, id, act, at);
         let (x, y) = (out.x, out.y);
-        if let Some(phase) = out.pencil {
+        if act == Act::Cancel && out.pencil == Some(PencilPhase::Up) {
+            (s.on_event)(Event::PenCancel(v.generation));
+        } else if let Some(phase) = out.pencil {
             let pressure = match phase {
                 PencilPhase::Down | PencilPhase::Move => pressure,
                 PencilPhase::Up | PencilPhase::Hover => 0.0,
