@@ -1,11 +1,12 @@
 name: Windows
 
-# The Cargo workspace in windows/: today the receiver in windows/receiver/. Unit
-# tests plus the loopback session tests (receiver/tests/session.rs); none need a
-# GPU, so a hosted runner covers them. The session owner is portable, so its
-# tests also run on Linux: a socket behaviour that only holds on one OS shows up
-# as a difference between the two jobs. Decode and presentation need real
-# hardware and are measured by hand (windows/receiver/README.md).
+# The Cargo workspace in windows/: the receiver in windows/receiver/ and the
+# sender in windows/sender/. Unit tests plus the receiver's loopback session
+# tests (receiver/tests/session.rs); none need a GPU, so a hosted runner covers
+# them. The receiver's session owner is portable, so its tests also run on
+# Linux: a socket behaviour that only holds on one OS shows up as a difference
+# between the two jobs. Decode and presentation need real hardware and are
+# measured by hand (windows/receiver/README.md).
 on:
   pull_request:
     paths:
@@ -94,5 +95,7 @@ jobs:
         with:
           workspaces: windows
 
+      # The sender is Windows only (the windows crate throughout, no cfg
+      # gating), so it is tested in the rust job above and left out here.
       - name: Test
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --exclude od-windows-sender
