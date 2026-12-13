@@ -954,12 +954,19 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             quit();
             Some(LRESULT(0))
         }
-        // Charger plugged in/out or energy saver toggled: follow it in Automatic.
+        // Charger plugged in/out or energy saver toggled: follow it in
+        // Automatic. A run that stopped (an error, the app closed on the
+        // device) stays stopped until Connect again.
         WM_POWERBROADCAST => {
             if wparam.0 == PBT_APMPOWERSTATUSCHANGE as usize {
                 with_ui(|ui| {
+                    let stopped = matches!(
+                        ui.last,
+                        TrayStatus::Error(_) | TrayStatus::Status(Status::AppClosed)
+                    );
                     if ui.settings.battery_saver == BatterySaver::Auto
                         && ui.settings.saver_active() != ui.saver_applied
+                        && !stopped
                     {
                         tracing::info!(
                             "power source changed; battery saver {}",
