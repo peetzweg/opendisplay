@@ -560,6 +560,45 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     assert!(got[0].is_idr && got[1].annexb == p_frame(0));
 }
 
+/// The IDR sent for a full queue meets the still-full queue too, and then the sender is quiet (a
+/// static screen). The receiver asks again on its own instead of keeping the stale picture, and
+/// stops asking once an IDR is queued: the render thread never saw the gap, so it reports no
+/// new picture.
+#[test]
+fn a_dropped_keyframe_is_asked_for_again_while_the_sender_is_quiet() {
+    let rx = start(false);
+    let mut c = Client::connect(rx.port);
+    c.recv().unwrap();
+    c.video(idr());
+    assert_eq!(rx.frames(Duration::from_millis(150)).len(), 1);
+    rx.cmd.send(Cmd::Presented(rx.shared.generation())).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    // The decoder stalls: P0..P2 fit, P3 does not.
+    let mut wire = Vec::new();
+    for i in 0..4 {
+        wire.extend(encode_frame(p_frame(i)));
+    }
+    c.s.write_all(&wire).unwrap();
+    assert_eq!(c.recv_any()["type"], "kf");
+    // The answer comes at once and is dropped as well; the stall ends without an IDR.
+    c.video(idr());
+    wait_for(|| rx.shared.link().drops >= 2);
+    let got = rx.frames(Duration::from_millis(200));
+    assert_eq!(got.len(), 3);
+    assert!(got.iter().all(|f| !f.is_idr));
+    let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
+    let quiet = c.types_for(Duration::from_millis(2500));
+    assert!(kf(&quiet) >= 1, "no keyframe asked for: {quiet:?}");
+    c.video(idr());
+    assert!(rx.frames(Duration::from_millis(200))[0].is_idr);
+    let after = c.types_for(Duration::from_millis(2500));
+    assert_eq!(
+        kf(&after),
+        0,
+        "still asking after the IDR was queued: {after:?}"
+    );
+}
+
 /// §1: a newcomer greeted while a sender is live gets a provisional hello and waits. A probe
 /// that reads hello and leaves, or one that never says a word, leaves the live sender alone.
 #[test]

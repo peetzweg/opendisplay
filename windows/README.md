@@ -259,8 +259,8 @@ fake-sender over loopback at 60 fps, 1080p, overlay off.
   dropped one corrupts the picture until the next IDR). A full queue or a gap drops frames until
   the next IDR.
 - **Keyframe requests.** Through the shared session's limiter (at most one per 300 ms): at
-  once when the decoder loses the picture, and again every second while no picture is on
-  screen. After connect the first request waits 500 ms for the sender's own IDR. Each arriving
+  once when the decoder loses the picture or the queue drops a frame, then every second until a
+  new picture is on screen (after a drop: until an IDR is queued). After connect the first request waits 500 ms for the sender's own IDR. Each arriving
   frame pushes the next request out.
 - **Colour.** BT.709 limited range; the SPS VUI is not read. A BT.601 stream (for example
   ffmpeg's `testsrc2`) shows slightly shifted colours.

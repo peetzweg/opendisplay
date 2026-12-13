@@ -232,6 +232,7 @@ pub fn spawn(
         flows: Flows::default(),
         conn: None,
         deadline: None,
+        dropped: false,
         locked: cfg.locked,
         halted: false,
         down: false,
@@ -293,6 +294,9 @@ struct State {
     /// Ask for a keyframe at this point unless a picture shows up first. A queued frame moves it
     /// out: while frames flow, the decoder has work and the session paces its own requests.
     deadline: Option<Instant>,
+    /// Frames were dropped here, unseen by the render thread, so no [`Cmd::Presented`] ends the
+    /// retries; the next queued IDR does.
+    dropped: bool,
     locked: bool,
     /// The live connection gets no video, input or keyframe requests ([`Cmd::Halt`]).
     halted: bool,
@@ -552,6 +556,7 @@ impl State {
         self.flows.new_connection();
         self.next_generation(Some(peer.ip().to_canonical()));
         self.deadline = Some(Instant::now() + PICTURE_WITHIN);
+        self.dropped = false;
         let now = self.now();
         let mut a = self.sess.handle(now, ReceiverEvent::Connected);
         a.extend(self.sess.handle(now, ReceiverEvent::Bytes(first)));
@@ -648,6 +653,7 @@ impl State {
             }
         }
         if gap {
+            self.dropped = true;
             self.lost().await;
         }
     }
@@ -661,7 +667,9 @@ impl State {
             self.drops += 1;
             return true;
         }
-        if let Some(d) = &mut self.deadline {
+        if v.is_idr && std::mem::take(&mut self.dropped) {
+            self.deadline = None;
+        } else if let Some(d) = &mut self.deadline {
             *d = Instant::now() + RETRY_EVERY;
         }
         let net_ms = v.sent_local_ms.map(|s| now_ms() - s);
@@ -706,8 +714,11 @@ impl State {
         }
     }
 
-    /// The picture is lost: the session asks for an IDR, paced by its limiter.
+    /// The picture is lost: the session asks for an IDR, paced by its limiter, and the deadline
+    /// asks again while none arrives (the limiter may have swallowed this one, or its IDR may be
+    /// dropped too).
     async fn lost(&mut self) {
+        self.deadline = Some(Instant::now() + RETRY_EVERY);
         for a in self.sess.handle(self.now(), ReceiverEvent::DecodeLost) {
             if let ReceiverAction::Send(b) = a {
                 self.write(&b).await;
@@ -795,7 +806,6 @@ impl State {
             Cmd::Lock(false) => self.unlock(),
             Cmd::DecodeLost(generation) => {
                 if self.conn.is_some() && !self.halted && generation == self.generation {
-                    self.deadline = Some(Instant::now() + RETRY_EVERY);
                     self.lost().await;
                 }
             }
