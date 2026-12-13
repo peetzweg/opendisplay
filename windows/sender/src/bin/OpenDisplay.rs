@@ -12,10 +12,10 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use opendisplay_win::app::{self, RunConfig, SingleInstance};
-use opendisplay_win::display;
-use opendisplay_win::driver;
-use opendisplay_win::session::Status;
+use od_windows_sender::app::{self, RunConfig, SingleInstance};
+use od_windows_sender::display;
+use od_windows_sender::driver;
+use od_windows_sender::session::Status;
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -266,7 +266,7 @@ fn controller(rx: Receiver<Control>) {
                 let stop = Arc::new(AtomicBool::new(false));
                 let s = stop.clone();
                 let handle = std::thread::spawn(move || {
-                    let status: opendisplay_win::session::StatusFn =
+                    let status: od_windows_sender::session::StatusFn =
                         Arc::new(|st: Status| post_status(TrayStatus::Status(st)));
                     if let Err(e) = app::run(&cfg, s, Some(status)) {
                         tracing::error!("{e:#}");
@@ -554,10 +554,10 @@ fn open_path(p: &std::path::Path) {
     }
 }
 
-/// Run `opendisplay-win install-driver` (it asks for admin rights itself and
+/// Run `od-sender install-driver` (it asks for admin rights itself and
 /// shows the result), then restart the sender to pick the driver up.
 fn install_driver(cfg: RunConfig, control: Sender<Control>) {
-    let Some(cli) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("opendisplay-win.exe"))) else {
+    let Some(cli) = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.join("od-sender.exe"))) else {
         return;
     };
     std::thread::spawn(move || {

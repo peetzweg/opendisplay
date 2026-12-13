@@ -1,9 +1,9 @@
-//! opendisplay-win: a Windows sender for OpenDisplay (https://opendisplay.app).
+//! od-sender: a Windows sender for OpenDisplay (https://opendisplay.app).
 //! Extends (or mirrors) the Windows desktop onto an iPad/iPhone running the
 //! OpenDisplay receiver app, or an Android device, over Wi-Fi or USB. Wire protocol: PROTOCOL.md pv 3,
 //! implemented by the upstream `opendisplay-proto`/`opendisplay-session` crates.
 //!
-//! Two front ends share this library: the `opendisplay-win` CLI
+//! Two front ends share this library: the `od-sender` CLI
 //! (`src/main.rs`) and the `OpenDisplay` tray app (`src/bin/OpenDisplay.rs`).
 
 pub mod adb;

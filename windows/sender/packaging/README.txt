@@ -12,7 +12,7 @@ Requirements
 - For USB: Apple's device support, which comes with the "Apple Devices" app
   (Microsoft Store) or iTunes. Not needed for Wi-Fi.
 - For Wi-Fi: the PC and the device on the same network. When Windows asks
-  whether opendisplay-win may use the network, allow it (private networks
+  whether od-sender may use the network, allow it (private networks
   at least), otherwise the device cannot be found automatically.
 
 
@@ -26,7 +26,7 @@ Setup (once)
    SignPath Foundation"). This adds a virtual monitor so the device becomes an
    EXTRA screen. Without it, the device just mirrors your main screen.
 
-   Windows may warn that opendisplay-win.exe is from an unknown publisher
+   Windows may warn that od-sender.exe is from an unknown publisher
    (it is not code-signed). Choose "More info" > "Run anyway".
 
 
@@ -65,8 +65,8 @@ System > Display, like any monitor. Windows remembers the position.
 Touch drives the mouse (tap = click, drag = drag), two fingers scroll,
 Apple Pencil works as a pen with pressure and tilt.
 
-opendisplay-win.exe is the same sender as a console program, for
-troubleshooting and scripting (`opendisplay-win.exe help`). Only one of the
+od-sender.exe is the same sender as a console program, for
+troubleshooting and scripting (`od-sender.exe help`). Only one of the
 two can run at a time.
 
 
@@ -76,12 +76,12 @@ Troubleshooting
   "Open log file". Or quit the tray app and run "OpenDisplay (with log).cmd",
   which shows a live log in a console window.
 - List what the sender can see (devices on Wi-Fi/USB, monitors):
-      opendisplay-win.exe list
+      od-sender.exe list
 - Device not found on Wi-Fi: make sure OpenDisplay is open in the foreground,
   allowed under iPad Settings > Privacy & Security > Local Network, and that
-  Windows Firewall allows opendisplay-win. You can also connect directly:
-      opendisplay-win.exe run --to 192.168.1.50      (the device's IP)
-      opendisplay-win.exe run --to usb
+  Windows Firewall allows od-sender. You can also connect directly:
+      od-sender.exe run --to 192.168.1.50      (the device's IP)
+      od-sender.exe run --to usb
 - The device keeps disconnecting (every few seconds, or every 15 seconds or
   so), or the log says "another sender keeps taking this device over":
   another sender is connected to the same device, and only one can drive
@@ -98,13 +98,13 @@ Troubleshooting
   Mirror a screen in the tray menu instead, and pick the screen to copy.
 - The device only mirrors the main screen: test the virtual screen alone,
   without the device:
-      opendisplay-win.exe virtual-display on --log
-      opendisplay-win.exe virtual-display off
+      od-sender.exe virtual-display on --log
+      od-sender.exe virtual-display off
   "on" should add a second screen in Settings > Display. If it reports an
-  error, send its output along with `opendisplay-win.exe monitors`.
+  error, send its output along with `od-sender.exe monitors`.
 - Text too small or big on the device: Windows Settings > Display > select
   the virtual screen > Scale. The sender sets 200% for Retina devices.
-- All options:  opendisplay-win.exe help run
+- All options:  od-sender.exe help run
 
 
 Uninstall
@@ -115,7 +115,7 @@ The driver's settings folder C:\VirtualDisplayDriver can be deleted afterwards.
 
 Licenses
 --------
-opendisplay-win is free software under the GNU GPL v3 (LICENSE.txt). It uses
+od-sender is free software under the GNU GPL v3 (LICENSE.txt). It uses
 the OpenDisplay protocol code by the OpenDisplay project (GPL-3.0). The
 virtual display driver is "Virtual Display Driver" by VirtualDrivers/MikeTheTech
 (MIT, driver\LICENSE.txt), https://github.com/VirtualDrivers/Virtual-Display-Driver

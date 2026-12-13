@@ -518,7 +518,7 @@ impl DisplayBackend for VirtualMonitor {
                     if std::time::Instant::now() > deadline {
                         bail!(
                             "the virtual monitor did not join the desktop within 15 s. Try Win+P > Extend, \
-                             then check Settings > Display; `opendisplay-win monitors` lists what Windows sees"
+                             then check Settings > Display; `od-sender monitors` lists what Windows sees"
                         );
                     }
                 }
@@ -595,7 +595,7 @@ impl DisplayBackend for AutoDisplay {
                     if !virtual_monitor_connected() {
                         tracing::warn!(
                             "the virtual display driver is installed but provides no monitor; run \
-                             `Install virtual display.cmd` (opendisplay-win install-driver) again to \
+                             `Install virtual display.cmd` (od-sender install-driver) again to \
                              repair its settings and restart it"
                         );
                     }
@@ -604,7 +604,7 @@ impl DisplayBackend for AutoDisplay {
         } else {
             tracing::warn!(
                 "no virtual display driver installed; mirroring the primary monitor. \
-                 Run `opendisplay-win install-driver` to use the device as a second screen"
+                 Run `od-sender install-driver` to use the device as a second screen"
             );
         }
         self.using_virtual = false;
