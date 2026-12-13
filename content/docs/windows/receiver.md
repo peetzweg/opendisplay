@@ -47,9 +47,11 @@ for what it needs.
 Then, on the sending computer:
 
 - **Mac:** pick the PC by that name in the OpenDisplay app.
-- **Linux or Windows:** `od-sender run --to "<name>"`, or `od-sender run` if
-  it is the only receiver on the network. The Windows tray app connects by
-  itself when it is the only one.
+- **Linux:** `od-sender run --to "<name>"`, or `od-sender run` if it is the
+  only receiver on the network.
+- **Windows:** pick the PC under **Receiver** in the tray app's menu, or run
+  `od-sender run --to "<name>"` (`--to wifi` when it is the only receiver on
+  the network).
 
 The picture fills the monitor, and the mouse, touch and pen on the PC work on
 the sender's desktop. The Linux sender ignores pen input for now.

@@ -66,10 +66,13 @@ software. The installer:
 
 - copies the driver to `C:\VirtualDisplayDriver` and writes the display sizes
   the receivers need to `vdd_settings.xml` there (a differing earlier file is
-  kept as `vdd_settings.xml.bak`, and everything is put back if the install
-  fails);
+  kept as `vdd_settings.xml.bak`, and the files are put back if the driver
+  cannot be installed);
 - creates the virtual display device;
 - adds the [firewall rule](#windows-firewall).
+
+If a later step fails (marking the driver as OpenDisplay's, or the firewall
+rule), the driver stays installed: run `od-sender install-driver` again.
 
 OpenDisplay changes only the virtual display device it installed. If
 another app already installed the same driver, the installer stops and
@@ -99,7 +102,8 @@ nothing.
 ## USB
 
 A cable has lower latency than Wi-Fi. By default the sender uses the cable
-whenever a receiver is plugged in, and Wi-Fi otherwise.
+whenever a receiver is plugged in, and otherwise Wi-Fi to the receiver you
+picked under **Receiver**.
 
 - **iPhone and iPad** need Apple's device support: install the **Apple
   Devices** app from the Microsoft Store (or iTunes). Unlock the device and tap **Trust** when it
@@ -188,7 +192,7 @@ you close it. Quit the tray app first: only one sender runs at a time, and
 | Command | What it does |
 |---|---|
 | `od-sender run` | Stream to the device on the USB cable. |
-| `od-sender run --to <receiver>` | Pick one: part of its Bonjour name or id (it is then recognised by its id wherever it shows up), `ip[:port]`, `wifi` (the only receiver on the network), `usb` (any cabled device) or `adb` (Android over USB). |
+| `od-sender run --to <receiver>` | Pick one: part of its Bonjour name, or its whole id (either way it is then recognised by its id wherever it shows up), `ip[:port]`, `wifi` (the only receiver on the network), `usb` (any cabled device) or `adb` (Android over USB). |
 | `od-sender list` | Receivers on Wi-Fi and USB, and this PC's monitors. |
 | `od-sender monitors` | Monitors and their modes. |
 | `od-sender doctor` | Check the driver, its sizes, the firewall rule, USB support and the GPUs' video encoders. |

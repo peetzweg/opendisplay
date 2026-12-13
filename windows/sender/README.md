@@ -31,8 +31,10 @@ and unzip it to a folder you keep, e.g. `Documents\OpenDisplay`.
 Double-click **`OpenDisplay.exe`**, click its icon next to the clock, choose
 **Install virtual display driver...** and click **Yes** in the Windows prompts.
 (From a command prompt: `od-sender install-driver`.) This adds an invisible
-extra monitor to Windows, which the iPad then shows. Without it, the iPad can
-only mirror your main screen.
+extra monitor to Windows, which the iPad then shows. Without it, Extend waits
+and says why; choose **Mirror a screen** in the menu to show one of your
+screens instead. On Windows on Arm skip this step: Windows refuses the driver
+there, so the Arm build mirrors only.
 
 > Windows may say *"Windows protected your PC"* because the app is not
 > code-signed. Click **More info** > **Run anyway**. With Smart App Control on,
@@ -41,7 +43,8 @@ only mirror your main screen.
 ### 3. Connect
 
 1. Open the **OpenDisplay** app on the iPad/iPhone.
-2. Plug in the USB cable, or stay on the same Wi-Fi as the PC.
+2. Plug in the USB cable. For Wi-Fi, stay on the same network as the PC and
+   pick the device under **Receiver** in the tray menu (once).
 3. Start **`OpenDisplay.exe`** if it is not running yet.
 
 After a few seconds the iPad becomes your second screen, and Windows shows a

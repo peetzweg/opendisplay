@@ -29,15 +29,17 @@ pub struct Cli {
 
 #[derive(Args, Clone)]
 pub struct RunArgs {
-    /// Receiver: Bonjour name or id fragment, `ip[:port]`, `usb` (any
-    /// cabled device), `usb:<udid>`, `adb` or `adb:<serial>` (Android over
-    /// USB). Default: the receiver over USB when cabled, else on Wi-Fi.
+    /// Receiver: part of its Bonjour name or its whole id, `ip[:port]`,
+    /// `wifi` (the only receiver on the network), `usb` (any cabled device),
+    /// `usb:<udid>`, `adb` or `adb:<serial>` (Android over USB). Default:
+    /// only a device on the USB cable.
     #[arg(long)]
     pub to: Option<String>,
-    /// What to stream: `virtual` (the virtual display driver's monitor as
-    /// an extended desktop; waits while there is none), `primary`, a monitor
-    /// such as `DISPLAY2` (waits while it is not connected), or `auto` (the
-    /// virtual monitor when there is one, else mirror the primary monitor).
+    /// What to stream: `virtual` (OpenDisplay's virtual monitor as an
+    /// extended desktop; waits while there is none, and never mirrors in its
+    /// place; not on Windows on Arm), `primary`, a monitor such as `DISPLAY2`
+    /// (waits while it is not connected), or `auto` (the virtual monitor
+    /// when it may be used, else mirror the primary monitor).
     #[arg(long, default_value = od_windows_sender::monitor::DEFAULT_DISPLAY)]
     pub display: String,
     /// With `--display DISPLAYn`: switch that monitor to the receiver's
