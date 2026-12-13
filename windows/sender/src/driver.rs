@@ -363,11 +363,7 @@ fn allow_discovery() -> Result<()> {
         if !program.exists() {
             continue;
         }
-        let added = netsh(&format!(
-            "add rule name=\"{FIREWALL_RULE}\" dir=in action=allow enable=yes \
-             profile=private,domain protocol=udp localport=5353 program=\"{}\"",
-            program.display()
-        ));
+        let added = netsh(&firewall_rule(&program));
         if !added {
             remove_firewall_rules();
             bail!(
@@ -381,6 +377,25 @@ fn allow_discovery() -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The `netsh advfirewall firewall` arguments that add `program`'s rule.
+fn firewall_rule(program: &Path) -> String {
+    format!(
+        "add rule name=\"{FIREWALL_RULE}\" dir=in action=allow enable=yes \
+         profile=private,domain protocol=udp localport=5353 program=\"{}\"",
+        program.display()
+    )
+}
+
+/// The commands that add this copy's missing rules, for an administrator
+/// terminal (where `install-driver` cannot add them: Windows on Arm).
+pub fn firewall_commands() -> Vec<String> {
+    our_programs()
+        .iter()
+        .filter(|p| p.exists())
+        .map(|p| format!("netsh advfirewall firewall {}", firewall_rule(p)))
+        .collect()
 }
 
 /// This copy's exes, which its firewall rules name.
