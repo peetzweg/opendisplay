@@ -598,9 +598,17 @@ impl Decoder {
             let r = unsafe { self.mft.ProcessOutput(0, &mut out, &mut status) };
             let sample = unsafe { ManuallyDrop::take(&mut out[0].pSample) };
             drop(unsafe { ManuallyDrop::take(&mut out[0].pEvents) });
-            let no_sample = out[0].dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE.0 as u32 != 0;
+            // Bits 8 and 9 hold one value, not flags: NO_SAMPLE (0x300) also has the bits of
+            // FORMAT_CHANGE (0x100) and STREAM_END (0x200) ([MFT_OUTPUT_DATA_BUFFER_FLAGS]).
+            //
+            // [MFT_OUTPUT_DATA_BUFFER_FLAGS]: https://learn.microsoft.com/en-us/windows/win32/api/mftransform/ne-mftransform-_mft_output_data_buffer_flags
+            let field = out[0].dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE.0 as u32;
             match r {
+                Ok(()) if field == MFT_OUTPUT_DATA_BUFFER_FORMAT_CHANGE.0 as u32 => {
+                    self.set_output_type()?
+                }
                 Ok(()) => {
+                    let no_sample = field == MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE.0 as u32;
                     if let Some(s) = sample.filter(|_| !no_sample)
                         && let Some(f) = self.picture(s)?
                     {
