@@ -3,7 +3,7 @@
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::RemoteDesktop::{
-    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW,
+    WTS_CURRENT_SESSION, WTS_SESSIONSTATE_UNLOCK, WTSFreeMemory, WTSINFOEXW,
     WTSQuerySessionInformationW, WTSSessionInfoEx,
 };
 use windows::Win32::System::StationsAndDesktops::{
@@ -13,13 +13,19 @@ use windows::Win32::System::StationsAndDesktops::{
 use windows::core::PWSTR;
 
 /// Whether Windows shows the lock screen or a secure prompt (UAC,
-/// Ctrl+Alt+Del): the input desktop is not this session's Default desktop
-/// (a desktop we may not open is the secure one), or the session is locked.
+/// Ctrl+Alt+Del). Unlocked needs positive evidence: the input desktop is
+/// this session's Default desktop and the session reports itself unlocked.
+/// Anything unreadable counts as locked.
 pub fn screen_locked() -> bool {
+    !(input_desktop_is_default() && session_unlocked())
+}
+
+fn input_desktop_is_default() -> bool {
     unsafe {
+        // A desktop we may not open is the secure one.
         let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS)
         else {
-            return true;
+            return false;
         };
         let mut name = [0u16; 32];
         let named = GetUserObjectInformationW(
@@ -32,9 +38,12 @@ pub fn screen_locked() -> bool {
         .is_ok();
         let _ = CloseDesktop(desk);
         let end = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-        if named && !String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case("Default") {
-            return true;
-        }
+        named && String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case("Default")
+    }
+}
+
+fn session_unlocked() -> bool {
+    unsafe {
         let mut info = PWSTR::null();
         let mut bytes = 0u32;
         if WTSQuerySessionInformationW(
@@ -49,12 +58,13 @@ pub fn screen_locked() -> bool {
         {
             return false;
         }
-        let ex = &*(info.0 as *const WTSINFOEXW);
-        let locked = bytes as usize >= size_of::<WTSINFOEXW>()
-            && ex.Level == 1
-            && ex.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32;
+        // The length first: only then may the buffer be read as the struct.
+        let unlocked = bytes as usize >= size_of::<WTSINFOEXW>() && {
+            let ex = &*(info.0 as *const WTSINFOEXW);
+            ex.Level == 1 && ex.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_UNLOCK as i32
+        };
         WTSFreeMemory(info.0.cast());
-        locked
+        unlocked
     }
 }
 
