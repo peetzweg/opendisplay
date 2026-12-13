@@ -16,6 +16,9 @@ pub fn doctor() {
         );
     } else if driver::installed() {
         println!("  driver: installed ({})", driver::HARDWARE_ID);
+    } else if !driver::EXTEND {
+        // install-driver refuses here: no advice that needs it.
+        println!("  driver: not used: {}", driver::NO_EXTEND_WHY);
     } else {
         println!("  driver: not installed; run `od-sender install-driver`");
     }
@@ -63,17 +66,27 @@ pub fn doctor() {
                 );
             }
         }
-        Err(e) => println!("  modes: {}: {e}", path.display()),
+        Err(e) if driver::installed() => println!("  modes: {}: {e}", path.display()),
+        Err(_) => {}
     }
 
     println!("\nDiscovery on Wi-Fi:");
     if driver::firewall_rule_present() {
         println!("  firewall: \"{}\" rule present", driver::FIREWALL_RULE);
-    } else {
+    } else if driver::EXTEND {
         println!(
             "  firewall: no \"{}\" rule; allow OpenDisplay when Windows asks, or run `od-sender install-driver`",
             driver::FIREWALL_RULE
         );
+    } else {
+        println!(
+            "  firewall: no \"{}\" rule; allow OpenDisplay when Windows asks, or add it from an \
+             administrator terminal:",
+            driver::FIREWALL_RULE
+        );
+        for c in driver::firewall_commands() {
+            println!("    {c}");
+        }
     }
 
     println!("\nUSB:");
@@ -113,5 +126,7 @@ pub fn doctor() {
         println!(
             "\nWindows is locked or shows a secure prompt: receivers show black until it is back"
         );
+    } else {
+        println!("\nWindows is unlocked: the desktop can be streamed");
     }
 }
