@@ -54,8 +54,8 @@ jobs:
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
           echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
-      # only to bump linux/Cargo.toml, windows/receiver/Cargo.toml and their
-      # Cargo.lock files with the app version: one `simple` package at the
+      # only to bump linux/Cargo.toml, windows/{receiver,sender}/Cargo.toml
+      # and their Cargo.lock files with the app version: one `simple` package at the
       # root, tags stay `vX.Y.Z`.
       #
       # GitHub's GraphQL API intermittently answers release-please's commit
@@ -172,8 +172,9 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
-  # Windows receiver zips (beta) for x64 and Arm64, attached to the same
-  # GitHub release; the job also appends the Windows install notes to it.
+  # Windows sender and receiver zips (beta) for x64 and Arm64, attached to
+  # the same GitHub release; the job also appends the Windows install notes
+  # to it.
   # Same tag, same version as every other platform.
   build-windows:
     needs: release-please
@@ -540,6 +541,8 @@ jobs:
           for arch in x86_64 aarch64; do
             want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
             want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
+            [ "$WINDOWS" = false ] ||
+              want+=" od-sender-${arch}-pc-windows-msvc.zip od-sender-${arch}-pc-windows-msvc.zip.sha256"
             [ "$WINDOWS" = false ] ||
               want+=" od-receiver-${arch}-pc-windows-msvc.zip od-receiver-${arch}-pc-windows-msvc.zip.sha256"
           done

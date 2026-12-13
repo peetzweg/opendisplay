@@ -21,7 +21,8 @@ use display::{DisplayBackend, ExistingMonitor};
 
 #[derive(Parser)]
 #[command(
-    version,
+    name = "od-sender",
+    version = od_windows_sender::VERSION,
     about = "Windows sender for OpenDisplay: use an iPad, iPhone or Android device as a second display",
     long_about = "Windows sender for OpenDisplay: use an iPad, iPhone or Android device as a second display.\n\n\
         Without a command it runs silently: waits for the OpenDisplay app on a device \

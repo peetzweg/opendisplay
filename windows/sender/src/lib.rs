@@ -6,6 +6,9 @@
 //! Two front ends share this library: the `od-sender` CLI
 //! (`src/main.rs`) and the `OpenDisplay` tray app (`src/bin/OpenDisplay.rs`).
 
+/// The version this build reports; see build.rs.
+pub const VERSION: &str = env!("OD_SENDER_VERSION");
+
 pub mod adb;
 pub mod annexb;
 pub mod app;

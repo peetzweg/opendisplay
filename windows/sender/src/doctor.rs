@@ -6,7 +6,7 @@
 use crate::{adb, capture, display, driver, encoder, modes, usbmux};
 
 pub fn doctor() {
-    println!("od-sender {}", env!("CARGO_PKG_VERSION"));
+    println!("od-sender {}", crate::VERSION);
 
     println!("\nVirtual display (extends the desktop; without it the sender mirrors):");
     if driver::installed() {
