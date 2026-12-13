@@ -170,16 +170,16 @@ primary monitor.
 One-time setup (admin), tested with the signed MTT
 [Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver) 25.7.23:
 
-1. Put `MttVDD.inf`, `MttVDD.dll`, `mttvdd.cat` (the "Driver Only" zip) and
-   `vdd_settings.xml` in `C:\VirtualDisplayDriver\`. Add your device's panel
-   resolution and its portrait version to `vdd_settings.xml`, e.g. 2224x1668
-   and 1668x2224 for an iPad Pro 10.5". `run` logs the receiver's panel as
-   `plan: panel WxH`.
-2. `od-sender install-driver` (asks for admin rights) copies
-   `driver\*` next to the exe to `C:\VirtualDisplayDriver` and creates the
-   `Root\MttVDD` device. `uninstall-driver` removes it. The package's
-   `driver\vdd_settings.xml` (from `packaging/make_vdd_settings.py`) already
-   lists current iPad/iPhone panels.
+1. Put `MttVDD.inf`, `MttVDD.dll` and `mttvdd.cat` (the "Driver Only" zip)
+   in a `driver` folder next to `od-sender.exe`.
+2. `od-sender install-driver` (asks for admin rights) copies them to
+   `C:\VirtualDisplayDriver`, writes `vdd_settings.xml` there and creates
+   the `Root\MttVDD` device; run it again after an update to refresh the
+   modes. `uninstall-driver` removes the device. The modes are the desktop
+   sizes the sender plans for every receiver in `src/modes.rs` (iPad, iPhone,
+   Android, Mac, common monitors), in both orientations. For another size,
+   add a `<resolution>` to `vdd_settings.xml`; `run` logs the plan as
+   `plan: ...`.
 
 After that, plain `od-sender run` (`--display auto`) does the rest on every connection:
 
@@ -250,7 +250,8 @@ The results are `OpenDisplay.exe` and `od-sender.exe` in
   Wi-Fi the pointer can then lag behind large frames.
 - No HEVC yet (`videoCaps` HEVC is ignored; H.264 is always offered by receivers).
 - The bundled virtual display driver (MTT VDD 25.7.23) silently creates no monitor beyond ~85 modes, so
-  `packaging/make_vdd_settings.py` keeps the list at 41 (one per panel size at 60 Hz).
+  `src/modes.rs` keeps the list at most 84 (one per desktop size at 60 Hz), and a
+  unit test checks it.
 - Per-monitor scaling uses an undocumented Windows interface. If a future
   Windows changes it, a warning is logged and the monitor keeps its scaling.
 - The link is unencrypted, as with all OpenDisplay senders at pv 3. Use trusted networks.

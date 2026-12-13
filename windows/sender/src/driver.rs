@@ -17,7 +17,8 @@ use windows::core::{GUID, PCWSTR};
 pub const HARDWARE_ID: &str = r"Root\MttVDD";
 /// The driver reads `vdd_settings.xml` (modes, monitor count) from here.
 pub const INSTALL_DIR: &str = r"C:\VirtualDisplayDriver";
-const FILES: [&str; 4] = ["MttVDD.inf", "MttVDD.dll", "mttvdd.cat", "vdd_settings.xml"];
+const FILES: [&str; 3] = ["MttVDD.inf", "MttVDD.dll", "mttvdd.cat"];
+const SETTINGS: &str = "vdd_settings.xml";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -118,29 +119,29 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
     let to = PathBuf::from(INSTALL_DIR);
     std::fs::create_dir_all(&to).with_context(|| format!("creating {INSTALL_DIR}"))?;
     for f in FILES {
-        let dst = to.join(f);
-        if f != "vdd_settings.xml" {
-            std::fs::copy(from.join(f), &dst).with_context(|| format!("copying {f}"))?;
-            continue;
-        }
-        // The bundled settings are known to work (the driver creates no
-        // monitor with too many modes); keep a differing old file as .bak.
-        let bundled =
-            std::fs::read_to_string(from.join(f)).with_context(|| format!("reading {f}"))?;
-        let new = with_render_gpu(&bundled);
-        if dst.exists() {
-            let old = std::fs::read(&dst).unwrap_or_default();
-            if old != new.as_bytes() {
-                let bak = to.join("vdd_settings.xml.bak");
-                let _ = std::fs::write(&bak, old);
-                println!(
-                    "replaced vdd_settings.xml (previous one saved as {})",
-                    bak.display()
-                );
-            }
-        }
-        std::fs::write(&dst, new).with_context(|| format!("writing {f}"))?;
+        std::fs::copy(from.join(f), to.join(f)).with_context(|| format!("copying {f}"))?;
     }
+    // This version's mode table (src/modes.rs: every receiver's desktop,
+    // within the driver's mode limit); keep a differing old file as .bak,
+    // since other tools share this folder.
+    let new = with_render_gpu(&crate::modes::settings_xml());
+    let dst = to.join(SETTINGS);
+    if dst.exists() {
+        let old = std::fs::read(&dst).unwrap_or_default();
+        if old != new.as_bytes() {
+            let bak = to.join(format!("{SETTINGS}.bak"));
+            let _ = std::fs::write(&bak, old);
+            println!(
+                "replaced {SETTINGS} (previous one saved as {})",
+                bak.display()
+            );
+        }
+    }
+    std::fs::write(&dst, new).with_context(|| format!("writing {SETTINGS}"))?;
+    println!(
+        "{SETTINGS}: {} modes for the receivers this version knows",
+        crate::modes::modes().len()
+    );
     Ok(to.join("MttVDD.inf"))
 }
 

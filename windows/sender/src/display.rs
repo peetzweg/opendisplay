@@ -649,7 +649,9 @@ impl DisplayBackend for VirtualMonitor {
         };
         if (w, h) != (mode.width, mode.height) {
             tracing::warn!(
-                "{} has no {}x{} mode; using {w}x{h}. Add <resolution> {}x{} to C:\\VirtualDisplayDriver\\vdd_settings.xml for a pixel-exact desktop",
+                "{} has no {}x{} mode; using {w}x{h}. `od-sender install-driver` writes this \
+                 version's modes; for a pixel-exact desktop at another size add <resolution> {}x{} \
+                 to C:\\VirtualDisplayDriver\\vdd_settings.xml",
                 m.device_name,
                 mode.width,
                 mode.height,
