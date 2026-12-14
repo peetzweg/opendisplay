@@ -27,8 +27,10 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
 const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
-// The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
-// and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
+// The Windows sender (OpenDisplay.exe, od-sender.exe) and receiver
+// (od-receiver.exe) ship as a beta, as zips for x64 and Arm64 in the same
+// vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
+const WINDOWS_SENDER_URL = "docs/windows/sender/"
 const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
 const WINDOWS_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
 // Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
@@ -280,8 +282,8 @@ export default function App() {
             </h1>
             <p className="lede" style={{ "--i": 6 } as React.CSSProperties}>
               Your next monitor is probably already in a drawer. OpenDisplay turns an iPhone,
-              iPad, Android device or old laptop into a real extended display for your Mac or
-              Linux computer, over USB or WiFi. Forever free and open source.
+              iPad, Android device or old laptop into a real extended display for your Mac, Linux
+              or Windows computer, over USB or WiFi. Forever free and open source.
             </p>
             <p className="hook" style={{ "--i": 7 } as React.CSSProperties}><span className="no-break">No subscription.</span>{" "}
               <span className="no-break">No dongle.</span>{" "}
@@ -341,6 +343,18 @@ export default function App() {
                 <p className="note">
                   Installer for any distribution, or the Arch package.{" "}
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                </p>
+              </div>
+              <div className="card" id="dl-windows" data-reveal>
+                <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
+                <p className="dl-sub">Extends a Windows desktop onto any receiver. Windows&nbsp;10 or&nbsp;11.</p>
+                <div className="card-action">
+                  <a className="button" href={WINDOWS_SENDER_URL}>Get started</a>
+                </div>
+                <p className="note">
+                  Unsigned zip for x64, or Arm64 to mirror only.{" "}
+                  <a href={WINDOWS_RELEASES_URL}>Downloads ↗</a>{" "}
+                  <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
                 </p>
               </div>
             </div>
@@ -656,13 +670,19 @@ export default function App() {
             </details>
             <details>
               <summary>Does it work on Windows?</summary>
-              <p>Yes. The Windows receiver (<code>od-receiver.exe</code>) is a beta: it turns a Windows
-              10 or 11 PC into the display for a Mac or Linux sender, with mouse and touch going back,
-              and the pen too on a Mac. It runs on x64 and Arm64, though Arm64 has only run in a
-              virtual machine so far. It is a small tray app in a zip, with no installer. The Windows
-              beta is not signed yet: SmartScreen warns before the first start, and with Smart App
-              Control on, Windows blocks it outright. See the{" "}
-              <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a> for setup and limits.</p>
+              <p>Yes. The Windows sender and receiver are a beta, for Windows 10 and 11. Both run on
+              x64 and Arm64, though Arm64 has only run in a virtual machine so far.</p>
+              <p>The Windows sender extends a PC's desktop onto any OpenDisplay receiver, over Wi-Fi
+              or a USB cable to an iPhone, iPad or Android device. On x64 it extends or mirrors a
+              screen; the virtual display driver that Extend needs comes in the x64 zip. On Arm64
+              (Windows on Arm) it mirrors only. See the{" "}
+              <a href={WINDOWS_SENDER_URL}>Windows sender docs</a>.</p>
+              <p>The Windows receiver (<code>od-receiver.exe</code>) turns a PC into the display for
+              a Mac, Linux or Windows sender, with mouse and touch going back, and the pen too on a
+              Mac or Windows sender. See the <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a>.</p>
+              <p>Both are small tray apps in a zip, with no installer. The Windows beta is not signed
+              yet: SmartScreen warns before the first start, and with Smart App Control on, Windows
+              blocks it outright.</p>
               <p>Something wrong, or does it work on your PC? Either way, tell us with the{" "}
               <a href={WINDOWS_REPORT_URL}>Windows beta report</a>.</p>
             </details>

@@ -279,9 +279,13 @@ live log in the console.
   The sender turns duplication off for its screen. Use **Mirror a screen** in
   the tray menu instead.
 
+If none of this helps, file a
+[Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml) with the
+`doctor` output and the log.
+
 ## Reporting a problem
 
-Open an [issue](https://github.com/peetzweg/opendisplay/issues) with:
+Use the [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml) form. It asks for:
 
 - the output of `od-sender doctor` (its first line is the version);
 - the log, with **Write log file** on while the problem happens;

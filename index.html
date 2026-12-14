@@ -30,7 +30,7 @@
   <!-- Without scripts, what waits for the app is simply there. -->
   <noscript><style>.tweet-columns { opacity: 1 !important; }</style></noscript>
   <title>OpenDisplay: turn any screen into a second monitor</title>
-  <meta name="description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account. An alternative to Apple Sidecar and Duet Display." />
+  <meta name="description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac, Linux or Windows computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account. An alternative to Apple Sidecar and Duet Display." />
   <meta name="keywords" content="iPhone second monitor, iPad external display, Sidecar alternative, Duet Display alternative, free second screen Mac, open source, virtual display macOS, USB second display, use iPhone as monitor, Android tablet as Mac monitor, Android second screen for Mac, Linux second monitor, use laptop as second monitor, Android phone as second monitor, Linux Wayland virtual display" />
   <link rel="icon" type="image/png" href="./icon-256.png" />
   <link rel="canonical" href="https://opendisplay.app/" />
@@ -45,7 +45,7 @@
   <meta property="og:site_name" content="OpenDisplay" />
   <meta property="og:locale" content="en_US" />
   <meta property="og:title" content="OpenDisplay: turn any screen into a second monitor" />
-  <meta property="og:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
+  <meta property="og:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac, Linux or Windows computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
   <meta property="og:url" content="https://opendisplay.app/" />
   <meta property="og:image" content="https://opendisplay.app/og.png" />
   <meta property="og:image:type" content="image/png" />
@@ -61,7 +61,7 @@
   <meta property="og:video:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="OpenDisplay: turn any screen into a second monitor" />
-  <meta name="twitter:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac or Linux computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
+  <meta name="twitter:description" content="Use your iPhone, iPad, Android device or an old laptop as a second monitor for your Mac, Linux or Windows computer, over USB or WiFi. A true extended display with touch. Free and open source: no subscription, no dongle, no account." />
   <meta name="twitter:image" content="https://opendisplay.app/og.png" />
   <meta name="twitter:image:alt" content="OpenDisplay: turn any screen into a second display. Free and open source." />
 
@@ -71,10 +71,10 @@
     "@type": "SoftwareApplication",
     "name": "OpenDisplay",
     "alternateName": "Open Display",
-    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11), Windows 10 and 11 (receiver, beta)",
+    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11), Windows 10 and 11 (sender and receiver, beta)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-    "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Android device or an old Mac or Linux laptop as a true second monitor (extended display, not a mirror) for your Mac or Linux computer over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
+    "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Android device or an old Mac or Linux laptop as a true second monitor (extended display, not a mirror) for your Mac, Linux or Windows computer over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
     "featureList": [
       "True extended display via a virtual monitor (not just mirroring)",
       "Wired USB streaming over the charging cable for lowest latency",
@@ -83,7 +83,7 @@
       "Touch input: tap to click, drag, two-finger scroll",
       "Android receiver for phones and tablets, released on Google Play for Android 7.0 and later, over WiFi",
       "OpenDisplay Linux sender: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops less tested; over Wi-Fi, or a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); an installer tarball and an Arch PKGBUILD in the latest release; Linux receiver (Flatpak or Arch package), on Wayland or in X11 sessions",
-      "Windows receiver (beta) for Windows 10 and 11, x64 and Arm64",
+      "Windows sender and receiver (beta) for Windows 10 and 11: the sender extends on x64 and mirrors on Arm64",
       "Portrait or landscape virtual display",
       "Hardware H.264 (VideoToolbox) low-latency pipeline",
       "Self-hosted and private — no servers, accounts or telemetry"
@@ -211,7 +211,7 @@
         "name": "Does it work on Windows?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Yes. The Windows receiver (od-receiver.exe) is a beta: it turns a Windows 10 or 11 PC into the display for a Mac or Linux sender, with mouse and touch going back, and the pen too on a Mac. It runs on x64 and Arm64, though Arm64 has only run in a virtual machine so far. It is a small tray app in a zip, with no installer. The Windows beta is not signed yet: SmartScreen warns before the first start, and with Smart App Control on, Windows blocks it outright. Setup and limits: https://opendisplay.app/docs/windows/receiver/ Report a problem, or that it works on your PC, with the Windows beta report: https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
+          "text": "Yes. The Windows sender and receiver are a beta, for Windows 10 and 11. Both run on x64 and Arm64, though Arm64 has only run in a virtual machine so far. The Windows sender extends a PC's desktop onto any OpenDisplay receiver, over Wi-Fi or a USB cable to an iPhone, iPad or Android device. On x64 it extends or mirrors a screen; the virtual display driver that Extend needs comes in the x64 zip. On Arm64 (Windows on Arm) it mirrors only. Setup: https://opendisplay.app/docs/windows/sender/ The Windows receiver (od-receiver.exe) turns a PC into the display for a Mac, Linux or Windows sender, with mouse and touch going back, and the pen too on a Mac or Windows sender. Setup: https://opendisplay.app/docs/windows/receiver/ Both are small tray apps in a zip, with no installer. The Windows beta is not signed yet: SmartScreen warns before the first start, and with Smart App Control on, Windows blocks it outright. Report a problem, or that it works on your PC, with the Windows beta report: https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
         }
       },
       {
