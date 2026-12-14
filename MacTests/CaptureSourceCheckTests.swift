@@ -13,6 +13,16 @@ final class CaptureSourceCheckTests: XCTestCase {
         }
     }
 
+    /// #413: fractional scales put floating-point noise in the frame's rect.
+    func testFloatingPointNoiseNeverTrips() {
+        var check = CaptureSourceCheck()
+        let expected = CGRect(x: -674, y: 0, width: 674, height: 1_514)
+        let noisy = CGRect(x: -674, y: 0, width: 674, height: 1_514.0000000000002)
+        for second in 0..<10 {
+            XCTAssertFalse(check.frame(screenRect: noisy, expected: expected, now: t0 + Double(second)))
+        }
+    }
+
     /// #391: after sleep the iMac's stream kept delivering the Pixel's display.
     func testSustainedOtherDisplayTripsOnce() {
         var check = CaptureSourceCheck()
