@@ -265,7 +265,7 @@ jobs:
           <!-- windows-release:start -->
           ## Windows receiver (beta)
 
-          \`od-receiver.exe\` turns a Windows 10 or 11 PC's screen into the display for the Mac app or the Linux sender, version ${ver} like the other apps. It is a **beta**: it has had little testing on real PCs so far, and reports are welcome in the [issues](https://github.com/${GH_REPO}/issues), working or not.
+          \`od-receiver.exe\` turns a Windows 10 or 11 PC's screen into the display for the Mac app or the Linux sender, version ${ver} like the other apps. It is a **beta**: it has had little testing on real PCs so far, and reports are welcome through the [Windows beta report](https://github.com/${GH_REPO}/issues/new?template=windows-beta.yml), working or not.
 
           **Install:** download \`od-receiver-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-receiver-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it anywhere and run \`od-receiver.exe\`. There is no installer and no auto-update.
 
