@@ -59,7 +59,7 @@ float4 ps_cursor(float4 pos : SV_Position, float2 uv : TEXCOORD) : SV_Target {
 }
 "#;
 
-/// The logo on the idle screen (own design, see assets/make_logo.py).
+/// The logo on the idle screen: the app icon, rendered by tools/icon/export.py.
 const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
 /// Idle screen background.
 const SPLASH_BG: [f32; 4] = [0.043, 0.071, 0.125, 1.0];

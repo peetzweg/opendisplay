@@ -102,8 +102,9 @@ window and log to `%LOCALAPPDATA%\od-receiver\od-receiver.log`, at most 16 MiB p
 start keeps the previous run's log as `od-receiver.old.log`. Debug builds log to the console. A fatal startup error (bad config, port in use, no way to decode) is
 also shown in a message box, and nothing is advertised.
 
-The logo is this project's own design. `assets/make_logo.py` (Pillow) regenerates
-`assets/logo.png` (idle screen) and `assets/logo.ico` (window and tray icon).
+The logo is OpenDisplay's app icon. `tools/icon/export.py` renders `assets/logo.png` (idle
+screen) and `assets/logo.ico` (window and tray icon) from `tools/icon/icon.svg`, with every
+other app's icon.
 
 ### Config
 
