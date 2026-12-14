@@ -1,0 +1,98 @@
+name: Windows
+
+# The Cargo workspace in windows/: today the receiver in windows/receiver/. Unit
+# tests plus the loopback session tests (receiver/tests/session.rs); none need a
+# GPU, so a hosted runner covers them. The session owner is portable, so its
+# tests also run on Linux: a socket behaviour that only holds on one OS shows up
+# as a difference between the two jobs. Decode and presentation need real
+# hardware and are measured by hand (windows/receiver/README.md).
+on:
+  pull_request:
+    paths:
+      - "windows/**"
+      # The shared protocol crates and the workspace they inherit from.
+      - "linux/crates/opendisplay-proto/**"
+      - "linux/crates/opendisplay-session/**"
+      # The H.264 clip the loopback tests stream.
+      - "linux/testdata/**"
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "PROTOCOL.md"
+      - "COMPATIBILITY.md"
+      - "release-please-config.json"
+      - ".github/workflows/windows.yml"
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - "linux/crates/opendisplay-proto/**"
+      - "linux/crates/opendisplay-session/**"
+      - "linux/testdata/**"
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "PROTOCOL.md"
+      - "COMPATIBILITY.md"
+      - "release-please-config.json"
+      - ".github/workflows/windows.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: aarch64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      # Windows on Arm is cross-checked from this x64 runner, not run.
+      - name: Clippy (arm64)
+        run: cargo clippy --locked --workspace --target aarch64-pc-windows-msvc --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --workspace
+
+      - name: Build release binaries
+        run: cargo build --locked --workspace --release
+
+  # The portable part (session owner, cursor, protocol glue) on a second OS.
+  portable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Test
+        run: cargo test --locked --workspace

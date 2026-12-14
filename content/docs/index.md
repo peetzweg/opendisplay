@@ -1,9 +1,9 @@
 ---
 title: OpenDisplay documentation
 nav: Docs
-description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device or Linux machine into a second monitor.
+description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device, Linux machine or Windows PC into a second monitor.
 order: 0
-updated: 2026-12-10
+updated: 2026-12-13
 ---
 
 ## What OpenDisplay is
@@ -33,6 +33,7 @@ any receiver works with any sender.
 | **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
 | **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
+| **Windows** | | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
 
 The Mac apps and the iPhone, iPad and Android apps are covered on the
 [home page](/), with download links and the FAQ. The Mac apps are also
@@ -60,6 +61,14 @@ desktops, then:
 - [Notes per desktop](/docs/linux/desktops/): Hyprland, Sway, KDE Plasma, GNOME
 - [Use a Linux machine as the display](/docs/linux/receiver/)
 - [Troubleshooting](/docs/linux/troubleshooting/)
+
+## Windows
+
+The [Windows receiver](/docs/windows/) (beta) makes a Windows 10 or 11 PC the
+display for the Mac app or the Linux sender:
+
+- [What the Windows beta means and what it needs](/docs/windows/)
+- [Install, configure and troubleshoot it](/docs/windows/receiver/)
 
 ## Third-party apps
 

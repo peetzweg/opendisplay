@@ -1,0 +1,94 @@
+name: Windows beta report
+description: Something wrong with the Windows receiver, or a report that it works on your PC.
+title: "[Windows beta] "
+labels: ["windows"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the Windows receiver! A report that it works on your PC is as useful as a bug report, with the same details.
+
+  - type: input
+    id: version
+    attributes:
+      label: Receiver version
+      description: The first line of the log, or the tray icon's tooltip.
+      placeholder: "1.34.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and edition
+      description: Press Win+R and run `winver`.
+      placeholder: Windows 11 Pro 24H2 (build 26100)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: x64 or Arm64?
+      description: Which zip you downloaded. Arm64 is Windows on Arm, for example a Snapdragon laptop.
+      options:
+        - x64 (Intel or AMD)
+        - Arm64 (Windows on Arm)
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics
+      description: The GPU or GPUs, from Device Manager > Display adapters. The log lists them too, with the decoder it used.
+      placeholder: Intel Iris Xe and NVIDIA RTX 3050 Laptop GPU
+
+  - type: input
+    id: other-side
+    attributes:
+      label: The device on the other end
+      description: The computer that streams to this PC (the Mac app or the Linux sender), with its OS and OpenDisplay version.
+      placeholder: MacBook Air M2, macOS 26.1, OpenDisplay 1.34.0
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      multiple: true
+      options:
+        - Wi-Fi
+        - Ethernet
+        - Not sure
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did and what you saw. Screenshots or a short screen recording are very welcome.
+      placeholder: |
+        I picked the PC in the Mac app. The receiver showed the desktop for a second, then went back to its status screen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The PC stays a second screen.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Logs are the most useful thing you can attach: drag `%LOCALAPPDATA%\od-receiver\od-receiver.log` into this box. It is written anew on each start, and the run before is kept beside it as `od-receiver.old.log`. If you started the receiver again since the problem, attach that one too.
+
+        Logs contain no screen content, but they do include your device names and local network addresses. Feel free to replace those before uploading.
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Did it work in an earlier version? Anything unusual about your setup (VPN, firewall, several monitors, a laptop with two GPUs, a virtual machine)?

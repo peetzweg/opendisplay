@@ -71,7 +71,7 @@
     "@type": "SoftwareApplication",
     "name": "OpenDisplay",
     "alternateName": "Open Display",
-    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11)",
+    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11), Windows 10 and 11 (receiver, beta)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Android device or an old Mac or Linux laptop as a true second monitor (extended display, not a mirror) for your Mac or Linux computer over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
@@ -83,6 +83,7 @@
       "Touch input: tap to click, drag, two-finger scroll",
       "Android receiver for phones and tablets, released on Google Play for Android 7.0 and later, over WiFi",
       "OpenDisplay Linux sender: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops less tested; over Wi-Fi, or a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); an installer tarball and an Arch PKGBUILD in the latest release; Linux receiver (Flatpak or Arch package), on Wayland or in X11 sessions",
+      "Windows receiver (beta) for Windows 10 and 11, x64 and Arm64",
       "Portrait or landscape virtual display",
       "Hardware H.264 (VideoToolbox) low-latency pipeline",
       "Self-hosted and private — no servers, accounts or telemetry"
@@ -203,6 +204,14 @@
         "acceptedAnswer": {
           "@type": "Answer",
           "text": "Yes. The OpenDisplay Linux sender (od-sender) adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver, with touch coming back as pointer input. It is tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), and x86_64 is expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops (Linux Mint, Kubuntu and others on Xorg) should work but are less tested. It streams over Wi-Fi, or over a USB cable to an iPhone or iPad (Android over Wi-Fi only). It encodes on the CPU for now (VA-API is planned). Install it from the latest release: an installer for any distribution, or the Arch package. The stream is not encrypted, so use a network you trust. Setup and known issues: https://opendisplay.app/docs/linux/ There's a Linux receiver too, which turns a Linux machine into the display, on Wayland or in an X11 session: a Flatpak for any distribution, or the Arch package."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Does it work on Windows?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Yes. The Windows receiver (od-receiver.exe) is a beta: it turns a Windows 10 or 11 PC into the display for a Mac or Linux sender, with mouse and touch going back, and the pen too on a Mac. It runs on x64 and Arm64, though Arm64 has only run in a virtual machine so far. It is a small tray app in a zip, with no installer. The Windows beta is not signed yet: SmartScreen warns before the first start, and with Smart App Control on, Windows blocks it outright. Setup and limits: https://opendisplay.app/docs/windows/receiver/ Report a problem, or that it works on your PC, with the Windows beta report: https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
         }
       },
       {

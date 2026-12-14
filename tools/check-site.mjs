@@ -453,8 +453,9 @@ const badDocs = docsPages.filter((p) => {
 check(`the ${docsPages.length} docs pages share the stylesheet and are light only (one theme colour)`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
   // Each Download card names its platform with its logo (Simple Icons, CC0),
-  // inline and in currentColor: Apple, the Android robot, Tux.
-  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux" }
+  // inline and in currentColor: Apple, the Android robot, Tux, and the
+  // Windows squares.
+  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows-receiver": "windows" }
   const got = Object.keys(want).map((id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?<div class="platform"><svg class="platform-logo"[^>]*data-logo="(\\w+)"><path fill="currentColor"`))?.[1] ?? "none")
   check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
 }
@@ -474,7 +475,7 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // one line (with the requirement folded in), the action, at most one short
   // note. No "compile it yourself" (open source implies it); older versions
   // get one line under each group, outside the cards, to every release.
-  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver"]
+  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows-receiver"]
   const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
   const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
   const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
@@ -494,13 +495,15 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):
   // not on the page, not in the meta or the JSON-LD, not in the docs pages.
   // The iOS TestFlight and the Google Play beta track are a different beta
-  // and stay; people's quoted posts on the wall are theirs.
+  // and stay; people's quoted posts on the wall are theirs. The Windows
+  // receiver does ship as a beta (owner, 2026-12-13): its docs pages and
+  // sentences that name Windows may say so.
   const text = (html) => html.replace(/<section class="wall" id="wall-of-love">[\s\S]*?<\/section>/, "").replace(/<\/(td|th|tr|li|p|h\d|summary|dt|dd)>|<br\s*\/?>/gi, " . ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
   // Sentences end at ". ", "! " or "? " (not inside "7.0+").
-  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
+  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence) && !/Windows/.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
   const onPage = linuxBeta(text(index))
   check("no \"beta\" on Linux on the page, in the meta or in the JSON-LD (TestFlight and the Play beta track aside)", onPage.length === 0 && !/beta-tag/.test(index), onPage.join(" | ").slice(0, 200))
-  const docsBeta = docsPages.flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
+  const docsBeta = docsPages.filter((p) => !/[\\/]docs[\\/]windows[\\/]/.test(p)).flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
   check("no \"beta\" on Linux in the docs pages", docsBeta.length === 0, docsBeta.join(" | ").slice(0, 200))
 }
 

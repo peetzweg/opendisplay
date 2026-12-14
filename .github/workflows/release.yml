@@ -31,6 +31,9 @@ jobs:
     outputs:
       release_created: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rp.outputs.release_created || steps.rp2.outputs.release_created || steps.rp3.outputs.release_created }}
       tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.rp.outputs.tag_name || steps.rp2.outputs.tag_name || steps.rp3.outputs.tag_name }}
+      # Whether the release has a Windows receiver: every release from main
+      # does, a rebuilt tag from before it (v1.33.0 and older) does not.
+      windows: ${{ github.event_name == 'workflow_dispatch' && steps.rebuild.outputs.windows || 'true' }}
     steps:
       # release-please publishes the new release, and GitHub makes it
       # "latest", before any build has attached a file. The website's
@@ -51,8 +54,9 @@ jobs:
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
           echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
-      # only to bump linux/Cargo.toml and linux/Cargo.lock with the app
-      # version: one `simple` package at the root, tags stay `vX.Y.Z`.
+      # only to bump linux/Cargo.toml, windows/receiver/Cargo.toml and their
+      # Cargo.lock files with the app version: one `simple` package at the
+      # root, tags stay `vX.Y.Z`.
       #
       # GitHub's GraphQL API intermittently answers release-please's commit
       # query with "Something went wrong while executing your query" (seen
@@ -88,12 +92,24 @@ jobs:
         run: gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
+        id: rebuild
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a vX.Y.Z tag: $TAG"; exit 1; }
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          # Only a plain 404 for the file means no Windows receiver; any
+          # other error stops the rebuild.
+          if out="$(gh api "repos/$GITHUB_REPOSITORY/contents/windows/receiver/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null)"; then
+            windows=true
+          elif [ "$(jq -r .message <<<"$out" 2>/dev/null)" = "Not Found" ]; then
+            windows=false
+          else
+            echo "::error::cannot read $TAG: $out"; exit 1
+          fi
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+          echo "$TAG has a Windows receiver: $windows"
 
   build-ios:
     needs: release-please
@@ -153,6 +169,19 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/linux-release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+
+  # Windows receiver zips (beta) for x64 and Arm64, attached to the same
+  # GitHub release; the job also appends the Windows install notes to it.
+  # Same tag, same version as every other platform.
+  build-windows:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true' && needs.release-please.outputs.windows == 'true'
+    # The called workflow's upload job needs to write the release.
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-release.yml
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
@@ -477,14 +506,22 @@ jobs:
   # never points at a release without its DMGs. If a build fails, this job
   # is skipped and latest stays put; re-running the failed jobs runs it.
   publish-latest:
-    needs: [release-please, build-mac, build-linux, build-android]
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: [release-please, build-mac, build-linux, build-windows, build-android]
+    # A skipped build-windows would skip this job too, so spell out the
+    # default: every build succeeded, Windows only where the tag has it.
+    if: >-
+      !cancelled() && needs.release-please.outputs.release_created == 'true'
+      && needs.build-mac.result == 'success' && needs.build-linux.result == 'success'
+      && needs.build-android.result == 'success'
+      && (needs.build-windows.result == 'success'
+        || (needs.build-windows.result == 'skipped' && needs.release-please.outputs.windows == 'false'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.release-please.outputs.tag_name }}
+      WINDOWS: ${{ needs.release-please.outputs.windows }}
     steps:
       - name: Check every file is attached
         run: |
@@ -493,6 +530,8 @@ jobs:
           for arch in x86_64 aarch64; do
             want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
             want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
+            [ "$WINDOWS" = false ] ||
+              want+=" od-receiver-${arch}-pc-windows-msvc.zip od-receiver-${arch}-pc-windows-msvc.zip.sha256"
           done
           have="$(gh release view "$TAG" --json assets \
             --jq '.assets[] | select(.state == "uploaded" and .size > 0) | .name')"

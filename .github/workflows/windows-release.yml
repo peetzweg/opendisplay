@@ -1,0 +1,284 @@
+name: Windows release
+
+# The Windows receiver ships as a beta in every OpenDisplay release, like the
+# Linux apps: one version, one release. release.yml calls this workflow with
+# the `vX.Y.Z` tag that release-please just created; the jobs below build
+# od-receiver.exe from that tag for x64 and Arm64, zip each with a README and
+# the licences, attach the zips to the same GitHub release and append the
+# Windows install notes to its body. See RELEASING.md.
+#
+# Every run uploads the zips as a workflow artifact: the test build for
+# testers, from a pull request or a manual run. Only a run with a `tag`
+# touches a release.
+#
+# Built for each app in `matrix.app`; a second Windows app (the sender) is one
+# more entry there, its own packaging/README.txt, and its names in the
+# release job's file list and notes.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z) whose existing GitHub release receives the Windows assets
+        required: true
+        type: string
+  # Anything that changes what goes into the zip: the receiver, the shared
+  # protocol crates it links, the lockfile, the static CRT setting, the
+  # licence script and this file.
+  pull_request:
+    paths:
+      - "windows/Cargo.*"
+      - "windows/.cargo/config.toml"
+      - "windows/receiver/**"
+      - "linux/crates/opendisplay-proto/**"
+      - "linux/crates/opendisplay-session/**"
+      - "linux/packaging/third-party-licenses.py"
+      - ".github/workflows/windows-release.yml"
+  # A manual run without a tag is a test build and never touches a release.
+  # With a tag (run it from `main`) it builds that tag and attaches the
+  # Windows files to its existing release: the way back when the Windows
+  # part of a release failed and re-running the failed jobs cannot fix it,
+  # because the fix is in this file. See RELEASING.md.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (vX.Y.Z) to attach the Windows files to; empty for a test build
+        required: false
+        type: string
+
+concurrency:
+  group: windows-release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        app:
+          - name: od-receiver
+            package: od-windows-receiver
+            dir: receiver
+        # Native runners, like Linux: each build runs its tests on its own
+        # architecture, so the Arm64 receiver is tested on Windows on Arm
+        # and not only cross-compiled.
+        target:
+          - runner: windows-latest
+            arch: x86_64
+            machine: "8664"
+          - runner: windows-11-arm
+            arch: aarch64
+            machine: aa64
+    name: ${{ matrix.app.name }} (${{ matrix.target.arch }})
+    runs-on: ${{ matrix.target.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: windows
+    env:
+      # Empty on pull requests and manual test builds.
+      TAG: ${{ inputs.tag }}
+      APP: ${{ matrix.app.name }}
+      PACKAGE: ${{ matrix.app.package }}
+      ZIP_NAME: ${{ matrix.app.name }}-${{ matrix.target.arch }}-pc-windows-msvc
+    steps:
+      # The release tag itself when called from release.yml (the commit
+      # release-please tagged), else the event's commit. A full ref: given a
+      # bare name, checkout prefers a branch of that name. Pinned by SHA: its
+      # zips are release attachments.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # For the licence script.
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      # Tag v1.34.0 must carry version 1.34.0 in windows/<app>/Cargo.toml
+      # (release-please bumps it with windows/Cargo.lock in the release PR).
+      # The exe names the version in its log and tray tooltip (build.rs).
+      - name: Version
+        run: |
+          crate="$(cargo pkgid -p "$PACKAGE" | sed 's/.*[#@]//')"
+          if [ -z "$TAG" ]; then
+            ver="${crate}-dev.$(git rev-parse --short=7 HEAD)"
+          elif [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag $TAG is not vX.Y.Z"
+            exit 1
+          elif [ "${TAG#v}" != "$crate" ]; then
+            echo "::error::tag $TAG does not match $PACKAGE version $crate (windows/${{ matrix.app.dir }}/Cargo.toml)"
+            exit 1
+          else
+            ver="${TAG#v}"
+          fi
+          echo "VERSION=$ver" >> "$GITHUB_ENV"
+          # Read by build.rs.
+          echo "OD_RECEIVER_VERSION=$ver" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: cargo test --locked --release -p "$PACKAGE"
+
+      - name: Build
+        run: cargo build --locked --release -p "$PACKAGE" --bin "$APP"
+
+      # The receiver is a tray app without a console or command-line flags,
+      # and it needs a display and Media Foundation to start, so it is not
+      # run here. Instead: the right architecture, the GUI subsystem (no
+      # console window), the version it will report, and a static C runtime
+      # (windows/.cargo/config.toml): no import of the Visual C++
+      # Redistributable's DLLs, which a fresh Windows may not have.
+      - name: Check the executable
+        run: |
+          bin="target/release/$APP.exe"
+          pe="$(od -An -tu4 -j60 -N4 "$bin" | tr -d ' ')"
+          machine="$(od -An -tx2 -j$((pe + 4)) -N2 "$bin" | tr -d ' ')"
+          subsystem="$(od -An -tu2 -j$((pe + 24 + 68)) -N2 "$bin" | tr -d ' ')"
+          echo "$bin: machine $machine, subsystem $subsystem, $(stat -c %s "$bin") bytes"
+          [ "$machine" = "${{ matrix.target.machine }}" ] || {
+            echo "::error::machine $machine, want ${{ matrix.target.machine }}"; exit 1; }
+          [ "$subsystem" = 2 ] || { echo "::error::subsystem $subsystem, want 2 (GUI)"; exit 1; }
+          grep -aqF "$APP $VERSION" "$bin" || {
+            echo "::error::$bin does not carry '$APP $VERSION'"; exit 1; }
+          if grep -aiqE 'vcruntime[0-9]+\.dll|api-ms-win-crt-' "$bin"; then
+            echo "::error::$bin imports the dynamic C runtime; is +crt-static lost (RUSTFLAGS set)?"
+            exit 1
+          fi
+
+      # No version in the name, like the Linux files: a fixed name lets the
+      # docs link releases/latest/download/<name>.zip. README.txt, the log
+      # and the tray tooltip carry the version.
+      - name: Package
+        run: |
+          stage="target/dist/$ZIP_NAME"
+          rm -rf target/dist
+          mkdir -p "$stage"
+          cp "target/release/$APP.exe" ../LICENSE "$stage/"
+          sed -e "s/@VERSION@/$VERSION/" -e "s/@ARCH@/${{ matrix.target.arch }}/" \
+            "${{ matrix.app.dir }}/packaging/README.txt" > "$stage/README.txt"
+          # Every Rust crate linked into the exe, with its licence texts.
+          # The runner is the target, so the host filter picks its crates.
+          python -I -X utf8 ../linux/packaging/third-party-licenses.py . --package "$PACKAGE" \
+            > "$stage/THIRD-PARTY-LICENSES.txt"
+          # .NET writes `/` separators (Compress-Archive in Windows
+          # PowerShell 5 does not) and keeps the folder as the top entry.
+          pwsh -NoProfile -Command "Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [IO.Compression.ZipFile]::CreateFromDirectory('$stage', '$stage.zip', 'Optimal', \$true)
+            \$z = [IO.Compression.ZipFile]::OpenRead('$stage.zip')
+            \$z.Entries | ForEach-Object { '{0,10}  {1}' -f \$_.Length, \$_.FullName }
+            \$z.Dispose()"
+          cd target/dist
+          printf '%s  %s\n' "$(sha256sum "$ZIP_NAME.zip" | cut -d' ' -f1)" "$ZIP_NAME.zip" \
+            > "$ZIP_NAME.zip.sha256"
+          cat "$ZIP_NAME.zip.sha256"
+
+      # The tester download. Its name carries the version, so two test
+      # builds are told apart; the release job takes the files inside.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}-${{ env.VERSION }}
+          path: |
+            windows/target/dist/${{ env.ZIP_NAME }}.zip
+            windows/target/dist/${{ env.ZIP_NAME }}.zip.sha256
+          if-no-files-found: error
+
+  # Attaches the zips to the release release-please created for the tag (the
+  # Mac and Linux jobs attach theirs to the same release in parallel) and
+  # appends the Windows section to its notes. Only when called with a tag:
+  # pull requests and manual test builds stop after the builds.
+  release:
+    needs: build
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # The Linux release job edits the same notes: one at a time, so neither
+    # writes back a body read before the other's section was added.
+    concurrency:
+      group: release-notes-${{ inputs.tag }}
+      cancel-in-progress: false
+    # The one job that can write to the repository: actions pinned by SHA.
+    # release.yml must grant the calling job contents: write.
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Called from release.yml, the run also holds the Linux artifacts.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "*-pc-windows-msvc-*"
+          path: dist
+          merge-multiple: true
+
+      # Every expected file, each with a matching checksum. The names never
+      # collide with another platform's assets (the Linux receiver is
+      # od-receiver-<arch>.flatpak): --clobber below must only ever replace
+      # Windows files from an earlier attempt of this job.
+      - name: Verify assets
+        working-directory: dist
+        run: |
+          ls -l
+          want=""
+          for app in od-receiver; do
+            for arch in x86_64 aarch64; do
+              want+="${app}-${arch}-pc-windows-msvc.zip ${app}-${arch}-pc-windows-msvc.zip.sha256 "
+            done
+          done
+          for f in $want; do
+            [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+          # Only the names above are uploaded; anything else is reported.
+          for f in *; do
+            case " $want" in *" $f "*) ;; *) echo "::warning::not uploaded: $f" ;; esac
+          done
+          sha256sum -c ./*.sha256
+          echo "ASSETS=$want" >> "$GITHUB_ENV"
+
+      # release-please creates the release before release.yml calls this
+      # workflow; refuse to create one here.
+      - name: Upload to the release
+        run: |
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease
+          # shellcheck disable=SC2086 # ASSETS is a space-separated list of names
+          (cd dist && gh release upload "$TAG" $ASSETS --clobber)
+          have="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          for f in $ASSETS; do
+            grep -Fxq "$f" <<<"$have" || { echo "::error::$f is not on release $TAG"; exit 1; }
+          done
+          echo "$have"
+
+      # The Windows section after release-please's changelog (and the Linux
+      # section, whichever job gets there first), between markers so a re-run
+      # replaces it instead of appending a second copy.
+      - name: Append Windows notes
+        run: |
+          ver="${TAG#v}"
+          docs="https://opendisplay.app/docs/windows/"
+          cat > windows.md <<EOF
+          <!-- windows-release:start -->
+          ## Windows receiver (beta)
+
+          \`od-receiver.exe\` turns a Windows 10 or 11 PC's screen into the display for the Mac app or the Linux sender, version ${ver} like the other apps. It is a **beta**: it has had little testing on real PCs so far, and reports are welcome through the [Windows beta report](https://github.com/${GH_REPO}/issues/new?template=windows-beta.yml), working or not.
+
+          **Install:** download \`od-receiver-x86_64-pc-windows-msvc.zip\` (most PCs) or \`od-receiver-aarch64-pc-windows-msvc.zip\` (Windows on Arm), unzip it anywhere and run \`od-receiver.exe\`. There is no installer and no auto-update.
+
+          - The exe is not signed yet. If SmartScreen says "Windows protected your PC", click **More info**, then **Run anyway**. If Smart App Control is on, Windows blocks unsigned apps and this beta cannot run on that PC.
+          - When Windows Firewall asks, allow access on **private** networks (TCP 9000, and UDP 9001 for the cursor). The stream is not encrypted, so use a network you trust.
+          - Windows N editions need the Media Feature Pack.
+
+          Setup, configuration, limits and troubleshooting: [opendisplay.app/docs/windows](${docs}).
+          <!-- windows-release:end -->
+          EOF
+          gh release view "$TAG" --json body --jq .body > body.md
+          # Drop a section from an earlier attempt, then append this one.
+          sed -i '/^<!-- windows-release:start -->$/,/^<!-- windows-release:end -->$/d' body.md
+          { cat body.md; echo; cat windows.md; } > notes.md
+          cat notes.md
+          gh release edit "$TAG" --notes-file notes.md

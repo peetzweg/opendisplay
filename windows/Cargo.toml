@@ -1,0 +1,5 @@
+# The Windows apps: the receiver now, a sender later (receiver/, sender/).
+# One lock and one target directory for all of them, like linux/.
+[workspace]
+members = ["receiver"]
+resolver = "3"

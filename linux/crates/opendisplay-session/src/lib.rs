@@ -15,6 +15,7 @@ pub mod cursor;
 pub mod receiver;
 pub mod sender;
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// The host's view of time at the moment an event is handled.
@@ -33,6 +34,35 @@ impl Now {
     }
 }
 
+/// Warnings already given on this connection, each given once. Bounded: a warning can quote what
+/// the peer sent (an unknown `type`, a parse error), so endless distinct junk must grow neither
+/// memory nor the host's log. Past [`Warned::MAX`] distinct warnings the rest are dropped.
+#[derive(Debug, Default)]
+pub(crate) struct Warned(HashSet<String>);
+
+impl Warned {
+    pub(crate) const MAX: usize = 64;
+    /// Longest warning kept, in bytes; longer ones are cut and marked.
+    pub(crate) const LEN: usize = 200;
+
+    /// `msg`, cut to [`Warned::LEN`], unless it was already given or the budget is spent.
+    pub(crate) fn first(&mut self, mut msg: String) -> Option<String> {
+        if msg.len() > Self::LEN {
+            let mut end = Self::LEN;
+            while !msg.is_char_boundary(end) {
+                end -= 1;
+            }
+            msg.truncate(end);
+            msg.push_str("...");
+        }
+        (self.0.len() < Self::MAX && self.0.insert(msg.clone())).then_some(msg)
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
 /// Why a session decided the connection is over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CloseReason {
@@ -48,3 +78,33 @@ pub enum CloseReason {
 pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 /// Both official apps treat > 5 s of silence as death (§8.2).
 pub const LIVENESS_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[cfg(test)]
+mod tests {
+    use super::Warned;
+
+    #[test]
+    fn warnings_are_given_once_and_bounded() {
+        let mut w = Warned::default();
+        assert_eq!(w.first("a".into()).as_deref(), Some("a"));
+        assert_eq!(w.first("a".into()), None, "once");
+        let long = format!("unknown control type `{}`", "\u{e9}".repeat(1000));
+        let cut = w.first(long.clone()).unwrap();
+        assert!(
+            cut.len() <= Warned::LEN + 3 && cut.ends_with("..."),
+            "{cut}"
+        );
+        assert_eq!(w.first(long), None, "a long one is still given once");
+        for i in 0..1000 {
+            w.first(format!("unknown control type `x{i}`"));
+        }
+        assert_eq!(w.0.len(), Warned::MAX, "no more than the budget is kept");
+        assert_eq!(w.first("b".into()), None, "nothing new past it");
+        w.clear();
+        assert_eq!(
+            w.first("b".into()).as_deref(),
+            Some("b"),
+            "a new connection starts over"
+        );
+    }
+}
