@@ -657,9 +657,11 @@ export default function App() {
             <details>
               <summary>Does it work on Windows?</summary>
               <p>Yes. The Windows receiver (<code>od-receiver.exe</code>) is a beta: it turns a Windows
-              10 or 11 PC, x64 or Arm64, into the display for a Mac or Linux sender, with mouse, touch
-              and pen going back. It is a small tray app in a zip, with no installer. The Windows
-              beta is not signed yet, so SmartScreen warns before the first start. See the{" "}
+              10 or 11 PC into the display for a Mac or Linux sender, with mouse and touch going back,
+              and the pen too on a Mac. It runs on x64 and Arm64, though Arm64 has only run in a
+              virtual machine so far. It is a small tray app in a zip, with no installer. The Windows
+              beta is not signed yet: SmartScreen warns before the first start, and with Smart App
+              Control on, Windows blocks it outright. See the{" "}
               <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a> for setup and limits.</p>
               <p>Something wrong, or does it work on your PC? Either way, tell us with the{" "}
               <a href={WINDOWS_REPORT_URL}>Windows beta report</a>.</p>
