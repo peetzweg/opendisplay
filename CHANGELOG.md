@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.34.0](https://github.com/peetzweg/opendisplay/compare/v1.33.0...v1.34.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** native Windows receiver ([#416](https://github.com/peetzweg/opendisplay/issues/416)) ([4cb7344](https://github.com/peetzweg/opendisplay/commit/4cb73443f8469816ed3bd0e8eb975b2a3fd5fc3e))
+
 ## [1.33.0](https://github.com/peetzweg/opendisplay/compare/v1.32.0...v1.33.0) (2026-12-11)
 
 
