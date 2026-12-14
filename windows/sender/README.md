@@ -113,7 +113,7 @@ Click the icon (left or right button) to open the menu:
 | Icon is amber and the iPad mirrors | Run `od-sender install-driver` again. It also repairs the virtual screen if it got stuck. |
 | The iPad disconnects every second or two | Another computer or a second copy of OpenDisplay is connected to the same iPad. Only one can use it at a time. |
 | USB not found | Install the **Apple Devices** app (Microsoft Store), unlock the iPad, and tap *Trust* if it asks. |
-| Anything else | Turn on **Write log file** in the menu, reproduce the problem, then **Open log file** and include it, with the output of `od-sender doctor`, in an [issue](https://github.com/peetzweg/opendisplay/issues). |
+| Anything else | Turn on **Write log file** in the menu, reproduce the problem, then **Open log file** and include it, with the output of `od-sender doctor`, in a [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml). |
 
 **Uninstall:** quit OpenDisplay, run `od-sender uninstall-driver`, then delete
 the folder.
