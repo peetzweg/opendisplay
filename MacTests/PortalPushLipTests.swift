@@ -28,12 +28,18 @@ final class PortalPushLipTests: XCTestCase {
         XCTAssertEqual(frames.edge, .zero)
     }
 
-    func testItHardlyShowsUntilThePointerIsAtTheEdge() {
-        // Half way in, where the menu bar's items are: under a point.
-        let half = PortalDrop.near(0.5, push: 0, domeAt: 400, tip: tip, on: .top)
-        let on = PortalDrop.near(1, push: 0, domeAt: 400, tip: tip, on: .top)
+    private func drop(atDistance distance: Double) -> PortalDrop {
+        let nearness = 1 - min(distance / PortalEdgeDetector.nearDistance, 1)
+        return PortalDrop.near(nearness, push: 0, domeAt: 400, tip: tip, on: .top)
+    }
 
-        XCTAssertLessThan(depth(half), 1)
+    func testItShowsFromTheUpperHalfOfTheMenuBar() {
+        // The menu bar is 24 points: below its middle, nothing.
+        XCTAssertTrue(drop(atDistance: 16).isEmpty)
+        // In its upper half it starts and grows to a nub at the edge.
+        let upper = drop(atDistance: 10), on = drop(atDistance: 0)
+        XCTAssertGreaterThan(depth(upper), 1)
+        XCTAssertLessThan(depth(upper), depth(on))
         XCTAssertGreaterThan(depth(on), 4)
         XCTAssertLessThan(depth(on), 6)
         // No bead without a push: the pointer is left alone.

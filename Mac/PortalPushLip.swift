@@ -240,9 +240,9 @@ struct PortalDrop: Equatable {
     static func near(_ nearness: Double, push: Double, domeAt center: CGFloat, tip: CGPoint?,
                      on edge: PortalWire.Edge) -> PortalDrop {
         let n = CGFloat(min(max(nearness, 0), 1.15)), p = CGFloat(min(max(push, 0), 1.1))
-        // Steep, so it hardly shows until the pointer is at the edge, and
-        // a throw that overshoots for a moment hardly fills it.
-        let rest = n * n * n, pushed = p * p
+        // Near grows it evenly to a nub; the push is steep, so a throw
+        // that overshoots for a moment hardly fills it.
+        let rest = n, pushed = p * p
         var drop = PortalDrop(domeCenter: center, domeRadius: restRadius * rest + pushRadius * pushed,
                               domeSunk: 0.55 - 0.2 * min(pushed, 1))
         let r = beadRadius * pushed
