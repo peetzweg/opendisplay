@@ -9,7 +9,8 @@ use std::path::Path;
 pub const LIMIT: u64 = 16 << 20;
 const FULL: &[u8] = b"log limit reached: nothing more is logged until od-receiver restarts\n";
 
-/// Starts `path` afresh, keeping the last run's log as `<path>.old`.
+/// Starts `path` afresh, keeping the last run's log beside it as `<stem>.old.log`
+/// (`od-receiver.old.log`).
 pub fn open(path: &Path) -> io::Result<Capped<File>> {
     let _ = fs::rename(path, path.with_extension("old.log"));
     Ok(Capped::new(File::create(path)?, LIMIT))
