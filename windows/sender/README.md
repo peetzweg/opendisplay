@@ -72,12 +72,16 @@ moves to Wi-Fi when the cable is pulled, and back. Below the devices: Extend
 or Mirror, a shortcut to Windows' display arrangement, the log files, Quit.
 Starting OpenDisplay again also opens the window.
 
+![OpenDisplay window with two devices connected](docs/images/window.png)
+
 A connected device also has a **Size** button, the Mac app's display size:
 **Larger Text**, **Default**, **More Space** and **Native (1x)**, each with
 the desktop it "looks like". The device's pixels stay as they are (the
 picture is not scaled); what changes is the Windows scaling of its screen,
 in the nearest step Windows offers. `--scale larger-text`, `more-space` and
 `native` do the same for the console sender.
+
+![Display size choices](docs/images/display-size.png)
 
 By default a device's screen runs at the size it looks like (an iPad of
 1620 x 2160 pixels as an 810 x 1080 screen, which the iPad enlarges).
