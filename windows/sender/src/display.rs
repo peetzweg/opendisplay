@@ -431,14 +431,15 @@ fn source_name_of(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
     }
 }
 
-/// Add the virtual monitor to the desktop next to the current monitors.
+/// Add our virtual monitor (the one at `device_path`) to the desktop next
+/// to the current monitors.
 /// Tries, in order: an explicit configuration (the current active paths plus
 /// the virtual one on a free source, which also undoes a duplicate/clone),
 /// then the legacy attach (giving its source a size and position). Never
 /// the global "Extend" topology: it also turns on monitors that are not
 /// ours. Failures are logged (`loud`: as warnings); the caller polls for
 /// the monitor.
-fn attach_virtual(mode: &OutputMode, loud: bool) {
+fn attach_virtual(device_path: &str, mode: &OutputMode, loud: bool) {
     let report = |what: &str, r: String| {
         if loud {
             tracing::warn!("{what}: {r}");
@@ -470,7 +471,7 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
         (paths, modes)
     };
     // Only our monitor: every other path, virtual or not, stays as it is.
-    let virt = |p: &DISPLAYCONFIG_PATH_INFO| is_ours(&target_path_of(p).1);
+    let virt = |p: &DISPLAYCONFIG_PATH_INFO| target_path_of(p).1.eq_ignore_ascii_case(device_path);
     let same_source = |a: &DISPLAYCONFIG_PATH_INFO, b: &DISPLAYCONFIG_PATH_INFO| {
         a.sourceInfo.adapterId.LowPart == b.sourceInfo.adapterId.LowPart
             && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
@@ -570,8 +571,11 @@ impl Screens for Win32 {
     fn monitors(&self) -> Vec<Monitor> {
         monitors()
     }
-    fn attach(&self, mode: &OutputMode, loud: bool) {
-        attach_virtual(mode, loud)
+    fn connected(&self) -> Vec<String> {
+        virtual_monitors()
+    }
+    fn attach(&self, device_path: &str, mode: &OutputMode, loud: bool) {
+        attach_virtual(device_path, mode, loud)
     }
     fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)> {
         modes(device_name)

@@ -3,7 +3,7 @@
 //! unit-tests anywhere.
 
 use anyhow::{Context, Result, bail};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::desktop::OutputMode;
 use tracing::{info, warn};
@@ -206,9 +206,12 @@ pub fn looks_virtual_path(friendly: &str, device_path: &str) -> bool {
 /// The Win32 calls the virtual monitor makes (`display::Win32`).
 pub trait Screens: Send {
     fn monitors(&self) -> Vec<Monitor>;
-    /// Ask Windows to put the virtual monitor on the desktop; `loud` logs
-    /// failures as warnings.
-    fn attach(&self, mode: &OutputMode, loud: bool);
+    /// The device paths of the bundled driver's connected monitors, on the
+    /// desktop or not.
+    fn connected(&self) -> Vec<String>;
+    /// Ask Windows to put the monitor at `device_path` on the desktop;
+    /// `loud` logs failures as warnings.
+    fn attach(&self, device_path: &str, mode: &OutputMode, loud: bool);
     fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)>;
     fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()>;
     fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32>;
@@ -233,16 +236,30 @@ struct Target {
     attached: bool,
 }
 
+/// Where a lookup found the target.
+enum Seen {
+    Here(Monitor),
+    /// Connected, not on the desktop.
+    Off,
+    /// No longer connected (a driver restart gives a new path), or another
+    /// device's monitor has its path.
+    Gone,
+    /// Windows gave no answer (no monitors, or no owner).
+    Unread,
+}
+
 /// The bundled driver's monitor (MTT Virtual Display Driver, installed by
 /// `install-driver`), attached to the desktop for the session: extended
 /// (Win+P "Extend"), sized to the receiver's desktop and scaled like it.
 ///
-/// Every change goes to one target: a monitor of a device OpenDisplay
-/// installed, known by device and path (Windows hands a freed
-/// `\\.\DISPLAYn` name to the next monitor, so the name is looked up again
-/// before each change). Only a target this run attached is detached. If the
-/// monitor under that identity is gone or another one is there, the target
-/// is dropped, with the right to detach it, and nothing is changed.
+/// Every change, the attach included, goes to one target: a monitor of a
+/// device OpenDisplay installed, known by device and path (Windows hands a
+/// freed `\\.\DISPLAYn` name to the next monitor, so the name is looked up
+/// again before each change). Only a target this run attached is detached.
+/// If another device's monitor has the target's path, the target is
+/// dropped, with the right to detach it, and nothing is changed. A lookup
+/// Windows does not answer is tried again and then refused, but the target
+/// and that right are kept.
 pub struct VirtualMonitor<S> {
     screens: S,
     target: Option<Target>,
@@ -256,49 +273,96 @@ impl<S: Screens> VirtualMonitor<S> {
         }
     }
 
-    /// Our device's monitor on the desktop, and that device.
-    fn ours(&self) -> Option<(Monitor, String)> {
-        let m = own_monitor(self.screens.monitors())?;
-        let device = self.screens.owner(&m.device_path)?;
-        Some((m, device))
-    }
-
-    /// The target as it is now; an identity that changed drops it.
-    fn current(&mut self) -> Result<Monitor> {
-        let t = self.target.as_ref().context("no virtual monitor")?;
-        let m = self
-            .screens
+    /// Our device's monitor already on the desktop.
+    fn ours(&self) -> Option<Target> {
+        self.screens
             .monitors()
             .into_iter()
-            .find(|m| m.device_path == t.path);
-        match m {
-            Some(m) if self.screens.owner(&m.device_path).as_ref() == Some(&t.device) => Ok(m),
-            _ => {
-                self.target = None;
-                bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone")
-            }
+            .filter(|m| !m.primary && is_ours(&m.device_path))
+            .find_map(|m| {
+                Some(Target {
+                    device: self.screens.owner(&m.device_path)?,
+                    path: m.device_path,
+                    attached: false,
+                })
+            })
+    }
+
+    fn look(&self, t: &Target) -> Seen {
+        let all = self.screens.monitors();
+        if all.is_empty() {
+            return Seen::Unread;
+        }
+        let Some(m) = all.into_iter().find(|m| m.device_path == t.path) else {
+            return match self.screens.connected().contains(&t.path) {
+                true => Seen::Off,
+                false => Seen::Gone,
+            };
+        };
+        match self.screens.owner(&t.path) {
+            Some(d) if d == t.device => Seen::Here(m),
+            Some(_) => Seen::Gone,
+            None => Seen::Unread,
         }
     }
 
-    /// Attach the monitor and wait for it: right after a driver (re)install
-    /// it can take a few seconds to become available.
+    /// `look`, asked again a few times while the answer may be a failed
+    /// read.
+    fn find(&self, t: &Target) -> Seen {
+        let mut seen = self.look(t);
+        for _ in 0..3 {
+            if matches!(seen, Seen::Here(_)) {
+                break;
+            }
+            self.screens.settle(Duration::from_millis(100));
+            seen = self.look(t);
+        }
+        seen
+    }
+
+    /// The target as it is now. A changed identity drops it.
+    fn current(&mut self) -> Result<Monitor> {
+        let t = self.target.clone().context("no virtual monitor")?;
+        match self.find(&t) {
+            Seen::Here(m) => Ok(m),
+            Seen::Gone => {
+                self.target = None;
+                bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone")
+            }
+            Seen::Off => bail!("the virtual monitor left the desktop"),
+            Seen::Unread => bail!("Windows did not say where the virtual monitor is"),
+        }
+    }
+
+    /// Attach our device's monitor and wait for it: right after a driver
+    /// (re)install it can take a few seconds to become available.
     fn attach(&mut self, mode: &OutputMode) -> Result<Target> {
         info!("attaching the virtual monitor");
-        let deadline = Instant::now() + Duration::from_secs(15);
-        for round in 0.. {
-            self.screens.attach(mode, round == 0);
+        for round in 0..8 {
+            let owned = self.screens.connected().into_iter().find_map(|path| {
+                Some(Target {
+                    device: self.screens.owner(&path)?,
+                    path,
+                    attached: true,
+                })
+            });
+            let Some(t) = owned else {
+                self.screens.settle(Duration::from_secs(2));
+                continue;
+            };
+            if let Seen::Here(_) = self.look(&t) {
+                // On the desktop already: not this run's to take off.
+                return Ok(Target {
+                    attached: false,
+                    ..t
+                });
+            }
+            self.screens.attach(&t.path, mode, round == 0);
             for _ in 0..10 {
-                if let Some((m, device)) = self.ours() {
-                    return Ok(Target {
-                        device,
-                        path: m.device_path,
-                        attached: true,
-                    });
+                if let Seen::Here(_) = self.look(&t) {
+                    return Ok(t);
                 }
                 self.screens.settle(Duration::from_millis(200));
-            }
-            if Instant::now() > deadline {
-                break;
             }
         }
         bail!(
@@ -311,15 +375,21 @@ impl<S: Screens> VirtualMonitor<S> {
 impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
         self.available()?;
-        if self.target.is_none() {
-            self.target = Some(match self.ours() {
-                Some((m, device)) => Target {
-                    device,
-                    path: m.device_path,
-                    attached: false,
-                },
-                None => self.attach(mode)?,
-            });
+        let seen = self.target.as_ref().map(|t| self.find(t));
+        if let Some(Seen::Gone) = seen {
+            self.target = None;
+            bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone");
+        }
+        match seen {
+            // Taken off the desktop (Win+P): this run attaches it again.
+            Some(Seen::Off) => self.target = Some(self.attach(mode)?),
+            None => {
+                self.target = Some(match self.ours() {
+                    Some(t) => t,
+                    None => self.attach(mode)?,
+                })
+            }
+            _ => {}
         }
         let name = self.current()?.device_name;
         let Some((w, h)) = best_mode(&self.screens.modes(&name), mode.width, mode.height) else {
@@ -348,17 +418,22 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
         self.current()
     }
     fn release(&mut self) {
-        if !self.target.as_ref().is_some_and(|t| t.attached) {
+        let Some(t) = self.target.clone().filter(|t| t.attached) else {
             self.target = None;
             return;
+        };
+        // An unanswered lookup or a failed detach keeps the target, so the
+        // next release (or session) still takes it off.
+        match self.find(&t) {
+            Seen::Here(m) => match self.screens.detach(&m.device_name) {
+                Ok(()) => self.target = None,
+                Err(e) => warn!("{e:#}"),
+            },
+            Seen::Off | Seen::Gone => self.target = None,
+            Seen::Unread => {
+                warn!("Windows did not say where the virtual monitor is; detaching it later")
+            }
         }
-        let r = self
-            .current()
-            .and_then(|m| self.screens.detach(&m.device_name));
-        if let Err(e) = r {
-            warn!("{e:#}");
-        }
-        self.target = None;
     }
     fn available(&self) -> Result<()> {
         self.screens.gate()
@@ -520,6 +595,11 @@ mod tests {
         detached: Vec<String>,
         /// Changes that broke the invariant, judged when they were made.
         broken: Vec<String>,
+        /// The next this many monitor lists, and owner lookups, fail.
+        failed_lists: u32,
+        failed_owners: u32,
+        /// Another app's monitor that shows up while ours is attached.
+        appears_on_attach: Option<(String, String)>,
     }
 
     impl Pc {
@@ -550,9 +630,18 @@ mod tests {
         format!(r"\\?\DISPLAY#MTT1337#{device}&{n}#{{e6f07b5f}}")
     }
 
+    fn take(n: &mut u32) -> bool {
+        let t = *n > 0;
+        *n = n.saturating_sub(1);
+        t
+    }
+
     impl Screens for FakePc {
         fn monitors(&self) -> Vec<Monitor> {
-            let pc = self.0.lock().unwrap();
+            let mut pc = self.0.lock().unwrap();
+            if take(&mut pc.failed_lists) {
+                return Vec::new();
+            }
             let mut all = vec![monitor("DISPLAY1", r"\\?\DISPLAY#MAIN#1", true)];
             for (_, path, name, on) in &pc.mons {
                 if *on {
@@ -567,17 +656,28 @@ mod tests {
             }
             all
         }
-        fn attach(&self, _: &OutputMode, _: bool) {
+        fn connected(&self) -> Vec<String> {
             let mut pc = self.0.lock().unwrap();
-            let owned = pc.owned.clone();
+            if take(&mut pc.failed_lists) {
+                return Vec::new();
+            }
+            pc.mons.iter().map(|m| m.1.clone()).collect()
+        }
+        fn attach(&self, path: &str, _: &OutputMode, _: bool) {
+            let mut pc = self.0.lock().unwrap();
+            if let Some((device, p)) = pc.appears_on_attach.take() {
+                pc.mons.insert(0, (device, p, String::new(), false));
+            }
+            if !pc.owns(path) {
+                pc.broken.push(format!("attached {path}"));
+            }
             let free = (2..9)
                 .map(|n| format!("DISPLAY{n}"))
                 .find(|n| !pc.mons.iter().any(|m| m.3 && m.2 == *n));
-            if let Some(m) = pc.mons.iter_mut().find(|m| !m.3 && owned.contains(&m.0)) {
+            if let Some(m) = pc.mons.iter_mut().find(|m| !m.3 && m.1 == path) {
                 m.3 = true;
                 m.2 = free.unwrap();
-                let path = m.1.clone();
-                pc.attached_by_us.push(path);
+                pc.attached_by_us.push(path.to_string());
             }
         }
         fn modes(&self, _: &str) -> Vec<(u32, u32, u32)> {
@@ -615,21 +715,17 @@ mod tests {
             Ok(())
         }
         fn owner(&self, path: &str) -> Option<String> {
-            let pc = self.0.lock().unwrap();
+            let mut pc = self.0.lock().unwrap();
+            if take(&mut pc.failed_owners) {
+                return None;
+            }
             let m = pc.mons.iter().find(|m| m.1 == path)?;
             pc.owned.contains(&m.0).then(|| m.0.clone())
         }
         fn gate(&self) -> Result<()> {
-            let paths: Vec<String> = self
-                .0
-                .lock()
-                .unwrap()
-                .mons
-                .iter()
-                .map(|m| m.1.clone())
-                .collect();
-            let owned = paths.iter().all(|p| self.owner(p).is_some());
-            virtual_gate(true, paths.len(), owned)
+            let pc = self.0.lock().unwrap();
+            let owned = pc.mons.iter().all(|m| pc.owned.contains(&m.0));
+            virtual_gate(true, pc.mons.len(), owned)
         }
         fn settle(&self, _: Duration) {}
     }
@@ -713,6 +809,74 @@ mod tests {
         assert_eq!(ours.0.lock().unwrap().detached, [mtt("A", 1)]);
     }
 
+    fn our_monitor_on_the_desktop(pc: &FakePc) -> bool {
+        pc.0.lock().unwrap().mons.iter().any(|m| m.0 == "A" && m.3)
+    }
+
+    fn fresh() -> FakePc {
+        FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![("A".into(), mtt("A", 1), String::new(), false)];
+        })
+    }
+
+    #[test]
+    fn failed_reads_do_not_cost_the_right_to_detach_our_monitor() {
+        // A blip (tried again), and an outage that refuses the session.
+        for (lists, owners) in [(1, 0), (0, 1), (20, 0), (0, 20)] {
+            let pc = fresh();
+            let mut v = VirtualMonitor::new(pc.clone());
+            v.ensure(&MODE).unwrap();
+            {
+                let mut pc = pc.0.lock().unwrap();
+                (pc.failed_lists, pc.failed_owners) = (lists, owners);
+            }
+            let r = v.ensure(&MODE);
+            assert_eq!(r.is_err(), lists + owners > 3, "{lists} {owners}: {r:?}");
+            {
+                let mut pc = pc.0.lock().unwrap();
+                (pc.failed_lists, pc.failed_owners) = (0, 0);
+            }
+            v.release();
+            assert!(!our_monitor_on_the_desktop(&pc), "{lists} {owners}");
+            assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+        }
+    }
+
+    #[test]
+    fn the_attach_goes_to_our_monitor_when_another_appears_meanwhile() {
+        let pc = fresh();
+        pc.0.lock().unwrap().appears_on_attach = Some(("B".into(), mtt("B", 1)));
+        let mut v = VirtualMonitor::new(pc.clone());
+        let m = v.ensure(&MODE).unwrap();
+        assert_eq!(m.device_path, mtt("A", 1));
+        assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+        // Another app's monitor that sits first is not attached either.
+        let pc = FakePc::with(|pc| {
+            pc.owned = vec!["A".into()];
+            pc.mons = vec![
+                ("B".into(), mtt("B", 1), String::new(), false),
+                ("A".into(), mtt("A", 1), String::new(), false),
+            ];
+        });
+        let mut v = VirtualMonitor::new(pc.clone());
+        v.attach(&MODE).unwrap();
+        assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
+    #[test]
+    fn a_device_that_is_no_longer_ours_is_not_detached() {
+        let pc = fresh();
+        let mut v = VirtualMonitor::new(pc.clone());
+        v.ensure(&MODE).unwrap();
+        // The same path, now another device's (a recycled instance).
+        pc.0.lock().unwrap().mons[0].0 = "B".into();
+        pc.0.lock().unwrap().owned.push("B".into());
+        assert!(v.ensure(&MODE).is_err());
+        v.release();
+        assert!(pc.0.lock().unwrap().detached.is_empty());
+    }
+
     #[test]
     fn the_monitor_path_comes_from_the_device_path() {
         assert_eq!(
@@ -736,7 +900,7 @@ mod tests {
             let mut v = VirtualMonitor::new(pc.clone());
             let mut log = Vec::new();
             for step in 0..40 {
-                let event = rng.below(9);
+                let event = rng.below(10);
                 log.push(event);
                 match event {
                     // A session prepares the display, or ends.
@@ -767,6 +931,12 @@ mod tests {
                             m.3 = false;
                         }
                     }
+                    // Windows does not answer a few times.
+                    8 => {
+                        let mut pc = pc.0.lock().unwrap();
+                        pc.failed_lists = rng.below(5) as u32;
+                        pc.failed_owners = rng.below(5) as u32;
+                    }
                     // Windows swaps the GDI names around.
                     _ => {
                         let mut pc = pc.0.lock().unwrap();
@@ -783,6 +953,66 @@ mod tests {
                     broken(&pc)
                 );
             }
+        }
+    }
+
+    /// Sessions, failed reads, another app's monitor coming and going, Win+P
+    /// and name swaps, in any order, with our monitor keeping its identity:
+    /// once Windows answers again, ending the session takes our monitor off
+    /// the desktop. Nothing of another app is touched meanwhile.
+    #[test]
+    fn our_monitor_leaves_the_desktop_in_any_order_of_events() {
+        for seed in 1..=300u64 {
+            let mut rng = crate::Rng::new(seed);
+            let pc = fresh();
+            let mut v = VirtualMonitor::new(pc.clone());
+            let mut log = Vec::new();
+            for step in 0..30 {
+                let event = rng.below(7);
+                log.push(event);
+                let mut p = pc.0.lock().unwrap();
+                match event {
+                    0 | 1 => {
+                        drop(p);
+                        let _ = ensure_checked(&mut v, &pc);
+                    }
+                    2 => {
+                        drop(p);
+                        v.release();
+                    }
+                    3 => {
+                        p.failed_lists = rng.below(6) as u32;
+                        p.failed_owners = rng.below(6) as u32;
+                    }
+                    4 => {
+                        p.mons.retain(|m| m.0 != "B");
+                        let on = rng.below(2) == 0;
+                        p.mons
+                            .push(("B".into(), mtt("B", step), "DISPLAY7".into(), on));
+                    }
+                    5 => p.mons.retain(|m| m.0 != "B"),
+                    _ => {
+                        if let Some(m) = p.mons.iter_mut().find(|m| m.0 == "A") {
+                            m.3 = false;
+                        }
+                    }
+                }
+            }
+            {
+                let mut p = pc.0.lock().unwrap();
+                (p.failed_lists, p.failed_owners) = (0, 0);
+            }
+            v.release();
+            assert!(
+                !our_monitor_on_the_desktop(&pc),
+                "seed {seed}, events {log:?}: {:?}",
+                pc.0.lock().unwrap()
+            );
+            assert!(
+                broken(&pc).is_empty(),
+                "seed {seed}, events {log:?}: {:?}",
+                broken(&pc)
+            );
         }
     }
 }
