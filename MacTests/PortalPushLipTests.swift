@@ -12,81 +12,105 @@ final class PortalPushLipTests: XCTestCase {
 
     // MARK: - The glass drop
 
-    private let tip = CGPoint(x: 400, y: 10)
+    private let tip = CGPoint(x: 400, y: 0)
+    private let topStrip = CGSize(width: 1000, height: 64)
+
+    /// How far the dome reaches into the display.
+    private func depth(_ drop: PortalDrop) -> CGFloat { drop.domeRadius * (1 - drop.domeSunk) }
 
     func testNothingShowsFarFromTheEdge() {
-        let drop = PortalDrop.near(0, push: 0, swellAt: 400, tip: tip, on: .top)
+        let drop = PortalDrop.near(0, push: 0, domeAt: 400, tip: tip, on: .top)
 
         XCTAssertTrue(drop.isEmpty)
-        let frames = drop.frames(on: .top, in: CGSize(width: 1000, height: 72))
-        XCTAssertEqual(frames.swell, .zero)
+        let frames = drop.frames(on: .top, in: topStrip)
+        XCTAssertEqual(frames.dome, .zero)
         XCTAssertEqual(frames.bead, .zero)
+        XCTAssertEqual(frames.edge, .zero)
     }
 
-    func testTheSwellComesFirstAndTheBeadJoinsIt() {
-        let early = PortalDrop.near(0.15, push: 0, swellAt: 400, tip: tip, on: .top)
-        let half = PortalDrop.near(0.5, push: 0, swellAt: 400, tip: tip, on: .top)
-        let on = PortalDrop.near(1, push: 0, swellAt: 400, tip: tip, on: .top)
+    func testItHardlyShowsUntilThePointerIsAtTheEdge() {
+        // Half way in, where the menu bar's items are: under a point.
+        let half = PortalDrop.near(0.5, push: 0, domeAt: 400, tip: tip, on: .top)
+        let on = PortalDrop.near(1, push: 0, domeAt: 400, tip: tip, on: .top)
 
-        XCTAssertGreaterThan(early.swellRadius, 0)
-        XCTAssertEqual(early.beadRadius, 0)
-        XCTAssertGreaterThan(half.beadRadius, 0)
-        XCTAssertLessThan(half.swellRadius, on.swellRadius)
-        XCTAssertLessThan(half.beadRadius, on.beadRadius)
-        // Nearer, the glass runs together from further apart.
-        XCTAssertLessThan(half.spacing, on.spacing)
+        XCTAssertLessThan(depth(half), 1)
+        XCTAssertGreaterThan(depth(on), 4)
+        XCTAssertLessThan(depth(on), 6)
+        // No bead without a push: the pointer is left alone.
+        XCTAssertEqual(on.beadRadius, 0)
+        XCTAssertEqual(on.frames(on: .top, in: topStrip).bead, .zero)
     }
 
-    func testThePushFillsTheDrop() {
-        let resting = PortalDrop.near(1, push: 0, swellAt: 400, tip: tip, on: .top)
-        let pushed = PortalDrop.near(1, push: 1, swellAt: 400, tip: tip, on: .top)
+    func testThePushFillsTheDropAndTakesInThePointer() {
+        let resting = PortalDrop.near(1, push: 0, domeAt: 400, tip: tip, on: .top)
+        let pushed = PortalDrop.near(1, push: 1, domeAt: 400, tip: tip, on: .top)
 
-        XCTAssertGreaterThan(pushed.swellRadius, resting.swellRadius)
-        XCTAssertGreaterThan(pushed.beadRadius, resting.beadRadius)
+        XCTAssertGreaterThan(pushed.domeRadius, resting.domeRadius)
+        XCTAssertGreaterThan(pushed.beadRadius, 0)
+        // Deep enough to hold the arrow's tip and the top of its body.
+        XCTAssertGreaterThan(depth(pushed), 20)
+    }
+
+    func testAThrowHardlyFillsIt() {
+        let resting = PortalDrop.near(1, push: 0, domeAt: 400, tip: tip, on: .top)
+        let thrown = PortalDrop.near(1, push: 0.3, domeAt: 400, tip: tip, on: .top)
+
+        XCTAssertLessThan(thrown.domeRadius - resting.domeRadius, 0.15 * PortalDrop.pushRadius)
     }
 
     func testTheBeadSitsUnderTheArrowOnEveryEdge() {
-        let size = CGSize(width: 72, height: 900)
-        // On the right edge, 10 points in and 300 down: the bead is under
-        // the arrow's body, down from the tip and towards the display.
-        let right = PortalDrop.near(1, push: 0, swellAt: 300, tip: CGPoint(x: 300, y: 10), on: .right)
+        let size = CGSize(width: 64, height: 900)
+        // On the right edge, 1 point in and 300 down: the bead is under the
+        // arrow's body, down from the tip and towards the display.
+        let right = PortalDrop.near(1, push: 1, domeAt: 300, tip: CGPoint(x: 300, y: 1), on: .right)
         let bead = right.frames(on: .right, in: size).bead
-        XCTAssertEqual(bead.midX, size.width - 10 + 2, accuracy: 0.001)
+        XCTAssertEqual(bead.midX, size.width - 1 + 2, accuracy: 0.001)
         XCTAssertEqual(bead.midY, size.height - 300 - 3, accuracy: 0.001)
 
-        let top = PortalDrop.near(1, push: 0, swellAt: 400, tip: tip, on: .top)
-        let topBead = top.frames(on: .top, in: CGSize(width: 1000, height: 72)).bead
+        let top = PortalDrop.near(1, push: 1, domeAt: 400, tip: tip, on: .top)
+        let topBead = top.frames(on: .top, in: topStrip).bead
         XCTAssertEqual(topBead.midX, 402, accuracy: 0.001)
-        XCTAssertEqual(topBead.midY, 72 - 13, accuracy: 0.001)
+        XCTAssertEqual(topBead.midY, topStrip.height - 3, accuracy: 0.001)
     }
 
-    func testTheSwellLiesAlongTheEdgeMostlyBeyondIt() {
-        let drop = PortalDrop.near(1, push: 0, swellAt: 300, tip: nil, on: .left)
-        let swell = drop.frames(on: .left, in: CGSize(width: 72, height: 900)).swell
+    func testTheDomeComesOutOfTheEdgeAndTheStripStaysBeyondIt() {
+        let drop = PortalDrop.near(1, push: 0, domeAt: 300, tip: nil, on: .left)
+        let frames = drop.frames(on: .left, in: CGSize(width: 64, height: 900))
 
-        // Along a side edge it stands upright ...
-        XCTAssertGreaterThan(swell.height, swell.width)
-        XCTAssertEqual(swell.midY, 900 - 300, accuracy: 0.001)
-        // ... and less than half of it is inside the display.
-        XCTAssertGreaterThan(swell.maxX, 0)
-        XCTAssertLessThan(swell.maxX, swell.width / 2)
+        // Most of the dome is beyond the left edge ...
+        XCTAssertEqual(frames.dome.midY, 900 - 300, accuracy: 0.001)
+        XCTAssertGreaterThan(frames.dome.maxX, 0)
+        XCTAssertLessThan(frames.dome.maxX, frames.dome.width / 2)
+        // ... and the strip it runs into lies along the edge, a hair inside.
+        XCTAssertGreaterThan(frames.edge.height, frames.edge.width)
+        XCTAssertGreaterThan(frames.edge.maxX, 0)
+        XCTAssertLessThanOrEqual(frames.edge.maxX, 0.5)
+        XCTAssertEqual(frames.edge.midY, 900 - 300, accuracy: 0.001)
     }
 
-    func testGoingThroughDrawsTheBeadInAndDrainsTheSwell() {
-        let from = PortalDrop.near(1, push: 1, swellAt: 380, tip: tip, on: .top)
+    func testComingBackFormsTheDropAndLetsGo() {
+        XCTAssertEqual(PortalDrop.arrival(at: 0), 0)
+        XCTAssertEqual(PortalDrop.arrival(at: 0.08), 0.9, accuracy: 0.001)
+        XCTAssertGreaterThan(PortalDrop.arrival(at: 0.2), 0)
+        XCTAssertLessThan(PortalDrop.arrival(at: 0.2), 0.9)
+        XCTAssertEqual(PortalDrop.arrival(at: 0.35), 0)
+    }
+
+    func testGoingThroughDrawsTheBeadInAndDrainsTheDome() {
+        let from = PortalDrop.near(1, push: 1, domeAt: 380, tip: tip, on: .top)
 
         XCTAssertEqual(PortalDrop.drawnIn(from: from, at: 0, reduceMotion: false), from)
         let middle = PortalDrop.drawnIn(from: from, at: 0.5, reduceMotion: false)
         XCTAssertLessThan(middle.bead.y + middle.beadRadius, 0, "the bead is beyond the edge")
-        XCTAssertLessThan(middle.swellRadius, from.swellRadius)
-        XCTAssertGreaterThan(middle.swellCenter, from.swellCenter, "the swell follows the bead")
+        XCTAssertLessThan(middle.domeRadius, from.domeRadius)
+        XCTAssertGreaterThan(middle.domeCenter, from.domeCenter, "the dome follows the bead")
         let end = PortalDrop.drawnIn(from: from, at: 1, reduceMotion: false)
-        XCTAssertEqual(end.swellRadius, 0, accuracy: 0.001)
+        XCTAssertEqual(end.domeRadius, 0, accuracy: 0.001)
         XCTAssertEqual(end.opacity, 0, accuracy: 0.001)
 
         // Reduce Motion: it only fades.
         let still = PortalDrop.drawnIn(from: from, at: 0.5, reduceMotion: true)
-        XCTAssertEqual(still.swellRadius, from.swellRadius)
+        XCTAssertEqual(still.domeRadius, from.domeRadius)
         XCTAssertEqual(still.bead, from.bead)
         XCTAssertEqual(still.opacity, 0.5, accuracy: 0.001)
     }

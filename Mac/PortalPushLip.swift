@@ -1,10 +1,10 @@
 // The look of a push through the input portal (PROTOCOL.md 6.8). As the
-// pointer nears an open edge of the virtual display, a drop of glass swells
-// out of that edge beside it and reaches for the pointer until the two run
-// together: there is something beyond. Pushing against the edge fills the
-// drop; it settles back when the hand lets go, and when the pointer goes
-// through, the edge draws it in and the glass drains after it. Coming back,
-// the glass forms where the pointer lands and lets go of it as it moves on.
+// pointer reaches an open edge of the virtual display, a small drop of glass
+// shows out of that edge beside it: there is something beyond. Pushing
+// against the edge fills the drop until it takes in the pointer; it settles
+// back when the hand lets go, and when the pointer goes through, the edge
+// draws it in and the glass drains after it. Coming back, the glass forms
+// where the pointer lands and lets go of it.
 //
 // It is drawn on the virtual display itself, so the stream carries it to
 // the receiver like everything else there: nothing to add to the protocol,
@@ -208,23 +208,26 @@ final class PortalPushLip {
 /// The drop in edge space: u along the edge in points (from its left or top
 /// end), v into the display. Pure, so its shapes are unit tested.
 struct PortalDrop: Equatable {
-    /// A capsule lying along the edge, most of it beyond: centered
-    /// `swellCenter` along the edge, `swellRadius` half its thickness.
-    var swellCenter: CGFloat = 0
-    var swellRadius: CGFloat = 0
-    /// A circle under the pointer's tip.
+    /// A dome out of the edge: a circle centered `domeCenter` along the
+    /// edge, `domeRadius` big, sunk `domeSunk` of its radius beyond it.
+    var domeCenter: CGFloat = 0
+    var domeRadius: CGFloat = 0
+    var domeSunk: CGFloat = 0.55
+    /// A circle under the pointer's tip while it pushes.
     var bead = CGPoint.zero
     var beadRadius: CGFloat = 0
     /// Glass closer together than this runs together.
     var spacing: CGFloat = 0
     var opacity: CGFloat = 1
 
-    /// The swell is this many times its radius long ...
-    static let swellLength: CGFloat = 3.2
-    /// ... and sits this share of its radius beyond the edge.
-    static let swellSunk: CGFloat = 0.35
+    /// The dome with the pointer on the edge, and what a full push adds:
+    /// near the edge it stays a nub, out of the way of the menu bar; the
+    /// push is what fills it and reaches for the pointer.
+    static let restRadius: CGFloat = 11
+    static let pushRadius: CGFloat = 29
+    static let beadRadius: CGFloat = 12
 
-    var isEmpty: Bool { swellRadius < 0.5 && beadRadius < 0.5 }
+    var isEmpty: Bool { domeRadius < 0.5 && beadRadius < 0.5 }
 
     private static func smoothstep(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
         let t = min(max((x - a) / (b - a), 0), 1)
@@ -233,26 +236,35 @@ struct PortalDrop: Equatable {
 
     /// The pointer near the edge: how near and how far its push has come
     /// (0...1, a little more while a spring overshoots), where along the
-    /// edge the swell is, and the pointer's tip in edge space.
-    static func near(_ nearness: Double, push: Double, swellAt center: CGFloat, tip: CGPoint?,
+    /// edge the dome is, and the pointer's tip in edge space.
+    static func near(_ nearness: Double, push: Double, domeAt center: CGFloat, tip: CGPoint?,
                      on edge: PortalWire.Edge) -> PortalDrop {
         let n = CGFloat(min(max(nearness, 0), 1.15)), p = CGFloat(min(max(push, 0), 1.1))
-        // Out of nothing over the first quarter of the way in.
-        let grown = smoothstep(0, 0.25, n)
-        var drop = PortalDrop(swellCenter: center, swellRadius: (5 + 20 * n + 12 * p) * grown)
-        // The bead comes later, so the swell reaches for the pointer first.
-        let r = 10 * smoothstep(0.2, 0.85, n) + 5 * p
+        // Steep, so it hardly shows until the pointer is at the edge, and
+        // a throw that overshoots for a moment hardly fills it.
+        let rest = n * n * n, pushed = p * p
+        var drop = PortalDrop(domeCenter: center, domeRadius: restRadius * rest + pushRadius * pushed,
+                              domeSunk: 0.55 - 0.2 * min(pushed, 1))
+        let r = beadRadius * pushed
         if let tip, r > 0.5 {
             let offset = beadOffset(on: edge)
             drop.bead = CGPoint(x: tip.x + offset.dx, y: tip.y + offset.dy)
             drop.beadRadius = r
         }
-        drop.spacing = 40 * n * grown
+        drop.spacing = 12 + 14 * min(pushed, 1)
         return drop
     }
 
+    /// Coming back, `t` seconds after: as much push as the drop shows while
+    /// it forms where the pointer lands and then lets it go.
+    static func arrival(at t: TimeInterval) -> Double {
+        if t < 0 || t >= 0.35 { return 0 }
+        if t < 0.08 { return 0.9 * (1 - pow(1 - t / 0.08, 3)) }
+        return 0.9 * (1 - Double(smoothstep(0.08, 0.35, CGFloat(t))))
+    }
+
     /// The pointer went through, `t` (0...1) of the way: the edge draws the
-    /// bead in and the swell drains after it towards the same spot.
+    /// bead in and the dome drains after it towards the same spot.
     static func drawnIn(from drop: PortalDrop, at t: Double, reduceMotion: Bool) -> PortalDrop {
         let t = CGFloat(min(max(t, 0), 1))
         var d = drop
@@ -265,9 +277,9 @@ struct PortalDrop: Equatable {
             let r = drop.beadRadius * (1 - 0.4 * sink)
             d.bead.y = drop.bead.y + (-r - 3 - drop.bead.y) * sink
             d.beadRadius = r
-            d.swellCenter = drop.swellCenter + (drop.bead.x - drop.swellCenter) * smoothstep(0, 0.5, t)
+            d.domeCenter = drop.domeCenter + (drop.bead.x - drop.domeCenter) * smoothstep(0, 0.5, t)
         }
-        d.swellRadius = drop.swellRadius * (1 - drain)
+        d.domeRadius = drop.domeRadius * (1 - drain)
         d.spacing = drop.spacing * (1 - drain)
         d.opacity = 1 - smoothstep(0.85, 1, t)
         return d
@@ -284,9 +296,11 @@ struct PortalDrop: Equatable {
         }
     }
 
-    /// The swell and the bead in a strip of `size` along `edge`, in its own
-    /// coordinates (y up). Empty where there is nothing.
-    func frames(on edge: PortalWire.Edge, in size: CGSize) -> (swell: CGRect, bead: CGRect) {
+    /// The dome, the bead and a strip just beyond the edge, in a strip of
+    /// `size` along `edge`, in its own coordinates (y up). Empty where there
+    /// is nothing. The strip barely shows: the glass runs the dome into it,
+    /// so the dome flows out of the edge instead of sitting on it.
+    func frames(on edge: PortalWire.Edge, in size: CGSize) -> (dome: CGRect, bead: CGRect, edge: CGRect) {
         let horizontal = edge == .top || edge == .bottom
         func rect(_ u: CGFloat, _ v: CGFloat, along: CGFloat, across: CGFloat) -> CGRect {
             let c: CGPoint
@@ -299,42 +313,50 @@ struct PortalDrop: Equatable {
             let w = horizontal ? along : across, h = horizontal ? across : along
             return CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
         }
-        let swell = swellRadius < 0.5 ? CGRect.zero
-            : rect(swellCenter, -Self.swellSunk * swellRadius,
-                   along: Self.swellLength * swellRadius, across: 2 * swellRadius)
+        guard domeRadius >= 0.5 else {
+            let bead = beadRadius < 0.5 ? CGRect.zero
+                : rect(bead.x, bead.y, along: 2 * beadRadius, across: 2 * beadRadius)
+            return (.zero, bead, .zero)
+        }
+        let dome = rect(domeCenter, -domeSunk * domeRadius, along: 2 * domeRadius, across: 2 * domeRadius)
+        // Half a point inside: glass wholly off the display is left out of
+        // the merge.
+        let strip = rect(domeCenter, -4.5, along: 2.4 * domeRadius + 16, across: 10)
         let bead = beadRadius < 0.5 ? CGRect.zero
             : rect(bead.x, bead.y, along: 2 * beadRadius, across: 2 * beadRadius)
-        return (swell, bead)
+        return (dome, bead, strip)
     }
 }
 
-/// The drop in the system's glass: a swell on the edge and a bead under the
-/// pointer, which the glass runs together as they near each other.
+/// The drop in the system's glass: a dome out of the edge and, while the
+/// hand pushes, a bead under the pointer, which the glass runs together.
 @available(macOS 26, *)
 final class PortalGlassLook: PortalLipLook {
-    /// Room for the bead at `nearDistance` and the glass around it.
-    let thickness: CGFloat = 72
+    /// Room for the full dome and the glass around it.
+    let thickness: CGFloat = 64
     let view: NSView
     static let drawInDuration: TimeInterval = 0.36
 
     private let container = NSGlassEffectContainerView()
-    private let swell = NSGlassEffectView()
+    private let dome = NSGlassEffectView()
     private let bead = NSGlassEffectView()
+    private let strip = NSGlassEffectView()
     private var edge = PortalWire.Edge.top
     private var size = CGSize.zero
     private var near = LipSpring(response: 0.13, damping: 0.62)
     private var push = LipSpring(response: 0.07, damping: 0.75)
-    /// Where along the edge the swell is, in points.
+    /// Where along the edge the dome is, in points.
     private var center = LipSpring(response: 0.08, damping: 0.9)
     private var centerSet = false
     private var tip: CGPoint?
     private var shown = PortalDrop()
     private var drawIn: (start: TimeInterval, from: PortalDrop)?
     private var arriving = false
+    private var arrived: TimeInterval?
 
     init() {
         let content = NSView()
-        for glass in [swell, bead] {
+        for glass in [strip, dome, bead] {
             glass.style = .regular
             glass.isHidden = true
             content.addSubview(glass)
@@ -353,6 +375,7 @@ final class PortalGlassLook: PortalLipLook {
 
     func wentThrough(at now: TimeInterval) {
         arriving = false
+        arrived = nil
         drawIn = shown.isEmpty ? nil : (now, shown)
     }
 
@@ -388,6 +411,7 @@ final class PortalGlassLook: PortalLipLook {
                 push = push.resting(at: 0)
                 centerSet = false
                 arriving = false
+                arrived = reduceMotion ? nil : now
             }
             if !centerSet {
                 center = center.resting(at: Double(tip.x))
@@ -400,7 +424,11 @@ final class PortalGlassLook: PortalLipLook {
             // without a new event.
             pushing = state.pushing && now - state.last <= PortalEdgeDetector.letGo
         }
-        // Gone from the edge, the bead shrinks where the pointer was.
+        if let arrived {
+            pushTarget = max(pushTarget, PortalDrop.arrival(at: now - arrived))
+            if now - arrived < 0.35 { pushing = true } else { self.arrived = nil }
+        }
+        // Gone from the edge, the drop shrinks where the pointer was.
         near.step(to: nearTarget, dt: dt)
         push.step(to: pushTarget, dt: dt)
         center.step(to: centerTarget, dt: dt)
@@ -411,7 +439,7 @@ final class PortalGlassLook: PortalLipLook {
             push = push.resting(at: pushTarget)
             center = center.resting(at: centerTarget)
         }
-        show(.near(near.value, push: push.value, swellAt: CGFloat(center.value), tip: tip, on: edge))
+        show(.near(near.value, push: push.value, domeAt: CGFloat(center.value), tip: tip, on: edge))
         return !still
     }
 
@@ -420,8 +448,9 @@ final class PortalGlassLook: PortalLipLook {
         let frames = drop.frames(on: edge, in: size)
         container.spacing = drop.spacing
         container.alphaValue = drop.opacity
-        set(swell, to: frames.swell)
+        set(dome, to: frames.dome)
         set(bead, to: frames.bead)
+        set(strip, to: frames.edge)
     }
 
     private func set(_ glass: NSGlassEffectView, to frame: CGRect) {
