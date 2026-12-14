@@ -103,7 +103,10 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
         // The bundled settings are known to work (the driver creates no
         // monitor with too many modes); keep a differing old file as .bak.
         let bundled = std::fs::read_to_string(from.join(f)).with_context(|| format!("reading {f}"))?;
-        let new = with_render_gpu(&bundled);
+        // Keep the resolutions that were added. One monitor per device (see
+        // `one_device_each`); the number of devices stays as it is.
+        let added = installed_settings().map(|s| resolutions_in(&s)).unwrap_or_default();
+        let new = with_resolutions(&with_monitor_count(&with_render_gpu(&bundled), 1), &added);
         if dst.exists() {
             let old = std::fs::read(&dst).unwrap_or_default();
             if old != new.as_bytes() {
@@ -132,47 +135,244 @@ fn with_render_gpu(settings: &str) -> String {
     )
 }
 
-fn install_elevated() -> Result<()> {
-    let inf = copy_files(&bundled_dir()?)?;
-    let inf_w = wide(&inf.to_string_lossy());
-    let hwid_w = wide(HARDWARE_ID);
-    unsafe {
-        if !installed() {
-            let mut guid = GUID::zeroed();
-            let mut class = [0u16; 64];
-            SetupDiGetINFClassW(PCWSTR(inf_w.as_ptr()), &mut guid, &mut class, None).context("reading the INF class")?;
-            let set = SetupDiCreateDeviceInfoList(Some(&guid), None)?;
-            let mut did = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
-            let r = (|| -> Result<()> {
-                SetupDiCreateDeviceInfoW(set, PCWSTR(class.as_ptr()), &guid, PCWSTR::null(), None, DICD_GENERATE_ID, Some(&mut did))?;
-                // REG_MULTI_SZ: the id, then an empty string.
-                let ids: Vec<u8> = HARDWARE_ID
-                    .encode_utf16()
-                    .chain([0, 0])
-                    .flat_map(|c| c.to_le_bytes())
-                    .collect();
-                SetupDiSetDeviceRegistryPropertyW(set, &mut did, SPDRP_HARDWAREID, Some(&ids))?;
-                SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, Some(&did)).context("registering the device")?;
-                Ok(())
-            })();
-            let _ = SetupDiDestroyDeviceInfoList(set);
-            r?;
-            println!("created device {HARDWARE_ID}");
+/// The most virtual monitors `set-monitors` configures: one per device.
+pub const MAX_MONITORS: u32 = 4;
+
+/// The `<count>` value inside `<monitors>` of a `vdd_settings.xml`.
+fn count_range(settings: &str) -> Option<std::ops::Range<usize>> {
+    let block = settings.find("<monitors>")?;
+    let start = block + settings[block..].find("<count>")? + "<count>".len();
+    let end = start + settings[start..].find("</count>")?;
+    Some(start..end)
+}
+
+fn count_in(settings: &str) -> Option<u32> {
+    settings[count_range(settings)?].trim().parse().ok()
+}
+
+fn with_monitor_count(settings: &str, count: u32) -> String {
+    match count_range(settings) {
+        Some(r) => format!("{}{count}{}", &settings[..r.start], &settings[r.end..]),
+        None => settings.to_string(),
+    }
+}
+
+/// The `<resolution>` entries (width, height) of a `vdd_settings.xml`.
+fn resolutions_in(settings: &str) -> Vec<(u32, u32)> {
+    let field = |block: &str, tag: &str| -> Option<u32> {
+        let start = block.find(&format!("<{tag}>"))? + tag.len() + 2;
+        let end = start + block[start..].find(&format!("</{tag}>"))?;
+        block[start..end].trim().parse().ok()
+    };
+    settings
+        .split("<resolution>")
+        .skip(1)
+        .filter_map(|block| Some((field(block, "width")?, field(block, "height")?)))
+        .collect()
+}
+
+/// The most modes a settings file may list: with more (about 85) the driver
+/// creates no monitor at all.
+const MAX_MODES: usize = 80;
+
+/// `settings` with the missing ones of `modes` added (at 60 Hz).
+fn with_resolutions(settings: &str, modes: &[(u32, u32)]) -> String {
+    let Some(end) = settings.find("</resolutions>") else { return settings.to_string() };
+    // Before the closing tag's own line.
+    let at = settings[..end].rfind('\n').map_or(end, |i| i + 1);
+    let mut have = resolutions_in(settings);
+    let mut added = String::new();
+    for &(w, h) in modes {
+        if have.contains(&(w, h)) || have.len() >= MAX_MODES {
+            continue;
         }
-        let mut reboot = windows::core::BOOL(0);
+        have.push((w, h));
+        added.push_str(&format!(
+            "        <resolution>\n            <width>{w}</width>\n            <height>{h}</height>\n            \
+             <refresh_rate>60</refresh_rate>\n        </resolution>\n"
+        ));
+    }
+    format!("{}{added}{}", &settings[..at], &settings[at..])
+}
+
+fn installed_settings() -> Option<String> {
+    std::fs::read_to_string(Path::new(INSTALL_DIR).join("vdd_settings.xml")).ok()
+}
+
+/// How many `Root\MttVDD` devices there are.
+fn device_count() -> u32 {
+    for_each_device(|_, _| {}).unwrap_or(0) as u32
+}
+
+/// How many monitors each device provides, by the installed settings.
+fn monitors_per_device() -> u32 {
+    installed_settings().and_then(|s| count_in(&s)).unwrap_or(1).max(1)
+}
+
+/// How many monitors the installed driver is set up to provide.
+pub fn monitor_count() -> u32 {
+    (device_count().max(1) * monitors_per_device()).clamp(1, MAX_MONITORS)
+}
+
+/// Whether at least `count` monitors are there, each on its own device.
+pub fn monitors_ready(count: u32) -> bool {
+    device_count() >= count && monitors_per_device() == 1
+}
+
+/// Whether there are `count` monitors, each on a device of its own.
+///
+/// Two monitors on one device are composed a few times a second as soon as
+/// both change, with or without a capture running (Virtual Display Driver
+/// issues #140, #319, #449; measured here at 7 fps against 56 for one).
+/// With one device per monitor, each reading `<count>1</count>` from the
+/// shared settings, they do not get in each other's way.
+fn one_device_each(count: u32) -> bool {
+    device_count() == count && monitors_per_device() == 1
+}
+
+/// Whether the installed driver's monitors offer all of `modes`.
+pub fn has_modes(modes: &[(u32, u32)]) -> bool {
+    let have = installed_settings().map(|s| resolutions_in(&s)).unwrap_or_default();
+    modes.iter().all(|m| have.contains(m))
+}
+
+fn configure_elevated(monitors: Option<u32>, modes: &[(u32, u32)]) -> Result<()> {
+    let path = Path::new(INSTALL_DIR).join("vdd_settings.xml");
+    let old = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let mut new = old.clone();
+    if monitors.is_some() {
+        if count_range(&old).is_none() {
+            bail!("{} has no <monitors><count>; run install-driver again", path.display());
+        }
+        // One monitor per device: see `one_device_each`.
+        new = with_monitor_count(&new, 1);
+    }
+    new = with_resolutions(&new, modes);
+    let mut changed = new != old;
+    if changed {
+        std::fs::write(&path, new).with_context(|| format!("writing {}", path.display()))?;
+    }
+    if let Some(count) = monitors {
+        let have = device_count();
+        if have < count {
+            let inf = wide(&Path::new(INSTALL_DIR).join("MttVDD.inf").to_string_lossy());
+            for _ in have..count {
+                create_device(&inf)?;
+            }
+            bind_driver(&inf)?;
+            changed = true;
+        } else if have > count {
+            let mut seen = 0;
+            for_each_device(|set, did| unsafe {
+                seen += 1;
+                if seen > count {
+                    if let Err(e) = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(did)) {
+                        println!("removing a device failed: {e}");
+                    }
+                }
+            })?;
+            changed = true;
+        }
+    }
+    if changed {
+        // The driver reads its settings when a device starts.
+        restart_devices();
+        println!("virtual display driver settings updated");
+    }
+    Ok(())
+}
+
+/// Change what the installed driver provides: how many monitors (one per
+/// device connected at the same time), and resolutions its monitors must
+/// offer besides the ones they have. Asks for admin rights; the virtual
+/// screens blink while the driver restarts.
+pub fn configure(monitors: Option<u32>, modes: &[(u32, u32)]) -> Result<()> {
+    let monitors = monitors.map(|n| n.clamp(1, MAX_MONITORS));
+    if !installed() {
+        bail!("the virtual display driver is not installed; run install-driver first");
+    }
+    let done = || monitors.is_none_or(one_device_each) && has_modes(modes);
+    if done() {
+        return Ok(());
+    }
+    let mut args = String::from("configure-driver");
+    if let Some(n) = monitors {
+        args.push_str(&format!(" --monitors {n}"));
+    }
+    if !modes.is_empty() {
+        let list: Vec<String> = modes.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+        args.push_str(&format!(" --modes {}", list.join(",")));
+    }
+    let owned: Vec<(u32, u32)> = modes.to_vec();
+    elevate_or(&args, move || configure_elevated(monitors, &owned))?;
+    if !done() {
+        bail!("the virtual display driver's settings were not changed");
+    }
+    Ok(())
+}
+
+/// Set how many monitors the driver provides (see `configure`).
+pub fn set_monitor_count(count: u32) -> Result<()> {
+    configure(Some(count), &[])
+}
+
+/// Create one more root-enumerated `Root\MttVDD` device (as `devcon install`
+/// does); `bind_driver` then gives it the driver.
+fn create_device(inf: &[u16]) -> Result<()> {
+    unsafe {
+        let mut guid = GUID::zeroed();
+        let mut class = [0u16; 64];
+        SetupDiGetINFClassW(PCWSTR(inf.as_ptr()), &mut guid, &mut class, None).context("reading the INF class")?;
+        let set = SetupDiCreateDeviceInfoList(Some(&guid), None)?;
+        let mut did = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+        let r = (|| -> Result<()> {
+            SetupDiCreateDeviceInfoW(set, PCWSTR(class.as_ptr()), &guid, PCWSTR::null(), None, DICD_GENERATE_ID, Some(&mut did))?;
+            // REG_MULTI_SZ: the id, then an empty string.
+            let ids: Vec<u8> = HARDWARE_ID
+                .encode_utf16()
+                .chain([0, 0])
+                .flat_map(|c| c.to_le_bytes())
+                .collect();
+            SetupDiSetDeviceRegistryPropertyW(set, &mut did, SPDRP_HARDWAREID, Some(&ids))?;
+            SetupDiCallClassInstaller(DIF_REGISTERDEVICE, set, Some(&did)).context("registering the device")?;
+            Ok(())
+        })();
+        let _ = SetupDiDestroyDeviceInfoList(set);
+        r?;
+        println!("created device {HARDWARE_ID}");
+        Ok(())
+    }
+}
+
+/// Install the driver of `inf` on every `Root\MttVDD` device. Returns
+/// whether Windows wants a restart.
+fn bind_driver(inf: &[u16]) -> Result<bool> {
+    let hwid = wide(HARDWARE_ID);
+    let mut reboot = windows::core::BOOL(0);
+    unsafe {
         UpdateDriverForPlugAndPlayDevicesW(
             None::<HWND>,
-            PCWSTR(hwid_w.as_ptr()),
-            PCWSTR(inf_w.as_ptr()),
+            PCWSTR(hwid.as_ptr()),
+            PCWSTR(inf.as_ptr()),
             INSTALLFLAG_FORCE,
             Some(&mut reboot),
         )
         .context("installing the driver (was the driver installation prompt declined?)")?;
-        // Restart the device so it reads the new settings (and recovers from
-        // a failed state such as Code 43).
-        restart_devices();
-        println!("virtual display driver installed{}", if reboot.as_bool() { "; restart Windows to finish" } else { "" });
     }
+    Ok(reboot.as_bool())
+}
+
+fn install_elevated() -> Result<()> {
+    let inf = copy_files(&bundled_dir()?)?;
+    let inf_w = wide(&inf.to_string_lossy());
+    if !installed() {
+        create_device(&inf_w)?;
+    }
+    let reboot = bind_driver(&inf_w)?;
+    // Restart the devices so they read the new settings (and recover from a
+    // failed state such as Code 43).
+    restart_devices();
+    println!("virtual display driver installed{}", if reboot { "; restart Windows to finish" } else { "" });
     Ok(())
 }
 
@@ -220,7 +420,7 @@ fn uninstall_elevated() -> Result<()> {
     Ok(())
 }
 
-fn elevate_or(args: &str, f: fn() -> Result<()>) -> Result<()> {
+fn elevate_or(args: &str, f: impl FnOnce() -> Result<()>) -> Result<()> {
     if is_admin() {
         let r = f();
         if let Err(e) = &r {
@@ -255,6 +455,39 @@ pub fn uninstall() -> Result<()> {
     }
     println!("Virtual display driver removed.");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SETTINGS: &str = "<vdd_settings>\n  <monitors>\n    <count>1</count>\n  </monitors>\n  <other><count>9</count></other>\n</vdd_settings>";
+
+    #[test]
+    fn monitor_count_is_read_and_replaced() {
+        assert_eq!(count_in(SETTINGS), Some(1));
+        let two = with_monitor_count(SETTINGS, 2);
+        assert_eq!(count_in(&two), Some(2));
+        // Only the count inside <monitors> changes.
+        assert!(two.contains("<other><count>9</count></other>"));
+        assert_eq!(two.len(), SETTINGS.len());
+    }
+
+    #[test]
+    fn settings_without_a_count_are_left_alone() {
+        assert_eq!(count_in("<vdd_settings/>"), None);
+        assert_eq!(with_monitor_count("<vdd_settings/>", 3), "<vdd_settings/>");
+    }
+
+    #[test]
+    fn resolutions_are_read_and_added_once() {
+        let s = "<vdd_settings>\n    <resolutions>\n        <resolution>\n            <width>2048</width>\n            <height>1536</height>\n            <refresh_rate>60</refresh_rate>\n        </resolution>\n    </resolutions>\n</vdd_settings>";
+        assert_eq!(resolutions_in(s), vec![(2048, 1536)]);
+        let more = with_resolutions(s, &[(2048, 1536), (1024, 768), (1024, 768)]);
+        assert_eq!(resolutions_in(&more), vec![(2048, 1536), (1024, 768)]);
+        assert!(more.ends_with("    </resolutions>\n</vdd_settings>"));
+        assert_eq!(with_resolutions(&more, &[(1024, 768)]), more);
+    }
 }
 
 pub fn pause() {

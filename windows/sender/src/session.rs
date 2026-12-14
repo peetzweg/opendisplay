@@ -53,8 +53,19 @@ const POWER_SAVING_BITRATE: f64 = 0.6;
 pub enum Status {
     /// Looking for / dialing the receiver.
     Searching,
-    /// Streaming to `device` (e.g. "iPad").
-    Streaming { device: String, usb: bool, extended: bool, width: u32, height: u32 },
+    /// Streaming to `device` (e.g. "iPad"); `id` is the receiver's identity
+    /// (the one it also advertises on Wi-Fi), when it sent one.
+    Streaming {
+        device: String,
+        id: Option<String>,
+        usb: bool,
+        extended: bool,
+        width: u32,
+        height: u32,
+        /// What each display size would give this device: (choice, scale in
+        /// percent, output pixels). See `desktop::size_outcomes`.
+        sizes: Vec<(desktop::DisplaySize, u32, (u32, u32))>,
+    },
     /// The device is locked; it reconnects when unlocked.
     DeviceAsleep,
     /// The OpenDisplay app was closed on the device.
@@ -121,6 +132,37 @@ impl Clock {
 
 fn wall_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64() * 1000.0
+}
+
+/// Ask a receiver who it is: read its `hello` and hang up. Returns its id,
+/// if it sends one. A receiver adopts every new connection (PROTOCOL.md §1),
+/// so this cuts off a sender that is streaming to it: only ask a device
+/// that nothing is known to stream to.
+pub fn probe_id(mut stream: TcpStream, timeout: Duration) -> Result<Option<String>> {
+    stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+    let clock = Clock(Instant::now());
+    let mut session = SenderSession::new(SenderConfig::default());
+    let mut pending = session.handle(clock.now(), SenderEvent::Connected);
+    let deadline = Instant::now() + timeout;
+    let mut buf = vec![0u8; 16 * 1024];
+    loop {
+        for action in pending.drain(..) {
+            match action {
+                SenderAction::Send(bytes) => stream.write_all(&bytes)?,
+                SenderAction::Hello(h) => return Ok(h.id.clone()),
+                _ => {}
+            }
+        }
+        if Instant::now() > deadline {
+            anyhow::bail!("no hello from the receiver");
+        }
+        match stream.read(&mut buf) {
+            Ok(0) => anyhow::bail!("closed by the receiver"),
+            Ok(n) => pending = session.handle(clock.now(), SenderEvent::Bytes(&buf[..n])),
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 pub fn run(target: Target, backend: Box<dyn DisplayBackend>, opts: Options, stop: Arc<AtomicBool>) -> Result<()> {
@@ -304,15 +346,29 @@ fn pipeline_loop(
         cap.width, cap.height, cap.gpu.adapter, enc.name, cfg.width, cfg.height, enc.fps, cfg.bitrate as f64 / 1e6
     );
     let interval = Duration::from_secs_f64(1.0 / enc.fps as f64);
+    // The frame rate is capped on a schedule, not by a pause after each
+    // frame. A display that refreshes at the stream's rate delivers its
+    // frames right when they are due, a little early as often as late: one
+    // that is early by less than `slack` is taken at once, and the schedule
+    // moves on by exactly one interval. Waiting out the rest of the interval
+    // instead (and counting the next one from there) fell further behind
+    // with every frame, until one was skipped: about 45 fps of a 60 fps
+    // desktop.
+    let slack = interval / 4;
     let mut next_due = Instant::now();
     let mut dirty = false;
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
+    // For the debug log: desktop images captured, frames held back because
+    // the link is behind, and the slowest convert + encode, per window.
+    let (mut captured, mut held, mut slowest) = (0u32, 0u32, Duration::ZERO);
     while !stop.load(Ordering::Relaxed) {
-        let wait = next_due.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
+        let earliest = next_due.checked_sub(slack).unwrap_or(next_due);
+        let wait = earliest.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
         match cap.grab(wait.as_millis().min(50) as u32)? {
             Grab::New => {
                 dirty = true;
+                captured += 1;
                 cap_ms = wall_ms();
             }
             Grab::Idle => {}
@@ -321,19 +377,25 @@ fn pipeline_loop(
             continue;
         }
         let idr = force_idr.load(Ordering::Relaxed);
-        if !(dirty || idr) || Instant::now() < next_due {
+        let now = Instant::now();
+        if !(dirty || idr) || now < earliest {
             continue;
         }
         if in_flight.load(Ordering::Relaxed) >= MAX_VIDEO_IN_FLIGHT {
+            held += 1;
             continue; // the link is behind; encode the latest image once it drains
         }
         if idr {
             force_idr.store(false, Ordering::Relaxed);
         }
         dirty = false;
-        next_due = Instant::now().max(next_due) + interval;
+        // On schedule: one interval on. Late by more than the slack (the
+        // desktop was idle, or is slower than the stream): start over from now.
+        next_due = (next_due + interval).max(now + interval - slack);
         let nv12 = conv.convert(&cap.frame)?;
-        for e in enc.encode(&nv12, idr)? {
+        let encoded = enc.encode(&nv12, idr)?;
+        slowest = slowest.max(now.elapsed());
+        for e in encoded {
             in_flight.fetch_add(1, Ordering::Relaxed);
             frames += 1;
             if events.send(Event::Encoded { annexb: e.annexb, idr: e.idr, cap_ms }).is_err() {
@@ -342,6 +404,12 @@ fn pipeline_loop(
         }
         if window.elapsed() >= Duration::from_secs(2) {
             let _ = events.send(Event::PipelineFps(frames as f64 / window.elapsed().as_secs_f64()));
+            debug!(
+                "{device_name}: {captured} images captured, {frames} frames encoded, {held} waits for the link, \
+                 slowest encode {:.1} ms",
+                slowest.as_secs_f64() * 1e3
+            );
+            (captured, held, slowest) = (0, 0, Duration::ZERO);
             frames = 0;
             window = Instant::now();
         }
@@ -515,6 +583,19 @@ fn connection(
     let mut capture_fps = 0.0;
     let mut display_job: Option<JoinHandle<()>> = None;
     let mut device_name = String::from("device");
+    let mut device_id: Option<String> = None;
+    let mut size_outcomes = Vec::new();
+    // The monitor being streamed: its name, its place on the desktop, and
+    // the scaling it is to have (a virtual monitor's).
+    let mut streamed: Option<(String, RECT, Option<u32>)> = None;
+    // The size a virtual monitor is to have.
+    let mut streamed_size: Option<(u32, u32)> = None;
+    // Times in a row its scaling had to be set again.
+    let mut scale_fixes = 0u32;
+    // Times its size had to be set again.
+    let mut size_fixes = 0u32;
+    // The scaling Windows settled on when it was last set.
+    let mut scale_applied: Option<u32> = None;
     let mut queued_plan: Option<DesktopPlan> = None;
 
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
@@ -546,6 +627,7 @@ fn connection(
                         debug!("the receiver was connected to another sender");
                     }
                     device_name = h.device.clone().unwrap_or_else(|| "device".into());
+                    device_id = h.id.clone();
                     if let (true, Some(want), Some(got)) = (usb, expected_id, h.id.as_deref()) {
                         if !want.eq_ignore_ascii_case(got) {
                             break 'outer Outcome::WrongDevice;
@@ -557,6 +639,7 @@ fn connection(
                         h.id.as_deref().unwrap_or("-"),
                         h.pv.unwrap_or(1)
                     );
+                    size_outcomes = desktop::size_outcomes(&h, &opts.desktop);
                     match desktop::plan(&h, &opts.desktop) {
                         Ok(p) => {
                             info!("plan: {p}");
@@ -662,10 +745,12 @@ fn connection(
                 if let Some(f) = &opts.status {
                     f(Status::Streaming {
                         device: device_name.clone(),
+                        id: device_id.clone(),
                         usb,
                         extended: crate::display::looks_virtual(&monitor),
                         width: monitor.size().0,
                         height: monitor.size().1,
+                        sizes: size_outcomes.clone(),
                     });
                 }
                 pending.push(session.stream_config(StreamConfig {
@@ -674,6 +759,16 @@ fn connection(
                     height: sh,
                     frames_per_second: fps,
                 }));
+                scale_fixes = 0;
+                size_fixes = 0;
+                streamed_size =
+                    crate::display::looks_virtual(&monitor).then_some((plan.output.width, plan.output.height));
+                scale_applied = None;
+                streamed = Some((
+                    monitor.device_name.clone(),
+                    monitor.rect,
+                    crate::display::looks_virtual(&monitor).then(|| (plan.output.scale * 100.0).round() as u32),
+                ));
                 *cursor_rect.lock().unwrap() = monitor.rect;
                 cursor_resend.store(true, Ordering::Relaxed);
                 match injector.as_mut() {
@@ -718,6 +813,13 @@ fn connection(
             }
             Ok(Event::PipelineFps(f)) => {
                 capture_fps = f;
+                // Not only when the queue runs dry (the timeout below): while
+                // streaming it rarely does, and the receiver saw 0 fps.
+                session.set_health(Ping {
+                    cap_fps: Some(capture_fps),
+                    pending: Some(in_flight.load(Ordering::Relaxed) as f64),
+                    ..Default::default()
+                });
                 debug!("capture {f:.1} fps, {} frames sent", session.counters.video_frames);
                 Vec::new()
             }
@@ -748,6 +850,63 @@ fn connection(
             if !session_is_active() {
                 info!("another Windows user is at the screen; disconnecting");
                 break Outcome::Inactive;
+            }
+            // The user may move the streamed monitor (Settings > Display):
+            // the pointer and touches then belong at its new place.
+            let monitors = crate::display::monitors();
+            crate::display::track_layout(&monitors);
+            if let Some((name, rect, scale)) = streamed.as_mut() {
+                let mut now = monitors.into_iter().find(|m| m.device_name.eq_ignore_ascii_case(name));
+                // Attaching another virtual monitor can put this one back to its
+                // default mode: give it the size it is streamed at again.
+                let off = |wanted: &(u32, u32)| now.as_ref().is_some_and(|m| m.size() != *wanted);
+                if let Some(wanted) = streamed_size.filter(|w| size_fixes < 5 && off(w)) {
+                    match crate::display::restore_modes() {
+                        Ok(true) => {
+                            size_fixes += 1;
+                            info!("{name}: back to {}x{}", wanted.0, wanted.1);
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            size_fixes += 1;
+                            warn!("{e:#}");
+                        }
+                    }
+                    // Look again on the next tick.
+                    now = None;
+                }
+                if let Some(m) = now.as_ref().filter(|m| m.rect != *rect) {
+                    info!("{name} is now at {:?}", (m.rect.left, m.rect.top));
+                    *rect = m.rect;
+                    *cursor_rect.lock().unwrap() = m.rect;
+                    cursor_resend.store(true, Ordering::Relaxed);
+                    if let Some(i) = injector.as_mut() {
+                        i.set_rect(m.rect);
+                    }
+                }
+                // Windows keeps one scaling for all of the driver's monitors
+                // (they look alike to it) and falls back to it when a monitor
+                // moves or another one joins: hold on to this one's.
+                if let (Some(percent), Some(m)) = (*scale, &now) {
+                    let actual = m.dpi * 100 / 96;
+                    if actual == percent || scale_applied == Some(actual) {
+                        scale_fixes = 0;
+                    } else if scale_fixes < 5 {
+                        scale_fixes += 1;
+                        match crate::display::set_scaling(name, percent) {
+                            // The step Windows offers for this monitor, at or below `percent`.
+                            Ok(step) => {
+                                scale_applied = Some(step);
+                                // The pointer is drawn for the screen's scaling.
+                                cursor_resend.store(true, Ordering::Relaxed);
+                                if step != actual {
+                                    info!("{name}: scaling set back to {step}% (was {actual}%)");
+                                }
+                            }
+                            Err(e) => debug!("{e:#}"),
+                        }
+                    }
+                }
             }
         }
     };

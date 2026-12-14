@@ -8,6 +8,14 @@ It works with the free **OpenDisplay** app ([opendisplay.app](https://opendispla
 [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891)), which so
 far only had a Mac version for the computer side. This is the Windows side.
 
+> **About this fork.** This is a fork of
+> [vhdlmike-labs/opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win),
+> the Windows sender written by its author, on whose work everything here
+> rests. It is not an official OpenDisplay release, and it has no builds of
+> its own yet: the download below is the original's. What the fork adds is
+> listed under [Changes in this fork](#changes-in-this-fork), and whom it
+> owes under [Credits](#credits).
+
 ## Get started in 3 steps
 
 ### 1. Download and unzip
@@ -55,7 +63,42 @@ Hover over the icon to see what it's doing, e.g. *"iPad over USB: second screen 
 
 ## The menu
 
-Click the icon (left or right button) to open the menu:
+Click the icon to open the OpenDisplay window, laid out like the Mac app's:
+one row per iPad or iPhone, with its name, how it can be reached (USB, Wi-Fi
+or both) and what it is doing, and a **Connect** or **Disconnect** button.
+A device that is on the cable and on Wi-Fi is one row and uses the cable; it
+moves to Wi-Fi when the cable is pulled, and back. Below the devices: Extend
+or Mirror, a shortcut to Windows' display arrangement, the log files, Quit.
+Starting OpenDisplay again also opens the window.
+
+A connected device also has a **Size** button, the Mac app's display size:
+**Larger Text**, **Default**, **More Space** and **Native (1x)**, each with
+the desktop it "looks like". The device's pixels stay as they are (the
+picture is not scaled); what changes is the Windows scaling of its screen,
+in the nearest step Windows offers. `--scale larger-text`, `more-space` and
+`native` do the same for the console sender.
+
+By default a device's screen runs at the size it looks like (an iPad of
+1620 x 2160 pixels as an 810 x 1080 screen, which the iPad enlarges).
+Windows arranges monitors by their pixels: at full resolution the iPad
+would be laid out larger than a 1440p monitor, and the pointer would cross
+over at the wrong height. The price is a softer picture. For the sharp one,
+untick **Screens at their real size** in the tray menu (or pick **Native
+(1x)** under Size for one device). The first time a device needs a
+resolution the virtual display driver does not have, Windows asks for
+administrator rights once to add it.
+
+Each device keeps its own virtual screen, and the place you give it in
+**Settings > System > Display** is remembered and put back when it connects
+again (Windows itself would put it to the right of everything each time).
+
+Several devices can be connected at the same time, each as its own screen:
+press **Connect** on another device, or **Connect All**. The first time,
+Windows asks for administrator rights once, to add a screen per device to
+the virtual display driver (`opendisplay-win set-monitors <count>` does the
+same from a console).
+
+Right-click the icon to open the menu:
 
 ![OpenDisplay menu](docs/images/tray-menu.png)
 
@@ -259,3 +302,46 @@ release zip in `dist/`.
 ### License
 
 GPL-3.0-only, like OpenDisplay, from which the protocol crates and `desktop.rs`/`latest.rs` come.
+
+## Changes in this fork
+
+Compared with the original 0.2.6:
+
+- **A window like the Mac app's.** One row per iPad or iPhone with its name,
+  how it is reached and what it is doing; Connect, Disconnect, Connect All;
+  Extend or Mirror; display arrangement; logs.
+- **Several devices at once**, each as its own screen on its own virtual
+  monitor.
+- **One row per device, cable first.** A device on the cable and on Wi-Fi is
+  one row, uses the cable, and moves to Wi-Fi and back when it is pulled.
+- **Display size per device**, as in the Mac app: Larger Text, Default, More
+  Space, Native (1x).
+- **Screens at their real size** (optional): the device's screen takes the
+  place among the monitors that its size suggests, so the pointer crosses
+  over where expected.
+- **The arrangement is kept**: each device keeps its virtual monitor, and
+  the place it was given in Windows' display settings.
+- **Smoother**: 60 fps of a 60 fps desktop where the capture loop gave about
+  45, and with two devices about 59 fps each where the virtual display
+  driver gave about 7 (one driver device per monitor).
+- **The pointer has the right size** on a scaled screen.
+- The tray app is split into modules, with tests for the device list.
+
+Tested on one PC: Windows 11, NVIDIA RTX 3060, an iPad and an iPad mini on
+USB. Nothing else has been tried yet.
+
+## Credits
+
+- **[vhdlmike-labs/opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win)**:
+  the Windows sender this fork is built on (capture, encoding, input, the
+  virtual monitor handling, the tray app). GPL-3.0.
+- **[OpenDisplay](https://github.com/peetzweg/opendisplay)** by peetzweg:
+  the protocol, the receiver apps, and the protocol crates and
+  desktop sizing rules used here. The window and the display size choices
+  follow its Mac sender. GPL-3.0.
+- **[Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver)**
+  by MikeTheTech and contributors: the bundled virtual monitor driver. MIT.
+- The one-device-per-monitor workaround follows reports in the Virtual
+  Display Driver issue tracker (#140, #319, #449).
+
+This fork is licensed GPL-3.0-only, like the work it derives from.

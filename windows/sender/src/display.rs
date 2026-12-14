@@ -179,6 +179,24 @@ pub fn monitors() -> Vec<Monitor> {
 /// Select `mode` on `device_name`; with `right_of_primary` also place it to
 /// the right of the primary monitor, top-aligned.
 pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i32, i32)>) -> Result<()> {
+    stage_mode(device_name, w, h, hz, position)?;
+    apply_staged()?;
+    info!("{device_name}: mode {w}x{h}@{hz}");
+    Ok(())
+}
+
+/// Apply the modes staged with `stage_mode`.
+fn apply_staged() -> Result<()> {
+    let r = unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
+    if r != DISP_CHANGE_SUCCESSFUL {
+        bail!("applying display settings failed: {}", r.0);
+    }
+    Ok(())
+}
+
+/// Record a mode for `device_name` without changing the desktop yet
+/// (`apply_staged` does, for all that were staged).
+fn stage_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i32, i32)>) -> Result<()> {
     unsafe {
         let name = wide(device_name);
         let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
@@ -210,12 +228,6 @@ pub fn set_mode(device_name: &str, w: u32, h: u32, hz: u32, position: Option<(i3
         } else if r != DISP_CHANGE_SUCCESSFUL {
             bail!("ChangeDisplaySettingsEx({device_name}, {w}x{h}) failed: {}", r.0);
         }
-        // Apply the batched change.
-        let r = ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None);
-        if r != DISP_CHANGE_SUCCESSFUL {
-            bail!("applying display settings failed: {}", r.0);
-        }
-        info!("{device_name}: mode {w}x{h}@{hz}");
         Ok(())
     }
 }
@@ -242,6 +254,12 @@ pub fn modes(device_name: &str) -> Vec<(u32, u32, u32)> {
 /// Windows' scaling steps; the undocumented DPI-scale device info indexes
 /// into this table relative to the monitor's recommended step.
 const DPI_STEPS: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
+
+/// The scaling Windows offers at or below `percent` (a monitor may not go
+/// as high: `set_scaling` tells).
+pub fn scaling_step(percent: u32) -> u32 {
+    DPI_STEPS.iter().rev().copied().find(|&s| s <= percent).unwrap_or(DPI_STEPS[0])
+}
 
 #[repr(C)]
 struct DpiScaleGet {
@@ -312,8 +330,218 @@ pub fn virtual_monitor_connected() -> bool {
         .any(|p| looks_virtual_path(&p.friendly, &p.device_path))
 }
 
-fn attached_virtual() -> Option<Monitor> {
-    monitors().into_iter().find(|m| !m.primary && looks_virtual(m))
+/// The monitors the virtual display driver provides (device paths, attached
+/// or not), in a stable order: the nth is "screen n" of `VirtualMonitor::on`.
+pub fn virtual_monitor_paths() -> Vec<String> {
+    let mut seen: Vec<String> = Vec::new();
+    for p in display_paths(QDC_ALL_PATHS) {
+        if !p.device_path.is_empty()
+            && looks_virtual_path(&p.friendly, &p.device_path)
+            && !seen.iter().any(|s| s.eq_ignore_ascii_case(&p.device_path))
+        {
+            seen.push(p.device_path);
+        }
+    }
+    seen.sort_by_key(|s| s.to_lowercase());
+    seen
+}
+
+/// How many monitors the virtual display driver provides, attached or not.
+pub fn virtual_monitor_count() -> usize {
+    virtual_monitor_paths().len()
+}
+
+/// The virtual monitors that are part of the desktop.
+fn attached_virtuals() -> Vec<Monitor> {
+    monitors().into_iter().filter(|m| !m.primary && looks_virtual(m)).collect()
+}
+
+/// Virtual monitors in use by a session of this process, by `claim_key`:
+/// with several devices connected each session streams its own.
+static CLAIMED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+/// Attaching changes the whole display configuration: one session at a time.
+static ATTACHING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn claimed() -> Vec<String> {
+    CLAIMED.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn is_claimed(list: &[String], key: &str) -> bool {
+    list.iter().any(|c| c.eq_ignore_ascii_case(key))
+}
+
+// --- where the user put the virtual monitors -----------------------------------
+//
+// Windows does not keep a virtual monitor's place: attached again, it lands
+// to the right of everything. So the arrangement is remembered here, per set
+// of attached monitors, and put back when that set is on the desktop again.
+
+/// Virtual monitor device path (lower case) -> top-left corner on the desktop.
+type Layout = std::collections::BTreeMap<String, (i32, i32)>;
+
+fn layouts_file() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("APPDATA")?).join("OpenDisplay").join("screens.json"))
+}
+
+/// The saved arrangements, by `topology`.
+fn load_layouts() -> std::collections::BTreeMap<String, Layout> {
+    layouts_file()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+/// The set of monitors on the desktop, as a key.
+fn topology(all: &[Monitor]) -> String {
+    let mut paths: Vec<String> = all.iter().map(|m| m.device_path.to_lowercase()).collect();
+    paths.sort();
+    paths.join("|")
+}
+
+fn virtual_positions(all: &[Monitor]) -> Layout {
+    all.iter()
+        .filter(|m| !m.primary && looks_virtual(m) && !m.device_path.is_empty())
+        .map(|m| (m.device_path.to_lowercase(), (m.rect.left, m.rect.top)))
+        .collect()
+}
+
+/// What `track_layout` saw last: (topology, positions).
+static LAST_LAYOUT: std::sync::Mutex<Option<(String, Layout)>> = std::sync::Mutex::new(None);
+
+/// Remember where the virtual monitors are when the user moved one
+/// (Settings > Display). Call it now and then while streaming, with the
+/// monitors as they are (`monitors()`). A change
+/// that comes with a monitor joining or leaving the desktop is Windows'
+/// doing and is not remembered.
+pub fn track_layout(all: &[Monitor]) {
+    // Not while a monitor is being attached and put back in place.
+    let _guard = match ATTACHING.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return,
+    };
+    let now = (topology(all), virtual_positions(all));
+    let mut last = LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    let moved = matches!(&*last, Some((t, p)) if *t == now.0 && *p != now.1);
+    if moved && !now.1.is_empty() {
+        let mut layouts = load_layouts();
+        layouts.insert(now.0.clone(), now.1.clone());
+        if let (Some(file), Ok(json)) = (layouts_file(), serde_json::to_vec_pretty(&layouts)) {
+            let _ = std::fs::create_dir_all(file.parent().unwrap_or(std::path::Path::new(".")));
+            match std::fs::write(&file, json) {
+                Ok(()) => info!("remembered the arrangement of the virtual monitors"),
+                Err(e) => tracing::warn!("saving {}: {e}", file.display()),
+            }
+        }
+    }
+    *last = Some(now);
+}
+
+/// Put the virtual monitors back where the user arranged them for the set
+/// of monitors now on the desktop. Call it with `ATTACHING` held.
+fn restore_layout() {
+    let all = monitors();
+    let Some(saved) = load_layouts().remove(&topology(&all)) else { return };
+    let mut staged = false;
+    for m in all.iter().filter(|m| !m.primary && looks_virtual(m)) {
+        let Some(&(x, y)) = saved.get(&m.device_path.to_lowercase()) else { continue };
+        if (m.rect.left, m.rect.top) == (x, y) {
+            continue;
+        }
+        unsafe {
+            let name = wide(&m.device_name);
+            let mut dm = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
+            dm.Anonymous1.Anonymous2.dmPosition = windows::Win32::Foundation::POINTL { x, y };
+            dm.dmFields = DM_POSITION;
+            let r = ChangeDisplaySettingsExW(PCWSTR(name.as_ptr()), Some(&dm), None, CDS_UPDATEREGISTRY | CDS_NORESET, None);
+            if r == DISP_CHANGE_SUCCESSFUL {
+                staged = true;
+            } else {
+                tracing::warn!("moving {} back to ({x}, {y}) failed: {}", m.device_name, r.0);
+            }
+        }
+    }
+    if staged {
+        // All of them at once: one at a time they could overlap on the way.
+        let r = unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
+        if r == DISP_CHANGE_SUCCESSFUL {
+            info!("virtual monitors put back where they were arranged");
+        } else {
+            tracing::warn!("putting the virtual monitors back in place failed: {}", r.0);
+        }
+    }
+    // The next `track_layout` starts over from what is on the desktop now.
+    *LAST_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The mode each claimed virtual monitor is to have: claim key -> (width,
+/// height, hz).
+static WANTED_MODES: std::sync::Mutex<Vec<(String, (u32, u32, u32))>> = std::sync::Mutex::new(Vec::new());
+
+fn want_mode(key: &str, mode: Option<(u32, u32, u32)>) {
+    let mut list = WANTED_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|(k, _)| !k.eq_ignore_ascii_case(key));
+    if let Some(mode) = mode {
+        list.push((key.to_string(), mode));
+    }
+}
+
+/// Give every claimed virtual monitor its mode, all in one display change.
+/// One at a time does not hold: the driver's monitors look alike to Windows,
+/// and applying one's mode puts the others back to their default.
+fn apply_wanted_modes() -> Result<()> {
+    let wanted = WANTED_MODES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let targets: Vec<(Monitor, (u32, u32, u32))> = attached_virtuals()
+        .into_iter()
+        .filter_map(|m| {
+            let key = claim_key(&m);
+            let mode = wanted.iter().find(|(k, _)| k.eq_ignore_ascii_case(&key))?.1;
+            Some((m, mode))
+        })
+        .collect();
+    if targets.iter().all(|(m, (w, h, _))| m.size() == (*w, *h)) {
+        return Ok(());
+    }
+    for (m, (w, h, hz)) in &targets {
+        stage_mode(&m.device_name, *w, *h, *hz, None)?;
+    }
+    apply_staged()
+}
+
+/// Give the claimed virtual monitors the sizes they are streamed at again,
+/// after Windows put one back to its default mode. `false`: not now, a
+/// monitor is being attached.
+pub fn restore_modes() -> Result<bool> {
+    let _guard = match ATTACHING.try_lock() {
+        Ok(g) => g,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => return Ok(false),
+    };
+    apply_wanted_modes()?;
+    Ok(true)
+}
+
+/// Output sizes that sessions asked for and the driver's monitors do not
+/// offer. `driver::configure` can add them.
+static MISSING_MODES: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+fn note_missing_mode(mode: (u32, u32), missing: bool) {
+    let mut list = MISSING_MODES.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|m| *m != mode);
+    if missing {
+        list.push(mode);
+    }
+}
+
+/// See `MISSING_MODES`.
+pub fn missing_modes() -> Vec<(u32, u32)> {
+    MISSING_MODES.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// What identifies a virtual monitor across display changes: its device
+/// path, or the GDI name when Windows reports no path.
+fn claim_key(m: &Monitor) -> String {
+    if m.device_path.is_empty() { m.device_name.clone() } else { m.device_path.clone() }
 }
 
 /// Take a monitor off the desktop (windows on it move to the others).
@@ -366,7 +594,10 @@ fn source_name_of(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
 /// the legacy attach (giving its source a size and position), and the
 /// "Extend" topology from the database. Failures are logged (`loud`: as
 /// warnings); the caller polls for the monitor.
-fn attach_virtual(mode: &OutputMode, loud: bool) {
+///
+/// `want`: the virtual monitor to attach (a device path), else any that is
+/// not in `taken`. The monitors in `taken` (other sessions') stay attached.
+fn attach_virtual(mode: &OutputMode, loud: bool, want: Option<&str>, taken: &[String]) {
     let report = |what: &str, r: String| {
         if loud {
             tracing::warn!("{what}: {r}");
@@ -397,20 +628,35 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
             && a.sourceInfo.adapterId.HighPart == b.sourceInfo.adapterId.HighPart
             && a.sourceInfo.id == b.sourceInfo.id
     };
+    let device_path = |p: &DISPLAYCONFIG_PATH_INFO| target_path_of(p).1;
+    // A virtual monitor this call may attach: the wanted one, or a free one.
+    let eligible = |p: &DISPLAYCONFIG_PATH_INFO| {
+        let path = device_path(p);
+        match want {
+            Some(w) => path.eq_ignore_ascii_case(w),
+            None => !is_claimed(taken, &path),
+        }
+    };
+    // Everything on the desktop stays as it is: the real monitors, other
+    // sessions' virtual ones, and virtual displays of other software.
+    // All but a virtual monitor this call may take, which is attached anew
+    // below (it is there, but duplicating another screen).
     let active: Vec<DISPLAYCONFIG_PATH_INFO> = paths
         .iter()
-        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && !virt(p))
+        .filter(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && !(virt(p) && eligible(p)))
         .copied()
         .collect();
     let free = paths
         .iter()
-        .find(|p| p.targetInfo.targetAvailable.as_bool() && virt(p) && !active.iter().any(|a| same_source(a, p)))
+        .find(|p| {
+            p.targetInfo.targetAvailable.as_bool() && virt(p) && eligible(p) && !active.iter().any(|a| same_source(a, p))
+        })
         .copied();
     // Duplicate mode: the virtual monitor shares another monitor's source and
     // Windows lists no other path for it. Move it to a free source of the same
     // adapter, which turns "duplicate" into "extend".
     let cloned = || {
-        let p = *paths.iter().find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p))?;
+        let p = *paths.iter().find(|p| p.flags & DISPLAYCONFIG_PATH_ACTIVE != 0 && virt(p) && eligible(p))?;
         let used: Vec<u32> = active
             .iter()
             .filter(|a| a.sourceInfo.adapterId.LowPart == p.sourceInfo.adapterId.LowPart
@@ -480,31 +726,91 @@ fn attach_virtual(mode: &OutputMode, loud: bool) {
 /// (Win+P "Extend"), sized to the receiver's desktop and scaled like it, and
 /// taken off the desktop again when the session ends.
 pub struct VirtualMonitor {
+    /// GDI name of the monitor while it is attached.
     attached: Option<String>,
+    /// The virtual monitor this session holds (see `CLAIMED`).
+    claim: Option<String>,
+    /// Which of the driver's monitors to take when it is free (an index
+    /// into `virtual_monitor_paths`).
+    screen: Option<usize>,
 }
 
 impl VirtualMonitor {
     pub fn new() -> Self {
-        Self { attached: None }
+        Self { attached: None, claim: None, screen: None }
+    }
+
+    /// Use the driver's nth monitor when it is free. A device that always
+    /// gets the same monitor keeps the place the user gave it in Windows'
+    /// display arrangement.
+    pub fn on(screen: Option<usize>) -> Self {
+        Self { attached: None, claim: None, screen }
+    }
+
+    /// This session's virtual monitor if it is on the desktop; without a
+    /// claim yet, take its own screen or else one that no other session uses.
+    fn find(&mut self) -> Option<Monitor> {
+        let attached = attached_virtuals();
+        if let Some(key) = &self.claim {
+            return attached.into_iter().find(|m| claim_key(m).eq_ignore_ascii_case(key));
+        }
+        let mut list = CLAIMED.lock().unwrap_or_else(|e| e.into_inner());
+        let own = self.screen.and_then(|n| virtual_monitor_paths().into_iter().nth(n)).filter(|p| !is_claimed(&list, p));
+        if let Some(path) = own {
+            // Claimed even while detached: `ensure` then attaches this one.
+            list.push(path.clone());
+            self.claim = Some(path.clone());
+            return attached.into_iter().find(|m| claim_key(m).eq_ignore_ascii_case(&path));
+        }
+        let m = attached.into_iter().find(|m| !is_claimed(&list, &claim_key(m)))?;
+        list.push(claim_key(&m));
+        self.claim = Some(claim_key(&m));
+        Some(m)
+    }
+
+    fn unclaim(&mut self) {
+        if let Some(key) = self.claim.take() {
+            want_mode(&key, None);
+            CLAIMED.lock().unwrap_or_else(|e| e.into_inner()).retain(|c| !c.eq_ignore_ascii_case(&key));
+        }
+    }
+}
+
+impl Drop for VirtualMonitor {
+    fn drop(&mut self) {
+        self.unclaim();
     }
 }
 
 impl DisplayBackend for VirtualMonitor {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
-        let m = match attached_virtual() {
+        let _one_at_a_time = ATTACHING.lock().unwrap_or_else(|e| e.into_inner());
+        let mut fresh = false;
+        let m = match self.find() {
             Some(m) => m,
             None => {
+                fresh = true;
+                let mine = self.claim.clone();
+                let others: Vec<String> =
+                    claimed().into_iter().filter(|c| !mine.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(c))).collect();
+                if self.claim.is_none() && virtual_monitor_count() <= others.len() {
+                    bail!(
+                        "all {} virtual monitor(s) are in use by other devices; add screens to the virtual \
+                         display driver (`opendisplay-win set-monitors <count>`)",
+                        others.len()
+                    );
+                }
                 // Right after a driver (re)install the monitor can take a few
                 // seconds to become available: keep trying.
                 info!("attaching the virtual monitor");
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
                 let mut round = 0;
                 loop {
-                    attach_virtual(mode, round == 0);
+                    attach_virtual(mode, round == 0, self.claim.as_deref(), &others);
                     round += 1;
                     let settle = std::time::Instant::now() + std::time::Duration::from_secs(2);
                     let found = loop {
-                        if let Some(m) = attached_virtual() {
+                        if let Some(m) = self.find() {
                             break Some(m);
                         }
                         if std::time::Instant::now() > settle {
@@ -528,30 +834,49 @@ impl DisplayBackend for VirtualMonitor {
         let Some((w, h)) = best_mode(&modes(&m.device_name), mode.width, mode.height) else {
             bail!("{} reports no modes", m.device_name);
         };
+        note_missing_mode((mode.width, mode.height), (w, h) != (mode.width, mode.height));
         if (w, h) != (mode.width, mode.height) {
             tracing::warn!(
                 "{} has no {}x{} mode; using {w}x{h}. Add <resolution> {}x{} to C:\\VirtualDisplayDriver\\vdd_settings.xml for a pixel-exact desktop",
                 m.device_name, mode.width, mode.height, mode.width, mode.height
             );
         }
-        if m.size() != (w, h) {
-            set_mode(&m.device_name, w, h, mode.hz, None)?;
+        want_mode(&claim_key(&m), Some((w, h, mode.hz)));
+        apply_wanted_modes()?;
+        if fresh {
+            // Windows put it to the right of everything: back where it was.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            restore_layout();
         }
+        // After the move: Windows picks a scaling of its own for a moved monitor.
         if let Err(e) = set_scaling(&m.device_name, (mode.scale * 100.0).round() as u32) {
             tracing::warn!("{e:#}");
         }
         std::thread::sleep(std::time::Duration::from_millis(300));
-        monitors()
-            .into_iter()
-            .find(|x| x.device_name == m.device_name)
-            .context("the virtual monitor went away")
+        let find = || monitors().into_iter().find(|x| x.device_name == m.device_name);
+        let mut found = find().context("the virtual monitor went away")?;
+        if found.size() != (w, h) {
+            // Another display change came in between (a second virtual
+            // monitor joining puts this one back to its default mode).
+            apply_wanted_modes()?;
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            found = find().context("the virtual monitor went away")?;
+        }
+        Ok(found)
     }
     fn release(&mut self) {
         if let Some(name) = self.attached.take() {
+            let _one_at_a_time = ATTACHING.lock().unwrap_or_else(|e| e.into_inner());
+            // Its GDI name can change while other monitors come and go.
+            let name = match self.claim {
+                Some(_) => self.find().map_or(name, |m| m.device_name),
+                None => name,
+            };
             if let Err(e) = detach(&name) {
                 tracing::warn!("{e:#}");
             }
         }
+        self.unclaim();
     }
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
@@ -572,9 +897,10 @@ pub struct AutoDisplay {
 }
 
 impl AutoDisplay {
-    pub fn new(driver_installed: fn() -> bool) -> Self {
+    /// `screen`: see `VirtualMonitor::on`.
+    pub fn new(driver_installed: fn() -> bool, screen: Option<usize>) -> Self {
         Self {
-            virt: VirtualMonitor::new(),
+            virt: VirtualMonitor::on(screen),
             mirror: ExistingMonitor::new(None, false),
             driver_installed,
             using_virtual: false,

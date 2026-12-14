@@ -33,6 +33,9 @@ pub struct RunConfig {
     pub wait: bool,
     /// Battery saver: 30 fps cap, lower bitrate, fastest encoder preset.
     pub battery_saver: bool,
+    /// With a virtual monitor: which of the driver's monitors to use when it
+    /// is free (see `display::VirtualMonitor::on`).
+    pub screen: Option<usize>,
 }
 
 impl Default for RunConfig {
@@ -47,6 +50,7 @@ impl Default for RunConfig {
             stay: true,
             wait: true,
             battery_saver: false,
+            screen: None,
         }
     }
 }
@@ -59,10 +63,10 @@ pub fn monitor_name(display: &str) -> Option<String> {
     }
 }
 
-pub fn backend(display: &str, resize: Option<bool>) -> Box<dyn DisplayBackend> {
+pub fn backend(display: &str, resize: Option<bool>, screen: Option<usize>) -> Box<dyn DisplayBackend> {
     match display {
-        "auto" => return Box::new(display::AutoDisplay::new(driver::installed)),
-        "virtual" => return Box::new(display::VirtualMonitor::new()),
+        "auto" => return Box::new(display::AutoDisplay::new(driver::installed, screen)),
+        "virtual" => return Box::new(display::VirtualMonitor::on(screen)),
         _ => {}
     }
     if let Some(path) = display.strip_prefix("path:") {
@@ -104,7 +108,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             Err(e) => return Err(e),
         }
     };
-    let backend = backend(&cfg.display, cfg.resize);
+    let backend = backend(&cfg.display, cfg.resize, cfg.screen);
     info!("display: {}", backend.name());
     let mut desktop = cfg.desktop;
     if cfg.battery_saver {
