@@ -46,7 +46,7 @@ final class PortalEdgeDetectorTests: XCTestCase {
         let crossed = push(&detector, at: right, dx: 3, moves: 100)
 
         XCTAssertEqual(crossed?.edge, .right)
-        XCTAssertEqual(crossed?.at ?? 0, PortalEdgeDetector.sidePush.duration, accuracy: 0.01)
+        XCTAssertEqual(crossed?.at ?? 0, PortalEdgeDetector.pushRule.duration, accuracy: 0.01)
     }
 
     func testEachOuterEdgeCrosses() {
@@ -86,27 +86,29 @@ final class PortalEdgeDetectorTests: XCTestCase {
         XCTAssertNil(push(&detector, at: CGPoint(x: 700, y: bounds.maxY - 1), dy: 3, moves: 100))
     }
 
-    /// Revealing the Dock is a push at the bottom too.
-    func testTheBottomAsksForALongerPush() {
+    func testTheBottomTakesTheSamePush() {
         var detector = detector()
         let bottom = CGPoint(x: 2000, y: bounds.maxY - 1)
 
         let crossed = push(&detector, at: bottom, dy: 2, moves: 100)
 
         XCTAssertEqual(crossed?.edge, .bottom)
-        XCTAssertGreaterThanOrEqual(crossed?.at ?? 0, PortalEdgeDetector.firmPush.duration)
+        XCTAssertEqual(crossed?.at ?? 0, PortalEdgeDetector.pushRule.duration, accuracy: 0.01)
     }
 
-    func testTheTopAsksForALongerPush() {
+    func testAThrowAtTheMenuBarStays() {
         var detector = detector()
 
-        // 80 ms of overshoot at the menu bar, then the hand stops.
+        // 72 ms of overshoot at the menu bar, then the hand stops.
         XCTAssertNil(push(&detector, at: top, dy: -30, moves: 10))
+        // Long enough later, the next push starts over.
+        XCTAssertNil(detector.crossing(at: top, dx: 0, dy: -3, in: bounds, now: 0.072 + 0.3,
+                                       isDesktop: isDesktop))
 
         var pushed = self.detector()
         let crossed = push(&pushed, at: top, dy: -2, moves: 100)
         XCTAssertEqual(crossed?.edge, .top)
-        XCTAssertGreaterThanOrEqual(crossed?.at ?? 0, PortalEdgeDetector.firmPush.duration)
+        XCTAssertEqual(crossed?.at ?? 0, PortalEdgeDetector.pushRule.duration, accuracy: 0.01)
     }
 
     /// The bug the first version had: a real hand's push has sideways-only
@@ -127,27 +129,27 @@ final class PortalEdgeDetectorTests: XCTestCase {
     func testPullingBackStartsThePushOver() {
         var detector = detector()
 
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25))
-        XCTAssertNil(push(&detector, at: top, dy: 1, moves: 1, from: 0.2))
-        // Pushing again right away: the 250 ms count from here.
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25, from: 0.21))
-        XCTAssertEqual(push(&detector, at: top, dy: -2, moves: 25, from: 0.41)?.edge, .top)
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10))
+        XCTAssertNil(push(&detector, at: top, dy: 1, moves: 1, from: 0.08))
+        // Pushing again right away: the 100 ms count from here.
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10, from: 0.088))
+        XCTAssertEqual(push(&detector, at: top, dy: -2, moves: 10, from: 0.168)?.edge, .top)
     }
 
     func testAPauseStartsThePushOver() {
         var detector = detector()
 
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25))
-        let resumed = 0.2 + PortalEdgeDetector.pushPause + 0.05
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25, from: resumed))
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10))
+        let resumed = 0.072 + PortalEdgeDetector.pushPause + 0.05
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10, from: resumed))
     }
 
     func testLeavingTheEdgeStartsThePushOver() {
         var detector = detector()
 
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25))
-        XCTAssertNil(push(&detector, at: CGPoint(x: 900, y: -1400), dy: 5, moves: 1, from: 0.2))
-        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 25, from: 0.21))
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10))
+        XCTAssertNil(push(&detector, at: CGPoint(x: 900, y: -1400), dy: 5, moves: 1, from: 0.08))
+        XCTAssertNil(push(&detector, at: top, dy: -2, moves: 10, from: 0.088))
     }
 
     func testNormalizedAndLanding() {
@@ -174,25 +176,15 @@ final class PortalEdgeDetectorTests: XCTestCase {
         XCTAssertEqual(push?.progress(at: 0) ?? -1, 0)
     }
 
-    func testAThrowThatOnlySettlesShowsNoProgress() {
-        var detector = detector()
-
-        XCTAssertNil(push(&detector, at: top, dy: -6, moves: 11))
-
-        XCTAssertEqual(detector.push?.pushing, true)
-        XCTAssertEqual(detector.push?.progress(at: 0.08) ?? -1, 0)
-    }
-
     func testProgressBuildsUntilThePushGoesThrough() {
         var detector = detector()
 
-        // 0 ... 0.232 s: past the settle, short of the full time.
-        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 30))
-        let progress = detector.push?.progress(at: 0.232) ?? 0
-        let rule = PortalEdgeDetector.firmPush
-        XCTAssertEqual(progress, (0.232 - rule.settle) / (rule.duration - rule.settle), accuracy: 0.01)
+        // 0 ... 0.064 s, short of the full time.
+        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 9))
+        let progress = detector.push?.progress(at: 0.064) ?? 0
+        XCTAssertEqual(progress, 0.064 / PortalEdgeDetector.pushRule.duration, accuracy: 0.01)
 
-        let crossed = push(&detector, at: top, dy: -3, moves: 10, from: 0.24)
+        let crossed = push(&detector, at: top, dy: -3, moves: 10, from: 0.072)
         XCTAssertEqual(crossed?.edge, .top)
         XCTAssertEqual(detector.push?.pushing, false)
     }
@@ -200,19 +192,19 @@ final class PortalEdgeDetectorTests: XCTestCase {
     func testTooLittleTravelHoldsProgressBack() {
         var detector = detector()
 
-        // A crawl: a fifth of a point per move.
-        XCTAssertNil(push(&detector, at: top, dy: -0.2, moves: 40))
+        // A crawl: a tenth of a point per move.
+        XCTAssertNil(push(&detector, at: top, dy: -0.1, moves: 20))
 
         let push = detector.push
-        XCTAssertEqual(push?.progress(at: 0.312) ?? 0,
-                       push.map { $0.amount / PortalEdgeDetector.firmPush.travel } ?? -1, accuracy: 0.0001)
-        XCTAssertLessThan(push?.progress(at: 0.312) ?? 1, 0.5)
+        XCTAssertEqual(push?.progress(at: 0.152) ?? 0,
+                       push.map { $0.amount / PortalEdgeDetector.pushRule.travel } ?? -1, accuracy: 0.0001)
+        XCTAssertLessThan(push?.progress(at: 0.152) ?? 1, 0.6)
     }
 
     func testProgressFallsAwayWhenTheHandPauses() {
         var detector = detector()
-        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 25))
-        let last = 24 * 0.008
+        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 8))
+        let last = 7 * 0.008
 
         XCTAssertGreaterThan(detector.push?.progress(at: last) ?? 0, 0)
         // Resting does not make it grow ...
@@ -224,7 +216,7 @@ final class PortalEdgeDetectorTests: XCTestCase {
 
     func testLeavingTheEdgeLeavesNothingToShow() {
         var detector = detector()
-        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 20))
+        XCTAssertNil(push(&detector, at: top, dy: -3, moves: 8))
 
         _ = detector.crossing(at: CGPoint(x: top.x, y: top.y + 40), dx: 0, dy: 40, in: bounds,
                               now: 0.2, isDesktop: isDesktop)
@@ -237,7 +229,7 @@ final class PortalEdgeDetectorTests: XCTestCase {
         // The bottom edge above the built-in display.
         let bottom = CGPoint(x: 500, y: bounds.maxY - 1)
 
-        XCTAssertNil(push(&detector, at: bottom, dy: 3, moves: 20))
+        XCTAssertNil(push(&detector, at: bottom, dy: 3, moves: 30))
 
         XCTAssertNil(detector.push)
     }

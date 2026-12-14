@@ -21,10 +21,12 @@ struct PortalEdgeDetector {
         /// ... and at least this many points of that.
         let travel: Double
     }
-    /// The top and the bottom are the menu bar's and the Dock's edges and
-    /// get the firmer rule.
-    static let firmPush = Push(duration: 0.25, settle: 0.1, travel: 12)
-    static let sidePush = Push(duration: 0.1, settle: 0, travel: 4)
+    /// The same at every edge. The top and the bottom, where the menu bar
+    /// and the Dock are, once asked for 0.25 s with the first 0.1 s not
+    /// counted. With the push shown as it builds (PortalPushLip) the short
+    /// one feels better there too, and the overshoot of a throw is still
+    /// shorter than it.
+    static let pushRule = Push(duration: 0.1, settle: 0, travel: 4)
     /// A pause longer than this starts the push over.
     static let pushPause: TimeInterval = 0.25
     /// A hand that has not pushed for this long has let go, as far as the
@@ -48,7 +50,6 @@ struct PortalEdgeDetector {
         let start: TimeInterval
         let last: TimeInterval
         let amount: Double
-        let rule: Push
 
         /// How far the push has come towards going through: 1 at the
         /// moment it does, nothing while it only settles. It is what the
@@ -57,6 +58,7 @@ struct PortalEdgeDetector {
         /// within `pushPause` still counts, and shows again).
         func progress(at now: TimeInterval) -> Double {
             guard pushing, now - last <= PortalEdgeDetector.letGo else { return 0 }
+            let rule = PortalEdgeDetector.pushRule
             let span = rule.duration - rule.settle
             let time = span > 0 ? min(max((last - start - rule.settle) / span, 0), 1) : 1
             return min(time, min(amount / rule.travel, 1))
@@ -68,12 +70,7 @@ struct PortalEdgeDetector {
         guard let resting else { return nil }
         return PushState(edge: resting.edge, along: resting.along,
                          pushing: pushing == resting.edge,
-                         start: pushStart, last: pushLast, amount: pushAmount,
-                         rule: Self.rule(for: resting.edge))
-    }
-
-    static func rule(for edge: PortalWire.Edge) -> Push {
-        edge == .top || edge == .bottom ? firmPush : sidePush
+                         start: pushStart, last: pushLast, amount: pushAmount)
     }
 
     /// The edge a move crosses, if any. `location` and `bounds` are in
@@ -124,7 +121,7 @@ struct PortalEdgeDetector {
             }
             pushLast = now
             resting = (edge, along)
-            let rule = Self.rule(for: edge)
+            let rule = Self.pushRule
             if now - pushStart >= rule.settle { pushAmount += outward }
             guard now - pushStart >= rule.duration, pushAmount >= rule.travel else { return nil }
             pushing = nil
