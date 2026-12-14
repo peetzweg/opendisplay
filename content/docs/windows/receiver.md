@@ -140,7 +140,7 @@ rules you added.
 ## Troubleshooting
 
 The log is `%LOCALAPPDATA%\od-receiver\od-receiver.log`, written anew on each
-start. Its first line names the version; it also lists the monitors, the
+start; the run before is kept beside it as `od-receiver.old.log`. Its first line names the version; it also lists the monitors, the
 graphics adapters and every decoder path it tried. A startup error (bad
 config, port in use, no way to decode) is also shown in a message box.
 
@@ -170,8 +170,10 @@ Use the [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new
 
 - the receiver version (the first line of the log, or the tray icon's
   tooltip), Windows version and edition, x64 or Arm64;
-- the graphics adapters and the decoder path from the log or the F2 overlay;
-- the sender (Mac app or Linux sender) and its version;
-- what you did and what happened, with the log attached.
+- the graphics adapters;
+- the sender (Mac app or Linux sender) and its version, and Wi-Fi or Ethernet;
+- what you did and what happened, with the log attached (it also names the
+  decoder path; attach `od-receiver.old.log` too if you started the receiver
+  again since).
 
 Reports that it works, with the same details, help just as much.

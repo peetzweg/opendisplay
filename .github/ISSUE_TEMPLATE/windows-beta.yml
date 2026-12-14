@@ -1,28 +1,18 @@
 name: Windows beta report
-description: Something wrong with the Windows sender or receiver, or a report that it works on your PC.
+description: Something wrong with the Windows receiver, or a report that it works on your PC.
 title: "[Windows beta] "
 labels: ["windows"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing the Windows apps! A report that it works on your PC is as useful as a bug report, with the same details.
-
-  - type: dropdown
-    id: app
-    attributes:
-      label: Which app?
-      options:
-        - Sender (OpenDisplay.exe / od-sender.exe)
-        - Receiver (od-receiver.exe)
-    validations:
-      required: true
+        Thanks for testing the Windows receiver! A report that it works on your PC is as useful as a bug report, with the same details.
 
   - type: input
     id: version
     attributes:
-      label: App version
-      description: "Sender: the first line of `od-sender doctor`. Receiver: the first line of its log, or the tray icon's tooltip."
+      label: Receiver version
+      description: The first line of the log, or the tray icon's tooltip.
       placeholder: "1.34.0"
     validations:
       required: true
@@ -52,15 +42,15 @@ body:
     id: gpu
     attributes:
       label: Graphics
-      description: The GPU or GPUs, from Device Manager > Display adapters. `od-sender doctor` and the receiver's log list them too.
+      description: The GPU or GPUs, from Device Manager > Display adapters. The log lists them too, with the decoder it used.
       placeholder: Intel Iris Xe and NVIDIA RTX 3050 Laptop GPU
 
   - type: input
     id: other-side
     attributes:
       label: The device on the other end
-      description: The receiver you stream to, or the sender that streams to this PC, with its OS and OpenDisplay version.
-      placeholder: iPad Air (2022), iPadOS 26.1, OpenDisplay 1.34.0
+      description: The computer that streams to this PC (the Mac app or the Linux sender), with its OS and OpenDisplay version.
+      placeholder: MacBook Air M2, macOS 26.1, OpenDisplay 1.34.0
 
   - type: dropdown
     id: connection
@@ -68,7 +58,6 @@ body:
       label: Connection
       multiple: true
       options:
-        - USB cable
         - Wi-Fi
         - Ethernet
         - Not sure
@@ -79,7 +68,7 @@ body:
       label: What happened?
       description: What you did and what you saw. Screenshots or a short screen recording are very welcome.
       placeholder: |
-        I chose "Extend" in the tray menu, the iPad showed the desktop for a second and then went back to "Waiting for connection".
+        I picked the PC in the Mac app. The receiver showed the desktop for a second, then went back to its status screen.
     validations:
       required: true
 
@@ -87,16 +76,14 @@ body:
     id: expected
     attributes:
       label: What did you expect?
-      placeholder: The iPad stays a second screen.
+      placeholder: The PC stays a second screen.
 
   - type: textarea
     id: logs
     attributes:
       label: Logs
       description: |
-        Logs are the most useful thing you can attach. Drag the files into this box.
-        - **Sender:** paste the output of `od-sender doctor` (run it in a command prompt in the sender's folder). Turn on **Write log file** in the tray menu, make the problem happen, and attach `%LOCALAPPDATA%\OpenDisplay\opendisplay.log`. Or quit the tray app and run `od-sender run --wait --stay --log` for a live log in the console.
-        - **Receiver:** attach `%LOCALAPPDATA%\od-receiver\od-receiver.log`. It is written anew on each start, so copy it before you start the receiver again.
+        Logs are the most useful thing you can attach: drag `%LOCALAPPDATA%\od-receiver\od-receiver.log` into this box. It is written anew on each start, and the run before is kept beside it as `od-receiver.old.log`. If you started the receiver again since the problem, attach that one too.
 
         Logs contain no screen content, but they do include your device names and local network addresses. Feel free to replace those before uploading.
 
