@@ -79,6 +79,8 @@ it then stops because the device is not marked as OpenDisplay's, run
 OpenDisplay changes only the virtual display device it installed. If
 another app already installed the same driver, the installer stops and
 leaves it alone; run `od-sender install-driver --adopt` to hand it over.
+A repair stops the same way while another app's device of this driver sits
+next to OpenDisplay's, since both share the driver and its settings.
 Extend waits while the driver shows more than one monitor, since it cannot
 tell which is its own. Other apps' virtual displays, such as Parsec's, are
 never used, resized or removed.

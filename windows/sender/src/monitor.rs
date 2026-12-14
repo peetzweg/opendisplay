@@ -140,6 +140,40 @@ pub fn owned_instances(marker: &str, present: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The driver's devices an install leaves as OpenDisplay's, given those
+/// `present` and those the marker lists (`owned`). Installing writes the
+/// shared driver files and settings and updates the driver on every present
+/// device, so it goes ahead only when there is none yet (an empty result:
+/// the one it creates), all are OpenDisplay's, or `adopt` hands them over.
+pub fn install_scope(
+    present: &[String],
+    owned: &[String],
+    adopt: bool,
+) -> anyhow::Result<Vec<String>> {
+    if present.is_empty() || adopt {
+        return Ok(present.to_vec());
+    }
+    if owned.is_empty() {
+        anyhow::bail!(
+            "another app installed this virtual display driver; OpenDisplay leaves it and its \
+             settings alone. To let OpenDisplay manage it (its settings are kept as \
+             vdd_settings.xml.bak), run `od-sender install-driver --adopt`"
+        );
+    }
+    let foreign = present
+        .iter()
+        .filter(|p| !owned.iter().any(|o| o.eq_ignore_ascii_case(p)))
+        .count();
+    if foreign > 0 {
+        anyhow::bail!(
+            "another app's virtual display device ({foreign}) shares this driver and its \
+             settings, and a repair would change it too; OpenDisplay leaves it alone. Remove that \
+             app's device, or run `od-sender install-driver --adopt` to manage both"
+        );
+    }
+    Ok(owned.to_vec())
+}
+
 /// What is streamed by default: Extend where this build can, else mirror.
 pub const DEFAULT_DISPLAY: &str = if EXTEND { "virtual" } else { "primary" };
 
@@ -427,6 +461,27 @@ mod tests {
         assert_eq!(
             owned_instances("OpenDisplay 1.33.0\r\nroot\\display\\0001\r\n", &present),
             present
+        );
+    }
+
+    #[test]
+    fn an_install_touches_no_device_of_another_app() {
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let (a, b) = (r"ROOT\DISPLAY\0000", r"ROOT\DISPLAY\0001");
+        // Nothing there yet: the install creates ours.
+        assert_eq!(install_scope(&[], &[], false).unwrap(), ids(&[]));
+        // A repair of ours alone.
+        assert_eq!(
+            install_scope(&ids(&[a]), &ids(&[a]), false).unwrap(),
+            ids(&[a])
+        );
+        // Another app's device, alone or next to ours: left alone.
+        assert!(install_scope(&ids(&[b]), &[], false).is_err());
+        assert!(install_scope(&ids(&[a, b]), &ids(&[a]), false).is_err());
+        // Unless handed over.
+        assert_eq!(
+            install_scope(&ids(&[a, b]), &ids(&[a]), true).unwrap(),
+            ids(&[a, b])
         );
     }
 

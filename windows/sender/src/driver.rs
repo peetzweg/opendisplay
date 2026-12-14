@@ -282,16 +282,10 @@ pub fn set_adopt(on: bool) {
 }
 
 fn install_elevated() -> Result<()> {
-    let present = installed();
     let adopt = ADOPT.load(std::sync::atomic::Ordering::Relaxed);
-    let had = ours();
-    if present && had.is_empty() && !adopt {
-        bail!(
-            "another app installed this virtual display driver; OpenDisplay leaves it and its \
-             settings alone. To let OpenDisplay manage it (its settings are kept as {SETTINGS}.bak), \
-             run `od-sender install-driver --adopt`"
-        );
-    }
+    let all = instances();
+    let present = !all.is_empty();
+    let scope = crate::monitor::install_scope(&all, &ours(), adopt)?;
     let bundled = bundled_dir()?;
     let saved = Saved::take()?;
     let r = copy_files(&bundled).and_then(|inf| bind(&inf, present));
@@ -299,8 +293,8 @@ fn install_elevated() -> Result<()> {
         saved.restore();
         return Err(e);
     }
-    // Ours: the device created here, the ones we had, or all when adopting.
-    let ids = if present && !adopt { had } else { instances() };
+    // Ours: the device created here, else the ones in scope.
+    let ids = if present { scope } else { instances() };
     // Restart them so they read the new settings (and recover from a failed
     // state such as Code 43); another app's device is left running.
     restart_devices(&ids);
