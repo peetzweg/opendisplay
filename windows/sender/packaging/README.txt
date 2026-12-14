@@ -7,8 +7,9 @@ It also drives the OpenDisplay receivers for Mac, Linux and Windows over the
 network. Touch, scrolling and Apple Pencil work on the device.
 
 This is a beta. It has had little testing on real PCs so far, so expect rough
-edges and please report what you find, working or not:
-https://github.com/peetzweg/opendisplay/issues
+edges and please report what you find, working or not, with the Windows beta
+report form:
+https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml
 
 Requirements: Windows 10 (1903 or later) or Windows 11, with a graphics
 driver (the stream is captured and converted on the GPU).
