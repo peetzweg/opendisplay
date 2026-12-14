@@ -188,19 +188,21 @@ final class PortalEdgeDetectorTests: XCTestCase {
         _ = detector.crossing(at: CGPoint(x: top.x, y: top.y + far / 4), dx: 0, dy: -5,
                               in: bounds, now: 0.008, isDesktop: isDesktop)
         XCTAssertEqual(detector.push?.edge, .top)
+        XCTAssertEqual(detector.push?.distance ?? 0, far / 4, accuracy: 0.0001)
         XCTAssertEqual(detector.push?.nearness ?? 0, 0.75, accuracy: 0.0001)
         XCTAssertEqual(detector.push?.pushing, false)
     }
 
     func testTheNearestOpenEdgeWins() {
         var detector = detector()
-        // 10 points from the right edge, 30 from the top.
-        let point = CGPoint(x: bounds.maxX - 11, y: bounds.minY + 30)
+        // 10 points from the right edge, 20 from the top.
+        let point = CGPoint(x: bounds.maxX - 11, y: bounds.minY + 20)
 
         _ = detector.crossing(at: point, dx: 1, dy: 0, in: bounds, now: 0, isDesktop: isDesktop)
 
         XCTAssertEqual(detector.push?.edge, .right)
-        XCTAssertEqual(detector.push?.along ?? 0, 30 / bounds.height, accuracy: 0.0001)
+        XCTAssertEqual(detector.push?.along ?? 0, 20 / bounds.height, accuracy: 0.0001)
+        XCTAssertEqual(detector.push?.distance ?? 0, 10, accuracy: 0.0001)
     }
 
     func testProgressBuildsUntilThePushGoesThrough() {

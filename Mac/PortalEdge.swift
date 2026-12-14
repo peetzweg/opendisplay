@@ -32,8 +32,9 @@ struct PortalEdgeDetector {
     /// A hand that has not pushed for this long has let go, as far as the
     /// look of the push goes (PushState.progress).
     static let letGo: TimeInterval = 0.08
-    /// Closer than this to an open edge, the pointer is near it.
-    static let nearDistance: Double = 72
+    /// Closer than this to an open edge, the pointer is near it. Twice as
+    /// far started the drop when the pointer was only passing by.
+    static let nearDistance: Double = 36
 
     private var pushing: PortalWire.Edge?
     private var pushStart: TimeInterval = 0
@@ -48,8 +49,10 @@ struct PortalEdgeDetector {
         let edge: PortalWire.Edge
         /// Where along the edge: 0...1 from its left or top end.
         let along: Double
+        /// How far from the edge, in points.
+        let distance: Double
         /// How near: 0 at `nearDistance` away, 1 on the edge.
-        let nearness: Double
+        var nearness: Double { 1 - min(distance / PortalEdgeDetector.nearDistance, 1) }
         /// On the edge and pushing outward.
         let pushing: Bool
         let start: TimeInterval
@@ -73,8 +76,7 @@ struct PortalEdgeDetector {
     /// Nil when the pointer is not near an open edge.
     var push: PushState? {
         guard let near else { return nil }
-        return PushState(edge: near.edge, along: near.along,
-                         nearness: 1 - min(near.distance / Self.nearDistance, 1),
+        return PushState(edge: near.edge, along: near.along, distance: near.distance,
                          pushing: pushing == near.edge,
                          start: pushStart, last: pushLast, amount: pushAmount)
     }
