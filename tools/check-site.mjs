@@ -311,7 +311,7 @@ check("og.png is 1200×630, as og:image:width/height say", ogSize?.[0] === 1200 
   const metas = [...index.matchAll(/<meta [^>]*content="([^"]*)"/g)].map((m) => m[1]).join(" | ") + " | " + title
   check('no "macOS & iOS" anywhere in the head\'s meta (the site is Mac and Linux, any screen)', !/macOS (&amp;|&) iOS|MACOS &|partner's iPad/i.test(metas))
   const desc = meta("name", "description") ?? ""
-  check("the description names any screen, Mac and Linux, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac or Linux computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
+  check("the description names any screen, Mac, Linux and Windows, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac, Linux or Windows computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
   check("the keywords keep Sidecar and Duet, and name Linux and laptops", /Sidecar alternative/.test(meta("name", "keywords") ?? "") && ["Linux second monitor", "use laptop as second monitor", "Android phone as second monitor", "Linux Wayland virtual display"].every((k) => (meta("name", "keywords") ?? "").includes(k)))
   const alt = "OpenDisplay: turn any screen into a second display. Free and open source."
   check("og.png is the og:video's end card, as its alt says (og:image:alt and twitter:image:alt)", meta("property", "og:image:alt") === alt && meta("name", "twitter:image:alt") === alt && ogSize?.[0] === 1200 && statSync(og).size < 300_000, JSON.stringify([meta("property", "og:image:alt"), ogSize, existsSync(og) && statSync(og).size]))
@@ -458,7 +458,7 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // Each Download card names its platform with its logo (Simple Icons, CC0),
   // inline and in currentColor: Apple, the Android robot, Tux, and the
   // Windows squares.
-  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows-receiver": "windows" }
+  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows": "windows", "dl-windows-receiver": "windows" }
   const got = Object.keys(want).map((id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?<div class="platform"><svg class="platform-logo"[^>]*data-logo="(\\w+)"><path fill="currentColor"`))?.[1] ?? "none")
   check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
 }
@@ -488,7 +488,7 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // get one line under the section heading, above every group and outside
   // the cards, to every release (owner, 2026-12-14: under the last group it
   // read as if it belonged to the last card).
-  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows-receiver"]
+  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows", "dl-windows-receiver"]
   const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
   const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
