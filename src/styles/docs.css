@@ -205,9 +205,16 @@ nav.docs-toc { position: static; border: 0; background: none; z-index: auto;
   .docs-links a:first-child { display: none; }   /* the brand already links home */
   .docs-links a { white-space: nowrap; }
 }
-@media (max-width: 440px) {
+/* Below 600px the wordmark and the section links no longer fit side by
+   side: the logo alone is the home link, its name kept for screen readers. */
+@media (max-width: 600px) {
+  .docs-page .site-nav .brand span { position: absolute; width: 1px; height: 1px;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 480px) {
   .site-nav .links.docs-links { gap: 12px; }
   .docs-links a:last-child { display: none; }    /* GitHub: still in the footer and "Edit" link */
+  .docs-links a.docs-links-extra { display: none; } /* Third-party: in the docs menu and on /docs/ */
 }
 @media (max-width: 360px) {
   .site-nav .links.docs-links { gap: 10px; margin-left: 10px; font-size: 0.8rem; }
