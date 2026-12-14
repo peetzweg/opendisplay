@@ -91,10 +91,13 @@ pub fn listen(port: u16) -> io::Result<TcpListener> {
     let sock = Socket::new(Domain::IPV6, Type::STREAM, None)?;
     sock.set_only_v6(false)?;
     // Unlock listens again on the port whose last connection we closed, still in TIME_WAIT;
-    // Linux refuses that bind without this. Never on Windows, where it lets another socket
-    // take over a port in use.
+    // Linux refuses that bind without this. Only for a fixed port: macOS hands a port-0 bind
+    // with it a port another program's loopback listener holds. Never on Windows, where it
+    // lets another socket take over a port in use.
     #[cfg(unix)]
-    sock.set_reuse_address(true)?;
+    if port != 0 {
+        sock.set_reuse_address(true)?;
+    }
     sock.bind(&SocketAddr::from(([0u16; 8], port)).into())?;
     sock.listen(8)?;
     Ok(sock.into())
