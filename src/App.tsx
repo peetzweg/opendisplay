@@ -26,17 +26,22 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 // prerendered by tools/docs.mjs); linux/README.md mirrors them for GitHub.
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
-const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+const LINUX_INSTALL_URL = "docs/linux/install/"
+// The latest release's files, every platform: under each per-architecture card.
+const LATEST_RELEASE_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
 // The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
 // and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
 const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
 const LATEST_DOWNLOAD = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
-// One file per architecture is the whole install for the Windows zips and the
-// Linux receiver's Flatpak, so their cards link the files themselves. The
-// Linux sender keeps its docs as the main action: its tarball needs
-// install.sh run from a terminal, and Arch builds the package instead.
+// Every card with one build per architecture links the files themselves: the
+// Windows zips, the Linux receiver's Flatpak and the Linux sender's tarball.
+// The sender also gets a one-line installer (public/install.sh), since its
+// tarball needs install.sh run from a terminal anyway.
 const WINDOWS_X64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64-pc-windows-msvc.zip"
 const WINDOWS_ARM64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64-pc-windows-msvc.zip"
+const LINUX_SENDER_X86_64_URL = LATEST_DOWNLOAD + "od-sender-x86_64-unknown-linux-gnu.tar.gz"
+const LINUX_SENDER_AARCH64_URL = LATEST_DOWNLOAD + "od-sender-aarch64-unknown-linux-gnu.tar.gz"
+const LINUX_INSTALL_COMMAND = "curl -fsSL https://opendisplay.app/install.sh | sh"
 const LINUX_RECEIVER_X86_64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64.flatpak"
 const LINUX_RECEIVER_AARCH64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64.flatpak"
 // Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
@@ -71,8 +76,8 @@ function AllReleases() {
 
 /** A card's download, one button per CPU architecture: the common one
     first and primary, each with a plain-words hint at which PCs it fits,
-    and a small link to the install guide under them. */
-function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; href: string }[]; guide: string }) {
+    and under them the install guide and every file of the latest release. */
+function ArchDownloads({ files, guide, children }: { files: { arch: string; hint: string; href: string }[]; guide: string; children?: React.ReactNode }) {
   return (
     <>
       <div className="card-action arch">
@@ -82,7 +87,8 @@ function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; 
           </a>
         ))}
       </div>
-      <p className="arch-guide"><a href={guide}>Install guide →</a></p>
+      {children}
+      <p className="arch-guide"><a href={guide}>Install guide →</a><a href={LATEST_RELEASE_URL}>All downloads ↗</a></p>
     </>
   )
 }
@@ -111,7 +117,8 @@ function GitHubLogo() {
   )
 }
 
-/** A Homebrew line with a copy button. The line itself stays selectable. */
+/** A shell command with a copy button: the Homebrew casks, the Linux
+    installer. The line itself stays selectable. */
 function Brew({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
   const copy = () => {
@@ -363,13 +370,16 @@ export default function App() {
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
-                <div className="card-action">
-                  <a className="button" href={LINUX_DOCS_URL}>Get started</a>
-                </div>
-                <p className="note">
-                  Installer for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
-                </p>
+                <ArchDownloads
+                  guide={LINUX_INSTALL_URL}
+                  files={[
+                    { arch: "x86_64", hint: "Intel or AMD", href: LINUX_SENDER_X86_64_URL },
+                    { arch: "Arm64", hint: "aarch64", href: LINUX_SENDER_AARCH64_URL },
+                  ]}
+                >
+                  <Brew command={LINUX_INSTALL_COMMAND} />
+                  <p className="note">Or install in one line, on any distribution. On Arch, build the package.</p>
+                </ArchDownloads>
               </div>
             </div>
           </div>
@@ -419,7 +429,7 @@ export default function App() {
                 <div className="platform"><PlatformLogo name="apple" />macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display. macOS&nbsp;12 or later.</p>
                 <div className="card-action">
-                  <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
+                  <a className="button primary" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay-receiver" />
               </div>

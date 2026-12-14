@@ -974,7 +974,7 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   margin-top: 16px;
 }
 
-/* One download per CPU architecture (Windows, the Linux receiver): a pair
+/* One download per CPU architecture (Windows, both Linux cards): a pair
    of equal buttons that fill the card's width, the common architecture
    first and solid, each with its plain-words hint in lighter ink. They
    stack once the card is too narrow for both on one line. */
@@ -992,8 +992,11 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   opacity: 0.66;
 }
 
-/* The small link under the pair, to the install guide. */
+/* The small links under the pair: the install guide and all the files. */
 .arch-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
   margin-top: 12px;
   font-size: 15px;
   line-height: 1.5;
