@@ -8,13 +8,14 @@ It works with the free **OpenDisplay** app ([opendisplay.app](https://opendispla
 [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891)), which so
 far only had a Mac version for the computer side. This is the Windows side.
 
-> **About this fork.** This is a fork of
+> **Where this comes from.** This is the Windows sender of
 > [vhdlmike-labs/opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win),
-> the Windows sender written by its author, on whose work everything here
-> rests. It is not an official OpenDisplay release, and it has no builds of
-> its own yet: the download below is the original's. What the fork adds is
-> listed under [Changes in this fork](#changes-in-this-fork), and whom it
-> owes under [Credits](#credits).
+> written by its author and brought into the OpenDisplay repository with its
+> history, on whose work everything here rests. It is not part of an
+> official OpenDisplay release yet, and has no builds of its own: the
+> download below is the original's. What was added on top is listed under
+> [Changes since opendisplay-win 0.2.6](#changes-since-opendisplay-win-026),
+> and whom it owes under [Credits](#credits).
 
 ## Get started in 3 steps
 
@@ -303,9 +304,8 @@ release zip in `dist/`.
 
 GPL-3.0-only, like OpenDisplay, from which the protocol crates and `desktop.rs`/`latest.rs` come.
 
-## Changes in this fork
+## Changes since opendisplay-win 0.2.6
 
-Compared with the original 0.2.6:
 
 - **A window like the Mac app's.** One row per iPad or iPhone with its name,
   how it is reached and what it is doing; Connect, Disconnect, Connect All;
@@ -333,15 +333,15 @@ USB. Nothing else has been tried yet.
 ## Credits
 
 - **[vhdlmike-labs/opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win)**:
-  the Windows sender this fork is built on (capture, encoding, input, the
+  the Windows sender this is built on (capture, encoding, input, the
   virtual monitor handling, the tray app). GPL-3.0.
-- **[OpenDisplay](https://github.com/peetzweg/opendisplay)** by peetzweg:
-  the protocol, the receiver apps, and the protocol crates and
-  desktop sizing rules used here. The window and the display size choices
+- **[OpenDisplay](https://github.com/peetzweg/opendisplay)** by peetzweg,
+  this repository: the protocol, the receiver apps, and the protocol crates
+  (`linux/crates`) and desktop sizing rules used here. The window and the display size choices
   follow its Mac sender. GPL-3.0.
 - **[Virtual Display Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver)**
   by MikeTheTech and contributors: the bundled virtual monitor driver. MIT.
 - The one-device-per-monitor workaround follows reports in the Virtual
   Display Driver issue tracker (#140, #319, #449).
 
-This fork is licensed GPL-3.0-only, like the work it derives from.
+Licensed GPL-3.0-only, like the work it derives from.
