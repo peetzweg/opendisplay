@@ -267,13 +267,18 @@ jobs:
           ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
           sparse-checkout: linux/packaging/ffmpeg
 
-      # Called from release.yml, the run also holds the Windows zips: take
-      # only the tarballs and the Flatpak bundles.
+      # Called from release.yml, the run also holds the Windows zips, and
+      # the Windows sender's artifacts start with od-sender- too
+      # (od-sender-<arch>-pc-windows-msvc-<version>): take the two Linux
+      # tarball artifacts by name, and the Flatpak bundles.
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          pattern: od-sender-*
+          name: od-sender-x86_64
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: od-sender-aarch64
+          path: dist
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: "*.flatpak"
