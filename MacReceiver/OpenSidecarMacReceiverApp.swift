@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
 
     private var panel: NSWindow?
+    private var quitConfirmed = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMainMenu()
@@ -58,9 +59,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Quitting while being a display: tell the sender we're closing (it ends
     // the session instead of retrying a dead peer) before the process goes.
     // stop() calls back once the message is out or a second has passed.
+    //
+    // A quit made with the other Mac's mouse or keyboard is asked about
+    // first. Only one from this app's own menu, shortcut or button: macOS
+    // logging out, the Dock and the updater all quit with an Apple event,
+    // and they are not held up.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard ReceiverController.shared.active else { return .terminateNow }
-        ReceiverController.shared.stop {
+        let controller = ReceiverController.shared
+        guard controller.active else { return .terminateNow }
+        if !quitConfirmed, NSAppleEventManager.shared().currentAppleEvent == nil,
+           controller.actingWithSharedInput {
+            controller.confirmQuit { [weak self] in
+                self?.quitConfirmed = true
+                NSApp.terminate(nil)
+            }
+            return .terminateCancel
+        }
+        controller.stop {
             DispatchQueue.main.async { NSApp.reply(toApplicationShouldTerminate: true) }
         }
         return .terminateLater

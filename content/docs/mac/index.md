@@ -76,7 +76,9 @@ rotate act on the spare Mac, not on yours.
   macOS the spare Mac may not react to them yet. Smart zoom, the swipe
   between pages and Look Up are not carried over.
 - **Turning the switch off from the other Mac** asks first. With it off, the
-  spare Mac needs a mouse or keyboard of its own to turn it on again.
+  spare Mac needs a mouse or keyboard of its own to turn it on again. Closing
+  the OpenDisplay window or quitting the receiver from the other Mac asks
+  first as well.
 - **The edge towards your own screens** still leads to your own screens.
   Only edges of the extended display with nothing of yours beyond them lead
   to the spare Mac.
