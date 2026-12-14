@@ -66,6 +66,7 @@ final class PortalCapture {
     /// The virtual display the portal belongs to; 0 while there is none.
     func setDisplay(_ id: CGDirectDisplayID) {
         lock.lock(); defer { lock.unlock() }
+        if id != displayID { session.forgetPointer() }
         displayID = id
         if id == 0 { applyLocked(session.close("virtual display gone")) }
         postLipLocked()
@@ -144,7 +145,7 @@ final class PortalCapture {
         lock.lock(); defer { lock.unlock() }
         stopped = true
         applyLocked(session.close("session stopped"))
-        if lipShown { lip.post(nil, display: 0) }
+        lip.close()
         lipShown = false
         watchdog?.cancel()
         watchdog = nil

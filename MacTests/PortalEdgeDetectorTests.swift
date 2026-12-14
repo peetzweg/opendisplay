@@ -193,6 +193,34 @@ final class PortalEdgeDetectorTests: XCTestCase {
         XCTAssertEqual(detector.push?.pushing, false)
     }
 
+    func testAnEdgeThatClosesForgetsThePointerNearIt() {
+        var detector = detector()
+        _ = detector.crossing(at: CGPoint(x: bounds.minX + 4, y: -700), dx: -1, dy: 0,
+                              in: bounds, now: 0, isDesktop: isDesktop)
+        XCTAssertEqual(detector.push?.edge, .left)
+
+        detector.edges = [.left, .top]
+        XCTAssertEqual(detector.push?.edge, .left)
+
+        // The receiver went full screen: only the top leads out now.
+        detector.edges = [.top]
+        XCTAssertNil(detector.push)
+    }
+
+    func testAForgottenPointerIsNearNothingUntilItMoves() {
+        var detector = detector()
+        _ = detector.crossing(at: CGPoint(x: top.x, y: top.y + 4), dx: 0, dy: -5,
+                              in: bounds, now: 0, isDesktop: isDesktop)
+        XCTAssertNotNil(detector.push)
+
+        detector.forgetPointer()
+        XCTAssertNil(detector.push)
+
+        _ = detector.crossing(at: CGPoint(x: top.x, y: top.y + 4), dx: 0, dy: -1,
+                              in: bounds, now: 0.008, isDesktop: isDesktop)
+        XCTAssertEqual(detector.push?.edge, .top)
+    }
+
     func testTheNearestOpenEdgeWins() {
         var detector = detector()
         // 10 points from the right edge, 20 from the top.

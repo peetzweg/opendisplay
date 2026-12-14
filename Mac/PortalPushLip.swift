@@ -60,27 +60,69 @@ protocol PortalLipLook: AnyObject {
               reduceMotion: Bool) -> Bool
 }
 
+/// Where the drop is drawn: a strip of window on the virtual display. A
+/// protocol so the lip's comings and goings are unit tested without one.
+/// Main thread only.
+protocol PortalLipSurface: AnyObject {
+    func show(_ view: NSView, frame: NSRect)
+    func hide()
+    /// Gone for good: the session ended.
+    func close()
+}
+
 final class PortalPushLip {
     // The tap thread posts here; the main thread draws.
     private let lock = NSLock()
     private var latest: (state: PortalEdgeDetector.PushState, display: CGDirectDisplayID)?
     private var posts = 0
     private var running = false
+    private var closed = false
 
     // Main thread only.
-    private var panel: NSPanel?
-    private lazy var look: PortalLipLook = {
-        if #available(macOS 26, *) { return PortalGlassLook() }
-        return PortalBellLook()
-    }()
+    private let makeLook: () -> PortalLipLook
+    private var made: PortalLipLook?
+    private let surface: PortalLipSurface
+    private let screenFrame: (CGDirectDisplayID) -> NSRect?
+    private var screens: NSObjectProtocol?
     private var timer: Timer?
     private var lastStep: TimeInterval = 0
     private var placed: (edge: PortalWire.Edge, display: CGDirectDisplayID)?
+
+    /// The look and the surface are made on first use, on the main thread.
+    init(look: @escaping () -> PortalLipLook = PortalPushLip.systemLook,
+         surface: PortalLipSurface = PortalLipPanel(),
+         screenFrame: @escaping (CGDirectDisplayID) -> NSRect? = PortalPushLip.frame(of:)) {
+        makeLook = look
+        self.surface = surface
+        self.screenFrame = screenFrame
+    }
+
+    static func systemLook() -> PortalLipLook {
+        if #available(macOS 26, *) { return PortalGlassLook() }
+        return PortalBellLook()
+    }
+
+    static func frame(of display: CGDirectDisplayID) -> NSRect? {
+        NSScreen.screens.first(where: {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display
+        })?.frame
+    }
+
+    private var look: PortalLipLook {
+        if let made { return made }
+        let look = makeLook()
+        made = look
+        return look
+    }
+
+    /// Drawing now (for tests).
+    var isDrawing: Bool { timer != nil }
 
     /// The pointer near an open edge after a move, or nil once it is not.
     /// Called on the tap thread; returns at once.
     func post(_ state: PortalEdgeDetector.PushState?, display: CGDirectDisplayID) {
         lock.lock()
+        guard !closed else { lock.unlock(); return }
         latest = state.map { ($0, display) }
         posts += 1
         // Also for a nil: a drop that has come to rest is still on screen.
@@ -93,6 +135,7 @@ final class PortalPushLip {
     /// The pointer went through. Called on the tap thread.
     func wentThrough() {
         lock.lock()
+        guard !closed else { lock.unlock(); return }
         latest = nil
         posts += 1
         let start = !running
@@ -108,6 +151,7 @@ final class PortalPushLip {
     /// before). Called on the tap thread.
     func cameBack() {
         lock.lock()
+        guard !closed else { lock.unlock(); return }
         posts += 1
         let start = !running
         running = true
@@ -118,16 +162,55 @@ final class PortalPushLip {
         }
     }
 
+    /// The session ended: the drop goes at once, and nothing is drawn
+    /// after. Any thread.
+    func close() {
+        lock.lock()
+        closed = true
+        latest = nil
+        lock.unlock()
+        // Holds the lip until it is done, so its views go on the main thread.
+        DispatchQueue.main.async { [self] in
+            timer?.invalidate()
+            timer = nil
+            if let screens { NotificationCenter.default.removeObserver(screens) }
+            screens = nil
+            placed = nil
+            surface.close()
+            made = nil
+        }
+    }
+
     // MARK: - Drawing
 
     private func start() {
         guard timer == nil else { return }
         lastStep = ProcessInfo.processInfo.systemUptime
+        // A display resized or moved in place keeps its ID: put the strip
+        // where the display is now, also while the drop rests.
+        if screens == nil {
+            screens = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil,
+                queue: .main) { [weak self] _ in self?.screensChanged() }
+        }
         // A timer rather than a display link: it runs the same on a
         // virtual display, and only while there is something to show.
-        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in self?.step() }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] timer in
+            guard let self else { timer.invalidate(); return }
+            self.step()
+        }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
+    }
+
+    private func screensChanged() {
+        guard placed != nil else { return }
+        placed = nil
+        lock.lock()
+        let start = !running && !closed
+        if start { running = true; posts += 1 }
+        lock.unlock()
+        if start { self.start() }
     }
 
     private func step() {
@@ -159,20 +242,21 @@ final class PortalPushLip {
         timer?.invalidate()
         timer = nil
         if hide {
-            panel?.orderOut(nil)
+            surface.hide()
             placed = nil
         }
     }
 
     /// A strip along the edge, on the virtual display, above everything
     /// there (menus and full-screen apps included) and never in the way of
-    /// the pointer.
+    /// the pointer. Not placed while the display is gone.
     private func place(on edge: PortalWire.Edge, display: CGDirectDisplayID) {
-        guard let screen = NSScreen.screens.first(where: {
-            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == display
-        }) else { return }
-        let panel = self.panel ?? makePanel()
-        let f = screen.frame, strip = look.thickness
+        guard let f = screenFrame(display) else {
+            surface.hide()
+            placed = nil
+            return
+        }
+        let strip = look.thickness
         let frame: NSRect
         switch edge {
         case .top: frame = NSRect(x: f.minX, y: f.maxY - strip, width: f.width, height: strip)
@@ -180,13 +264,34 @@ final class PortalPushLip {
         case .left: frame = NSRect(x: f.minX, y: f.minY, width: strip, height: f.height)
         case .right: frame = NSRect(x: f.maxX - strip, y: f.minY, width: strip, height: f.height)
         }
-        panel.setFrame(frame, display: false)
         look.place(on: edge, size: frame.size)
-        panel.orderFrontRegardless()
+        surface.show(look.view, frame: frame)
         placed = (edge, display)
     }
+}
 
-    private func makePanel() -> NSPanel {
+/// The surface in the app: a click-through panel above everything on the
+/// virtual display.
+final class PortalLipPanel: PortalLipSurface {
+    private var panel: NSPanel?
+
+    func show(_ view: NSView, frame: NSRect) {
+        let panel = self.panel ?? make(view)
+        panel.setFrame(frame, display: false)
+        panel.orderFrontRegardless()
+    }
+
+    func hide() {
+        panel?.orderOut(nil)
+    }
+
+    func close() {
+        panel?.orderOut(nil)
+        panel?.contentView = nil
+        panel = nil
+    }
+
+    private func make(_ view: NSView) -> NSPanel {
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.level = .screenSaver
@@ -197,7 +302,7 @@ final class PortalPushLip {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.contentView = look.view
+        panel.contentView = view
         self.panel = panel
         return panel
     }
@@ -423,6 +528,9 @@ final class PortalGlassLook: PortalLipLook {
             // Until the hand has let go, its progress can still drop
             // without a new event.
             pushing = state.pushing && now - state.last <= PortalEdgeDetector.letGo
+        } else {
+            // Gone before the drop formed: no arrival on the next visit.
+            arriving = false
         }
         if let arrived {
             pushTarget = max(pushTarget, PortalDrop.arrival(at: now - arrived))
@@ -492,7 +600,7 @@ final class PortalBellLook: PortalLipLook {
     static func target(for state: PortalEdgeDetector.PushState, at now: TimeInterval) -> Double {
         let push = state.progress(at: now)
         return push > 0 ? nearShare + (1 - nearShare) * push
-                        : nearShare * state.nearness * state.nearness
+                        : nearShare * state.nearness
     }
 
     init() {

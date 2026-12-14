@@ -241,6 +241,17 @@ final class PortalSenderTests: XCTestCase {
         XCTAssertEqual(push?.pushing, false)
     }
 
+    func testANewDisplayForgetsWhereThePointerWas() {
+        var sender = sender()
+        _ = leave(&sender)
+        _ = sender.enter(at: CGPoint(x: 1, y: 0.5), bounds: bounds, now: now) { self.bounds.contains($0) }
+        XCTAssertNotNil(sender.push(at: now))
+
+        sender.forgetPointer()
+
+        XCTAssertNil(sender.push(at: now))
+    }
+
     func testATurnedAwayVisitShowsNothingComingBack() {
         var sender = sender()
         _ = leave(&sender, answered: false)

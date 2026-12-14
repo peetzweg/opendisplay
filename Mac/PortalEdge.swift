@@ -7,7 +7,10 @@ import Foundation
 
 struct PortalEdgeDetector {
     /// Edges the receiver has desktop beyond; empty means no portal.
-    var edges: Set<PortalWire.Edge> = []
+    var edges: Set<PortalWire.Edge> = [] {
+        // Near an edge that closed, the pointer is near nothing.
+        didSet { if let near, !edges.contains(near.edge) { self.near = nil } }
+    }
 
     /// How hard an edge has to be pushed. The edge of a screen is where
     /// people throw the pointer: at the menu bar, the Dock, a scroll bar, a
@@ -72,6 +75,13 @@ struct PortalEdgeDetector {
             let time = span > 0 ? min(max((last - start - rule.settle) / span, 0), 1) : 1
             return min(time, min(amount / rule.travel, 1))
         }
+    }
+
+    /// The pointer is somewhere this has not seen it (the display changed):
+    /// near nothing and pushing nothing until its next move.
+    mutating func forgetPointer() {
+        near = nil
+        pushing = nil
     }
 
     /// Nil when the pointer is not near an open edge.

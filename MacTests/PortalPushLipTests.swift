@@ -33,8 +33,8 @@ final class PortalPushLipTests: XCTestCase {
         return PortalDrop.near(nearness, push: 0, domeAt: 400, tip: tip, on: .top)
     }
 
-    func testItShowsFromTheUpperHalfOfTheMenuBar() {
-        // The menu bar is 24 points: below its middle, nothing.
+    func testItStartsSixteenPointsOutAndGrowsToANub() {
+        // About half a menu bar (24 points) from the edge: nothing yet.
         XCTAssertTrue(drop(atDistance: 16).isEmpty)
         // In its upper half it starts and grows to a nub at the edge.
         let upper = drop(atDistance: 10), on = drop(atDistance: 0)
@@ -200,5 +200,147 @@ final class PortalPushLipTests: XCTestCase {
 
         XCTAssertTrue(spring.value.isFinite)
         XCTAssertLessThan(abs(spring.value), 2)
+    }
+}
+
+// MARK: - Comings and goings
+
+private final class RecordingLook: PortalLipLook {
+    let thickness: CGFloat = 64
+    let view = NSView()
+    var sizes: [CGSize] = []
+    var steps = 0
+    /// What `step` answers: still moving, or come to rest.
+    var moving = true
+
+    func place(on edge: PortalWire.Edge, size: CGSize) { sizes.append(size) }
+    func wentThrough(at now: TimeInterval) {}
+    func cameBack(at now: TimeInterval) {}
+    func step(_ state: PortalEdgeDetector.PushState?, now: TimeInterval, dt: Double,
+              reduceMotion: Bool) -> Bool {
+        steps += 1
+        return moving
+    }
+}
+
+private final class RecordingSurface: PortalLipSurface {
+    var frame: NSRect?
+    var shown = false
+    var closed = false
+
+    func show(_ view: NSView, frame: NSRect) {
+        self.frame = frame
+        shown = true
+    }
+    func hide() { shown = false }
+    func close() {
+        shown = false
+        closed = true
+    }
+}
+
+/// The virtual display's frame as the lip sees it; nil once it is gone.
+private final class Screen {
+    var frame: NSRect? = NSRect(x: 0, y: 0, width: 1000, height: 600)
+}
+
+/// When the drop draws, rests, follows its display and goes: a look and a
+/// surface that only record, on the main run loop.
+final class PortalPushLipLifecycleTests: XCTestCase {
+    private let look = RecordingLook()
+    private let surface = RecordingSurface()
+    private let screen = Screen()
+    private lazy var lip = PortalPushLip(look: { [look] in look }, surface: surface,
+                                         screenFrame: { [screen] _ in screen.frame })
+    private let atTheTop = PortalEdgeDetector.PushState(edge: .top, along: 0.5, distance: 0,
+                                                        pushing: false, start: 0, last: 0, amount: 0)
+
+    override func tearDown() {
+        lip.close()
+        spin(for: 0.05)
+        super.tearDown()
+    }
+
+    @discardableResult
+    private func spin(until done: () -> Bool, timeout: TimeInterval = 2) -> Bool {
+        let end = Date(timeIntervalSinceNow: timeout)
+        while !done(), Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+        return done()
+    }
+
+    private func spin(for seconds: TimeInterval) {
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    private func rested() -> Bool { look.steps > 0 && !lip.isDrawing }
+
+    func testADropThatComesToRestStopsDrawingAndStays() {
+        lip.post(atTheTop, display: 1)
+        XCTAssertTrue(spin { self.look.steps > 0 })
+        XCTAssertTrue(surface.shown)
+        XCTAssertEqual(surface.frame, NSRect(x: 0, y: 536, width: 1000, height: 64))
+        XCTAssertTrue(lip.isDrawing)
+
+        look.moving = false
+
+        XCTAssertTrue(spin { !self.lip.isDrawing })
+        XCTAssertTrue(surface.shown)
+    }
+
+    func testGoneFromTheEdgeTheDropGoes() {
+        look.moving = false
+        lip.post(atTheTop, display: 1)
+        XCTAssertTrue(spin(until: rested))
+
+        lip.post(nil, display: 1)
+
+        XCTAssertTrue(spin { !self.surface.shown })
+        XCTAssertTrue(spin { !self.lip.isDrawing })
+    }
+
+    func testItFollowsItsDisplayResizedInPlace() {
+        look.moving = false
+        lip.post(atTheTop, display: 1)
+        XCTAssertTrue(spin(until: rested))
+
+        screen.frame = NSRect(x: 0, y: 0, width: 1600, height: 900)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification,
+                                        object: nil)
+
+        XCTAssertTrue(spin { self.surface.frame == NSRect(x: 0, y: 836, width: 1600, height: 64) })
+        XCTAssertEqual(look.sizes.last, CGSize(width: 1600, height: 64))
+        XCTAssertTrue(surface.shown)
+        XCTAssertTrue(spin { !self.lip.isDrawing })
+    }
+
+    func testADisplayThatIsGoneTakesTheDropAlong() {
+        look.moving = false
+        lip.post(atTheTop, display: 1)
+        XCTAssertTrue(spin(until: rested))
+
+        screen.frame = nil
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification,
+                                        object: nil)
+
+        XCTAssertTrue(spin { !self.surface.shown })
+        XCTAssertTrue(spin { !self.lip.isDrawing })
+    }
+
+    func testClosingTakesTheDropAwayAndNothingDrawsAfter() {
+        lip.post(atTheTop, display: 1)
+        XCTAssertTrue(spin { self.look.steps > 0 })
+
+        lip.close()
+
+        XCTAssertTrue(spin { self.surface.closed })
+        XCTAssertFalse(lip.isDrawing)
+        let steps = look.steps
+        lip.post(atTheTop, display: 1)
+        lip.cameBack()
+        lip.wentThrough()
+        spin(for: 0.1)
+        XCTAssertEqual(look.steps, steps)
+        XCTAssertFalse(lip.isDrawing)
+        XCTAssertFalse(surface.shown)
     }
 }

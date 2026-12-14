@@ -173,6 +173,12 @@ struct PortalSender {
         return edges.isEmpty ? close("receiver closed the portal") : Outcome()
     }
 
+    /// The virtual display changed: where the pointer was on the old one
+    /// says nothing about the new one.
+    mutating func forgetPointer() {
+        detector.forgetPointer()
+    }
+
     mutating func alive(now: TimeInterval) {
         lastAlive = now
         answered = true
