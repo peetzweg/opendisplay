@@ -138,6 +138,11 @@ nav.docs-nav { position: static; border: 0; background: none; z-index: auto;
 .doc li { margin-top: 6px; }
 .doc li > p { margin-top: 6px; }
 .doc a { text-decoration-color: var(--faint); }
+/* Screenshots (tools/docs.mjs sizes them from the file, @2x at half): at
+   their natural size or the column's width, on a hairline so a white
+   window does not melt into the page. */
+.doc img { display: block; max-width: 100%; height: auto; border-radius: 12px;
+  box-shadow: 0 0 0 0.5px var(--separator), 0 6px 24px rgb(0 0 0 / 0.06); }
 .doc a:hover { text-decoration-color: var(--line-strong); }
 .doc :not(pre) > code { font-size: 0.86em; background: var(--fill-2); border-radius: 5px; padding: 1px 5px;
   overflow-wrap: anywhere; }
