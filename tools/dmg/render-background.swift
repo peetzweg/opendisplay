@@ -2,7 +2,7 @@
 // from laptop.png and layout.json. Finder draws the real app icon and the
 // real Applications alias on top, at the positions in layout.json, so this
 // image holds only the artwork around them: the laptop whose screen frames
-// the Applications alias, the arrow, and the sparkle marks.
+// the Applications alias, and the arrow.
 //
 // build.sh runs this on every build, so the art always matches layout.json.
 // To look at the art alone:
@@ -22,14 +22,14 @@ struct Layout: Decodable {
     let applications: Point
 }
 
-// laptop.png geometry, in its own pixels.
+// laptop.png geometry, in its own pixels. laptop.svg is its source:
+//   rsvg-convert -w 1254 -h 1254 laptop.svg -o laptop.png
 let artScreenCenter = CGPoint(x: 626.5, y: 525.5)  // middle of the display area
 let artScreenHeight: CGFloat = 459
-let artLidLeft: CGFloat = 195                      // the arrow points at this edge
-let artLidTopRight = CGPoint(x: 1058, y: 221)      // the sparkles sit off this corner
+let artLidLeft: CGFloat = 160  // the arrow points at this edge
 
 let ink = CGColor(srgbRed: 0.09, green: 0.09, blue: 0.09, alpha: 1)
-let stroke: CGFloat = 3.5
+let stroke: CGFloat = 4.5
 
 guard CommandLine.arguments.count == 2 else {
     FileHandle.standardError.write(Data("usage: render-background.swift <output directory>\n".utf8))
@@ -61,7 +61,6 @@ let laptopRect = CGRect(origin: laptopPoint(.zero),
                         size: CGSize(width: CGFloat(laptop.width) * laptopScale,
                                      height: CGFloat(laptop.height) * laptopScale))
 let lidLeft = laptopPoint(CGPoint(x: artLidLeft, y: 0)).x
-let lidCorner = laptopPoint(artLidTopRight)
 
 func render(scale: CGFloat, to url: URL) throws {
     let width = Int(layout.window.width * scale), height = Int(layout.window.height * scale)
@@ -103,15 +102,6 @@ func render(scale: CGFloat, to url: URL) throws {
         let angle = heading + .pi - side * 0.62
         ctx.move(to: end)
         ctx.addLine(to: CGPoint(x: end.x + cos(angle) * 15, y: end.y + sin(angle) * 15))
-    }
-    ctx.strokePath()
-
-    // Sparkle marks off the lid's top-right corner.
-    for (from, to) in [((-21.0, -31.0), (-13.0, -56.0)),
-                       ((-3.0, -17.0), (19.0, -43.0)),
-                       ((8.0, 0.0), (32.0, -8.0))] {
-        ctx.move(to: CGPoint(x: lidCorner.x + from.0, y: lidCorner.y + from.1))
-        ctx.addLine(to: CGPoint(x: lidCorner.x + to.0, y: lidCorner.y + to.1))
     }
     ctx.strokePath()
 
