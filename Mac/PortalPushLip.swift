@@ -1,8 +1,9 @@
-// The look of a push through the input portal (PROTOCOL.md 6.8). While the
-// pointer pushes against an open edge of the virtual display, a lip grows in
-// from that edge under the pointer; it springs back when the hand lets go
-// and pops when the pointer goes through. Resting on an open edge shows a
-// faint one: there is something beyond.
+// The look of a push through the input portal (PROTOCOL.md 6.8). As the
+// pointer nears an open edge of the virtual display, a lip emerges from that
+// edge beside it and grows the closer it gets: there is something beyond.
+// Pushing against the edge grows it the rest of the way; it springs back
+// when the hand lets go and pops when the pointer goes through. Coming back
+// plays the pop the other way round where the pointer lands.
 //
 // It is drawn on the virtual display itself, so the stream carries it to
 // the receiver like everything else there: nothing to add to the protocol,
@@ -41,9 +42,12 @@ final class PortalPushLip {
     /// wide it is then, in points of the virtual display.
     static let depth: CGFloat = 12
     static let width: CGFloat = 150
-    /// Resting on an open edge, as a share of a full push.
-    static let rest = 0.18
+    /// On the edge without pushing, as a share of a full push. Nearer
+    /// grows towards it, the push from it.
+    static let nearShare = 0.35
     static let popDuration: TimeInterval = 0.22
+    /// How much of the lip a pop starts from and an arrival ends at.
+    static let popShare = 0.6
 
     // The tap thread posts here; the main thread draws.
     private let lock = NSLock()
@@ -56,19 +60,29 @@ final class PortalPushLip {
     private let shape = CAShapeLayer()
     private var timer: Timer?
     private var lastStep: TimeInterval = 0
-    private var amount = LipSpring(response: 0.2, damping: 0.72)
-    private var along = LipSpring(response: 0.12, damping: 1)
+    // Quick enough to keep up with a push that takes 0.1 s.
+    private var amount = LipSpring(response: 0.1, damping: 0.8)
+    private var along = LipSpring(response: 0.08, damping: 1)
     private var placed: (edge: PortalWire.Edge, display: CGDirectDisplayID)?
     private var pop: (start: TimeInterval, amount: Double, along: Double)?
+    private var arrival: TimeInterval?
 
-    /// The pointer at an open edge after a move, or nil when it left the
-    /// edge. Called on the tap thread; returns at once.
+    /// How much of the lip to show: nearness first, then the push.
+    static func target(for state: PortalEdgeDetector.PushState, at now: TimeInterval) -> Double {
+        let push = state.progress(at: now)
+        return push > 0 ? nearShare + (1 - nearShare) * push
+                        : nearShare * state.nearness * state.nearness
+    }
+
+    /// The pointer near an open edge after a move, or nil once it is not.
+    /// Called on the tap thread; returns at once.
     func post(_ state: PortalEdgeDetector.PushState?, display: CGDirectDisplayID) {
         lock.lock()
         latest = state.map { ($0, display) }
         posts += 1
-        let start = latest != nil && !running
-        if start { running = true }
+        // Also for a nil: a lip that has come to rest is still on screen.
+        let start = !running
+        running = true
         lock.unlock()
         if start { DispatchQueue.main.async { self.start() } }
     }
@@ -83,10 +97,26 @@ final class PortalPushLip {
         lock.unlock()
         DispatchQueue.main.async {
             if start { self.start() }
+            self.arrival = nil
             if self.placed != nil {
                 self.pop = (ProcessInfo.processInfo.systemUptime,
-                            max(self.amount.value, 0.6), self.along.value)
+                            max(self.amount.value, Self.popShare), self.along.value)
             }
+        }
+    }
+
+    /// The pointer came back through the edge it is now near (posted just
+    /// before). Called on the tap thread.
+    func cameBack() {
+        lock.lock()
+        posts += 1
+        let start = !running
+        running = true
+        lock.unlock()
+        DispatchQueue.main.async {
+            if start { self.start() }
+            self.pop = nil
+            self.arrival = ProcessInfo.processInfo.systemUptime
         }
     }
 
@@ -111,7 +141,7 @@ final class PortalPushLip {
         lock.unlock()
 
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        amount.damping = reduceMotion ? 1 : 0.72
+        amount.damping = reduceMotion ? 1 : 0.8
 
         if let pop {
             let t = min((now - pop.start) / Self.popDuration, 1)
@@ -124,14 +154,28 @@ final class PortalPushLip {
             amount = LipSpring(response: amount.response, damping: amount.damping)
         }
 
+        if let current, placed?.edge != current.state.edge || placed?.display != current.display {
+            place(on: current.state.edge, display: current.display)
+            along = LipSpring(value: current.state.along, response: along.response,
+                              damping: along.damping)
+        }
+
+        if let arrival {
+            // The pop in reverse: wide and faint, drawing in to the lip,
+            // which the spring then takes to how near the pointer is.
+            let t = min((now - arrival) / Self.popDuration, 1)
+            let eased = 1 - pow(1 - t, 3)
+            let grow = reduceMotion ? 0 : 1 - eased
+            draw(amount: Self.popShare * (1 + 0.6 * grow), widthScale: 1 + 0.5 * grow,
+                 along: along.value, opacity: eased)
+            guard t >= 1 else { return }
+            self.arrival = nil
+            amount = LipSpring(value: Self.popShare, response: amount.response, damping: amount.damping)
+        }
+
         var target = 0.0, alongTarget = along.value, pushing = false
         if let current {
-            if placed?.edge != current.state.edge || placed?.display != current.display {
-                place(on: current.state.edge, display: current.display)
-                along = LipSpring(value: current.state.along, response: along.response,
-                                  damping: along.damping)
-            }
-            target = max(current.state.progress(at: now), Self.rest)
+            target = Self.target(for: current.state, at: now)
             alongTarget = current.state.along
             // Until the hand has let go, its progress can still drop
             // without a new event.

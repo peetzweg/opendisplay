@@ -124,8 +124,15 @@ final class PortalCapture {
     /// The receiver's cursor came back into the video.
     func enter(at normalized: CGPoint) {
         lock.lock(); defer { lock.unlock() }
-        applyLocked(session.enter(at: normalized, bounds: CGDisplayBounds(displayID),
-                                  now: ProcessInfo.processInfo.systemUptime))
+        let now = ProcessInfo.processInfo.systemUptime
+        let outcome = session.enter(at: normalized, bounds: CGDisplayBounds(displayID), now: now,
+                                    isDesktop: Self.isDesktop)
+        applyLocked(outcome)
+        if case .home(_, _?) = outcome.change, let push = session.push(at: now) {
+            lip.post(push, display: displayID)
+            lipShown = true
+            lip.cameBack()
+        }
     }
 
     func alive() {

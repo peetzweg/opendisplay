@@ -227,6 +227,29 @@ final class PortalSenderTests: XCTestCase {
                        PortalSender.Outcome())
     }
 
+    /// The lip shows where it came back, before the first move.
+    func testComingBackSaysWhichEdgeItCameThrough() {
+        var sender = sender()
+        _ = leave(&sender)
+        XCTAssertNil(sender.push(at: now))
+
+        _ = sender.enter(at: CGPoint(x: 1, y: 0.5), bounds: bounds, now: now) { self.bounds.contains($0) }
+
+        let push = sender.push(at: now)
+        XCTAssertEqual(push?.edge, .right)
+        XCTAssertEqual(push?.along ?? 0, 0.5, accuracy: 0.001)
+        XCTAssertEqual(push?.pushing, false)
+    }
+
+    func testATurnedAwayVisitShowsNothingComingBack() {
+        var sender = sender()
+        _ = leave(&sender, answered: false)
+
+        _ = sender.enter(at: CGPoint(x: 1, y: 0.5), bounds: bounds, now: now) { self.bounds.contains($0) }
+
+        XCTAssertNil(sender.push(at: now))
+    }
+
     func testTheEscapeShortcutComesHomeAndTellsTheReceiver() {
         var sender = sender()
         _ = leave(&sender)

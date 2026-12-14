@@ -179,12 +179,19 @@ struct PortalSender {
     }
 
     /// The receiver's cursor is back in the video at a normalized point, or
-    /// the receiver turned the visit away.
-    mutating func enter(at normalized: CGPoint, bounds: CGRect, now: TimeInterval) -> Outcome {
+    /// the receiver turned the visit away. `isDesktop` as in `handle`.
+    mutating func enter(at normalized: CGPoint, bounds: CGRect, now: TimeInterval,
+                        isDesktop: (CGPoint) -> Bool = { _ in false }) -> Outcome {
         guard away else { return Outcome() }
         if !answered { bouncedUntil = now + Self.bounceBackoff }
+        let landing = PortalEdgeDetector.landing(normalized, in: bounds)
+        // Where it lands is near the edge it came through: `push` says
+        // which, before the first move.
+        if answered, let landing {
+            _ = detector.crossing(at: landing, dx: 0, dy: 0, in: bounds, now: now, isDesktop: isDesktop)
+        }
         return comeHome(answered ? "re-entered the display" : "nothing beyond that edge",
-                        landing: PortalEdgeDetector.landing(normalized, in: bounds), tell: false)
+                        landing: landing, tell: false)
     }
 
     /// The connection, the virtual display or the tap is gone.

@@ -1,7 +1,37 @@
 import XCTest
 
-/// The spring the push lip moves on (PortalPushLip).
+/// How much of the push lip shows, and the spring it moves on (PortalPushLip).
 final class PortalPushLipTests: XCTestCase {
+    private func state(nearness: Double, pushing: Bool = false, last: TimeInterval = 0,
+                       amount: Double = 0) -> PortalEdgeDetector.PushState {
+        PortalEdgeDetector.PushState(edge: .top, along: 0.5, nearness: nearness, pushing: pushing,
+                                     start: 0, last: last, amount: amount)
+    }
+
+    func testItEmergesAsThePointerNearsTheEdge() {
+        let far = PortalPushLip.target(for: state(nearness: 0), at: 0)
+        let half = PortalPushLip.target(for: state(nearness: 0.5), at: 0)
+        let on = PortalPushLip.target(for: state(nearness: 1), at: 0)
+
+        XCTAssertEqual(far, 0)
+        XCTAssertGreaterThan(half, 0)
+        XCTAssertLessThan(half, on)
+        XCTAssertEqual(on, PortalPushLip.nearShare)
+    }
+
+    func testThePushGrowsItTheRestOfTheWay() {
+        let rule = PortalEdgeDetector.pushRule
+        let halfway = state(nearness: 1, pushing: true, last: rule.duration / 2, amount: rule.travel)
+        let through = state(nearness: 1, pushing: true, last: rule.duration, amount: rule.travel)
+
+        let middle = PortalPushLip.target(for: halfway, at: rule.duration / 2)
+        XCTAssertGreaterThan(middle, PortalPushLip.nearShare)
+        XCTAssertLessThan(middle, 1)
+        XCTAssertEqual(PortalPushLip.target(for: through, at: rule.duration), 1, accuracy: 0.0001)
+        // Let go: back to what being on the edge shows.
+        XCTAssertEqual(PortalPushLip.target(for: halfway, at: 1), PortalPushLip.nearShare)
+    }
+
     private func run(_ spring: inout LipSpring, to target: Double, for seconds: Double) -> Double {
         var peak = spring.value
         for _ in 0..<Int(seconds * 120) {
@@ -30,12 +60,12 @@ final class PortalPushLipTests: XCTestCase {
         XCTAssertTrue(spring.settled(at: 1))
     }
 
-    func testItSettlesAtTheRestingValueWithinAboutHalfASecond() {
-        var spring = LipSpring(value: 1, response: 0.2, damping: 0.72)
+    func testItSettlesWithinAboutAThirdOfASecond() {
+        var spring = LipSpring(value: 1, response: 0.1, damping: 0.8)
 
-        _ = run(&spring, to: PortalPushLip.rest, for: 0.5)
+        _ = run(&spring, to: PortalPushLip.nearShare, for: 0.35)
 
-        XCTAssertTrue(spring.settled(at: PortalPushLip.rest))
+        XCTAssertTrue(spring.settled(at: PortalPushLip.nearShare))
     }
 
     func testALongFrameDoesNotBlowUp() {

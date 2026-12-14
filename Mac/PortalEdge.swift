@@ -32,20 +32,25 @@ struct PortalEdgeDetector {
     /// A hand that has not pushed for this long has let go, as far as the
     /// look of the push goes (PushState.progress).
     static let letGo: TimeInterval = 0.08
+    /// Closer than this to an open edge, the pointer is near it.
+    static let nearDistance: Double = 72
 
     private var pushing: PortalWire.Edge?
     private var pushStart: TimeInterval = 0
     private var pushLast: TimeInterval = 0
     private var pushAmount = 0.0
-    /// The open edge the pointer rests on, and where along it.
-    private var resting: (edge: PortalWire.Edge, along: Double)?
+    /// The open edge the pointer is nearest to, where along it, and how
+    /// far from it.
+    private var near: (edge: PortalWire.Edge, along: Double, distance: Double)?
 
-    /// The pointer at an open edge, for the look of it (PortalPushLip).
+    /// The pointer near an open edge, for the look of it (PortalPushLip).
     struct PushState: Equatable {
         let edge: PortalWire.Edge
         /// Where along the edge: 0...1 from its left or top end.
         let along: Double
-        /// Pushing outward, not only resting there.
+        /// How near: 0 at `nearDistance` away, 1 on the edge.
+        let nearness: Double
+        /// On the edge and pushing outward.
         let pushing: Bool
         let start: TimeInterval
         let last: TimeInterval
@@ -65,12 +70,50 @@ struct PortalEdgeDetector {
         }
     }
 
-    /// Nil when the pointer is not on an open edge.
+    /// Nil when the pointer is not near an open edge.
     var push: PushState? {
-        guard let resting else { return nil }
-        return PushState(edge: resting.edge, along: resting.along,
-                         pushing: pushing == resting.edge,
+        guard let near else { return nil }
+        return PushState(edge: near.edge, along: near.along,
+                         nearness: 1 - min(near.distance / Self.nearDistance, 1),
+                         pushing: pushing == near.edge,
                          start: pushStart, last: pushLast, amount: pushAmount)
+    }
+
+    /// The open edge nearest to `location`, closer than `nearDistance`:
+    /// offered, and at that spot not bordering another of our displays.
+    private func nearestOpenEdge(to location: CGPoint, in bounds: CGRect,
+                                 isDesktop: (CGPoint) -> Bool)
+        -> (edge: PortalWire.Edge, along: Double, distance: Double)? {
+        var nearest: (edge: PortalWire.Edge, along: Double, distance: Double)?
+        for edge in [PortalWire.Edge.right, .left, .bottom, .top] where edges.contains(edge) {
+            // The pointer's last row and column are maxY - 1 and maxX - 1.
+            let distance: Double, beyond: CGPoint
+            switch edge {
+            case .right:
+                distance = bounds.maxX - 1 - location.x
+                beyond = CGPoint(x: bounds.maxX + 2, y: location.y)
+            case .left:
+                distance = location.x - bounds.minX
+                beyond = CGPoint(x: bounds.minX - 2, y: location.y)
+            case .bottom:
+                distance = bounds.maxY - 1 - location.y
+                beyond = CGPoint(x: location.x, y: bounds.maxY + 2)
+            case .top:
+                distance = location.y - bounds.minY
+                beyond = CGPoint(x: location.x, y: bounds.minY - 2)
+            }
+            let clamped = max(distance, 0)
+            guard clamped < Self.nearDistance, clamped < nearest?.distance ?? .infinity,
+                  !isDesktop(beyond) else { continue }
+            nearest = (edge, Self.along(location, on: edge, in: bounds), clamped)
+        }
+        return nearest
+    }
+
+    private static func along(_ location: CGPoint, on edge: PortalWire.Edge, in bounds: CGRect) -> Double {
+        min(max(edge == .top || edge == .bottom
+            ? (location.x - bounds.minX) / bounds.width
+            : (location.y - bounds.minY) / bounds.height, 0), 1)
     }
 
     /// The edge a move crosses, if any. `location` and `bounds` are in
@@ -85,11 +128,11 @@ struct PortalEdgeDetector {
         guard !edges.isEmpty, bounds.width > 0, bounds.height > 0,
               bounds.insetBy(dx: -1, dy: -1).contains(location) else {
             pushing = nil
-            resting = nil
+            near = nil
             return nil
         }
+        near = nearestOpenEdge(to: location, in: bounds, isDesktop: isDesktop)
         var pinned = false
-        resting = nil
         for edge in [PortalWire.Edge.right, .left, .bottom, .top] where edges.contains(edge) {
             let atEdge: Bool, outward: Double, beyond: CGPoint
             switch edge {
@@ -108,10 +151,6 @@ struct PortalEdgeDetector {
             }
             guard atEdge, !isDesktop(beyond) else { continue }
             pinned = true
-            let along = min(max(edge == .top || edge == .bottom
-                ? (location.x - bounds.minX) / bounds.width
-                : (location.y - bounds.minY) / bounds.height, 0), 1)
-            if resting == nil || pushing == edge { resting = (edge, along) }
             if outward < 0, pushing == edge { pushing = nil }
             guard outward > 0 else { continue }
             if pushing != edge || now - pushLast > Self.pushPause {
@@ -120,7 +159,8 @@ struct PortalEdgeDetector {
                 pushAmount = 0
             }
             pushLast = now
-            resting = (edge, along)
+            // In a corner, the edge being pushed is the one to show.
+            near = (edge, Self.along(location, on: edge, in: bounds), 0)
             let rule = Self.pushRule
             if now - pushStart >= rule.settle { pushAmount += outward }
             guard now - pushStart >= rule.duration, pushAmount >= rule.travel else { return nil }
