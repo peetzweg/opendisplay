@@ -344,7 +344,8 @@ final class PortalCapture {
 
     /// The pointer at an open edge, or gone from it, to the lip.
     private func postLipLocked() {
-        let push = stopped || displayID == 0 || session.edges.isEmpty ? nil : session.push
+        let push = stopped || displayID == 0 || session.edges.isEmpty
+            ? nil : session.push(at: ProcessInfo.processInfo.systemUptime)
         guard push != nil || lipShown else { return }
         lip.post(push, display: displayID)
         lipShown = push != nil

@@ -74,8 +74,10 @@ struct PortalSender {
     private var heldAtLeave = CGEventFlags()
 
     var edges: Set<PortalWire.Edge> { detector.edges }
-    /// The pointer at an open edge while it is home.
-    var push: PortalEdgeDetector.PushState? { away ? nil : detector.push }
+    /// The pointer at an open edge while it is home and may push out.
+    func push(at now: TimeInterval) -> PortalEdgeDetector.PushState? {
+        away || now < bouncedUntil ? nil : detector.push
+    }
 
     // MARK: - Events from the tap
 
