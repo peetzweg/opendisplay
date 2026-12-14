@@ -38,7 +38,7 @@ use windows::core::{HSTRING, PWSTR, w};
 /// Window pixels one wheel notch (120 units) scrolls: 3 lines of 16 px, like a default
 /// Windows text view at 100% scale.
 const NOTCH_PX: f64 = 48.0;
-/// Window and tray icon (own design, see assets/make_logo.py).
+/// Window and tray icon: the app icon, rendered by tools/icon/export.py.
 const ICO: &[u8] = include_bytes!("../assets/logo.ico");
 /// Tray icon notifications.
 const WM_TRAY: u32 = WM_APP + 1;
