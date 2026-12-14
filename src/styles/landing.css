@@ -865,10 +865,10 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   }
 }
 
-/* One quiet line under each group, outside the cards, on their left edge:
-   older versions are on GitHub. */
+/* One quiet line under the section heading, above every group: older
+   versions of every platform are on GitHub. */
 .download-more {
-  margin-top: 14px;
+  margin-top: 12px;
   color: var(--label-2);
   font-size: 15px;
   line-height: 1.5;
@@ -972,6 +972,35 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   align-items: center;
   gap: 10px;
   margin-top: 16px;
+}
+
+/* One download per CPU architecture (Windows, the Linux receiver): a pair
+   of equal buttons that fill the card's width, the common architecture
+   first and solid, each with its plain-words hint in lighter ink. They
+   stack once the card is too narrow for both on one line. */
+.card-action.arch {
+  align-self: stretch;
+}
+
+.card-action.arch .button {
+  flex: 1 1 10em;
+  gap: 0.45em;
+}
+
+.arch-hint {
+  font-weight: 500;
+  opacity: 0.66;
+}
+
+/* The small link under the pair, to the install guide. */
+.arch-guide {
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.arch-guide a {
+  color: var(--label-2);
 }
 
 .note {

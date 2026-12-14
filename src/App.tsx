@@ -30,13 +30,21 @@ const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/lat
 // The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
 // and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
 const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
-const WINDOWS_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+const LATEST_DOWNLOAD = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
+// One file per architecture is the whole install for the Windows zips and the
+// Linux receiver's Flatpak, so their cards link the files themselves. The
+// Linux sender keeps its docs as the main action: its tarball needs
+// install.sh run from a terminal, and Arch builds the package instead.
+const WINDOWS_X64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64-pc-windows-msvc.zip"
+const WINDOWS_ARM64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64-pc-windows-msvc.zip"
+const LINUX_RECEIVER_X86_64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64.flatpak"
+const LINUX_RECEIVER_AARCH64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64.flatpak"
 // Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
 const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
-// Every release, older ones included: one line under each Download group.
+// Every release, older ones included: one line under the Download heading.
 const ALL_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases"
 
 
@@ -51,12 +59,31 @@ function No({ children, os = false }: { children?: React.ReactNode; os?: boolean
   )
 }
 
-/** Under each Download group, outside the cards: older versions live on GitHub. */
+/** Once, under the Download heading and above every group: older versions
+    of every platform live on GitHub. */
 function AllReleases() {
   return (
     <p className="download-more" data-reveal>
       Looking for an older version? <a href={ALL_RELEASES_URL}>Browse all releases ↗</a>
     </p>
+  )
+}
+
+/** A card's download, one button per CPU architecture: the common one
+    first and primary, each with a plain-words hint at which PCs it fits,
+    and a small link to the install guide under them. */
+function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; href: string }[]; guide: string }) {
+  return (
+    <>
+      <div className="card-action arch">
+        {files.map((f, i) => (
+          <a key={f.arch} className={i === 0 ? "button primary" : "button"} href={f.href}>
+            <span className="sr-only">Download for </span>{f.arch}<span className="arch-hint">{` ${f.hint}`}</span>
+          </a>
+        ))}
+      </div>
+      <p className="arch-guide"><a href={guide}>Install guide →</a></p>
+    </>
   )
 }
 
@@ -316,6 +343,7 @@ export default function App() {
         <section className="download" id="download">
           <p className="kicker" data-reveal>Download</p>
           <h2 data-reveal>Install both to get going.</h2>
+          <AllReleases />
 
           <div className="download-group">
             <div className="download-role" data-reveal>
@@ -344,7 +372,6 @@ export default function App() {
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
 
           <div className="download-group">
@@ -399,28 +426,31 @@ export default function App() {
               <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
-                <div className="card-action">
-                  <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>
-                </div>
-                <p className="note">
-                  Flatpak for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
-                </p>
+                <ArchDownloads
+                  guide={LINUX_RECEIVER_URL}
+                  files={[
+                    { arch: "x86_64", hint: "Intel or AMD", href: LINUX_RECEIVER_X86_64_URL },
+                    { arch: "Arm64", hint: "aarch64", href: LINUX_RECEIVER_AARCH64_URL },
+                  ]}
+                />
+                <p className="note">Flatpak for any distribution, or the Arch package.</p>
               </div>
               <div className="card" id="dl-windows-receiver" data-reveal>
                 <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
                 <p className="dl-sub">Turns a Windows PC into an extra display. Windows&nbsp;10 or&nbsp;11.</p>
-                <div className="card-action">
-                  <a className="button" href={WINDOWS_RECEIVER_URL}>Get started</a>
-                </div>
+                <ArchDownloads
+                  guide={WINDOWS_RECEIVER_URL}
+                  files={[
+                    { arch: "x64", hint: "Intel or AMD", href: WINDOWS_X64_URL },
+                    { arch: "Arm64", hint: "Snapdragon", href: WINDOWS_ARM64_URL },
+                  ]}
+                />
                 <p className="note">
-                  Unsigned zip for x64 or Arm64.{" "}
-                  <a href={WINDOWS_RELEASES_URL}>Downloads ↗</a>{" "}
+                  Unsigned zip, no installer.{" "}
                   <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
         </section>
 
