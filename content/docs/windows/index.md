@@ -31,7 +31,8 @@ version on their PCs. The current code is built and tested in CI on x64 and
 Arm64 Windows and has run in an Arm64 virtual machine, but has had little use
 on real PCs since. So:
 
-- expect rough edges, and tell us about them;
+- expect rough edges, and tell us about them with the
+  [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml);
 - the zips are **not signed** yet, so Windows warns before the first start
   (see [Install](/docs/windows/receiver/#install));
 - settings and behaviour may still change between releases.

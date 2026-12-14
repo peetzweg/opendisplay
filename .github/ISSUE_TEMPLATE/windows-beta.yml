@@ -1,0 +1,107 @@
+name: Windows beta report
+description: Something wrong with the Windows sender or receiver, or a report that it works on your PC.
+title: "[Windows beta] "
+labels: ["windows"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the Windows apps! A report that it works on your PC is as useful as a bug report, with the same details.
+
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app?
+      options:
+        - Sender (OpenDisplay.exe / od-sender.exe)
+        - Receiver (od-receiver.exe)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: "Sender: the first line of `od-sender doctor`. Receiver: the first line of its log, or the tray icon's tooltip."
+      placeholder: "1.34.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and edition
+      description: Press Win+R and run `winver`.
+      placeholder: Windows 11 Pro 24H2 (build 26100)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: arch
+    attributes:
+      label: x64 or Arm64?
+      description: Which zip you downloaded. Arm64 is Windows on Arm, for example a Snapdragon laptop.
+      options:
+        - x64 (Intel or AMD)
+        - Arm64 (Windows on Arm)
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics
+      description: The GPU or GPUs, from Device Manager > Display adapters. `od-sender doctor` and the receiver's log list them too.
+      placeholder: Intel Iris Xe and NVIDIA RTX 3050 Laptop GPU
+
+  - type: input
+    id: other-side
+    attributes:
+      label: The device on the other end
+      description: The receiver you stream to, or the sender that streams to this PC, with its OS and OpenDisplay version.
+      placeholder: iPad Air (2022), iPadOS 26.1, OpenDisplay 1.34.0
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      multiple: true
+      options:
+        - USB cable
+        - Wi-Fi
+        - Ethernet
+        - Not sure
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did and what you saw. Screenshots or a short screen recording are very welcome.
+      placeholder: |
+        I chose "Extend" in the tray menu, the iPad showed the desktop for a second and then went back to "Waiting for connection".
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+      placeholder: The iPad stays a second screen.
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Logs are the most useful thing you can attach. Drag the files into this box.
+        - **Sender:** paste the output of `od-sender doctor` (run it in a command prompt in the sender's folder). Turn on **Write log file** in the tray menu, make the problem happen, and attach `%LOCALAPPDATA%\OpenDisplay\opendisplay.log`. Or quit the tray app and run `od-sender run --wait --stay --log` for a live log in the console.
+        - **Receiver:** attach `%LOCALAPPDATA%\od-receiver\od-receiver.log`. It is written anew on each start, so copy it before you start the receiver again.
+
+        Logs contain no screen content, but they do include your device names and local network addresses. Feel free to replace those before uploading.
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Did it work in an earlier version? Anything unusual about your setup (VPN, firewall, several monitors, a laptop with two GPUs, a virtual machine)?

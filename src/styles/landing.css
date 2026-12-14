@@ -918,6 +918,13 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   vertical-align: -0.07em;
 }
 
+/* The Windows squares are solid ink: a touch smaller to carry the same weight. */
+.platform-logo[data-logo="windows"] {
+  width: 0.76em;
+  height: 0.76em;
+  vertical-align: -0.04em;
+}
+
 /* Tux is an open outline: drawn a little larger to carry the same weight. */
 .platform-logo[data-logo="linux"] {
   width: 0.92em;
@@ -935,6 +942,20 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   margin-left: 8px;
   color: var(--label-3);
   font: 500 13px/1 var(--mono);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+/* A quiet tag after a platform's name, such as "Beta" for an app still in
+   testing: a pill in the card's second fill, in secondary ink. */
+.badge {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--label-2);
+  font: 600 12px/1 var(--sans);
   letter-spacing: 0.02em;
   vertical-align: middle;
 }

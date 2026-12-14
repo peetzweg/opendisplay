@@ -161,9 +161,12 @@ config, port in use, no way to decode) is also shown in a message box.
   Settings, set **Power management mode** for `od-receiver.exe` to **Prefer
   maximum performance**.
 
+If none of this helps, file a
+[Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml) with the log.
+
 ## Reporting a problem
 
-Open an [issue](https://github.com/peetzweg/opendisplay/issues) with:
+Use the [Windows beta report](https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml) form. It asks for:
 
 - the receiver version (the first line of the log, or the tray icon's
   tooltip), Windows version and edition, x64 or Arm64;

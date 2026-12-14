@@ -27,6 +27,12 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
 const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+// The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
+// and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
+const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
+const WINDOWS_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+// Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
+const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
@@ -401,6 +407,18 @@ export default function App() {
                   <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
                 </p>
               </div>
+              <div className="card" id="dl-windows-receiver" data-reveal>
+                <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
+                <p className="dl-sub">Turns a Windows PC into an extra display. Windows&nbsp;10 or&nbsp;11.</p>
+                <div className="card-action">
+                  <a className="button" href={WINDOWS_RECEIVER_URL}>Get started</a>
+                </div>
+                <p className="note">
+                  Unsigned zip for x64 or Arm64.{" "}
+                  <a href={WINDOWS_RELEASES_URL}>Downloads ↗</a>{" "}
+                  <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
+                </p>
+              </div>
             </div>
             <AllReleases />
           </div>
@@ -635,6 +653,16 @@ export default function App() {
               doesn't allow: it comes as an installer for any distribution, or the Arch package.
               The receiver is just a window playing the stream, so it comes as a Flatpak, or the
               Arch package.</p>
+            </details>
+            <details>
+              <summary>Does it work on Windows?</summary>
+              <p>Yes. The Windows receiver (<code>od-receiver.exe</code>) is a beta: it turns a Windows
+              10 or 11 PC, x64 or Arm64, into the display for a Mac or Linux sender, with mouse, touch
+              and pen going back. It is a small tray app in a zip, with no installer. The Windows
+              beta is not signed yet, so SmartScreen warns before the first start. See the{" "}
+              <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a> for setup and limits.</p>
+              <p>Something wrong, or does it work on your PC? Either way, tell us with the{" "}
+              <a href={WINDOWS_REPORT_URL}>Windows beta report</a>.</p>
             </details>
             <details>
               <summary>Can another Mac be the display?</summary>
