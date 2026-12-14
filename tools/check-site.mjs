@@ -168,7 +168,7 @@ const REQUIRED = [
   "docs/linux/",
   "docs/linux/receiver/",
   "docs/windows/receiver/",
-  "docs/mac/",
+  "docs/mac/mac-to-mac/",
   "privacy.html",
 ]
 const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))

@@ -718,7 +718,7 @@ export default function App() {
               push against the top edge. Control-Option-Command-Escape takes them back at any time. No
               Apple ID is involved.</p>
               <p>It is off by default and waits for pairing before it works over WiFi: forwarded
-              keystrokes are full control of the other Mac. <a href="docs/mac/">The guide</a> has the
+              keystrokes are full control of the other Mac. <a href="docs/mac/mac-to-mac/">The guide</a> has the
               setup, the limits and what to check when it does not work.</p>
             </details>
             <details>
