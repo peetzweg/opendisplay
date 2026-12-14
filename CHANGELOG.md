@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.35.0](https://github.com/peetzweg/opendisplay/compare/v1.34.0...v1.35.0) (2026-12-14)
+
+
+### Features
+
+* **mac:** illustrated drag-to-Applications window in the DMGs ([#517](https://github.com/peetzweg/opendisplay/issues/517)) ([3c59a7a](https://github.com/peetzweg/opendisplay/commit/3c59a7a1e3c16305f0ec3a73016179ffecdb4e70))
+* new app icon everywhere ([#599](https://github.com/peetzweg/opendisplay/issues/599)) ([be3db11](https://github.com/peetzweg/opendisplay/commit/be3db11587cd4534c9053eefa267283bb65be81d))
+
 ## [1.34.0](https://github.com/peetzweg/opendisplay/compare/v1.33.0...v1.34.0) (2026-12-14)
 
 
