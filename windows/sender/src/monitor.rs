@@ -140,6 +140,14 @@ pub fn owned_instances(marker: &str, present: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// How much larger Windows draws the pointer on a monitor at `monitor_dpi`
+/// than the cursor's own image: cursors are made for the system DPI and
+/// scaled with each monitor's (a 32-pixel arrow is 64 pixels on a 200%
+/// screen). Never below its own size.
+pub fn pointer_scale(monitor_dpi: u32, system_dpi: u32) -> f64 {
+    (f64::from(monitor_dpi) / f64::from(system_dpi.max(1))).max(1.0)
+}
+
 /// The driver's devices an install leaves as OpenDisplay's, given those
 /// `present` and those the marker lists (`owned`). Installing writes the
 /// shared driver files and settings and updates the driver on every present
@@ -537,6 +545,16 @@ mod tests {
             owned_instances("OpenDisplay 1.33.0\r\nroot\\display\\0001\r\n", &present),
             present
         );
+    }
+
+    #[test]
+    fn the_pointer_is_drawn_at_the_screens_scaling() {
+        assert_eq!(pointer_scale(192, 96), 2.0);
+        assert_eq!(pointer_scale(96, 96), 1.0);
+        // A PC at 150% sends a 200% screen a third larger pointer.
+        assert!((pointer_scale(192, 144) - 4.0 / 3.0).abs() < 1e-9);
+        assert_eq!(pointer_scale(96, 144), 1.0);
+        assert_eq!(pointer_scale(192, 0), 192.0);
     }
 
     #[test]
