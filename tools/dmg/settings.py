@@ -28,9 +28,12 @@ symlinks = {"Applications": "/Applications"}
 background = defines["background"]
 
 # WindowBounds is the window frame, title bar included. The title bar is
-# 28 pt before macOS 26 and 32 pt from macOS 26, so size for the shorter one:
-# newer systems clip 4 pt of the background's empty bottom margin instead of
-# showing a strip past its edge.
+# 28 pt before macOS 26 and 32 pt on macOS 26, so the frame fits the
+# background exactly on the older systems. macOS 27's Finder also shows a tab
+# bar (about 68 pt of chrome in all), even with show_tab_view off, and covers
+# the background's bottom 40 pt. layout.json places the art for that: the
+# laptop sits centred in the part every system shows, and the bottom 40 pt is
+# white margin.
 TITLE_BAR = 28
 window = layout["window"]
 window_rect = ((200, 120), (window["width"], window["height"] + TITLE_BAR))
