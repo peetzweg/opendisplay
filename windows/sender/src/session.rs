@@ -655,7 +655,7 @@ fn pipeline_loop(
     let _ = events.send(Event::EncoderReady { fps: video.fps });
     let opened = Instant::now();
     let interval = Duration::from_secs_f64(1.0 / video.fps as f64);
-    let mut next_due = Instant::now();
+    let mut schedule = crate::rate::Schedule::new(interval, Instant::now());
     let mut dirty = false;
     let mut cap_ms = wall_ms();
     let (mut frames, mut window) = (0u32, Instant::now());
@@ -672,7 +672,8 @@ fn pipeline_loop(
                 return Ok(()); // the caller pauses
             }
         }
-        let wait = next_due
+        let wait = schedule
+            .earliest()
             .saturating_duration_since(Instant::now())
             .max(Duration::from_millis(1));
         if video.grab(wait.as_millis().min(50) as u32)? {
@@ -693,7 +694,8 @@ fn pipeline_loop(
             anyhow::bail!("the encoder gave no keyframe within {KEYFRAME_TIMEOUT:?}");
         }
         // While one is owed the held image is submitted again each frame.
-        if !(dirty || owed.is_some()) || Instant::now() < next_due {
+        let now = Instant::now();
+        if !(dirty || owed.is_some()) || now < schedule.earliest() {
             continue;
         }
         if in_flight.load(Ordering::Relaxed) >= MAX_VIDEO_IN_FLIGHT {
@@ -705,7 +707,7 @@ fn pipeline_loop(
             forced = Some(Instant::now());
         }
         dirty = false;
-        next_due = Instant::now().max(next_due) + interval;
+        schedule.took(now);
         let out = video.encode(idr)?;
         if video.wants_keyframe() && owed.is_none() {
             owed = Some(Instant::now());
@@ -1354,6 +1356,13 @@ fn connection(
             },
             Ok(Event::PipelineFps(f)) => {
                 capture_fps = f;
+                // Not only when the queue runs dry (the timeout below): while
+                // streaming it rarely does, and the receiver saw 0 fps.
+                session.set_health(Ping {
+                    cap_fps: Some(capture_fps),
+                    pending: Some(in_flight.load(Ordering::Relaxed) as f64),
+                    ..Default::default()
+                });
                 debug!(
                     "capture {f:.1} fps, {} frames sent",
                     session.counters.video_frames
