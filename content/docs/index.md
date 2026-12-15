@@ -3,7 +3,7 @@ title: OpenDisplay documentation
 nav: Docs
 description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device, Linux machine or Windows PC into a second monitor.
 order: 0
-updated: 2026-12-13
+updated: 2026-12-15
 ---
 
 ## What OpenDisplay is
@@ -30,10 +30,16 @@ any receiver works with any sender.
 | | Sender | Receiver |
 |---|---|---|
 | **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 12+ |
-| **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
+| **iPhone and iPad** | | [App Store](https://apps.apple.com/app/id6780264891), iOS / iPadOS 15+ |
 | **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
 | **Windows** | | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
+
+Install the sender on the computer and a receiver on every device that
+should show its display. Each sender works with each receiver in the table,
+over WiFi and, where both ends support it, a cable. One feature needs a
+particular pair: [one mouse and keyboard for two Macs](/docs/mac/mac-to-mac/)
+works only between the Mac app and OpenDisplay Receiver.
 
 The iPhone, iPad and Android apps are covered on the [home page](/), with
 download links and the FAQ.
