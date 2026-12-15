@@ -765,12 +765,12 @@ it. Moved back into the video, it is the sender's again.
   `portalLeave` with the normalized point (section 7) where it left and the
   `edge`, stops delivering its mouse and keyboard to its own apps and
   forwards them instead. The sender decides what counts as a push. The
-  official one asks for a push that lasts, about 0.1 s at the left and right
-  and 0.25 s at the top and bottom where its own menu bar and Dock are, so
-  that a pointer thrown at a screen edge stays. A pointer with a button held
-  does not leave. Nor does it leave while the sender's system holds the
-  keyboard for a password field (secure input): the keyboard could not
-  follow.
+  official one asks for a push that lasts about 0.1 s, so that a pointer
+  thrown at a screen edge stays, and shows the push building on the
+  virtual display: a drop of glass from macOS 26, a plain lip before. A
+  pointer with a button held does not leave. Nor does it leave while the
+  sender's system holds the keyboard for a password field (secure input):
+  the keyboard could not follow.
 * **Input.** Every sender message carries `s`, a counter that only grows for
   as long as the connection lasts, and the pointer's travel since
   `portalLeave` as a running total `cx`, `cy` in points (y down), plus `f`,
