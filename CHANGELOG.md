@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.36.0](https://github.com/peetzweg/opendisplay/compare/v1.35.0...v1.36.0) (2026-12-15)
+
+
+### Features
+
+* **mac:** show the push through the portal edge as a drop of glass, and use the short push everywhere ([#593](https://github.com/peetzweg/opendisplay/issues/593)) ([d60c13f](https://github.com/peetzweg/opendisplay/commit/d60c13f15470e18df070106396b6d90c04af3637))
+* **site:** direct Windows downloads and a Mac docs section ([#598](https://github.com/peetzweg/opendisplay/issues/598)) ([544e857](https://github.com/peetzweg/opendisplay/commit/544e857dca24a3f85387a16e512492f8c8c899db))
+
 ## [1.35.0](https://github.com/peetzweg/opendisplay/compare/v1.34.0...v1.35.0) (2026-12-14)
 
 
