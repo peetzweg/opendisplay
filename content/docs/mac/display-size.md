@@ -47,7 +47,7 @@ A choice that gives the same desktop as Default says *(same as Default)*.
 portrait and landscape, and across reconnects and restarts. The size scales
 with the orientation: turn an iPad and its Default desktop turns with it.
 
-Display size is the only place to change the resolution. Setting a
+On the sending Mac, Display size is the only place to change the resolution. Setting a
 resolution for an OpenDisplay display in *System Settings > Displays* does not
 stick, because OpenDisplay puts its own size back.
 
@@ -65,8 +65,8 @@ Two limits come from macOS and the video codec:
   points. On a small iPhone the desktop is raised to that and scaled down to
   the phone's screen. If macOS refuses a Retina size anyway, OpenDisplay runs
   the Native (1x) desktop instead.
-- The video goes up to 5120 × 2880 pixels with HEVC and 4096 × 2304 with
-  H.264. A Default desktop that would need more is made a little smaller so
+- A receiving Mac takes video up to 5120 × 2880 pixels with HEVC and
+  4096 × 2304 with H.264. A Default desktop that would need more is made a little smaller so
   that it is still sent 1:1.
 
 ## Quality

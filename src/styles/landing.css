@@ -974,7 +974,7 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   margin-top: 16px;
 }
 
-/* One download per CPU architecture (Windows, both Linux cards): a pair
+/* One download per CPU architecture (the Windows card): a pair
    of equal buttons that fill the card's width, the common architecture
    first and solid, each with its plain-words hint in lighter ink. They
    stack once the card is too narrow for both on one line. */

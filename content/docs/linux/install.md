@@ -1,37 +1,14 @@
 ---
 title: Install the Linux sender
 nav: Install
-description: Install od-sender, the OpenDisplay Linux sender, with one command, from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
+description: Install od-sender, the OpenDisplay Linux sender, from the prebuilt x86_64 or aarch64 tarball, as an Arch / Omarchy package, or from source.
 order: 1
-updated: 2026-12-14
+updated: 2026-10-22
 ---
 
-There are four ways to install `od-sender`. The installer, the tarball and the Arch package
-all come with a desktop entry and a `systemd --user` unit for
+There are three ways to install `od-sender`. The tarball and the Arch package
+both come with a desktop entry and a `systemd --user` unit for
 [starting on login](/docs/linux/usage/#start-on-login).
-
-There is no package in the distributions' own repositories yet. The one-line
-installer below is the quickest way on any distribution.
-
-## One command (any distribution)
-
-```sh
-curl -fsSL https://opendisplay.app/install.sh | sh
-```
-
-It downloads the tarball for your machine from the latest release, checks it
-against the release's SHA-256 file, and runs the tarball's own `install.sh`,
-the same as the steps in the next section. You can
-[read the script](https://github.com/peetzweg/opendisplay/blob/main/public/install.sh)
-before you run it. Options go after `sh -s --`:
-
-```sh
-curl -fsSL https://opendisplay.app/install.sh | sudo sh -s -- --system     # into /usr/local for every user
-curl -fsSL https://opendisplay.app/install.sh | sh -s -- --uninstall       # remove it again
-```
-
-The requirements are the tarball's, below. To **update**, run the command
-again.
 
 ## Prebuilt tarball (any distribution)
 

@@ -26,24 +26,18 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 // prerendered by tools/docs.mjs); linux/README.md mirrors them for GitHub.
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
-const LINUX_INSTALL_URL = "docs/linux/install/"
-// The latest release's files, every platform: under each per-architecture card.
+// The latest release's files, every platform: under the Windows card, and
+// the Linux cards' Downloads link.
 const LATEST_RELEASE_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
 // The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
 // and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
 const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
 const LATEST_DOWNLOAD = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
-// Every card with one build per architecture links the files themselves: the
-// Windows zips, the Linux receiver's Flatpak and the Linux sender's tarball.
-// The sender also gets a one-line installer (public/install.sh), since its
-// tarball needs install.sh run from a terminal anyway.
+// The Windows card links the zips themselves, one per architecture. The
+// Linux cards keep Get started to the docs (owner, 2026-12-15): Linux users
+// pick between the installer, the Flatpak and the Arch package there.
 const WINDOWS_X64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64-pc-windows-msvc.zip"
 const WINDOWS_ARM64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64-pc-windows-msvc.zip"
-const LINUX_SENDER_X86_64_URL = LATEST_DOWNLOAD + "od-sender-x86_64-unknown-linux-gnu.tar.gz"
-const LINUX_SENDER_AARCH64_URL = LATEST_DOWNLOAD + "od-sender-aarch64-unknown-linux-gnu.tar.gz"
-const LINUX_INSTALL_COMMAND = "curl -fsSL https://opendisplay.app/install.sh | sh"
-const LINUX_RECEIVER_X86_64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64.flatpak"
-const LINUX_RECEIVER_AARCH64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64.flatpak"
 // Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
 const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
@@ -77,7 +71,7 @@ function AllReleases() {
 /** A card's download, one button per CPU architecture: the common one
     first and primary, each with a plain-words hint at which PCs it fits,
     and under them the install guide and every file of the latest release. */
-function ArchDownloads({ files, guide, children }: { files: { arch: string; hint: string; href: string }[]; guide: string; children?: React.ReactNode }) {
+function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; href: string }[]; guide: string }) {
   return (
     <>
       <div className="card-action arch">
@@ -87,7 +81,6 @@ function ArchDownloads({ files, guide, children }: { files: { arch: string; hint
           </a>
         ))}
       </div>
-      {children}
       <p className="arch-guide"><a href={guide}>Install guide →</a><a href={LATEST_RELEASE_URL}>All downloads ↗</a></p>
     </>
   )
@@ -117,8 +110,7 @@ function GitHubLogo() {
   )
 }
 
-/** A shell command with a copy button: the Homebrew casks, the Linux
-    installer. The line itself stays selectable. */
+/** A Homebrew line with a copy button. The line itself stays selectable. */
 function Brew({ command }: { command: string }) {
   const [copied, setCopied] = useState(false)
   const copy = () => {
@@ -370,16 +362,13 @@ export default function App() {
               <div className="card" id="dl-linux" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Extends a Linux desktop onto any receiver.</p>
-                <ArchDownloads
-                  guide={LINUX_INSTALL_URL}
-                  files={[
-                    { arch: "x86_64", hint: "Intel or AMD", href: LINUX_SENDER_X86_64_URL },
-                    { arch: "Arm64", hint: "aarch64", href: LINUX_SENDER_AARCH64_URL },
-                  ]}
-                >
-                  <Brew command={LINUX_INSTALL_COMMAND} />
-                  <p className="note">Or install in one line, on any distribution. On Arch, build the package.</p>
-                </ArchDownloads>
+                <div className="card-action">
+                  <a className="button" href={LINUX_DOCS_URL}>Get started</a>
+                </div>
+                <p className="note">
+                  Installer for any distribution, or the Arch package.{" "}
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
+                </p>
               </div>
             </div>
           </div>
@@ -436,14 +425,13 @@ export default function App() {
               <div className="card" id="dl-linux-receiver" data-reveal style={{ "--i": 1 } as React.CSSProperties}>
                 <div className="platform"><PlatformLogo name="linux" />Linux</div>
                 <p className="dl-sub">Turns a Linux machine into an extra display.</p>
-                <ArchDownloads
-                  guide={LINUX_RECEIVER_URL}
-                  files={[
-                    { arch: "x86_64", hint: "Intel or AMD", href: LINUX_RECEIVER_X86_64_URL },
-                    { arch: "Arm64", hint: "aarch64", href: LINUX_RECEIVER_AARCH64_URL },
-                  ]}
-                />
-                <p className="note">Flatpak for any distribution, or the Arch package.</p>
+                <div className="card-action">
+                  <a className="button" href={LINUX_RECEIVER_URL}>Get started</a>
+                </div>
+                <p className="note">
+                  Flatpak for any distribution, or the Arch package.{" "}
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
+                </p>
               </div>
               <div className="card" id="dl-windows-receiver" data-reveal>
                 <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>

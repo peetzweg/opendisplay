@@ -47,16 +47,18 @@ with the device list and the settings.
 
 ## Permissions
 
-macOS asks for three permissions. The **Permissions** section at the bottom
+macOS asks for up to three permissions (Local Network only on macOS 15 and
+later). The **Permissions** section at the bottom
 of the panel shows each one with a green checkmark when it is granted.
 
 | Permission | What it is for | Without it |
 |---|---|---|
 | Screen Recording | Capturing the display | The device shows no picture |
 | Accessibility | Touch input from the device, and sharing this Mac's mouse and keyboard with a [receiving Mac](/docs/mac/mac-to-mac/) | Taps on the device do nothing |
-| Local Network | Finding devices over WiFi | No WiFi device appears in the list. A cable works without it |
+| Local Network | Finding devices over WiFi, and spare Macs on any connection | No WiFi device or spare Mac appears in the list. An iPhone, iPad or Android device on a cable works without it |
 
-For a permission that is missing, the row has two buttons:
+For Screen Recording or Accessibility, when it is missing, the row has two
+buttons:
 
 - **Grant…** asks macOS for it. If you dismissed the macOS dialog once
   already, this adds OpenDisplay to the list in System Settings instead; turn
@@ -64,8 +66,10 @@ For a permission that is missing, the row has two buttons:
 - **Open Settings** opens the matching page under *System Settings > Privacy
   & Security*.
 
-macOS has no way to ask whether Local Network is allowed, so that row shows
-an orange question mark until the first WiFi device turns up. The device needs
+The Local Network row has only **Open Settings**. macOS has no way to ask
+whether Local Network is allowed, so that row shows an orange question mark
+until the first WiFi device turns up, and a red cross with *Off for
+OpenDisplay on this Mac* once macOS has blocked the search. The device needs
 the Local Network permission too: on an iPhone or iPad it is under
 *Settings > Privacy & Security > Local Network*.
 

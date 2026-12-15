@@ -148,8 +148,6 @@ const REQUIRED = [
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip",
-  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64.flatpak",
-  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64.flatpak",
   "https://github.com/peetzweg/opendisplay/releases/latest",
   "https://github.com/peetzweg/opendisplay/releases",
   "https://github.com/peetzweg/opendisplay",
@@ -465,27 +463,22 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
 }
 {
-  // The per-architecture cards (owner, 2026-12-14): Windows, the Linux
-  // receiver and the Linux sender each link their files per architecture,
-  // the common one first and solid, with the install guide and all of the
-  // latest release's files under them. The sender adds the one-line
-  // installer (public/install.sh), since its tarball needs a terminal anyway.
+  // The two Linux cards share one structure (title, one line, Get started to
+  // the docs, one note with the format), and the copy matches main's Linux
+  // apps: X11, GNOME 48+, USB to iPhone and iPad. Linux keeps the docs as its
+  // way in (owner, 2026-12-15). Windows links its zips per architecture
+  // (owner, 2026-12-14): x64 first and solid, then the install guide and all
+  // of the latest release's files under them.
   const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action(?: arch)?|brew|arch-guide|note)"/g)].map((m) => m[1]).join(",")
   const sender = card("dl-linux"), receiver = card("dl-linux-receiver"), windows = card("dl-windows-receiver")
-  check("the Linux sender card: its line, a download per architecture, the one-line installer and its note, then the guide", shape(sender) === "platform,dl-sub,card-action arch,brew,note,arch-guide", shape(sender))
-  check("the Linux receiver and Windows cards: their line, a download per architecture, the guide, one note", shape(receiver) === "platform,dl-sub,card-action arch,arch-guide,note" && shape(windows) === shape(receiver), `${shape(receiver)} | ${shape(windows)}`)
+  check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
+  check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
+  check("the Windows card: its line, a download per architecture, the guide, one note", shape(windows) === "platform,dl-sub,card-action arch,arch-guide,note", shape(windows))
   const LATEST = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
   const arch = (html) => [...html.matchAll(/<a class="(button(?: primary)?)" href="([^"]*)"><span class="sr-only">Download for <\/span>([^<]+)<span class="arch-hint"> ([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2], m[3], m[4]].join("|"))
-  check("…Windows: x64 (Intel or AMD) first and solid, then Arm64 (Snapdragon), both straight to the zips", arch(windows).join(" ") === [`button primary|${LATEST}od-receiver-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64-pc-windows-msvc.zip|Arm64|Snapdragon`].join(" "), arch(windows).join(" "))
-  check("…Linux receiver: x86_64 (Intel or AMD) first and solid, then Arm64 (aarch64), both straight to the Flatpak bundles", arch(receiver).join(" ") === [`button primary|${LATEST}od-receiver-x86_64.flatpak|x86_64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64.flatpak|Arm64|aarch64`].join(" "), arch(receiver).join(" "))
-  check("…Linux sender: x86_64 (Intel or AMD) first and solid, then Arm64 (aarch64), both straight to the tarballs", arch(sender).join(" ") === [`button primary|${LATEST}od-sender-x86_64-unknown-linux-gnu.tar.gz|x86_64|Intel or AMD`, `button|${LATEST}od-sender-aarch64-unknown-linux-gnu.tar.gz|Arm64|aarch64`].join(" "), arch(sender).join(" "))
-  const guide = (html, href) => new RegExp(`<p class="arch-guide"><a href="${href}">Install guide →</a><a href="https://github.com/peetzweg/opendisplay/releases/latest">All downloads ↗</a></p>`).test(html)
-  check("…each with the install guide and All downloads under the buttons, and Windows keeps its Beta badge and Report a problem", guide(sender, "docs/linux/install/") && guide(receiver, "docs/linux/receiver/") && guide(windows, "docs/windows/receiver/") && /<span class="badge">Beta<\/span>/.test(windows) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windows))
-  check("…the sender's installer line is the site's install.sh, piped to sh", /<code>curl -fsSL https:\/\/opendisplay\.app\/install\.sh \| sh<\/code>/.test(sender))
-  const installer = read("install.sh")
-  check("install.sh is published, fetches this machine's tarball with its .sha256, checks it and runs its install.sh", installer.startsWith("#!/bin/sh") && installer.includes('name="od-sender-$arch-unknown-linux-gnu"') && installer.includes("releases/latest/download/$name.tar.gz") && installer.includes("sha256sum -c") && installer.includes('"$tmp/$name/install.sh" "$@"'))
-  check("…and say how each installs: Flatpak or the Arch package", /Flatpak for any distribution, or the Arch package\./.test(receiver) && /On Arch, build the package\./.test(sender))
+  check("…x64 (Intel or AMD) first and solid, then Arm64 (Snapdragon), both straight to the zips", arch(windows).join(" ") === [`button primary|${LATEST}od-receiver-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64-pc-windows-msvc.zip|Arm64|Snapdragon`].join(" "), arch(windows).join(" "))
+  check("…with the install guide and All downloads under the buttons, its Beta badge and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/receiver\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windows) && /<span class="badge">Beta<\/span>/.test(windows) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windows))
   check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
 }
 {

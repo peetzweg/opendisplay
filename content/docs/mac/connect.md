@@ -22,7 +22,11 @@ stream uses at most 18 Mb/s.
   connect the two Macs with a Thunderbolt or USB4 cable, an Ethernet cable,
   or, with recent macOS on both Macs, a USB-C data cable (approve the
   *allow accessory to connect* prompt on each Mac). The row says **Cable**.
-- **Android:** over WiFi for now.
+- **Android:** plug it into the Mac and click it in **Devices** the first
+  time. Android asks to open OpenDisplay for the USB accessory: tick
+  **Always**. From then on, plugging in is enough, and the row says **USB**.
+  The device's USB file transfer is off while it is connected. See
+  [Android](/docs/third-party/android/#over-a-usb-cable).
 
 The Mac moves a running WiFi session onto the cable as soon as you plug it
 in, without rebuilding the display. Unplugging an iPhone or iPad moves the
@@ -48,8 +52,8 @@ see [Troubleshooting](/docs/mac/troubleshooting/).
 
 ![A connected device row in the Devices list: a green dot, the name Spare Mac, the line "Cable · Extending to Mac (3024×1900)", a button with two diagonal arrows and a Disconnect button](/docs/mac/sender-device-row@2x.webp)
 
-Each row shows the device's name, how it is connected (**USB**, **Cable** or
-**WiFi**) and what it is doing, for example *Extending to iPad (2732×2048)*.
+Each row shows the device's name, how it is reached (**USB** or **WiFi**,
+and **Cable** for a spare Mac connected over a cable) and what it is doing, for example *Extending to iPad (2732×2048)*.
 The dot is green while the picture streams, orange while it starts or
 reconnects, and red when it failed. The buttons on the right:
 
@@ -58,7 +62,7 @@ reconnects, and red when it failed. The buttons on the right:
 | **Connect** | Connects a device that is listed but not connected. |
 | **Disconnect** | Ends this device's session and removes its display. |
 | Two diagonal arrows | Opens **Display size** for this device; see [Display size](/docs/mac/display-size/). Extend mode only. |
-| Power symbol | Shuts down a spare Mac on a direct cable, after asking. Apps on it with unsaved changes can still stop the shutdown. |
+| Power symbol | Shuts down a receiver on a direct cable (a spare Mac or a Linux machine), after asking. Apps on it with unsaved changes can still stop the shutdown. |
 | **Retry** | Starts a connection over that failed to start. |
 
 **Disconnect All** at the top ends every session. The line at the bottom of
@@ -105,6 +109,8 @@ new orientation, as a portrait or landscape monitor.
 - **Disconnect** in a device's row ends that device's session, and
   **Disconnect All** ends them all. A device on a cable then stays
   disconnected until you click **Connect**, so it does not come straight back.
+  For a spare Mac this holds until OpenDisplay quits; an iPhone, iPad or
+  Android device stays disconnected across restarts too.
 - Stopping the recording from the macOS screen-recording indicator in the
   menu bar does the same as **Disconnect**.
 - **Quit** at the bottom of the panel ends every session and quits the app.

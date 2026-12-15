@@ -48,7 +48,7 @@ Thunderbolt 3 to 2 adapter and a Thunderbolt 2 cable.
 - The sending Mac moves the session onto the cable by itself, even when you
   plug it in mid-session, and its device row says **Cable**.
 - A spare Mac that appears on the direct cable connects by itself, unless you
-  disconnected it there before.
+  disconnected it there since OpenDisplay last started.
 - Unplugging the cable ends the session.
 
 The picture is the same over any of these cables: a Thunderbolt cable is not
@@ -105,8 +105,9 @@ decodes HEVC in hardware: Apple silicon, and most Intel Macs from 2017 on),
 ## Mouse and keyboard
 
 Over a direct cable, the sending Mac's mouse and keyboard can also work on
-the spare Mac itself: push the pointer out of the OpenDisplay window and you
-are on the spare Mac's own desktop. See
+the spare Mac itself: push the pointer against an edge of the OpenDisplay
+window for a moment (the top edge in full screen) and you are on the spare
+Mac's own desktop. See
 [One mouse and keyboard for two Macs](/docs/mac/mac-to-mac/).
 
 The spare Mac's own mouse and keyboard act on the spare Mac only; they do not
