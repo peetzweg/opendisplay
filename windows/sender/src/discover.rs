@@ -128,6 +128,23 @@ impl Target {
         }
     }
 
+    /// Dial no cabled device but `device` (`usb:<udid>`, `adb:<serial>`, as
+    /// `cable_serials` names them). A sender with a run per receiver gives
+    /// each its own: a receiver takes the newest connection, so a run that
+    /// dialed "whatever is on the cable" would take another run's device
+    /// from it. Only narrows a target that takes any cabled device.
+    pub fn only(mut self, device: Option<&str>) -> Self {
+        if self.cable != Cable::Any {
+            return self;
+        }
+        match device.and_then(|d| d.split_once(':')) {
+            Some(("usb", udid)) => self.cable = Cable::Apple(Some(udid.to_string())),
+            Some(("adb", serial)) => self.cable = Cable::Android(Some(serial.to_string())),
+            _ => {}
+        }
+        self
+    }
+
     /// Whether `hello_id` is the receiver this target is for.
     pub fn accepts(&self, hello_id: Option<&str>) -> bool {
         match (&self.id, hello_id) {
@@ -426,6 +443,26 @@ mod tests {
         assert_eq!((t.net, t.cable), (Net::Found(None), Cable::Off));
         let t = resolve(Some("usb"), Some("AAAA"), T).unwrap();
         assert_eq!((t.net, t.cable), (Net::Off, Cable::Any));
+    }
+
+    #[test]
+    fn a_run_with_its_own_cabled_device_dials_no_other() {
+        let picked = || resolve(None, Some("AAAA"), T).unwrap();
+        let t = picked().only(Some("usb:00008020-000D"));
+        assert_eq!(t.cable, Cable::Apple(Some("00008020-000D".into())));
+        // Its identity and its network leg stay.
+        assert_eq!((t.net, t.id.as_deref()), (Net::Found(None), Some("AAAA")));
+        let t = picked().only(Some("adb:R58M"));
+        assert_eq!(t.cable, Cable::Android(Some("R58M".into())));
+        assert_eq!(picked().only(None).cable, Cable::Any);
+        // Wi-Fi only stays off the cable, and a device named with --to stays.
+        let wifi = resolve(Some("wifi"), Some("AAAA"), T).unwrap();
+        assert_eq!(wifi.only(Some("usb:X")).cable, Cable::Off);
+        let adb = resolve(Some("adb:R58M"), None, T).unwrap();
+        assert_eq!(
+            adb.only(Some("usb:X")).cable,
+            Cable::Android(Some("R58M".into()))
+        );
     }
 
     #[test]

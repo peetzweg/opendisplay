@@ -148,6 +148,7 @@ impl Sender {
             status: Some(Arc::new(move |s| st.lock().unwrap().push(s))),
             power_saving: false,
             grace: Duration::from_millis(800),
+            sizing: Default::default(),
         };
         tweak(&mut opts);
         let (s, d) = (stop.clone(), displays.clone());

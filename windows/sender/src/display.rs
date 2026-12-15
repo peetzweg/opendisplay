@@ -10,6 +10,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::desktop::OutputMode;
+use crate::layout;
 pub use crate::monitor::{DisplayBackend, Monitor, Rect, Source, looks_virtual};
 use crate::monitor::{Screens, best_mode, is_ours, pick};
 
@@ -187,9 +188,114 @@ pub fn monitors() -> Vec<Monitor> {
     list
 }
 
-/// Select `mode` on `device_name`; with `right_of_primary` also place it to
-/// the right of the primary monitor, top-aligned.
+/// Select a mode on `device_name`, with `position` also its place on the
+/// desktop.
 pub fn set_mode(
+    device_name: &str,
+    w: u32,
+    h: u32,
+    hz: u32,
+    position: Option<(i32, i32)>,
+) -> Result<()> {
+    stage_mode(device_name, w, h, hz, position)?;
+    apply_staged()?;
+    info!("{device_name}: mode {w}x{h}@{hz}");
+    Ok(())
+}
+
+/// Select modes on several monitors in one change of the display
+/// configuration: (name, (width, height, hz)). Each also gets the place
+/// the user gave it among the monitors now on the desktop (`layout`), if
+/// they gave it one at this size.
+pub fn set_modes(modes: &[(String, (u32, u32, u32))]) -> Result<()> {
+    let all = monitors();
+    let topology = layout::topology(all.iter().map(|m| m.device_path.as_str()));
+    let saved = layout::load();
+    let place = |name: &str, size: (u32, u32)| {
+        let m = all
+            .iter()
+            .find(|m| m.device_name.eq_ignore_ascii_case(name))?;
+        saved.place(&topology, &m.device_path, size)
+    };
+    changed();
+    let mut placed = Vec::new();
+    for (name, (w, h, hz)) in modes {
+        let at = place(name, (*w, *h));
+        stage_mode(name, *w, *h, *hz, at)?;
+        placed.extend(at.map(|at| (name, at)));
+    }
+    apply_staged()?;
+    for (name, (w, h, hz)) in modes {
+        info!("{name}: mode {w}x{h}@{hz}");
+    }
+    for (name, (x, y)) in placed {
+        info!("{name}: back at ({x}, {y}), where it was put");
+    }
+    Ok(())
+}
+
+/// When this app last changed the display configuration.
+static CHANGED: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Windows rearranges for a moment after a change; what moves meanwhile is
+/// not the user's doing.
+const SETTLING: std::time::Duration = std::time::Duration::from_secs(6);
+
+fn changed() {
+    *CHANGED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+}
+
+/// Look where the virtual screens are, and remember their places when the
+/// user moved them (`layout`). Call it every few seconds while the app runs.
+pub fn track_layout() {
+    static TRACKER: std::sync::Mutex<Option<layout::Tracker>> = std::sync::Mutex::new(None);
+    let all = monitors();
+    if all.is_empty() {
+        return;
+    }
+    let topology = layout::topology(all.iter().map(|m| m.device_path.as_str()));
+    let places: layout::Places = all
+        .iter()
+        .filter(|m| !m.primary && is_ours(&m.device_path))
+        .map(|m| {
+            let (width, height) = m.size();
+            let place = layout::Place {
+                x: m.rect.left,
+                y: m.rect.top,
+                width,
+                height,
+            };
+            (m.device_path.to_ascii_lowercase(), place)
+        })
+        .collect();
+    let settling = CHANGED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some_and(|t| t.elapsed() < SETTLING);
+    let mut tracker = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
+    let moved = tracker
+        .get_or_insert_with(Default::default)
+        .observe(&topology, &places, settling);
+    if let Some(places) = moved {
+        let mut saved = layout::load();
+        if saved.keep(&topology, &places) {
+            layout::save(&saved);
+            info!("the virtual screens were moved; their places are remembered");
+        }
+    }
+}
+
+/// Apply the modes staged with `stage_mode`.
+fn apply_staged() -> Result<()> {
+    let r = unsafe { ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None) };
+    if r != DISP_CHANGE_SUCCESSFUL {
+        bail!("applying display settings failed: {}", r.0);
+    }
+    Ok(())
+}
+
+/// Write a mode for `device_name` to the registry without applying it.
+fn stage_mode(
     device_name: &str,
     w: u32,
     h: u32,
@@ -242,12 +348,6 @@ pub fn set_mode(
                 r.0
             );
         }
-        // Apply the batched change.
-        let r = ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None);
-        if r != DISP_CHANGE_SUCCESSFUL {
-            bail!("applying display settings failed: {}", r.0);
-        }
-        info!("{device_name}: mode {w}x{h}@{hz}");
         Ok(())
     }
 }
@@ -575,18 +675,23 @@ impl Screens for Win32 {
         virtual_monitors()
     }
     fn attach(&self, device_path: &str, mode: &OutputMode, loud: bool) {
+        changed();
         attach_virtual(device_path, mode, loud)
     }
     fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)> {
         modes(device_name)
     }
     fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()> {
-        set_mode(device_name, w, h, hz, None)
+        set_modes(&[(device_name.to_string(), (w, h, hz))])
+    }
+    fn set_modes(&self, modes: &[(String, (u32, u32, u32))]) -> Result<()> {
+        set_modes(modes)
     }
     fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32> {
         set_scaling(device_name, percent)
     }
     fn detach(&self, device_name: &str) -> Result<()> {
+        changed();
         detach(device_name)
     }
     fn owner(&self, device_path: &str) -> Option<String> {
@@ -601,6 +706,14 @@ impl Screens for Win32 {
 
 pub type VirtualMonitor = crate::monitor::VirtualMonitor<Win32>;
 
+/// A virtual monitor for one of this process's sessions: no two take the
+/// same one. `prefer`: see `monitor::VirtualMonitor::sharing`.
+pub fn virtual_monitor(prefer: Option<usize>) -> VirtualMonitor {
+    static CLAIMS: std::sync::LazyLock<std::sync::Arc<crate::monitor::Claims>> =
+        std::sync::LazyLock::new(Default::default);
+    VirtualMonitor::sharing(Win32, CLAIMS.clone(), prefer)
+}
+
 /// `--display auto`: the virtual monitor whenever it may be used, decided
 /// per connection; mirror the primary monitor when it may not or cannot be
 /// brought up (then retried on the next connection).
@@ -612,7 +725,7 @@ pub struct AutoDisplay {
 impl Default for AutoDisplay {
     fn default() -> Self {
         Self {
-            virt: VirtualMonitor::new(Win32),
+            virt: virtual_monitor(None),
             mirror: ExistingMonitor::new(Source::Primary, false),
         }
     }

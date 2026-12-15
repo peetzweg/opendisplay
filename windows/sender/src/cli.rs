@@ -155,6 +155,9 @@ fn run(args: RunArgs, silent: bool, logged: bool) -> Result<()> {
         stay,
         wait,
         battery_saver,
+        screen: None,
+        cable: None,
+        sizing: Default::default(),
     };
     // Without the log, a run that waits (another app's monitors, no
     // driver) would wait without a word.
@@ -271,7 +274,14 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
             }
         }
-        Command::InstallDriver { adopt, no_pause } => {
+        Command::InstallDriver {
+            adopt,
+            screens,
+            modes,
+            no_pause,
+        } => {
+            driver::set_screens(screens.unwrap_or(0).into());
+            driver::set_modes(modes);
             driver::set_adopt(adopt);
             driver::set_no_pause(no_pause);
             driver::install()?

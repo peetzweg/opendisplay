@@ -24,6 +24,7 @@ use crate::input::Injector;
 use crate::monitor::{DisplayBackend, Monitor, Rect, looks_virtual};
 use crate::pause::{Pause, Step};
 use crate::redial::{self, UsbGate};
+use crate::size::Sizing;
 use crate::video::{self, EncoderConfig, Video};
 
 /// Encoded frames allowed in the writer queue before capture waits. Frames
@@ -45,6 +46,8 @@ pub struct Options {
     pub power_saving: bool,
     /// How long a lost receiver keeps its display (`GRACE`).
     pub grace: Duration,
+    /// The display size chosen for this receiver (`size`).
+    pub sizing: Sizing,
 }
 
 /// A receiver that drops off (cable pulled, Wi-Fi gone) keeps its virtual
@@ -67,10 +70,16 @@ pub enum Status {
         /// Its `hello.id`, if it sent one.
         receiver: Option<String>,
         usb: bool,
+        /// Over USB: the device on the cable, `usb:<udid>` or `adb:<serial>`
+        /// (`discover::cable_serials`).
+        cable: Option<String>,
         extended: bool,
         source: String,
         width: u32,
         height: u32,
+        /// The receiver's default desktop (pixels and Windows scaling),
+        /// which a display size is chosen against (`size::output`).
+        desktop: (u32, u32, f64),
     },
     /// Nothing to stream (no virtual monitor, the chosen screen is gone):
     /// why, for the user. Waits without dialing until there is.
@@ -326,7 +335,7 @@ pub fn run(
             &clock,
             stream,
             peer,
-            usb,
+            device.as_deref(),
             &target,
             &backend,
             &keeper,
@@ -905,13 +914,24 @@ fn windows_scale(plan: &DesktopPlan) -> f64 {
     }
 }
 
-fn prepare_display(backend: SharedDisplay, plan: DesktopPlan, tx: Sender<Event>) -> JoinHandle<()> {
+/// The receiver's default desktop on Windows: the plan's output at
+/// `windows_scale`.
+fn default_desktop(plan: &DesktopPlan) -> OutputMode {
+    OutputMode {
+        scale: windows_scale(plan),
+        ..plan.output
+    }
+}
+
+fn prepare_display(
+    backend: SharedDisplay,
+    plan: DesktopPlan,
+    sizing: Sizing,
+    tx: Sender<Event>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
         let mut b = backend.lock().unwrap_or_else(|e| e.into_inner());
-        let mode = OutputMode {
-            scale: windows_scale(&plan),
-            ..plan.output
-        };
+        let mode = crate::size::output(&default_desktop(&plan), sizing);
         let result = b.ensure(&mode).map_err(|e| format!("{}: {e:#}", b.name()));
         let _ = tx.send(Event::Display { plan, result });
     })
@@ -922,7 +942,7 @@ fn connection(
     clock: &Clock,
     stream: TcpStream,
     peer: Option<IpAddr>,
-    usb: bool,
+    cable: Option<&str>,
     target: &Target,
     backend: &SharedDisplay,
     keeper: &Keeper,
@@ -932,6 +952,7 @@ fn connection(
     greeted: &mut Option<Option<String>>,
     streamed: &mut bool,
 ) -> Result<Outcome> {
+    let usb = cable.is_some();
     let (tx, rx): (Sender<Event>, Receiver<Event>) = mpsc::channel();
     let connected_at = Instant::now();
     let mut hellos = 0u32;
@@ -1144,7 +1165,12 @@ fn connection(
             && let Some(plan) = plans.next(Instant::now())
         {
             drop(pipeline.take());
-            display_job = Some(prepare_display(backend.clone(), plan, tx.clone()));
+            display_job = Some(prepare_display(
+                backend.clone(),
+                plan,
+                opts.sizing,
+                tx.clone(),
+            ));
             continue;
         }
 
@@ -1214,10 +1240,15 @@ fn connection(
                     device: device_name.clone(),
                     receiver: greeted.clone().flatten(),
                     usb,
+                    cable: cable.map(str::to_owned),
                     extended: looks_virtual(&monitor),
                     source: crate::monitor::label(&monitor),
                     width: monitor.size().0,
                     height: monitor.size().1,
+                    desktop: {
+                        let d = default_desktop(&plan);
+                        (d.width, d.height, d.scale)
+                    },
                 });
                 // Announced once the encoder says what rate it really runs at.
                 let cfg = StreamConfig {

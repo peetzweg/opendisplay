@@ -115,6 +115,14 @@ pub enum Command {
         /// settings are kept as vdd_settings.xml.bak).
         #[arg(long)]
         adopt: bool,
+        /// Have this many virtual screens, one for each device streamed to
+        /// at once (1 to 4). Screens are added, never removed.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(1..=4))]
+        screens: Option<u8>,
+        /// Also offer these sizes on the virtual screens, for a display
+        /// size chosen for a device: `<width>x<height>`, comma separated.
+        #[arg(long, value_delimiter = ',', value_parser = parse_mode)]
+        modes: Vec<(u32, u32)>,
         /// Never wait for Enter on an error (for installers running it hidden).
         #[arg(long, hide = true)]
         no_pause: bool,
@@ -151,6 +159,17 @@ pub enum Command {
         #[arg(long)]
         software_encoder: bool,
     },
+}
+
+/// `<width>x<height>`, within what the driver takes.
+fn parse_mode(s: &str) -> Result<(u32, u32), String> {
+    let bad = || format!("{s:?}: expected <width>x<height>, such as 1080x810");
+    let (w, h) = s.split_once('x').ok_or_else(bad)?;
+    let (w, h): (u32, u32) = (w.parse().map_err(|_| bad())?, h.parse().map_err(|_| bad())?);
+    if !(320..=8192).contains(&w) || !(200..=8192).contains(&h) {
+        return Err(format!("{s:?}: a size from 320x200 to 8192x8192"));
+    }
+    Ok((w, h))
 }
 
 #[cfg(test)]

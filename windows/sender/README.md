@@ -62,19 +62,44 @@ USB to Android, turn on USB debugging on the device and install Google's
 OpenDisplay runs quietly in the background. You'll find its icon next to the
 clock (it may be hidden under the **^** arrow; drag it onto the taskbar to keep it visible).
 
-![OpenDisplay icon in the taskbar](docs/images/tray-icon.png)
+It is the Mac app's menu bar symbol, white on a dark taskbar and dark on a
+light one:
 
 | Icon | Meaning |
 |---|---|
-| ![](docs/images/state-waiting.png) grey | Waiting for your iPad/iPhone. Open the OpenDisplay app on it. |
-| ![](docs/images/state-active.png) blue | Connected: the device is your second screen. |
-| ![](docs/images/state-warning.png) amber | Connected, but only mirroring the main screen, or something needs attention. Hover over the icon to see why. |
+| ![](docs/images/state-waiting.png) outline | Waiting for a device. Open the OpenDisplay app on it. |
+| ![](docs/images/state-active.png) filled | Connected: a device is your second screen. |
+| ![](docs/images/state-warning.png) amber | Something needs attention. Hover over the icon to see why. |
 
 Hover over the icon to see what it's doing, e.g. *"iPad over USB: second screen 2224x1668"*.
 
+## The window
+
+Click the icon to open the window. It lists your devices, one row each,
+like the Mac app:
+
+![OpenDisplay window](docs/images/window.png)
+
+- **A device on a USB cable connects by itself** when you plug it in.
+  **Disconnect** stops it until you connect it or plug it in again.
+- **A device on Wi-Fi connects when you press Connect**, and from then on
+  whenever it is around. With its cable plugged in, the cable is used.
+- **Several devices at once:** each gets a screen of its own. The first time
+  a second device connects, press **Add Screen...** (one administrator
+  prompt) to give it one.
+- **Size** changes how large things look on that device, with the Mac app's
+  choices. The picture stays as sharp as the device allows.
+
+![Display size choices](docs/images/display-size.png)
+
+- **Arrange Displays...** opens Windows' display settings. Where you put a
+  device's screen is remembered for the next time it connects.
+
+Closing the window leaves OpenDisplay running next to the clock.
+
 ## The menu
 
-Click the icon (left or right button) to open the menu:
+Right-click the icon for the menu:
 
 ![OpenDisplay menu](docs/images/tray-menu.png)
 
@@ -82,7 +107,10 @@ Click the icon (left or right button) to open the menu:
 |---|---|
 | *(first line)* | What OpenDisplay is doing right now. |
 | **Extend: use as a second screen** | The iPad is an extra monitor. *(Recommended.)* |
+| **Devices...** | Opens the window. |
 | **Mirror a screen** > Main screen / *(your other screens)* | The iPad shows a copy of that screen, as it is (it is not resized). Pick a specific screen if you have several. A screen turned in Windows (Landscape flipped, Portrait) is shown upright. |
+| **Screens at their real size (softer picture)** | Windows arranges screens by their pixels, so an iPad at 200% takes the room of a screen twice its size, and the pointer crosses over at places that do not match your desk. With this on, a device's screen has the pixels it looks like (810x1080 for an iPad of 1620x2160) and the device enlarges the picture: the screens fit together as they stand, at the price of sharpness. |
+| **Receiver** | The devices seen on Wi-Fi, checked while they are connected (the same as Connect in the window). |
 | **Connection** > Automatic | Uses the USB cable when plugged in (fastest), otherwise Wi-Fi. |
 | **Connection** > USB cable only / Wi-Fi only | Only use that connection. |
 | **Battery saver** > Off | Smoothest picture, up to 60 frames per second. |
@@ -91,6 +119,7 @@ Click the icon (left or right button) to open the menu:
 | **Start with Windows** | Start OpenDisplay automatically when you sign in. |
 | **Write log file** / **Open log file** | Keep a log for troubleshooting. |
 | **Install virtual display driver...** | Only shown if step 2 is missing. |
+| **Add a virtual screen for another device...** | Only shown while a device waits for a screen of its own. |
 | **Quit OpenDisplay** | Stop. The extra screen disappears and its windows move back to your main screen. |
 
 ![Battery saver options](docs/images/tray-battery.png)
@@ -102,8 +131,8 @@ Click the icon (left or right button) to open the menu:
   you picked).
 - **Touch** moves the mouse: tap to click, drag to drag. **Two fingers** scroll.
   **Apple Pencil** works as a pen, with pressure and tilt.
-- **Text too small or too big?** In Settings > System > Display, select the extra
-  screen and change **Scale**. OpenDisplay starts at 200% for Retina screens.
+- **Text too small or too big?** Press **Size** next to the device in the
+  window. OpenDisplay starts at 200% for Retina screens.
 
 ## If something doesn't work
 
@@ -133,13 +162,31 @@ through the upstream sans-I/O crates, so the stock receiver apps need no changes
 
 **Tray app:** `OpenDisplay.exe` (`src/bin/OpenDisplay/`, GUI subsystem) runs
 the sender in the background with a notification-area icon showing the state
-(grey waiting, blue streaming, amber mirroring/problem). Its menu covers
-Extend/Mirror, connection (auto/USB/Wi-Fi), start with Windows, an optional
-log file, driver install, and Quit, which detaches the virtual monitor first.
-Settings live in `%APPDATA%\OpenDisplay\settings.json`. Both executables share
+(outline waiting, filled streaming, amber problem). Its window
+(`window.rs`) lists the devices; `devices.rs` holds the rules for them, as
+plain functions with tests: one row per physical device, one run per device
+that is streamed to, the cable before the network. Each run is a thread in
+`app::run`, as the CLI's one run is. Its menu covers Extend/Mirror,
+connection (auto/USB/Wi-Fi), start with Windows, an optional log file,
+driver install, and Quit, which detaches the virtual monitors first.
+Settings live in `%APPDATA%\OpenDisplay\settings.json`, the places of the
+virtual screens in `screens.json` next to it (`src/layout.rs`).
+
+**Several devices:** each run takes a virtual monitor of its own
+(`monitor::Claims`), and each monitor is a driver device of its own
+(`od-sender install-driver --screens <n>`): the driver composes two monitors
+of one device at about 7 frames per second (measured, RTX 3060). Windows
+puts a virtual monitor back to the driver's first mode when another one
+changes, so a run states the modes of all of them in one change.
+
+**Display size:** `src/size.rs`. The virtual monitor keeps the plan's pixels
+and its Windows scaling changes; with "real size" it has the plan's points
+at 100%. A size the driver's mode table lacks is added on this PC with
+`od-sender install-driver --modes <w>x<h>,...` (kept in
+`C:\VirtualDisplayDriver\opendisplay.modes`). Both executables share
 the library (`src/lib.rs`), and a named mutex allows only one sender per
 session. The exes embed `assets/opendisplay.rc`: icons from
-`packaging/make_icons.py`, version info, and a manifest requesting Common
+`packaging/make_icons.ps1` (the Mac app's icon and menu bar symbol), version info, and a manifest requesting Common
 Controls v6 (needed for `LoadIconMetric`) and PerMonitorV2. `build.rs`
 compiles it with `embed-resource` (rc.exe on Windows, llvm-rc under
 `cargo xwin`).
