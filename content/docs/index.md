@@ -29,24 +29,29 @@ any receiver works with any sender.
 
 | | Sender | Receiver |
 |---|---|---|
-| **macOS** | macOS 14+, download or Homebrew | OpenDisplay Receiver, macOS 12+ |
+| **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 12+ |
 | **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
 | **Android** | | [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+, over Wi-Fi; [optional beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
 | **Windows** | | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
 
-The Mac apps and the iPhone, iPad and Android apps are covered on the
-[home page](/), with download links and the FAQ. The Mac apps are also
-on the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
-and in Homebrew:
+The iPhone, iPad and Android apps are covered on the [home page](/), with
+download links and the FAQ.
 
-```sh
-brew install --cask opendisplay           # the sender
-brew install --cask opendisplay-receiver  # a Mac that should be the display
-```
+## Mac
 
-With a spare Mac as the display, one mouse and keyboard can drive both Macs:
-see [One mouse and keyboard for two Macs](/docs/mac/).
+For the Mac app and OpenDisplay Receiver, start with the
+[Mac overview](/docs/mac/), then:
+
+- [Install the Mac app](/docs/mac/install/), from the download or Homebrew,
+  and grant its permissions
+- [Connect a device](/docs/mac/connect/) over a cable or WiFi, extend or
+  mirror, arrange and stop
+- [Change the resolution and display size](/docs/mac/display-size/) per
+  device, and the quality
+- [Use a spare Mac as the display](/docs/mac/receiver/)
+- [One mouse and keyboard for two Macs](/docs/mac/mac-to-mac/)
+- [Troubleshooting](/docs/mac/troubleshooting/)
 
 ## Linux
 

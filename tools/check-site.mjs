@@ -146,6 +146,8 @@ const REQUIRED = [
   "https://testflight.apple.com/join/3NYaY11c",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest",
   "https://github.com/peetzweg/opendisplay/releases",
   "https://github.com/peetzweg/opendisplay",
@@ -163,7 +165,8 @@ const REQUIRED = [
   "docs/",
   "docs/linux/",
   "docs/linux/receiver/",
-  "docs/mac/",
+  "docs/windows/receiver/",
+  "docs/mac/mac-to-mac/",
   "privacy.html",
 ]
 const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))
@@ -462,21 +465,31 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
 {
   // The two Linux cards share one structure (title, one line, Get started to
   // the docs, one note with the format), and the copy matches main's Linux
-  // apps: X11, GNOME 48+, USB to iPhone and iPad.
-  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
-  const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action|note)"/g)].map((m) => m[1]).join(",")
-  const sender = card("dl-linux"), receiver = card("dl-linux-receiver")
+  // apps: X11, GNOME 48+, USB to iPhone and iPad. Linux keeps the docs as its
+  // way in (owner, 2026-12-15). Windows links its zips per architecture
+  // (owner, 2026-12-14): x64 first and solid, then the install guide and all
+  // of the latest release's files under them.
+  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
+  const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action(?: arch)?|brew|arch-guide|note)"/g)].map((m) => m[1]).join(",")
+  const sender = card("dl-linux"), receiver = card("dl-linux-receiver"), windows = card("dl-windows-receiver")
   check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
   check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
+  check("the Windows card: its line, a download per architecture, the guide, one note", shape(windows) === "platform,dl-sub,card-action arch,arch-guide,note", shape(windows))
+  const LATEST = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
+  const arch = (html) => [...html.matchAll(/<a class="(button(?: primary)?)" href="([^"]*)"><span class="sr-only">Download for <\/span>([^<]+)<span class="arch-hint"> ([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2], m[3], m[4]].join("|"))
+  check("…x64 (Intel or AMD) first and solid, then Arm64 (Snapdragon), both straight to the zips", arch(windows).join(" ") === [`button primary|${LATEST}od-receiver-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64-pc-windows-msvc.zip|Arm64|Snapdragon`].join(" "), arch(windows).join(" "))
+  check("…with the install guide and All downloads under the buttons, its Beta badge and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/receiver\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windows) && /<span class="badge">Beta<\/span>/.test(windows) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windows))
   check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
 }
 {
   // The Download cards follow one pattern (owner, round 8): logo and name,
   // one line (with the requirement folded in), the action, at most one short
   // note. No "compile it yourself" (open source implies it); older versions
-  // get one line under each group, outside the cards, to every release.
+  // get one line under the section heading, above every group and outside
+  // the cards, to every release (owner, 2026-12-14: under the last group it
+  // read as if it belonged to the last card).
   const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows-receiver"]
-  const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
+  const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
   const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
   const many = cardIds.filter((id) => noteText(cards[id]).length > 1 || (cards[id].match(/class="dl-sub"/g) ?? []).length !== 1)
@@ -488,8 +501,8 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   const download = index.match(/<section class="download" id="download">[\s\S]*?<\/section>/)?.[0] ?? ""
   const groups = [...download.matchAll(/<div class="download-group">[\s\S]*?(?=<div class="download-group">|<\/section>)/g)].map((m) => m[0])
   const allReleases = [...download.matchAll(/<a href="([^"]*)">Browse all releases ↗<\/a>/g)]
-  check("exactly two \"Browse all releases\" links, both to /releases", allReleases.length === 2 && allReleases.every((m) => m[1] === "https://github.com/peetzweg/opendisplay/releases"), allReleases.map((m) => m[1]).join(", "))
-  check("…one under each group, outside the cards", groups.length === 2 && groups.every((g) => /<\/div><\/div><p class="download-more"[^>]*>Looking for an older version\? <a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases">Browse all releases ↗<\/a><\/p><\/div>/.test(g)) && !cardIds.some((id) => /Browse all releases|older version/.test(cards[id])))
+  check("exactly one \"Browse all releases\" link, to /releases", allReleases.length === 1 && allReleases.every((m) => m[1] === "https://github.com/peetzweg/opendisplay/releases"), allReleases.map((m) => m[1]).join(", "))
+  check("…under the heading, above the groups, outside the cards", groups.length === 2 && /Install both to get going\.<\/h2><p class="download-more"[^>]*>Looking for an older version\? <a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases">Browse all releases ↗<\/a><\/p><div class="download-group">/.test(download) && !groups.some((g) => /Browse all releases|older version/.test(g)))
 }
 {
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):

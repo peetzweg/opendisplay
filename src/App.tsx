@@ -26,17 +26,24 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 // prerendered by tools/docs.mjs); linux/README.md mirrors them for GitHub.
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
-const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+// The latest release's files, every platform: under the Windows card, and
+// the Linux cards' Downloads link.
+const LATEST_RELEASE_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
 // The Windows receiver (od-receiver.exe) ships as a beta, as zips for x64
 // and Arm64 in the same vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
 const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
-const WINDOWS_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+const LATEST_DOWNLOAD = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
+// The Windows card links the zips themselves, one per architecture. The
+// Linux cards keep Get started to the docs (owner, 2026-12-15): Linux users
+// pick between the installer, the Flatpak and the Arch package there.
+const WINDOWS_X64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64-pc-windows-msvc.zip"
+const WINDOWS_ARM64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64-pc-windows-msvc.zip"
 // Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
 const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
-// Every release, older ones included: one line under each Download group.
+// Every release, older ones included: one line under the Download heading.
 const ALL_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases"
 
 
@@ -51,12 +58,31 @@ function No({ children, os = false }: { children?: React.ReactNode; os?: boolean
   )
 }
 
-/** Under each Download group, outside the cards: older versions live on GitHub. */
+/** Once, under the Download heading and above every group: older versions
+    of every platform live on GitHub. */
 function AllReleases() {
   return (
     <p className="download-more" data-reveal>
       Looking for an older version? <a href={ALL_RELEASES_URL}>Browse all releases ↗</a>
     </p>
+  )
+}
+
+/** A card's download, one button per CPU architecture: the common one
+    first and primary, each with a plain-words hint at which PCs it fits,
+    and under them the install guide and every file of the latest release. */
+function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; href: string }[]; guide: string }) {
+  return (
+    <>
+      <div className="card-action arch">
+        {files.map((f, i) => (
+          <a key={f.arch} className={i === 0 ? "button primary" : "button"} href={f.href}>
+            <span className="sr-only">Download for </span>{f.arch}<span className="arch-hint">{` ${f.hint}`}</span>
+          </a>
+        ))}
+      </div>
+      <p className="arch-guide"><a href={guide}>Install guide →</a><a href={LATEST_RELEASE_URL}>All downloads ↗</a></p>
+    </>
   )
 }
 
@@ -316,6 +342,7 @@ export default function App() {
         <section className="download" id="download">
           <p className="kicker" data-reveal>Download</p>
           <h2 data-reveal>Install both to get going.</h2>
+          <AllReleases />
 
           <div className="download-group">
             <div className="download-role" data-reveal>
@@ -340,11 +367,10 @@ export default function App() {
                 </div>
                 <p className="note">
                   Installer for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
 
           <div className="download-group">
@@ -392,7 +418,7 @@ export default function App() {
                 <div className="platform"><PlatformLogo name="apple" />macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display. macOS&nbsp;12 or later.</p>
                 <div className="card-action">
-                  <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
+                  <a className="button primary" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay-receiver" />
               </div>
@@ -404,23 +430,25 @@ export default function App() {
                 </div>
                 <p className="note">
                   Flatpak for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
                 </p>
               </div>
               <div className="card" id="dl-windows-receiver" data-reveal>
                 <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
                 <p className="dl-sub">Turns a Windows PC into an extra display. Windows&nbsp;10 or&nbsp;11.</p>
-                <div className="card-action">
-                  <a className="button" href={WINDOWS_RECEIVER_URL}>Get started</a>
-                </div>
+                <ArchDownloads
+                  guide={WINDOWS_RECEIVER_URL}
+                  files={[
+                    { arch: "x64", hint: "Intel or AMD", href: WINDOWS_X64_URL },
+                    { arch: "Arm64", hint: "Snapdragon", href: WINDOWS_ARM64_URL },
+                  ]}
+                />
                 <p className="note">
-                  Unsigned zip for x64 or Arm64.{" "}
-                  <a href={WINDOWS_RELEASES_URL}>Downloads ↗</a>{" "}
+                  Unsigned zip, no installer.{" "}
                   <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
         </section>
 
@@ -688,7 +716,7 @@ export default function App() {
               push against the top edge. Control-Option-Command-Escape takes them back at any time. No
               Apple ID is involved.</p>
               <p>It is off by default and waits for pairing before it works over WiFi: forwarded
-              keystrokes are full control of the other Mac. <a href="docs/mac/">The guide</a> has the
+              keystrokes are full control of the other Mac. <a href="docs/mac/mac-to-mac/">The guide</a> has the
               setup, the limits and what to check when it does not work.</p>
             </details>
             <details>
