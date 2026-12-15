@@ -44,9 +44,28 @@ pub fn topology<'a>(paths: impl IntoIterator<Item = &'a str>) -> String {
 
 impl Layouts {
     /// Where the screen at `path` was put in `topology`, if it had this size.
+    ///
+    /// Screens join one after the other, so a screen is first on the
+    /// desktop without the ones still to come. It then takes its place
+    /// among the smallest remembered set of monitors that has all of the
+    /// present ones: it is never somewhere else in between, where Windows
+    /// would put its windows back onto the wrong screen.
     pub fn place(&self, topology: &str, path: &str, size: (u32, u32)) -> Option<(i32, i32)> {
-        let p = self.0.get(topology)?.get(&path.to_ascii_lowercase())?;
-        ((p.width, p.height) == size).then_some((p.x, p.y))
+        let path = path.to_ascii_lowercase();
+        let at = |places: &Places| {
+            let p = places.get(&path)?;
+            ((p.width, p.height) == size).then_some((p.x, p.y))
+        };
+        if let Some(places) = self.0.get(topology) {
+            return at(places);
+        }
+        let present: Vec<&str> = topology.split('|').collect();
+        let count = |t: &str| t.split('|').count();
+        self.0
+            .iter()
+            .filter(|(t, _)| present.iter().all(|p| t.split('|').any(|m| m == *p)))
+            .min_by_key(|(t, _)| count(t))
+            .and_then(|(_, places)| at(places))
     }
 
     /// Keep `places` for `topology`. True if that changed anything.
@@ -155,8 +174,20 @@ mod tests {
             all.place(&both, &MINI.to_lowercase(), (1024, 768)),
             Some((2560, 1080))
         );
-        // Alone next to the main screen it was never placed.
-        assert_eq!(all.place(&one, IPAD, (810, 1080)), None);
+        // Alone next to the main screen it was never placed: it is where
+        // it will be once the other one has joined.
+        assert_eq!(all.place(&one, IPAD, (810, 1080)), Some((2560, 0)));
+        let mini_first = topology([MAIN, MINI]);
+        assert_eq!(
+            all.place(&mini_first, MINI, (1024, 768)),
+            Some((2560, 1080))
+        );
+        // Once it was placed alone, that counts.
+        assert!(all.keep(&one, &places(&[(IPAD, at(-810, 0, 810, 1080))])));
+        assert_eq!(all.place(&one, IPAD, (810, 1080)), Some((-810, 0)));
+        // A set of monitors that was never seen with all the present ones.
+        let other = topology([r"\\?\DISPLAY#DELL#2", IPAD]);
+        assert_eq!(all.place(&other, IPAD, (810, 1080)), None);
         // At another size (a display size was chosen) the place is void.
         assert_eq!(all.place(&both, MINI, (2048, 1536)), None);
         // It survives the file.

@@ -425,10 +425,12 @@ fn stop_runs(runs: Vec<Run>) {
     for r in &runs {
         r.stop.store(true, Ordering::Relaxed);
     }
-    for r in runs {
-        let _ = r.handle.join();
-        post_status(&r.key, None);
-    }
+    display::leave_together(|| {
+        for r in runs {
+            let _ = r.handle.join();
+            post_status(&r.key, None);
+        }
+    });
 }
 
 fn controller(rx: Receiver<Control>) {
@@ -1601,6 +1603,10 @@ pub fn main() {
             Ordering::Relaxed,
         );
 
+        // No session runs yet: a virtual monitor on the desktop is a leftover.
+        if driver::EXTEND {
+            display::detach_idle();
+        }
         let (tx, rx) = mpsc::channel();
         let ctl = std::thread::Builder::new()
             .name("controller".into())

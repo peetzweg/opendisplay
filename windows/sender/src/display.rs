@@ -493,12 +493,66 @@ pub fn detach(device_name: &str) -> Result<()> {
         if r != DISP_CHANGE_SUCCESSFUL {
             bail!("detaching {device_name} failed: {}", r.0);
         }
-        let r = ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_TYPE(0), None);
-        if r != DISP_CHANGE_SUCCESSFUL {
-            bail!("applying display settings failed: {}", r.0);
+        let mut leaving = LEAVING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(staged) = leaving.as_mut() {
+            *staged += 1;
+            info!("{device_name}: leaves the desktop with the others");
+            return Ok(());
         }
+        drop(leaving);
+        apply_staged()?;
         info!("{device_name}: detached from the desktop");
         Ok(())
+    }
+}
+
+/// Take OpenDisplay's own virtual monitors off the desktop: those of the
+/// devices it installed, never another app's. For an app that is about to
+/// start its sessions and has none yet. A monitor left on the desktop (the
+/// app was killed, the driver was reinstalled) is a screen nobody sees,
+/// where windows get lost; and a session that finds its monitor there
+/// already does not take it off when it ends.
+pub fn detach_idle() {
+    let idle: Vec<Monitor> = monitors()
+        .into_iter()
+        .filter(|m| !m.primary && is_ours(&m.device_path))
+        .filter(|m| crate::driver::owner_of(&m.device_path).is_some())
+        .collect();
+    if idle.is_empty() {
+        return;
+    }
+    info!(
+        "{} virtual monitor(s) were left on the desktop; taking them off",
+        idle.len()
+    );
+    leave_together(|| {
+        for m in &idle {
+            if let Err(e) = detach(&m.device_name) {
+                tracing::warn!("{e:#}");
+            }
+        }
+    });
+}
+
+/// Monitors taken off the desktop while this is `Some` leave together
+/// (how many are staged so far), see `leave_together`.
+static LEAVING: std::sync::Mutex<Option<u32>> = std::sync::Mutex::new(None);
+
+/// Run `stop`, which ends several sessions, and take their monitors off
+/// the desktop in one change. One at a time, Windows moves the windows of
+/// the first monitor onto the next one that is still there, and that is
+/// where it puts them back when both return: a window comes back on
+/// another device than the one it was on.
+pub fn leave_together(stop: impl FnOnce()) {
+    *LEAVING.lock().unwrap_or_else(|e| e.into_inner()) = Some(0);
+    stop();
+    let staged = LEAVING.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if staged.is_some_and(|n| n > 0) {
+        changed();
+        match apply_staged() {
+            Ok(()) => info!("the virtual monitors left the desktop together"),
+            Err(e) => tracing::warn!("{e:#}"),
+        }
     }
 }
 
