@@ -3,7 +3,7 @@ title: One mouse and keyboard for two Macs
 nav: Mac to Mac
 description: With a spare Mac as your OpenDisplay display, use that Mac itself with the sending Mac's mouse and keyboard, over a direct cable and without an Apple ID. How to turn it on, how to cross over and back, and what to check when it does not work.
 order: 5
-updated: 2026-12-11
+updated: 2026-12-15
 ---
 
 A spare Mac running **OpenDisplay Receiver** is a display for another Mac.
@@ -48,9 +48,14 @@ Nothing needs a restart.
 - **In full screen:** push against the top edge. The pointer lands on the top
   of the spare Mac's screen and its menu bar slides in, with the green button
   to leave full screen. Move back down into the picture to return.
-- **The push:** short at the left and right, a little longer at the top and
-  bottom. Your own menu bar and Dock live at those edges, and a pointer you
-  only throw at them should stay where it is.
+- **The push:** keep pushing against the edge for a moment, the same at
+  every edge. A pointer you only throw at your menu bar or Dock stays where
+  it is.
+- **The drop:** as the pointer nears an edge that leads to the spare Mac, a
+  small drop of glass shows out of it. Pushing fills the drop, and once it
+  takes in the pointer you are over. Coming back, it forms where the pointer
+  lands. With the sending Mac on macOS 14 or 15, a plain white lip shows the
+  push instead.
 - **Always back:** **Control-Option-Command-Escape** returns the mouse and
   keyboard to the sending Mac at once.
 
@@ -81,12 +86,15 @@ rotate act on the spare Mac, not on yours.
   Only edges of the extended display with nothing of yours beyond them lead
   to the spare Mac.
 - **Keys you are holding when you cross** stay with the sending Mac.
+- **The drop is part of the picture.** The sending Mac draws it on the
+  extended display, so a screenshot or recording of that display can catch
+  it. With *Reduce motion* on, it grows and fades without bouncing.
 
 ## If it does not work
 
 | What you see | What to check |
 |---|---|
-| The pointer stops at the edge | The session is on the cable (*Cable* in the device row), the switch is on, and Accessibility is green on both Macs. Push for a moment instead of flicking. |
+| The pointer stops at the edge | No drop at that edge means it does not lead out: check that the session is on the cable (*Cable* in the device row), the switch is on, and Accessibility is green on both Macs. A drop that shows but does not fill: push for a moment instead of flicking. |
 | It works in a window but not in full screen | In full screen only the top edge leads out. |
 | The pointer will not leave while Terminal is in front | Secure Keyboard Entry holds the keyboard. Click another app, or turn it off in Terminal's menu. |
 | The mouse and keyboard seem stuck on the spare Mac | Control-Option-Command-Escape. They also come back by themselves when the spare Mac stops answering, the cable is pulled or the switch is turned off. |
@@ -95,8 +103,10 @@ rotate act on the spare Mac, not on yours.
 
 ## How it works
 
-The sending Mac watches for the push at the edge and then forwards its mouse
-and keyboard over the connection that already carries the picture. The spare
+The sending Mac watches for the push at the edge, draws the drop on the
+extended display so it reaches the spare Mac with the picture, and then
+forwards its mouse and keyboard over the connection that already carries
+the picture. The spare
 Mac replays them as its own input. The messages are part of the open
 [protocol](https://github.com/peetzweg/opendisplay/blob/main/PROTOCOL.md)
 (section 6.8), so other receivers can implement it.
