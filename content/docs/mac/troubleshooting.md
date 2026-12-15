@@ -3,7 +3,7 @@ title: Troubleshooting the Mac app
 nav: Troubleshooting
 description: Fix common problems with the OpenDisplay Mac app and OpenDisplay Receiver (no device in the list, no picture, taps that do nothing, hitches on WiFi, a display in the wrong place, no notifications) and collect logs for a bug report.
 order: 6
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 ## Start with the panel
@@ -21,7 +21,7 @@ The panel of the Mac app shows most problems directly:
 
 | What you see | What to check |
 |---|---|
-| *No devices found* in the list | Open the OpenDisplay app on the device and keep it in the foreground. For WiFi, both are on the same network and Local Network is allowed on the Mac and on the device. For a cable, see the next rows. |
+| *No devices found* in the list | The device has its OpenDisplay receiver app ([which one](/docs/mac/connect/)), open and in the foreground. For WiFi, both are on the same network and Local Network is allowed on the Mac and on the device. For a cable, see the next rows. |
 | A WiFi device does not appear | Local Network: *System Settings > Privacy & Security > Local Network* on the Mac and *Settings > Privacy & Security > Local Network* on an iPhone or iPad. Both prompts can be missed silently. An iPhone, iPad or Android device on a cable needs neither; a spare Mac needs it on the Mac even over a cable. |
 | An iPhone or iPad on a cable does not appear | The cable carries data (a charge-only cable does not work), the device is unlocked and trusts this Mac, and the OpenDisplay app is open on it. Avoid hubs and adapters you are not sure about. |
 | The device shows no picture | Screen Recording is granted for OpenDisplay. |

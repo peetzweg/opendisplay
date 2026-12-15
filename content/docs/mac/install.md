@@ -3,7 +3,7 @@ title: Install the Mac app
 nav: Install
 description: Install OpenDisplay, the Mac sender, from the DMG or with Homebrew, find it in the menu bar, Dock or neither, grant Screen Recording, Accessibility and Local Network, and keep it up to date.
 order: 1
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 The Mac app, **OpenDisplay**, needs macOS 14 Sonoma or later. It is a
@@ -26,8 +26,10 @@ brew install --cask opendisplay
 It is not in the Mac App Store: it creates its displays with a macOS
 interface that App Store apps may not use.
 
-To make a spare **Mac** the display, install
-[OpenDisplay Receiver](/docs/mac/receiver/) on that Mac instead.
+This is the sending half. The device that shows the display needs a
+receiver app of its own; [Connect a device](/docs/mac/connect/) says which
+one. To make a spare **Mac** the display, install
+[OpenDisplay Receiver](/docs/mac/receiver/) on that Mac.
 
 ## Where the app lives
 

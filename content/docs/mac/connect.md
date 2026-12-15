@@ -3,11 +3,16 @@ title: Connect a device to the Mac
 nav: Connect
 description: Connect an iPhone, iPad, Android device, PC or spare Mac to the OpenDisplay Mac app over a cable or WiFi, read the Devices list, extend or mirror, arrange the new display, and stop again.
 order: 2
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
-Open the OpenDisplay app on the device first and keep it in the foreground.
-The Mac app lists every device it can reach under **Devices** in its panel.
+The device needs its own OpenDisplay app, the receiver: the iPhone and iPad
+app from the [App Store](https://apps.apple.com/app/id6780264891), the Android
+app from [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay),
+[OpenDisplay Receiver](/docs/mac/receiver/#install) on a spare Mac, or the
+[Linux](/docs/linux/receiver/) or [Windows](/docs/windows/receiver/)
+receiver. Open it first and keep it in the foreground. The Mac app lists
+every device it can reach under **Devices** in its panel.
 
 ## Over a cable
 
