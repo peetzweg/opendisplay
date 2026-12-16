@@ -31,9 +31,12 @@ jobs:
     outputs:
       release_created: ${{ github.event_name == 'workflow_dispatch' && 'true' || steps.rp.outputs.release_created || steps.rp2.outputs.release_created || steps.rp3.outputs.release_created }}
       tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || steps.rp.outputs.tag_name || steps.rp2.outputs.tag_name || steps.rp3.outputs.tag_name }}
-      # Whether the release has a Windows receiver: every release from main
-      # does, a rebuilt tag from before it (v1.33.0 and older) does not.
+      # Which Windows apps the release has ('true'/'false'): every release
+      # from main has both; a rebuilt tag may predate the receiver (v1.33.0
+      # and older) or the sender, which shipped after it. `windows`: any.
       windows: ${{ github.event_name == 'workflow_dispatch' && steps.rebuild.outputs.windows || 'true' }}
+      windows_receiver: ${{ github.event_name == 'workflow_dispatch' && steps.rebuild.outputs.receiver || 'true' }}
+      windows_sender: ${{ github.event_name == 'workflow_dispatch' && steps.rebuild.outputs.sender || 'true' }}
     steps:
       # release-please publishes the new release, and GitHub makes it
       # "latest", before any build has attached a file. The website's
@@ -54,8 +57,8 @@ jobs:
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
           echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
-      # only to bump linux/Cargo.toml, windows/receiver/Cargo.toml and their
-      # Cargo.lock files with the app version: one `simple` package at the
+      # only to bump linux/Cargo.toml, windows/{receiver,sender}/Cargo.toml
+      # and their Cargo.lock files with the app version: one `simple` package at the
       # root, tags stay `vX.Y.Z`.
       #
       # GitHub's GraphQL API intermittently answers release-please's commit
@@ -99,17 +102,22 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a vX.Y.Z tag: $TAG"; exit 1; }
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
-          # Only a plain 404 for the file means no Windows receiver; any
-          # other error stops the rebuild.
-          if out="$(gh api "repos/$GITHUB_REPOSITORY/contents/windows/receiver/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null)"; then
-            windows=true
-          elif [ "$(jq -r .message <<<"$out" 2>/dev/null)" = "Not Found" ]; then
-            windows=false
-          else
-            echo "::error::cannot read $TAG: $out"; exit 1
-          fi
+          # Only a plain 404 for an app's Cargo.toml means the tag does not
+          # have it; any other error stops the rebuild. windows-release.yml
+          # builds only the apps the tag has by the same rule.
+          windows=false
+          for app in receiver sender; do
+            # The HTTP status line; empty when the request failed outright.
+            status="$(gh api -i "repos/$GITHUB_REPOSITORY/contents/windows/$app/Cargo.toml?ref=refs/tags/$TAG" 2>/dev/null | head -n1 | cut -d' ' -f2)"
+            case "$status" in
+              200) has=true windows=true ;;
+              404) has=false ;;
+              *) echo "::error::cannot read windows/$app at $TAG (HTTP ${status:-no answer})"; exit 1 ;;
+            esac
+            echo "$app=$has" >> "$GITHUB_OUTPUT"
+            echo "$TAG has a Windows $app: $has"
+          done
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
-          echo "$TAG has a Windows receiver: $windows"
 
   build-ios:
     needs: release-please
@@ -172,8 +180,9 @@ jobs:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 
-  # Windows receiver zips (beta) for x64 and Arm64, attached to the same
-  # GitHub release; the job also appends the Windows install notes to it.
+  # Windows sender and receiver zips (beta) for x64 and Arm64, attached to
+  # the same GitHub release; the job also appends the Windows install notes
+  # to it.
   # Same tag, same version as every other platform.
   build-windows:
     needs: release-please
@@ -531,7 +540,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.release-please.outputs.tag_name }}
-      WINDOWS: ${{ needs.release-please.outputs.windows }}
+      WINDOWS_RECEIVER: ${{ needs.release-please.outputs.windows_receiver }}
+      WINDOWS_SENDER: ${{ needs.release-please.outputs.windows_sender }}
     steps:
       - name: Check every file is attached
         run: |
@@ -540,7 +550,9 @@ jobs:
           for arch in x86_64 aarch64; do
             want+=" od-sender-${arch}-unknown-linux-gnu.tar.gz od-sender-${arch}-unknown-linux-gnu.tar.gz.sha256"
             want+=" od-receiver-${arch}.flatpak od-receiver-${arch}.flatpak.sha256"
-            [ "$WINDOWS" = false ] ||
+            [ "$WINDOWS_SENDER" = false ] ||
+              want+=" od-sender-${arch}-pc-windows-msvc.zip od-sender-${arch}-pc-windows-msvc.zip.sha256"
+            [ "$WINDOWS_RECEIVER" = false ] ||
               want+=" od-receiver-${arch}-pc-windows-msvc.zip od-receiver-${arch}-pc-windows-msvc.zip.sha256"
           done
           have="$(gh release view "$TAG" --json assets \

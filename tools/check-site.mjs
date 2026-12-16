@@ -148,6 +148,8 @@ const REQUIRED = [
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-x86_64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-aarch64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest",
   "https://github.com/peetzweg/opendisplay/releases",
   "https://github.com/peetzweg/opendisplay",
@@ -165,6 +167,7 @@ const REQUIRED = [
   "docs/",
   "docs/linux/",
   "docs/linux/receiver/",
+  "docs/windows/sender/",
   "docs/windows/receiver/",
   "docs/mac/mac-to-mac/",
   "privacy.html",
@@ -311,7 +314,7 @@ check("og.png is 1200×630, as og:image:width/height say", ogSize?.[0] === 1200 
   const metas = [...index.matchAll(/<meta [^>]*content="([^"]*)"/g)].map((m) => m[1]).join(" | ") + " | " + title
   check('no "macOS & iOS" anywhere in the head\'s meta (the site is Mac and Linux, any screen)', !/macOS (&amp;|&) iOS|MACOS &|partner's iPad/i.test(metas))
   const desc = meta("name", "description") ?? ""
-  check("the description names any screen, Mac and Linux, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac or Linux computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
+  check("the description names any screen, Mac, Linux and Windows, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac, Linux or Windows computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
   check("the keywords keep Sidecar and Duet, and name Linux and laptops", /Sidecar alternative/.test(meta("name", "keywords") ?? "") && ["Linux second monitor", "use laptop as second monitor", "Android phone as second monitor", "Linux Wayland virtual display"].every((k) => (meta("name", "keywords") ?? "").includes(k)))
   const alt = "OpenDisplay: turn any screen into a second display. Free and open source."
   check("og.png is the og:video's end card, as its alt says (og:image:alt and twitter:image:alt)", meta("property", "og:image:alt") === alt && meta("name", "twitter:image:alt") === alt && ogSize?.[0] === 1200 && statSync(og).size < 300_000, JSON.stringify([meta("property", "og:image:alt"), ogSize, existsSync(og) && statSync(og).size]))
@@ -458,7 +461,7 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // Each Download card names its platform with its logo (Simple Icons, CC0),
   // inline and in currentColor: Apple, the Android robot, Tux, and the
   // Windows squares.
-  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows-receiver": "windows" }
+  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows": "windows", "dl-windows-receiver": "windows" }
   const got = Object.keys(want).map((id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?<div class="platform"><svg class="platform-logo"[^>]*data-logo="(\\w+)"><path fill="currentColor"`))?.[1] ?? "none")
   check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
 }
@@ -468,10 +471,12 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // apps: X11, GNOME 48+, USB to iPhone and iPad. Linux keeps the docs as its
   // way in (owner, 2026-12-15). Windows links its zips per architecture
   // (owner, 2026-12-14): x64 first and solid, then the install guide and all
-  // of the latest release's files under them.
+  // of the latest release's files under them. The sender card has the same
+  // shape, with "mirror only" as its Arm64 hint: the Arm64 sender has no
+  // virtual display driver.
   const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action(?: arch)?|brew|arch-guide|note)"/g)].map((m) => m[1]).join(",")
-  const sender = card("dl-linux"), receiver = card("dl-linux-receiver"), windows = card("dl-windows-receiver")
+  const sender = card("dl-linux"), receiver = card("dl-linux-receiver"), windows = card("dl-windows-receiver"), windowsSender = card("dl-windows")
   check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
   check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
   check("the Windows card: its line, a download per architecture, the guide, one note", shape(windows) === "platform,dl-sub,card-action arch,arch-guide,note", shape(windows))
@@ -479,6 +484,9 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   const arch = (html) => [...html.matchAll(/<a class="(button(?: primary)?)" href="([^"]*)"><span class="sr-only">Download for <\/span>([^<]+)<span class="arch-hint"> ([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2], m[3], m[4]].join("|"))
   check("…x64 (Intel or AMD) first and solid, then Arm64 (Snapdragon), both straight to the zips", arch(windows).join(" ") === [`button primary|${LATEST}od-receiver-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64-pc-windows-msvc.zip|Arm64|Snapdragon`].join(" "), arch(windows).join(" "))
   check("…with the install guide and All downloads under the buttons, its Beta badge and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/receiver\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windows) && /<span class="badge">Beta<\/span>/.test(windows) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windows))
+  check("the Windows sender card has the receiver card's shape: its line, a download per architecture, the guide, one note", shape(windowsSender) === "platform,dl-sub,card-action arch,arch-guide,note" && shape(windowsSender) === shape(windows), shape(windowsSender))
+  check("…x64 (Intel or AMD) first and solid, then Arm64 (mirror only), both straight to the sender zips", arch(windowsSender).join(" ") === [`button primary|${LATEST}od-sender-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-sender-aarch64-pc-windows-msvc.zip|Arm64|mirror only`].join(" "), arch(windowsSender).join(" "))
+  check("…with the sender's install guide and All downloads under the buttons, its Beta badge, its line and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/sender\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windowsSender) && /<span class="badge">Beta<\/span>/.test(windowsSender) && /class="dl-sub">Extends a Windows desktop onto any receiver\. Windows[\u00a0 ]10 or[\u00a0 ]11\.<\/p>/.test(windowsSender) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windowsSender) && !/Get started/.test(windowsSender))
   check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
 }
 {
@@ -488,7 +496,7 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   // get one line under the section heading, above every group and outside
   // the cards, to every release (owner, 2026-12-14: under the last group it
   // read as if it belonged to the last card).
-  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows-receiver"]
+  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows", "dl-windows-receiver"]
   const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
   const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())

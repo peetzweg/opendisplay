@@ -148,13 +148,15 @@ def main():
         save(render("adaptive", release, round(108 * k)), f"{res}/mipmap-{dpi}/ic_launcher_foreground.png")
         save(render("mono", mono, round(108 * k)), f"{res}/mipmap-{dpi}/ic_launcher_monochrome.png")
 
-    # Windows receiver: the idle screen's logo and the window and tray icon.
+    # Windows: the receiver's idle screen logo and its window and tray icon,
+    # and the sender's app icon (Explorer, the taskbar, its window). The
+    # sender's tray symbols come from windows/sender/packaging/make_icons.ps1.
     save(render("squircle", release, 512), "windows/receiver/assets/logo.png")
-    ico = render("squircle", release, 256)
-    sizes = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)]
+    sizes = [(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)]
     frames = [render("squircle", release, s) for s, _ in sizes[:-1]]
-    ico.save(os.path.join(ROOT, "windows/receiver/assets/logo.ico"), sizes=sizes, append_images=frames)
-    print("wrote windows/receiver/assets/logo.ico")
+    for rel in ("windows/receiver/assets/logo.ico", "windows/sender/assets/app.ico"):
+        render("squircle", release, 256).save(os.path.join(ROOT, rel), sizes=sizes, append_images=frames)
+        print(f"wrote {rel}")
 
     # Website, docs and README (public/), and the Linux packages (icon-256).
     save(render("grid-crop", release, 486), "public/logo.png")

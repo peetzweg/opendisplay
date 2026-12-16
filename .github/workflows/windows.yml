@@ -1,11 +1,12 @@
 name: Windows
 
-# The Cargo workspace in windows/: today the receiver in windows/receiver/. Unit
-# tests plus the loopback session tests (receiver/tests/session.rs); none need a
-# GPU, so a hosted runner covers them. The session owner is portable, so its
-# tests also run on Linux: a socket behaviour that only holds on one OS shows up
-# as a difference between the two jobs. Decode and presentation need real
-# hardware and are measured by hand (windows/receiver/README.md).
+# The Cargo workspace in windows/: the receiver in windows/receiver/ and the
+# sender in windows/sender/. Unit tests plus the receiver's loopback session
+# tests (receiver/tests/session.rs); none need a GPU, so a hosted runner covers
+# them. The receiver's session owner is portable, so its tests also run on
+# Linux: a socket behaviour that only holds on one OS shows up as a difference
+# between the two jobs. Decode and presentation need real hardware and are
+# measured by hand (windows/receiver/README.md).
 on:
   pull_request:
     paths:
@@ -78,7 +79,7 @@ jobs:
       - name: Build release binaries
         run: cargo build --locked --workspace --release
 
-  # The portable part (session owner, cursor, protocol glue) on a second OS.
+  # The portable part (session loops, cursor, protocol glue) on a second OS.
   portable:
     runs-on: ubuntu-latest
     timeout-minutes: 15

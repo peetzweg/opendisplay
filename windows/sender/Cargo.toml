@@ -1,0 +1,78 @@
+[package]
+# Matches od-windows-receiver; the CLI executable is od-sender.exe, like the
+# Linux sender, and the tray app OpenDisplay.exe (src/bin/OpenDisplay/).
+name = "od-windows-sender"
+# Kept equal to the root release by release-please (release-please-config.json).
+version = "1.36.0"
+edition = "2024"
+# The workspace floor (the receiver's); the sender itself needs 1.88 for let chains.
+rust-version = "1.89"
+description = "Windows sender for OpenDisplay: extend a Windows desktop onto an iPad/iPhone running the OpenDisplay receiver"
+license = "GPL-3.0-only"
+repository = "https://github.com/peetzweg/opendisplay"
+
+[[bin]]
+name = "od-sender"
+path = "src/main.rs"
+
+[dependencies]
+# The sans-I/O protocol core shared with the official Linux sender (PROTOCOL.md pv 3).
+opendisplay-proto = { path = "../../linux/crates/opendisplay-proto" }
+opendisplay-session = { path = "../../linux/crates/opendisplay-session" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+tracing = "0.1"
+mdns-sd = "0.21"
+base64 = "0.22"
+plist = "1"
+# The od-sender command line (parsed and tested on any OS).
+clap = { version = "4", features = ["derive"] }
+
+# Everything above builds on any OS, where the session loop and the policy
+# modules are tested against stand-ins (src/fake.rs); the Win32 layer and the
+# front ends below build on Windows only.
+[target.'cfg(windows)'.dependencies]
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+png = "0.18"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Display",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Ole",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_Ioctl",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Controls",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+# Compiles assets/opendisplay.rc with whatever resource compiler the target
+# has: rc.exe on Windows (MSVC), llvm-rc when cross compiling (cargo-xwin),
+# windres for the GNU targets.
+embed-resource = "3.0.12"

@@ -12,6 +12,7 @@
 
 pub mod clock;
 pub mod cursor;
+pub mod desktop;
 pub mod receiver;
 pub mod sender;
 
