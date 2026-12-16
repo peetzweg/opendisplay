@@ -269,7 +269,9 @@ impl Ui {
             };
             let _ = AdjustWindowRectExForDpi(&mut r, STYLE, false, EX_STYLE, self.dpi);
             let (width, height) = (r.right - r.left, r.bottom - r.top);
-            let flags = SWP_NOZORDER | SWP_NOACTIVATE;
+            // No copied bits: growing upwards would otherwise blit the old
+            // client area (the Mode buttons' old place) over moved buttons.
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS;
             // It sits above the taskbar: grow and shrink upwards.
             let mut now = RECT::default();
             if GetWindowRect(w.hwnd, &mut now).is_ok()
@@ -288,7 +290,7 @@ impl Ui {
             } else {
                 let _ = SetWindowPos(w.hwnd, None, 0, 0, width, height, SWP_NOMOVE | flags);
             }
-            let _ = InvalidateRect(Some(w.hwnd), None, false);
+            let _ = RedrawWindow(Some(w.hwnd), None, None, RDW_INVALIDATE | RDW_ALLCHILDREN);
         }
     }
 
