@@ -1813,13 +1813,18 @@ thead th a {
 }
 
 /* "Buy me a coffee on" + Ko-fi's wordmark. White with a hairline, so the wordmark
-   reads; even padding at both ends; the section's one button, centred. */
-.support-button {
+   reads; even padding at both ends; the section's one button, centred.
+   Never wider than the card: where a wider font (Linux's DejaVu Sans) leaves
+   no room for one line, the wordmark goes under the words, still centred,
+   instead of the button hanging out of the card on the right. */
+.button.support-button {
   display: flex;
+  flex-wrap: wrap;
   width: fit-content;
-  gap: 8px;
+  max-width: 100%;
+  gap: 4px 8px;
   margin: 22px auto 0;
-  padding: 0 24px;
+  padding: 10px 26px;
   background: var(--bg);
   color: var(--label);
   box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
@@ -1862,7 +1867,7 @@ thead th a {
     margin-top: 6px;
   }
 
-  .support-button {
+  .button.support-button {
     margin-top: 16px;
   }
 }
@@ -1885,8 +1890,8 @@ thead th a {
   /* "Buy me a coffee on" + the wordmark on one line within a 320 screen:
      a size smaller, the wordmark at its own proportions. */
   .button.support-button {
-    gap: 6px;
-    padding: 0 16px;
+    column-gap: 6px;
+    padding-inline: 16px;
     font-size: 15px;
   }
 
