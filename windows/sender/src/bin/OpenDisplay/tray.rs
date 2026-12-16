@@ -511,6 +511,9 @@ pub(crate) struct Ui {
     pub(crate) font_title: HFONT,
     pub(crate) font_small: HFONT,
     pub(crate) icon_large: HICON,
+    /// A device waits for a virtual screen and there are as many as can be
+    /// (`refresh_driver`).
+    pub(crate) screens_full: bool,
     /// The sizes the driver was last asked to add: a declined administrator
     /// prompt is not repeated on its own.
     modes_asked: Vec<(u32, u32)>,
@@ -564,6 +567,12 @@ impl Ui {
     /// Whether a device waits for a virtual screen of its own.
     pub(crate) fn wants_screen(&self) -> bool {
         driver::EXTEND && self.runs.iter().any(|(_, s)| wants_screen(s))
+    }
+
+    /// What the window and the menu say about the driver, asked of Windows
+    /// once for each change rather than on every paint.
+    pub(crate) fn refresh_driver(&mut self) {
+        self.screens_full = self.wants_screen() && driver::screens() >= driver::MAX_SCREENS;
     }
 
     /// The runs there should be now.
@@ -981,7 +990,7 @@ impl Ui {
             if self.runs.iter().any(|(_, s)| stopped(s)) {
                 add(menu, MF_STRING, ID_RECONNECT, "&Connect again");
             }
-            if self.wants_screen() {
+            if self.wants_screen() && !self.screens_full {
                 add(
                     menu,
                     MF_STRING,
@@ -1270,7 +1279,7 @@ impl Ui {
             }
             ID_OPEN_LOG => open_path(&log_path()),
             ID_INSTALL_DRIVER => install_driver(None),
-            ID_ADD_SCREEN => install_driver(Some(driver::screens() + 1)),
+            ID_ADD_SCREEN if !self.screens_full => install_driver(Some(driver::screens() + 1)),
             ID_DEVICES => return Action::OpenWindow,
             ID_QUIT => return Action::Quit,
             _ => {}
@@ -1651,6 +1660,7 @@ pub fn main() {
                 font_title: HFONT::default(),
                 font_small: HFONT::default(),
                 icon_large: HICON::default(),
+                screens_full: false,
                 modes_asked: Vec::new(),
                 modes_pending: Vec::new(),
             })

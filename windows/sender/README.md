@@ -86,7 +86,7 @@ like the Mac app:
   whenever it is around. With its cable plugged in, the cable is used.
 - **Several devices at once:** each gets a screen of its own. The first time
   a second device connects, press **Add Screen...** (one administrator
-  prompt) to give it one.
+  prompt) to give it one. Four screens is the most.
 - **Size** changes how large things look on that device, with the Mac app's
   choices. The picture stays as sharp as the device allows.
 

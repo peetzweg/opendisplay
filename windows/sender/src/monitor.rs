@@ -125,9 +125,20 @@ pub fn virtual_gate(extend: bool, connected: usize, owned: bool) -> anyhow::Resu
 }
 
 /// Why a session finds no virtual monitor when every one is another
-/// session's.
-pub const ALL_IN_USE: &str = "every virtual screen is in use by another device: add one with \
-    `od-sender install-driver --screens <number>`, or mirror a screen";
+/// session's (the start of `all_in_use`).
+pub const ALL_IN_USE: &str = "every virtual screen is in use by another device";
+
+/// `ALL_IN_USE`, and what to do about it with `screens` virtual screens.
+pub fn all_in_use(screens: usize) -> String {
+    if screens >= MAX_SCREENS {
+        format!("{ALL_IN_USE} ({MAX_SCREENS} is the most): disconnect a device, or mirror a screen")
+    } else {
+        format!(
+            "{ALL_IN_USE}: add one with `od-sender install-driver --screens <number>`, or \
+             mirror a screen"
+        )
+    }
+}
 
 /// The devices whose monitor a session of this process streams, so that two
 /// sessions never take the same one, and the lock under which a session
@@ -479,6 +490,13 @@ impl<S: Screens> VirtualMonitor<S> {
         info!("attaching the virtual monitor");
         for round in 0..8 {
             let Some(t) = self.claim() else {
+                // Every one is another session's (it took the last one
+                // since `available`): nothing to wait for.
+                let owned = self.owned().len();
+                if owned > 0 {
+                    bail!("{}", all_in_use(owned));
+                }
+                // None yet: right after an install the driver needs time.
                 self.screens.settle(Duration::from_secs(2));
                 continue;
             };
@@ -597,7 +615,7 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
         let owned = self.owned();
         let taken = self.claims.devices();
         if !owned.is_empty() && owned.iter().all(|(d, _)| taken.contains(d)) {
-            bail!("{ALL_IN_USE}");
+            bail!("{}", all_in_use(owned.len()));
         }
         Ok(())
     }
@@ -1080,7 +1098,11 @@ mod tests {
         assert_eq!(first.ensure(&MODE).unwrap().device_path, mtt("A", 1));
         // No third monitor: refused before anything is dialed or changed.
         let why = format!("{:#}", third.available().unwrap_err());
-        assert!(why.contains("in use by another device"), "{why}");
+        assert!(why.contains(ALL_IN_USE) && why.contains("add one"), "{why}");
+        // Taken between `available` and the attach: refused at once, not
+        // waited for like a driver that is not ready.
+        let why = format!("{:#}", third.attach(&MODE).unwrap_err());
+        assert!(why.contains(ALL_IN_USE), "{why}");
         // A session that ends detaches only its own and frees it.
         first.release();
         assert_eq!(pc.0.lock().unwrap().detached, [mtt("A", 1)]);
@@ -1092,6 +1114,13 @@ mod tests {
             "a dropped session frees its monitor"
         );
         assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
+    #[test]
+    fn at_the_most_screens_none_is_offered_to_add() {
+        assert!(all_in_use(MAX_SCREENS - 1).contains("install-driver --screens"));
+        let full = all_in_use(MAX_SCREENS);
+        assert!(full.starts_with(ALL_IN_USE) && !full.contains("install-driver"));
     }
 
     #[test]

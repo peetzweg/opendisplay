@@ -177,6 +177,7 @@ impl Ui {
     /// Place and label the buttons for the current rows, size the window
     /// to them and repaint it.
     pub(crate) fn update_window(&mut self) {
+        self.refresh_driver();
         let w = self.window;
         if w.hwnd.is_invalid() {
             return;
@@ -225,7 +226,7 @@ impl Ui {
             110,
             28,
         );
-        show(w.add_screen, screen);
+        show(w.add_screen, screen && !self.screens_full);
 
         let top = self.body_top();
         place(w.extend, right - 176, top + 11, 88, 28);
@@ -475,12 +476,21 @@ impl Ui {
             y += NOTE_H;
         }
         if screen {
-            let note = "Each device needs a virtual screen of its own.";
+            let (note, end) = if self.screens_full {
+                let note = format!(
+                    "Each device needs a virtual screen; all {} are in use.",
+                    driver::MAX_SCREENS
+                );
+                (note, right)
+            } else {
+                let note = "Each device needs a virtual screen of its own.".to_string();
+                (note, right - 120)
+            };
             text(
                 self.font_small,
                 SECONDARY,
-                note,
-                (PAD, y + 9, right - 120, y + NOTE_H),
+                &note,
+                (PAD, y + 9, end, y + NOTE_H),
                 false,
             );
         }
@@ -740,7 +750,11 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                         SW_SHOWNORMAL,
                     );
                 },
-                IDC_ADD_SCREEN => install_driver(Some(driver::screens() + 1)),
+                IDC_ADD_SCREEN => {
+                    if with_ui(|ui| !ui.screens_full).unwrap_or(false) {
+                        install_driver(Some(driver::screens() + 1));
+                    }
+                }
                 // The log file is off by default: turn it on, and show
                 // where it goes.
                 IDC_LOGS => {

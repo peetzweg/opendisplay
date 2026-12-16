@@ -189,7 +189,7 @@ while it is not connected. A device you connected that is not around says
 | **Disconnect** | Ends this device's session and removes its screen. A device on the cable stays off until you click **Connect** or plug it in again. |
 | **Size** | Opens the display size choices for this device. Shown while it extends the desktop. |
 | **Disconnect All** | At the top: ends every session. |
-| **Add Screen...** | Shown while a device waits for a virtual screen of its own. |
+| **Add Screen...** | Shown while a device waits for a virtual screen of its own, unless all four are in use. |
 | **Mode**: **Extend** or **Mirror** | Extend makes each device an extra monitor. Mirror shows a copy of the main screen, or of the screen picked under **Mirror a screen** in the tray menu, as it is. Extend is not available on Windows on Arm. |
 | **Display layout**: **Arrange Displays...** | Opens Windows' display settings, to place the screens. |
 | **Logs** | Turns on the log file and opens its folder. |
@@ -208,7 +208,8 @@ device connects in Extend mode, its row says *Waiting for a virtual screen*
 and the window says *Each device needs a virtual screen of its own.* Click
 **Add Screen...** and confirm the administrator prompt; the device then
 connects by itself. The tray menu offers the same as **Add a virtual screen
-for another device...**.
+for another device...**. Four screens is the most: with all four in use the
+button is gone, and a fifth device waits until you disconnect another.
 
 Each device keeps its own screen, so it comes back in the place you
 arranged it, whichever device connects first. That place is given back to
