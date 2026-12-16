@@ -2499,10 +2499,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let displaySize = CGDisplayBounds(captureDisplayID).size   // points, current mode
         guard displaySize.width > 0, displaySize.height > 0 else { return }
         let image = cursor.image
-        guard let tiff = image.tiffRepresentation else { return }
-        let hash = tiff.hashValue ^ Int(displaySize.width) &* 31
+        // The change check reads the pixels in place. Serializing the image
+        // to TIFF on every tick only to hash it was most of the sender's idle
+        // CPU (#77); now that happens when there is a sprite to send, or when
+        // the image is not plain bitmaps and has no key.
+        let spriteKey = CursorSpriteKey.make(for: image)
+        let unkeyedTIFF = spriteKey == nil ? image.tiffRepresentation : nil
+        guard let contentHash = spriteKey ?? unkeyedTIFF?.hashValue else { return }
+        let hash = contentHash ^ Int(displaySize.width) &* 31
         guard hash != lastCursorPNGHash else { return }
-        guard let rep = NSBitmapImageRep(data: tiff),
+        guard let tiff = unkeyedTIFF ?? image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]),
               png.count < 24_000 else { return }
         lastCursorPNGHash = hash
