@@ -880,13 +880,17 @@ mod tests {
 
     #[test]
     fn picks_icon_size() {
-        let side = |s| ico_entry(ICO, s).map(|d| d.len());
-        let sizes: Vec<_> = [16, 24, 32, 48, 64, 256].iter().map(|&s| side(s)).collect();
+        let side = |s| ico_entry(ICO, s).map(<[u8]>::as_ptr);
+        let sizes: Vec<_> = [16, 20, 24, 32, 40, 48, 64, 128, 256]
+            .iter()
+            .map(|&s| side(s))
+            .collect();
         assert!(
             sizes.iter().all(Option::is_some),
             "every size present: {sizes:?}"
         );
-        assert_eq!(side(20), side(24), "rounds up");
+        assert_ne!(side(18), side(16), "not the smaller one");
+        assert_eq!(side(18), side(20), "rounds up");
         assert_eq!(side(500), side(256), "largest when nothing is big enough");
         assert_eq!(ico_entry(b"short", 16), None);
         for s in [16, 24, 32, 48] {
