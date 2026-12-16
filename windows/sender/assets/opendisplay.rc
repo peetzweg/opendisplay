@@ -1,8 +1,8 @@
 // VER_MAJOR, VER_MINOR, VER_PATCH and VER_STRING, written by build.rs.
 #include "version.h"
 
-// Icons, as in the Mac app. 1 = the app (made of its
-// Mac/Assets.xcassets/AppIcon): what Explorer, the taskbar and the window
+// Icons, as in the Mac app. 1 = the app (tools/icon/export.py renders it
+// from tools/icon/icon.svg): what Explorer, the taskbar and the window
 // show. The tray icon is its menu bar symbol (OpenDisplaySymbol, filled while
 // a device is streamed to), white for a dark taskbar and dark for a light
 // one: 4 and 6 = waiting, 2 and 5 = streaming, 3 = warning (amber).

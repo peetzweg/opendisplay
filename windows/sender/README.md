@@ -186,7 +186,7 @@ at 100%. A size the driver's mode table lacks is added on this PC with
 `C:\VirtualDisplayDriver\opendisplay.modes`). Both executables share
 the library (`src/lib.rs`), and a named mutex allows only one sender per
 session. The exes embed `assets/opendisplay.rc`: icons from
-`packaging/make_icons.ps1` (the Mac app's icon and menu bar symbol), version info, and a manifest requesting Common
+`tools/icon/export.py` (the app icon) and `packaging/make_icons.ps1` (the tray: the Mac app's menu bar symbol), version info, and a manifest requesting Common
 Controls v6 (needed for `LoadIconMetric`) and PerMonitorV2. `build.rs`
 compiles it with `embed-resource` (rc.exe on Windows, llvm-rc under
 `cargo xwin`).

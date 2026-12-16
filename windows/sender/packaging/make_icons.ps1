@@ -1,7 +1,8 @@
-# Makes the OpenDisplay icons (assets\*.ico) and the pictures of the tray
-# icon's states for the README, from the Mac app's assets:
+# Makes the tray icons (assets\tray-*.ico) and the pictures of the tray
+# icon's states for the README, from the Mac app's menu bar symbol. The app
+# icon (assets\app.ico) comes from tools/icon/export.py, like every other
+# app's icon:
 #
-#   app.ico                 the app icon (Mac\Assets.xcassets\AppIcon)
 #   tray-waiting-*.ico      the menu bar symbol, outline: waiting for a device
 #   tray-active-*.ico       the same, filled: streaming
 #   tray-warning.ico        the outline in amber: mirroring instead / a problem
@@ -17,7 +18,6 @@ Add-Type -AssemblyName System.Drawing
 $sender = Split-Path -Parent $PSScriptRoot
 $assets = Join-Path $sender 'assets'
 $images = Join-Path $sender 'docs\images'
-$appIcon = Join-Path $sender '..\..\Mac\Assets.xcassets\AppIcon.appiconset'
 
 function New-Bitmap([int]$n) {
     New-Object System.Drawing.Bitmap $n, $n, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
@@ -108,29 +108,6 @@ function Write-Ico([string]$path, [int[]]$sizes, [byte[][]]$pngs) {
     $w.Flush()
     [System.IO.File]::WriteAllBytes($path, $ms.ToArray())
 }
-
-# The app icon: the Mac app's own images where it has the size, else its
-# largest one scaled down.
-$sizes = 16, 20, 24, 32, 40, 48, 64, 128, 256
-$large = [System.Drawing.Image]::FromFile((Join-Path $appIcon 'icon_1024.png'))
-$pngs = @()
-foreach ($n in $sizes) {
-    $exact = Join-Path $appIcon "icon_$n.png"
-    if (Test-Path $exact) {
-        $pngs += , ([System.IO.File]::ReadAllBytes($exact))
-        continue
-    }
-    $bitmap = New-Bitmap $n
-    $g = [System.Drawing.Graphics]::FromImage($bitmap)
-    $g.InterpolationMode = 'HighQualityBicubic'
-    $g.PixelOffsetMode = 'HighQuality'
-    $g.DrawImage($large, 0, 0, $n, $n)
-    $g.Dispose()
-    $pngs += , (ConvertTo-Png $bitmap)
-    $bitmap.Dispose()
-}
-$large.Dispose()
-Write-Ico (Join-Path $assets 'app.ico') $sizes $pngs
 
 # The tray icons.
 $white = [System.Drawing.Color]::White
