@@ -250,7 +250,7 @@ export default function App() {
           </a>
           <nav aria-label="Sections">
             <a className="nav-link" href="#demo">Demo</a>
-            <a className="nav-link" href="#support">Support</a>
+            <a className="nav-link" href="#support">Donate</a>
             <a className="nav-link" href="#features">Features</a>
             <a className="nav-link" href="#wall-of-love">Wall of love</a>
             <a className="nav-link" href="#why">Compare</a>
@@ -495,7 +495,7 @@ export default function App() {
                 for the domain. On top of that go a lot of unpaid evenings and weekends.
               </p>
               <p>
-                Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
+                Donating on Ko-fi keeps OpenDisplay well maintained and free for
                 everyone, including the people who can't afford to chip in. My goal is to
                 make this the greatest display companion app there is, for any device, so the
                 hardware we already own, new and old, gets a second life.

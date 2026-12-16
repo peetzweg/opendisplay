@@ -56,7 +56,7 @@ check("the nudge comes right after the hero and goes to the Support section", /<
 }
 check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><svg viewBox="0 0 241 194"[^>]*>[\s\S]*?<\/svg><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
-check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
+check("the bar keeps a plain Donate link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Donate</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
 check("the footer's fine print doesn't repeat \"free\"", !/Free forever/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
@@ -275,11 +275,11 @@ check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", 
 }
 {
   // The Support section leads with its heading; Ko-fi's wordmark sits in the
-  // button: "Support on" + the wordmark (alt "Ko-fi").
+  // button: "Buy me a coffee on" + the wordmark (alt "Ko-fi").
   const sup = index.match(/<section class="support" id="support">[\s\S]*?<\/section>/)?.[0] ?? ""
   const top = sup.slice(0, sup.indexOf("<h2"))
   check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo|viewBox="0 0 738 202"/.test(top) && /<h2 tabindex="-1">If OpenDisplay saved you a monitor/.test(sup))
-  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
+  check("the Support button is \"Buy me a coffee on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Buy me a coffee on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
 }
 {
   // The star count, as the live site shows it: from the GitHub API, here
@@ -651,8 +651,8 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: the page is white`, r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
-      check(`${tag}: the Support button is named "Support on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Support on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
-      check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
+      check(`${tag}: the Support button is named "Buy me a coffee on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Buy me a coffee on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
+      check(`${tag}: "Buy me a coffee on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
 
       if (width < 600 && scheme === "light") {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)

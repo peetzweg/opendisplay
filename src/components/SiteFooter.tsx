@@ -16,7 +16,7 @@ export default function SiteFooter({ base = "" }: { base?: string }) {
           <li><a href="https://github.com/peetzweg/opendisplay/releases/latest">Releases</a></li>
           <li><a href={`${base}docs/`}>Docs</a></li>
           <li><a href="https://github.com/peetzweg/opendisplay/issues">Issues</a></li>
-          <li><a href={KOFI_URL}>Support / Ko-fi</a></li>
+          <li><a href={KOFI_URL}>Donate / Ko-fi</a></li>
           <li><a href={`${base}privacy.html`}>Privacy</a></li>
           <li><a href="https://github.com/peetzweg/opendisplay/blob/main/LICENSE">GPL-3.0 License</a></li>
         </ul>

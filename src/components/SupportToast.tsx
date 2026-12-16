@@ -167,7 +167,7 @@ export default function SupportToast() {
       ref={ref}
       className="support-toast"
       data-visible={visible ? "" : undefined}
-      aria-label="Support OpenDisplay (swipe down or press Escape to hide)"
+      aria-label="Donate to OpenDisplay (swipe down or press Escape to hide)"
       aria-hidden={!visible}
       inert={!visible}
       onPointerDown={onPointerDown}

@@ -1827,7 +1827,7 @@ thead th a {
   font-weight: 600;
 }
 
-/* "Support on" + Ko-fi's wordmark. White with a hairline, so the wordmark
+/* "Buy me a coffee on" + Ko-fi's wordmark. White with a hairline, so the wordmark
    reads; even padding at both ends; the section's one button, centred. */
 .support-button {
   display: flex;
@@ -1895,6 +1895,19 @@ thead th a {
 
   .support-note {
     line-height: 1.4;
+  }
+
+  /* "Buy me a coffee on" + the wordmark on one line within a 320 screen:
+     a size smaller, the wordmark at its own proportions. */
+  .button.support-button {
+    gap: 6px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
+
+  .support-wordmark {
+    width: 72px;
+    height: 20px;
   }
 }
 
