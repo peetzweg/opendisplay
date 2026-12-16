@@ -1,10 +1,17 @@
 // VER_MAJOR, VER_MINOR, VER_PATCH and VER_STRING, written by build.rs.
 #include "version.h"
 
-// Icons: 1 = app / waiting, 2 = streaming, 3 = warning (see packaging/make_icons.py).
-1 ICON "opendisplay.ico"
-2 ICON "active.ico"
-3 ICON "warning.ico"
+// Icons, as in the Mac app. 1 = the app (made of its
+// Mac/Assets.xcassets/AppIcon): what Explorer, the taskbar and the window
+// show. The tray icon is its menu bar symbol (OpenDisplaySymbol, filled while
+// a device is streamed to), white for a dark taskbar and dark for a light
+// one: 4 and 6 = waiting, 2 and 5 = streaming, 3 = warning (amber).
+1 ICON "app.ico"
+2 ICON "tray-active-dark.ico"
+3 ICON "tray-warning.ico"
+4 ICON "tray-waiting-dark.ico"
+5 ICON "tray-active-light.ico"
+6 ICON "tray-waiting-light.ico"
 
 // RT_MANIFEST (24), id 1: Common Controls v6, PerMonitorV2 DPI awareness.
 1 24 "opendisplay.manifest"

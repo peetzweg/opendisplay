@@ -103,6 +103,40 @@ pub fn list_devices() -> Result<Vec<UsbDevice>> {
     Ok(out)
 }
 
+/// lockdownd, the device-side service that answers `GetValue` queries.
+const LOCKDOWN_PORT: u16 = 62078;
+
+/// The device's name ("Anna's iPad") from lockdownd, which answers
+/// `DeviceName` without a pairing session. Lockdown framing differs from
+/// usbmuxd's: a big-endian length, then an XML plist.
+pub fn device_name(device_id: u64) -> Result<String> {
+    let mut stream = connect(device_id, LOCKDOWN_PORT)?;
+    stream.set_read_timeout(Some(Duration::from_secs(3)))?;
+    let mut d = Dictionary::new();
+    d.insert("Request".into(), "GetValue".into());
+    d.insert("Key".into(), "DeviceName".into());
+    d.insert("Label".into(), "OpenDisplay".into());
+    let mut body = Vec::new();
+    plist::to_writer_xml(&mut body, &Value::Dictionary(d))?;
+    stream.write_all(&(body.len() as u32).to_be_bytes())?;
+    stream.write_all(&body)?;
+    let mut len = [0u8; 4];
+    stream.read_exact(&mut len)?;
+    let len = u32::from_be_bytes(len) as usize;
+    if len == 0 || len > 1 << 16 {
+        bail!("lockdown: bad reply length {len}");
+    }
+    let mut reply = vec![0u8; len];
+    stream.read_exact(&mut reply)?;
+    plist::from_bytes::<Value>(&reply)?
+        .as_dictionary()
+        .and_then(|d| d.get("Value"))
+        .and_then(Value::as_string)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .context("lockdown did not answer DeviceName")
+}
+
 /// Open a tunnel to `port` on the device. After `Result 0` the socket is a
 /// transparent byte pipe to the receiver.
 pub fn connect(device_id: u64, port: u16) -> Result<TcpStream> {

@@ -25,6 +25,9 @@ const SETTINGS: &str = "vdd_settings.xml";
 /// instance id of each device OpenDisplay installed. Other apps install the
 /// same driver; a device not listed is theirs and is never changed.
 const OWNER_MARKER: &str = "opendisplay.owner";
+/// Written next to it: the modes added to this version's table on this PC
+/// (`install-driver --modes`), `<width>x<height>` a line, kept by repairs.
+const EXTRA_MODES: &str = "opendisplay.modes";
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -233,7 +236,16 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
     // This version's mode table (src/modes.rs: every receiver's desktop,
     // within the driver's mode limit). A differing old file is kept as
     // .bak, and nothing is replaced unless that copy is written.
-    let new = with_render_gpu(&crate::modes::settings_xml());
+    let mut extra = crate::modes::parse_extra(
+        &std::fs::read_to_string(to.join(EXTRA_MODES)).unwrap_or_default(),
+    );
+    for mode in MODES.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+        if !extra.contains(mode) {
+            extra.push(*mode);
+        }
+    }
+    let modes = crate::modes::with_extra(&extra);
+    let new = with_render_gpu(&crate::modes::settings_xml_for(&modes));
     let dst = to.join(SETTINGS);
     if let Ok(old) = std::fs::read(&dst)
         && old != new.as_bytes()
@@ -249,9 +261,15 @@ fn copy_files(from: &Path) -> Result<PathBuf> {
         std::fs::copy(from.join(f), to.join(f)).with_context(|| format!("copying {f}"))?;
     }
     std::fs::write(&dst, new).with_context(|| format!("writing {SETTINGS}"))?;
+    if !extra.is_empty() {
+        let lines: String = extra.iter().map(|(w, h)| format!("{w}x{h}\n")).collect();
+        std::fs::write(to.join(EXTRA_MODES), lines)
+            .with_context(|| format!("writing {EXTRA_MODES}"))?;
+    }
     println!(
-        "{SETTINGS}: {} modes for the receivers this version knows",
-        crate::modes::modes().len()
+        "{SETTINGS}: {} modes for the receivers this version knows, {} added on this PC",
+        crate::modes::modes().len(),
+        modes.len() - crate::modes::modes().len()
     );
     Ok(to.join("MttVDD.inf"))
 }
@@ -274,6 +292,21 @@ fn with_render_gpu(settings: &str) -> String {
     )
 }
 
+static MODES: std::sync::Mutex<Vec<(u32, u32)>> = std::sync::Mutex::new(Vec::new());
+
+/// `install-driver --modes <w>x<h>,...`: also offer these sizes, which a
+/// display size chosen for a device on this PC needs.
+pub fn set_modes(modes: Vec<(u32, u32)>) {
+    *MODES.lock().unwrap_or_else(|e| e.into_inner()) = modes;
+}
+
+/// Whether the driver's settings offer all of `modes`.
+pub fn has_modes(modes: &[(u32, u32)]) -> bool {
+    let xml = std::fs::read_to_string(Path::new(INSTALL_DIR).join(SETTINGS)).unwrap_or_default();
+    let offered = crate::modes::parse(&xml);
+    modes.iter().all(|m| offered.contains(m))
+}
+
 static ADOPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `install-driver --adopt`: take over a driver another app installed.
@@ -281,20 +314,41 @@ pub fn set_adopt(on: bool) {
     ADOPT.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+pub use crate::monitor::MAX_SCREENS;
+
+static SCREENS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `install-driver --screens <n>`: have that many virtual screens, for a
+/// device each. Each is a device of its own with one monitor: the driver
+/// composes two monitors of one device at a few frames per second. Devices
+/// are added, never removed (`uninstall-driver` removes them all).
+pub fn set_screens(n: usize) {
+    SCREENS.store(n.min(MAX_SCREENS), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How many virtual screens OpenDisplay has: its present devices.
+pub fn screens() -> usize {
+    ours().len()
+}
+
 fn install_elevated() -> Result<()> {
     let adopt = ADOPT.load(std::sync::atomic::Ordering::Relaxed);
     let all = instances();
-    let present = !all.is_empty();
     let scope = crate::monitor::install_scope(&all, &ours(), adopt)?;
+    let want = SCREENS.load(std::sync::atomic::Ordering::Relaxed);
+    let create = crate::monitor::devices_to_create(scope.len(), want);
     let bundled = bundled_dir()?;
     let saved = Saved::take()?;
-    let r = copy_files(&bundled).and_then(|inf| bind(&inf, present));
+    let r = copy_files(&bundled).and_then(|inf| bind(&inf, create));
     if let Err(e) = r {
         saved.restore();
         return Err(e);
     }
-    // Ours: the device created here, else the ones in scope.
-    let ids = if present { scope } else { instances() };
+    // Ours: the ones in scope and those created here.
+    let ids: Vec<String> = instances()
+        .into_iter()
+        .filter(|i| scope.contains(i) || !all.contains(i))
+        .collect();
     // Restart them so they read the new settings (and recover from a failed
     // state such as Code 43); another app's device is left running.
     restart_devices(&ids);
@@ -309,19 +363,35 @@ fn install_elevated() -> Result<()> {
 
 const NAME_VERSION: &str = concat!("OpenDisplay ", env!("CARGO_PKG_VERSION"), "\n");
 
-/// Bind the INF to `Root\MttVDD`, creating that device unless `present`; a
-/// device created here is removed again if binding fails.
-fn bind(inf: &Path, present: bool) -> Result<()> {
+/// Bind the INF to `Root\MttVDD`, creating `create` such devices first;
+/// devices created here are removed again if binding fails.
+fn bind(inf: &Path, create: usize) -> Result<()> {
     let inf_w = wide(&inf.to_string_lossy());
     let hwid_w = wide(HARDWARE_ID);
     unsafe {
-        let mut created: Option<(HDEVINFO, SP_DEVINFO_DATA)> = None;
-        if !present {
-            let mut guid = GUID::zeroed();
-            let mut class = [0u16; 64];
+        let mut created: Vec<(HDEVINFO, SP_DEVINFO_DATA)> = Vec::new();
+        let undo = |created: &[(HDEVINFO, SP_DEVINFO_DATA)], remove: bool| {
+            for (set, did) in created {
+                if remove {
+                    let _ = SetupDiCallClassInstaller(DIF_REMOVE, *set, Some(did));
+                }
+                let _ = SetupDiDestroyDeviceInfoList(*set);
+            }
+        };
+        let mut guid = GUID::zeroed();
+        let mut class = [0u16; 64];
+        if create > 0 {
             SetupDiGetINFClassW(PCWSTR(inf_w.as_ptr()), &mut guid, &mut class, None)
                 .context("reading the INF class")?;
-            let set = SetupDiCreateDeviceInfoList(Some(&guid), None)?;
+        }
+        for _ in 0..create {
+            let set = match SetupDiCreateDeviceInfoList(Some(&guid), None) {
+                Ok(set) => set,
+                Err(e) => {
+                    undo(&created, true);
+                    return Err(e.into());
+                }
+            };
             let mut did = SP_DEVINFO_DATA {
                 cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
                 ..Default::default()
@@ -349,10 +419,11 @@ fn bind(inf: &Path, present: bool) -> Result<()> {
             })();
             if let Err(e) = r {
                 let _ = SetupDiDestroyDeviceInfoList(set);
+                undo(&created, true);
                 return Err(e);
             }
             println!("created device {HARDWARE_ID}");
-            created = Some((set, did));
+            created.push((set, did));
         }
         let mut reboot = windows::core::BOOL(0);
         let r = UpdateDriverForPlugAndPlayDevicesW(
@@ -362,12 +433,7 @@ fn bind(inf: &Path, present: bool) -> Result<()> {
             INSTALLFLAG_FORCE,
             Some(&mut reboot),
         );
-        if let Some((set, did)) = created {
-            if r.is_err() {
-                let _ = SetupDiCallClassInstaller(DIF_REMOVE, set, Some(&did));
-            }
-            let _ = SetupDiDestroyDeviceInfoList(set);
-        }
+        undo(&created, r.is_err());
         r.map_err(|e| anyhow::anyhow!("installing the driver: {}", trust_error(&e)))?;
         println!(
             "virtual display driver installed{}",
@@ -581,6 +647,7 @@ fn uninstall_elevated() -> Result<()> {
         }
     }
     let _ = std::fs::remove_file(Path::new(INSTALL_DIR).join(OWNER_MARKER));
+    let _ = std::fs::remove_file(Path::new(INSTALL_DIR).join(EXTRA_MODES));
     Ok(())
 }
 
@@ -623,12 +690,20 @@ pub fn install() -> Result<()> {
     if !EXTEND {
         bail!("{NO_EXTEND_WHY}");
     }
-    let args = if ADOPT.load(std::sync::atomic::Ordering::Relaxed) {
-        "install-driver --adopt"
-    } else {
-        "install-driver"
-    };
-    elevate_or(args, install_elevated)?;
+    let mut args = String::from("install-driver");
+    if ADOPT.load(std::sync::atomic::Ordering::Relaxed) {
+        args += " --adopt";
+    }
+    let screens = SCREENS.load(std::sync::atomic::Ordering::Relaxed);
+    if screens > 0 {
+        args += &format!(" --screens {screens}");
+    }
+    let modes = MODES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !modes.is_empty() {
+        let list: Vec<String> = modes.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+        args += &format!(" --modes {}", list.join(","));
+    }
+    elevate_or(&args, install_elevated)?;
     if installed() {
         println!(
             "Virtual display driver is installed. Start od-sender.exe to use the device as a second screen."

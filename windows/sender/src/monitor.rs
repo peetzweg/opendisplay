@@ -3,6 +3,7 @@
 //! unit-tests anywhere.
 
 use anyhow::{Context, Result, bail};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::desktop::OutputMode;
@@ -98,10 +99,11 @@ pub const EXTEND: bool = !cfg!(target_arch = "aarch64");
 pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: Windows on Arm \
     currently refuses the virtual display driver's signature. Mirror a screen instead";
 
-/// Whether the bundled driver's monitor may be used: this build extends,
-/// exactly one such monitor exists (`connected` counts them, attached to the
-/// desktop or not), and the driver is OpenDisplay's (`owned`). Asked before
-/// anything attaches, resizes or detaches it.
+/// Whether the bundled driver's monitors may be used: this build extends,
+/// there is one (`connected` counts them, attached to the desktop or not),
+/// and each belongs to a device OpenDisplay installed (`owned`). Asked
+/// before anything attaches, resizes or detaches one. Which of several a
+/// session takes is `VirtualMonitor`'s business (`Claims`).
 pub fn virtual_gate(extend: bool, connected: usize, owned: bool) -> anyhow::Result<()> {
     if !extend {
         anyhow::bail!("{NO_EXTEND_WHY}");
@@ -119,13 +121,42 @@ pub fn virtual_gate(extend: bool, connected: usize, owned: bool) -> anyhow::Resu
              `od-sender install-driver --adopt`"
         );
     }
-    if connected > 1 {
-        anyhow::bail!(
-            "the virtual display driver shows {connected} monitors, and OpenDisplay cannot tell \
-             which one is its own: remove the others, or mirror a screen"
-        );
-    }
     Ok(())
+}
+
+/// Why a session finds no virtual monitor when every one is another
+/// session's.
+pub const ALL_IN_USE: &str = "every virtual screen is in use by another device: add one with \
+    `od-sender install-driver --screens <number>`, or mirror a screen";
+
+/// The devices whose monitor a session of this process streams, so that two
+/// sessions never take the same one, and the lock under which a session
+/// changes the display configuration (one change at a time).
+#[derive(Default)]
+pub struct Claims {
+    devices: Mutex<Vec<String>>,
+    /// The mode each claimed monitor was last given, by device.
+    wanted: Mutex<Vec<Wanted>>,
+    changing: Mutex<()>,
+}
+
+/// A claimed monitor and the mode and scaling its session gave it.
+#[derive(Clone)]
+struct Wanted {
+    device: String,
+    path: String,
+    mode: (u32, u32, u32),
+    percent: u32,
+}
+
+impl Claims {
+    fn devices(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
+        self.devices.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn wanted(&self) -> std::sync::MutexGuard<'_, Vec<Wanted>> {
+        self.wanted.lock().unwrap_or_else(|e| e.into_inner())
+    }
 }
 
 /// The driver's devices OpenDisplay installed: those `present` that the
@@ -182,6 +213,16 @@ pub fn install_scope(
     Ok(owned.to_vec())
 }
 
+/// The most virtual screens `install-driver --screens` sets up.
+pub const MAX_SCREENS: usize = 4;
+
+/// How many devices an install creates: with `ours` devices in its scope
+/// and `want` screens asked for (0: none in particular). Always one when
+/// there is none; never fewer than there are (it only adds).
+pub fn devices_to_create(ours: usize, want: usize) -> usize {
+    want.clamp(1, MAX_SCREENS).saturating_sub(ours)
+}
+
 /// What is streamed by default: Extend where this build can, else mirror.
 pub const DEFAULT_DISPLAY: &str = if EXTEND { "virtual" } else { "primary" };
 
@@ -222,6 +263,14 @@ pub trait Screens: Send {
     fn attach(&self, device_path: &str, mode: &OutputMode, loud: bool);
     fn modes(&self, device_name: &str) -> Vec<(u32, u32, u32)>;
     fn set_mode(&self, device_name: &str, w: u32, h: u32, hz: u32) -> Result<()>;
+    /// Give several monitors their modes, (name, (width, height, hz)), in
+    /// one change of the display configuration where that can be done.
+    fn set_modes(&self, modes: &[(String, (u32, u32, u32))]) -> Result<()> {
+        for (name, (w, h, hz)) in modes {
+            self.set_mode(name, *w, *h, *hz)?;
+        }
+        Ok(())
+    }
     fn set_scaling(&self, device_name: &str, percent: u32) -> Result<u32>;
     fn detach(&self, device_name: &str) -> Result<()>;
     /// The device (instance id) the monitor at `device_path` belongs to,
@@ -268,32 +317,113 @@ enum Seen {
 /// dropped, with the right to detach it, and nothing is changed. A lookup
 /// Windows does not answer is tried again and then refused, but the target
 /// and that right are kept.
-pub struct VirtualMonitor<S> {
+///
+/// With several sessions in one process (a device each), each takes the
+/// monitor of another device of ours: `claims` is shared between them, and
+/// `prefer` keeps a receiver on the same monitor from run to run, so
+/// Windows finds the place the user gave it.
+pub struct VirtualMonitor<S: Screens> {
     screens: S,
     target: Option<Target>,
+    claims: Arc<Claims>,
+    prefer: Option<usize>,
 }
 
 impl<S: Screens> VirtualMonitor<S> {
     pub fn new(screens: S) -> Self {
+        Self::sharing(screens, Arc::default(), None)
+    }
+
+    /// One of several in this process. `prefer`: which of our devices'
+    /// monitors to take when it is free (counted in the order of their
+    /// device ids), else the first free one.
+    pub fn sharing(screens: S, claims: Arc<Claims>, prefer: Option<usize>) -> Self {
         Self {
             screens,
             target: None,
+            claims,
+            prefer,
         }
     }
 
-    /// Our device's monitor already on the desktop.
-    fn ours(&self) -> Option<Target> {
-        self.screens
-            .monitors()
+    /// Our devices' connected monitors, (device, path), in a stable order.
+    fn owned(&self) -> Vec<(String, String)> {
+        let mut owned: Vec<(String, String)> = self
+            .screens
+            .connected()
             .into_iter()
-            .filter(|m| !m.primary && is_ours(&m.device_path))
-            .find_map(|m| {
-                Some(Target {
-                    device: self.screens.owner(&m.device_path)?,
-                    path: m.device_path,
-                    attached: false,
-                })
-            })
+            .filter_map(|path| Some((self.screens.owner(&path)?, path)))
+            .collect();
+        owned.sort();
+        owned
+    }
+
+    /// Take a monitor no other session has: the preferred one, else the
+    /// first. Its device is this session's until `unclaim`.
+    fn claim(&self) -> Option<Target> {
+        let owned = self.owned();
+        let mut taken = self.claims.devices();
+        let free = |d: &str| !taken.iter().any(|t| t == d);
+        let (device, path) = self
+            .prefer
+            .and_then(|i| owned.get(i))
+            .filter(|(d, _)| free(d))
+            .or_else(|| owned.iter().find(|(d, _)| free(d)))?
+            .clone();
+        taken.push(device.clone());
+        Some(Target {
+            device,
+            path,
+            attached: true,
+        })
+    }
+
+    fn unclaim(&self, device: &str) {
+        self.claims.devices().retain(|d| d != device);
+        self.claims.wanted().retain(|w| w.device != device);
+    }
+
+    /// Give this session's monitor its mode, and the other sessions'
+    /// monitors theirs in the same change: Windows puts a virtual monitor
+    /// whose mode is not stated back to the driver's first mode when
+    /// another one changes. Their scaling goes with their mode, so it is
+    /// set again too.
+    fn set_mode(&self, t: &Target, name: &str, mode: (u32, u32, u32)) -> Result<()> {
+        let others: Vec<Wanted> = self
+            .claims
+            .wanted()
+            .iter()
+            .filter(|w| w.device != t.device)
+            .filter(|w| self.screens.owner(&w.path).as_deref() == Some(w.device.as_str()))
+            .cloned()
+            .collect();
+        let name_of = |path: &str| {
+            let all = self.screens.monitors();
+            let m = all.into_iter().find(|m| m.device_path == path)?;
+            Some(m.device_name)
+        };
+        let mut modes = vec![(name.to_string(), mode)];
+        for o in &others {
+            if let Some(n) = name_of(&o.path) {
+                modes.push((n, o.mode));
+            }
+        }
+        self.screens.set_modes(&modes)?;
+        for o in &others {
+            if let Some(n) = name_of(&o.path)
+                && let Err(e) = self.screens.set_scaling(&n, o.percent)
+            {
+                warn!("{e:#}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Give the target up, and its device to the other sessions.
+    fn forget(&mut self) {
+        if let Some(t) = self.target.take() {
+            self.unclaim(&t.device);
+        }
     }
 
     fn look(&self, t: &Target) -> Seen {
@@ -334,7 +464,7 @@ impl<S: Screens> VirtualMonitor<S> {
         match self.find(&t) {
             Seen::Here(m) => Ok(m),
             Seen::Gone => {
-                self.target = None;
+                self.forget();
                 bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone")
             }
             Seen::Off => bail!("the virtual monitor left the desktop"),
@@ -342,19 +472,13 @@ impl<S: Screens> VirtualMonitor<S> {
         }
     }
 
-    /// Attach our device's monitor and wait for it: right after a driver
-    /// (re)install it can take a few seconds to become available.
+    /// Take a free monitor of ours and attach it, waiting for it: right
+    /// after a driver (re)install it can take a few seconds to become
+    /// available. The monitor returned is claimed.
     fn attach(&mut self, mode: &OutputMode) -> Result<Target> {
         info!("attaching the virtual monitor");
         for round in 0..8 {
-            let owned = self.screens.connected().into_iter().find_map(|path| {
-                Some(Target {
-                    device: self.screens.owner(&path)?,
-                    path,
-                    attached: true,
-                })
-            });
-            let Some(t) = owned else {
+            let Some(t) = self.claim() else {
                 self.screens.settle(Duration::from_secs(2));
                 continue;
             };
@@ -372,6 +496,7 @@ impl<S: Screens> VirtualMonitor<S> {
                 }
                 self.screens.settle(Duration::from_millis(200));
             }
+            self.unclaim(&t.device);
         }
         bail!(
             "the virtual monitor did not join the desktop within 15 s. Try Win+P > Extend, \
@@ -380,23 +505,32 @@ impl<S: Screens> VirtualMonitor<S> {
     }
 }
 
+impl<S: Screens> Drop for VirtualMonitor<S> {
+    fn drop(&mut self) {
+        self.forget();
+    }
+}
+
 impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
     fn ensure(&mut self, mode: &OutputMode) -> Result<Monitor> {
         self.available()?;
+        let claims = self.claims.clone();
+        let _changing = claims.changing.lock().unwrap_or_else(|e| e.into_inner());
         let seen = self.target.as_ref().map(|t| self.find(t));
         if let Some(Seen::Gone) = seen {
-            self.target = None;
+            self.forget();
             bail!("the virtual monitor went away or was replaced; OpenDisplay leaves it alone");
         }
+        // A monitor that joins the desktop also costs the others their
+        // mode: state every mode once it is there.
+        let joined = !matches!(seen, Some(Seen::Here(_)));
         match seen {
             // Taken off the desktop (Win+P): this run attaches it again.
-            Some(Seen::Off) => self.target = Some(self.attach(mode)?),
-            None => {
-                self.target = Some(match self.ours() {
-                    Some(t) => t,
-                    None => self.attach(mode)?,
-                })
+            Some(Seen::Off) => {
+                self.forget();
+                self.target = Some(self.attach(mode)?);
             }
+            None => self.target = Some(self.attach(mode)?),
             _ => {}
         }
         let name = self.current()?.device_name;
@@ -411,15 +545,23 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
                 mode.width, mode.height, mode.width, mode.height
             );
         }
+        let percent = (mode.scale * 100.0).round() as u32;
         let now = self.current()?;
-        if now.size() != (w, h) {
-            self.screens.set_mode(&now.device_name, w, h, mode.hz)?;
+        if let Some(t) = self.target.clone() {
+            if joined || now.size() != (w, h) {
+                self.set_mode(&t, &now.device_name, (w, h, mode.hz))?;
+            }
+            let mut wanted = self.claims.wanted();
+            wanted.retain(|o| o.device != t.device);
+            wanted.push(Wanted {
+                device: t.device,
+                path: t.path,
+                mode: (w, h, mode.hz),
+                percent,
+            });
         }
         let name = self.current()?.device_name;
-        if let Err(e) = self
-            .screens
-            .set_scaling(&name, (mode.scale * 100.0).round() as u32)
-        {
+        if let Err(e) = self.screens.set_scaling(&name, percent) {
             warn!("{e:#}");
         }
         self.screens.settle(Duration::from_millis(300));
@@ -427,24 +569,37 @@ impl<S: Screens> DisplayBackend for VirtualMonitor<S> {
     }
     fn release(&mut self) {
         let Some(t) = self.target.clone().filter(|t| t.attached) else {
-            self.target = None;
+            self.forget();
             return;
         };
+        let claims = self.claims.clone();
+        let _changing = claims.changing.lock().unwrap_or_else(|e| e.into_inner());
         // An unanswered lookup or a failed detach keeps the target, so the
         // next release (or session) still takes it off.
         match self.find(&t) {
             Seen::Here(m) => match self.screens.detach(&m.device_name) {
-                Ok(()) => self.target = None,
+                Ok(()) => self.forget(),
                 Err(e) => warn!("{e:#}"),
             },
-            Seen::Off | Seen::Gone => self.target = None,
+            Seen::Off | Seen::Gone => self.forget(),
             Seen::Unread => {
                 warn!("Windows did not say where the virtual monitor is; detaching it later")
             }
         }
     }
     fn available(&self) -> Result<()> {
-        self.screens.gate()
+        self.screens.gate()?;
+        if self.target.is_some() {
+            return Ok(());
+        }
+        // An empty list (Windows gave none) is no reason to refuse:
+        // `ensure` waits for the monitor.
+        let owned = self.owned();
+        let taken = self.claims.devices();
+        if !owned.is_empty() && owned.iter().all(|(d, _)| taken.contains(d)) {
+            bail!("{ALL_IN_USE}");
+        }
+        Ok(())
     }
     fn name(&self) -> &'static str {
         "virtual monitor (extended desktop)"
@@ -533,7 +688,9 @@ mod tests {
         assert!(why(true, 1, false).contains("another app"));
         assert!(why(true, 0, false).contains("install it"));
         assert!(why(false, 1, true).contains("Windows on Arm"));
-        assert!(why(true, 2, true).contains("cannot tell"));
+        // Several monitors of ours: one for each device streamed to.
+        assert!(virtual_gate(true, 2, true).is_ok());
+        assert!(why(true, 2, false).contains("another app"));
     }
 
     #[test]
@@ -579,6 +736,19 @@ mod tests {
     }
 
     #[test]
+    fn an_install_adds_screens_and_never_removes_one() {
+        // A first install, and a repair: one device, as before.
+        assert_eq!(devices_to_create(0, 0), 1);
+        assert_eq!(devices_to_create(1, 0), 0);
+        // A second screen for a second device.
+        assert_eq!(devices_to_create(1, 2), 1);
+        assert_eq!(devices_to_create(0, 3), 3);
+        // Fewer asked for than there are: they stay.
+        assert_eq!(devices_to_create(3, 2), 0);
+        assert_eq!(devices_to_create(1, 99), MAX_SCREENS - 1);
+    }
+
+    #[test]
     fn picks_exact_then_same_aspect_that_fits() {
         let modes = [
             (1920, 1080, 60),
@@ -611,6 +781,8 @@ mod tests {
         /// Monitors the virtual monitor attached (by path).
         attached_by_us: Vec<String>,
         detached: Vec<String>,
+        /// Monitors given a mode (by path), in order.
+        resized: Vec<String>,
         /// Changes that broke the invariant, judged when they were made.
         broken: Vec<String>,
         /// The next this many monitor lists, and owner lookups, fail.
@@ -707,6 +879,7 @@ mod tests {
             if !pc.owns(&path) {
                 pc.broken.push(format!("resized {path}"));
             }
+            pc.resized.push(path);
             Ok(())
         }
         fn set_scaling(&self, name: &str, p: u32) -> Result<u32> {
@@ -880,6 +1053,86 @@ mod tests {
         let mut v = VirtualMonitor::new(pc.clone());
         v.attach(&MODE).unwrap();
         assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
+    /// Two of our devices, a monitor each, nothing on the desktop.
+    fn two_screens() -> FakePc {
+        FakePc::with(|pc| {
+            pc.owned = vec!["A".into(), "B".into()];
+            pc.mons = vec![
+                ("A".into(), mtt("A", 1), String::new(), false),
+                ("B".into(), mtt("B", 1), String::new(), false),
+            ];
+        })
+    }
+
+    #[test]
+    fn two_sessions_take_a_monitor_each_and_give_it_back() {
+        let pc = two_screens();
+        let claims = Arc::<Claims>::default();
+        let mut first = VirtualMonitor::sharing(pc.clone(), claims.clone(), None);
+        let mut second = VirtualMonitor::sharing(pc.clone(), claims.clone(), None);
+        let mut third = VirtualMonitor::sharing(pc.clone(), claims.clone(), None);
+        let a = first.ensure(&MODE).unwrap();
+        let b = second.ensure(&MODE).unwrap();
+        assert_eq!((a.device_path, b.device_path), (mtt("A", 1), mtt("B", 1)));
+        // Asked again, each keeps its own.
+        assert_eq!(first.ensure(&MODE).unwrap().device_path, mtt("A", 1));
+        // No third monitor: refused before anything is dialed or changed.
+        let why = format!("{:#}", third.available().unwrap_err());
+        assert!(why.contains("in use by another device"), "{why}");
+        // A session that ends detaches only its own and frees it.
+        first.release();
+        assert_eq!(pc.0.lock().unwrap().detached, [mtt("A", 1)]);
+        assert_eq!(third.ensure(&MODE).unwrap().device_path, mtt("A", 1));
+        drop(second);
+        let fourth = VirtualMonitor::sharing(pc.clone(), claims, None);
+        assert!(
+            fourth.available().is_ok(),
+            "a dropped session frees its monitor"
+        );
+        assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
+    #[test]
+    fn a_monitor_that_joins_states_the_modes_of_the_others_again() {
+        let pc = two_screens();
+        let claims = Arc::<Claims>::default();
+        let mut first = VirtualMonitor::sharing(pc.clone(), claims.clone(), None);
+        let mut second = VirtualMonitor::sharing(pc.clone(), claims.clone(), None);
+        first.ensure(&MODE).unwrap();
+        assert_eq!(pc.0.lock().unwrap().resized, [mtt("A", 1)]);
+        // The second joins: its mode, and the first one's again.
+        second.ensure(&MODE).unwrap();
+        let resized = pc.0.lock().unwrap().resized.split_off(1);
+        assert_eq!(resized, [mtt("B", 1), mtt("A", 1)]);
+        // Nothing changed: nothing is set.
+        first.ensure(&MODE).unwrap();
+        second.ensure(&MODE).unwrap();
+        assert_eq!(pc.0.lock().unwrap().resized.len(), 1);
+        // A session that ended has no mode to state.
+        first.release();
+        drop(second);
+        let mut third = VirtualMonitor::sharing(pc.clone(), claims, None);
+        third.ensure(&MODE).unwrap();
+        assert_eq!(pc.0.lock().unwrap().resized.split_off(1), [mtt("A", 1)]);
+        assert!(broken(&pc).is_empty(), "{:?}", broken(&pc));
+    }
+
+    #[test]
+    fn a_receiver_keeps_its_monitor_from_run_to_run() {
+        let pc = two_screens();
+        let claims = Arc::<Claims>::default();
+        // The second monitor is asked for first, and is free.
+        let mut ipad = VirtualMonitor::sharing(pc.clone(), claims.clone(), Some(1));
+        assert_eq!(ipad.ensure(&MODE).unwrap().device_path, mtt("B", 1));
+        // Asked for by another session too: it takes the free one instead.
+        let mut mini = VirtualMonitor::sharing(pc.clone(), claims.clone(), Some(1));
+        assert_eq!(mini.ensure(&MODE).unwrap().device_path, mtt("A", 1));
+        // A monitor that does not exist (a device was removed): the first free.
+        ipad.release();
+        let mut other = VirtualMonitor::sharing(pc.clone(), claims, Some(7));
+        assert_eq!(other.ensure(&MODE).unwrap().device_path, mtt("B", 1));
     }
 
     #[test]

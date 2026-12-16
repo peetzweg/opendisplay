@@ -17,7 +17,7 @@ use crate::discover;
 use crate::display::{self, DisplayBackend, ExistingMonitor, Source};
 use crate::session::{self, Status, StatusFn};
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct RunConfig {
     /// See `discover::resolve`: name/id, ip, `usb`, `wifi`, or `None` (the
     /// cable, and the network only for `receiver`).
@@ -37,6 +37,14 @@ pub struct RunConfig {
     pub wait: bool,
     /// Battery saver: 30 fps cap, lower bitrate, fastest encoder preset.
     pub battery_saver: bool,
+    /// With several runs in one process: which virtual monitor this one
+    /// takes when it is free (see `monitor::VirtualMonitor::sharing`).
+    pub screen: Option<usize>,
+    /// With several runs in one process: the one cabled device this run may
+    /// dial, `usb:<udid>` or `adb:<serial>` (see `discover::Target::only`).
+    pub cable: Option<String>,
+    /// The display size chosen for the receiver (the tray app's Size).
+    pub sizing: crate::size::Sizing,
 }
 
 impl Default for RunConfig {
@@ -55,6 +63,9 @@ impl Default for RunConfig {
             stay: true,
             wait: true,
             battery_saver: false,
+            screen: None,
+            cable: None,
+            sizing: Default::default(),
         }
     }
 }
@@ -71,10 +82,14 @@ pub fn monitor_source(display: &str) -> Source {
     }
 }
 
-pub fn backend(display: &str, resize: Option<bool>) -> Box<dyn DisplayBackend> {
+pub fn backend(
+    display: &str,
+    resize: Option<bool>,
+    screen: Option<usize>,
+) -> Box<dyn DisplayBackend> {
     match display {
         "auto" => return Box::new(display::AutoDisplay::default()),
-        "virtual" => return Box::new(display::VirtualMonitor::new(display::Win32)),
+        "virtual" => return Box::new(display::virtual_monitor(screen)),
         _ => {}
     }
     let source = monitor_source(display);
@@ -109,7 +124,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             cfg.receiver.as_deref(),
             Duration::from_secs(3),
         ) {
-            Ok(t) => break t,
+            Ok(t) => break t.only(cfg.cable.as_deref()),
             Err(e) if cfg.wait => {
                 info!("{e:#}; looking again");
                 std::thread::sleep(Duration::from_secs(2));
@@ -117,7 +132,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             Err(e) => return Err(e),
         }
     };
-    let backend = backend(&cfg.display, cfg.resize);
+    let backend = backend(&cfg.display, cfg.resize, cfg.screen);
     info!("display: {}", backend.name());
     let mut desktop = cfg.desktop;
     if cfg.battery_saver {
@@ -135,6 +150,7 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             status: status.clone(),
             power_saving: cfg.battery_saver,
             grace: session::GRACE,
+            sizing: cfg.sizing,
         },
         stop,
     );

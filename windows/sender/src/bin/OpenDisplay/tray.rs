@@ -1,5 +1,7 @@
-//! The tray icon, its menu and the sender on a controller thread.
+//! The tray icon, its menu and the runs (one per device) on a controller
+//! thread. The window is in `window`, the rules for devices in `devices`.
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -9,10 +11,13 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use od_windows_sender::app::{self, RunConfig, SingleInstance};
+use od_windows_sender::desktop::OutputMode;
 use od_windows_sender::session::Status;
-use od_windows_sender::{discover, display, driver};
+use od_windows_sender::size::{self, DisplaySize, Sizing};
+use od_windows_sender::{adb, discover, display, driver, monitor, usbmux};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Controls::{LIM_SMALL, LoadIconMetric};
@@ -23,12 +28,22 @@ use windows::core::{PCWSTR, w};
 /// Logged at start; windows-release.yml checks that the exe carries it.
 const NAME_VERSION: &str = concat!("OpenDisplay ", env!("OD_SENDER_VERSION"));
 
-const WM_TRAY: u32 = WM_APP + 1;
+use crate::devices::{self, Cabled, Chosen, Connection, Row, Scan};
+use crate::window::{self, Window};
+
+pub(crate) const WM_TRAY: u32 = WM_APP + 1;
 const WM_STATUS: u32 = WM_APP + 2;
 /// Open the menu next to the icon (keyboard activation, scripted screenshots).
 const WM_MENU_AT_ICON: u32 = WM_APP + 3;
+/// A scan found other devices than the one before.
+const WM_DEVICES: u32 = WM_APP + 4;
 
 const ID_STATUS: usize = 1;
+const ID_DEVICES: usize = 2;
+const ID_ADD_SCREEN: usize = 36;
+const ID_REAL_SIZE: usize = 37;
+/// The missing sizes have had time to settle (`Ui::add_missing_modes`).
+const TIMER_MODES: usize = 1;
 const ID_EXTEND: usize = 10;
 const ID_MIRROR: usize = 11;
 /// Mirror one specific screen: ID_MIRROR_SCREEN + index into `MIRROR_CHOICES`.
@@ -52,7 +67,7 @@ const ID_QUIT: usize = 99;
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("OpenDisplay");
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -66,19 +81,10 @@ fn copy_into(dst: &mut [u16], s: &str) {
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
-enum DisplayMode {
+pub(crate) enum DisplayMode {
     #[default]
     Extend,
     Mirror,
-}
-
-#[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "lowercase")]
-enum Connection {
-    #[default]
-    Auto,
-    Usb,
-    Wifi,
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
@@ -116,43 +122,119 @@ fn mirror_screens() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Receivers seen on the network lately: (id, name).
-static NEARBY: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+/// What the last scan found: the devices on the cable and the receivers on
+/// the network.
+static SCAN: Mutex<Option<Scan>> = Mutex::new(None);
 /// The receivers offered the last time the menu was built.
 static RECEIVER_CHOICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
-/// Keep `NEARBY` current for the Receiver menu.
-fn watch_nearby() {
-    let _ = std::thread::Builder::new().name("browse".into()).spawn(|| {
+/// The cable's devices now, by `discover::cable_serials` key, and why
+/// iPhones and iPads cannot be listed. Each iPhone/iPad is asked its name
+/// once.
+fn cabled() -> (Vec<Cabled>, Option<String>) {
+    static NAMES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+    let mut out = Vec::new();
+    let mut error = None;
+    match usbmux::list_devices() {
+        Ok(list) => {
+            for d in list {
+                let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+                let known = names
+                    .iter()
+                    .find(|(s, _)| *s == d.serial)
+                    .map(|(_, n)| n.clone());
+                let name = known.or_else(|| match usbmux::device_name(d.device_id) {
+                    Ok(name) => {
+                        names.push((d.serial.clone(), name.clone()));
+                        Some(name)
+                    }
+                    Err(e) => {
+                        tracing::debug!("name of USB device {}: {e:#}", d.serial);
+                        None
+                    }
+                });
+                out.push(Cabled {
+                    key: format!("usb:{}", d.serial),
+                    name,
+                    // Apple's USB product ids for devices in normal mode.
+                    kind: match d.product_id {
+                        Some(0x12AB) => "iPad",
+                        Some(0x12A8) => "iPhone",
+                        _ => "iPhone / iPad",
+                    }
+                    .into(),
+                });
+            }
+        }
+        Err(e) => error = Some(format!("{e:#}")),
+    }
+    for d in adb::list_devices().unwrap_or_default() {
+        out.push(Cabled {
+            key: format!("adb:{}", d.serial),
+            name: d.model.clone(),
+            kind: "Android device".into(),
+        });
+    }
+    (out, error)
+}
+
+/// Keep `SCAN` current: the cable every few seconds (a device plugged in is
+/// streamed to), the network less often.
+fn watch_devices() {
+    let _ = std::thread::Builder::new().name("scan".into()).spawn(|| {
+        let mut net: Vec<(String, String)> = Vec::new();
+        let mut round = 0u32;
         loop {
-            if let Ok(found) = discover::browse(Duration::from_secs(2)) {
-                *NEARBY.lock().unwrap_or_else(|e| e.into_inner()) = found
+            if round.is_multiple_of(3)
+                && let Ok(found) = discover::browse(Duration::from_secs(2))
+            {
+                net = found
                     .into_iter()
                     .filter_map(|r| Some((r.id?, r.name)))
                     .collect();
             }
-            std::thread::sleep(Duration::from_secs(8));
+            // Where the user put the virtual screens, for next time.
+            display::track_layout();
+            let (cable, usb_error) = cabled();
+            let scan = Some(Scan {
+                cable,
+                net: net.clone(),
+                usb_error,
+            });
+            let mut last = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+            if *last != scan {
+                *last = scan;
+                drop(last);
+                post(WM_DEVICES);
+            }
+            round = round.wrapping_add(1);
+            std::thread::sleep(Duration::from_secs(3));
         }
     });
 }
 
-/// A receiver the user picked: the only one streamed to, on any transport.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-struct Chosen {
-    id: String,
-    name: String,
-}
-
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Settings {
-    display: DisplayMode,
+pub(crate) struct Settings {
+    pub(crate) display: DisplayMode,
     /// With `Mirror`: the device path of the screen to mirror, or the main screen.
     mirror_screen: Option<String>,
     connection: Connection,
+    /// The one receiver earlier versions kept: read, and moved to `devices`.
+    #[serde(skip_serializing)]
     receiver: Option<Chosen>,
+    /// The receivers the user connected.
+    devices: Vec<Chosen>,
+    /// The receiver id each cabled device announced (`devices::rows`).
+    learned: BTreeMap<String, String>,
+    /// The virtual monitor each device takes (`devices::assign_slots`).
+    slots: BTreeMap<String, usize>,
+    /// The display size chosen for a device, by the names it goes by.
+    sizes: BTreeMap<String, DisplaySize>,
+    /// Virtual screens at the size they look like (`size`).
+    real_size: bool,
     battery_saver: BatterySaver,
-    log_file: bool,
+    pub(crate) log_file: bool,
 }
 
 fn data_dir(var: &str) -> PathBuf {
@@ -166,7 +248,7 @@ fn settings_path() -> PathBuf {
     data_dir("APPDATA").join("settings.json")
 }
 
-fn log_path() -> PathBuf {
+pub(crate) fn log_path() -> PathBuf {
     data_dir("LOCALAPPDATA").join("opendisplay.log")
 }
 
@@ -179,10 +261,15 @@ impl Settings {
         if !driver::EXTEND {
             s.display = DisplayMode::Mirror;
         }
+        if let Some(r) = s.receiver.take()
+            && !s.devices.iter().any(|d| d.id.eq_ignore_ascii_case(&r.id))
+        {
+            s.devices.push(r);
+        }
         s
     }
 
-    fn save(&self) {
+    pub(crate) fn save(&self) {
         let p = settings_path();
         let _ = std::fs::create_dir_all(p.parent().unwrap());
         if let Ok(j) = serde_json::to_vec_pretty(self) {
@@ -200,18 +287,30 @@ impl Settings {
 
     /// Wi-Fi only, and no receiver picked yet: nothing to connect to.
     fn needs_choice(&self) -> bool {
-        self.connection == Connection::Wifi && self.receiver.is_none()
+        self.connection == Connection::Wifi && self.devices.is_empty()
     }
 
-    fn run_config(&self) -> RunConfig {
+    /// How the virtual screen of the device called `name` is sized.
+    fn sizing(&self, name: &str) -> Sizing {
+        Sizing {
+            size: self.sizes.get(name).copied().unwrap_or_default(),
+            real_size: self.real_size,
+        }
+    }
+
+    fn chosen(&self, id: &str) -> bool {
+        self.devices.iter().any(|d| d.id.eq_ignore_ascii_case(id))
+    }
+
+    /// The run for one device.
+    fn run_config(&self, dial: &devices::Dial) -> RunConfig {
         RunConfig {
             battery_saver: self.saver_active(),
-            to: match self.connection {
-                Connection::Auto => None,
-                Connection::Usb => Some("usb".into()),
-                Connection::Wifi => Some("wifi".into()),
-            },
-            receiver: self.receiver.as_ref().map(|r| r.id.clone()),
+            to: dial.to.map(str::to_owned),
+            receiver: dial.receiver.clone(),
+            cable: dial.cable.clone(),
+            screen: self.slots.get(&dial.key).copied(),
+            sizing: self.sizing(&dial.key),
             display: match self.display {
                 // Strict: without a virtual monitor nothing is streamed, never
                 // the main screen in its place.
@@ -228,7 +327,7 @@ impl Settings {
 
 // --- log file (off unless enabled in the menu) -------------------------------
 
-static LOG_ON: AtomicBool = AtomicBool::new(false);
+pub(crate) static LOG_ON: AtomicBool = AtomicBool::new(false);
 static LOG_FILE: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
 struct GatedLog;
@@ -270,62 +369,108 @@ fn init_logging() {
         .init();
 }
 
-// --- the sender, on a controller thread -----------------------------------
+// --- the runs, on a controller thread ---------------------------------------
 
 enum Control {
-    Apply(RunConfig),
-    /// Stop the running session, if any.
-    Stop,
+    /// The runs there should be, by key. One that runs with the same
+    /// configuration is left alone, unless `restart`.
+    Set {
+        runs: Vec<(String, RunConfig)>,
+        restart: bool,
+    },
     Quit(Sender<()>),
 }
 
 #[derive(Clone, PartialEq)]
-enum TrayStatus {
+pub(crate) enum TrayStatus {
     Starting,
     Status(Status),
     Error(String),
 }
 
-static STATUS: Mutex<TrayStatus> = Mutex::new(TrayStatus::Starting);
-static HWND_TRAY: AtomicIsize = AtomicIsize::new(0);
+/// The state of each run, by key.
+static STATUS: Mutex<Vec<(String, TrayStatus)>> = Mutex::new(Vec::new());
+pub(crate) static HWND_TRAY: AtomicIsize = AtomicIsize::new(0);
 
-fn post_status(s: TrayStatus) {
-    *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = s;
+fn post(msg: u32) {
     let h = HWND_TRAY.load(Ordering::Relaxed);
     if h != 0 {
         unsafe {
-            let _ = PostMessageW(Some(HWND(h as _)), WM_STATUS, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(HWND(h as _)), msg, WPARAM(0), LPARAM(0));
         }
     }
 }
 
-fn controller(rx: Receiver<Control>) {
-    let mut current: Option<(Arc<AtomicBool>, JoinHandle<()>)> = None;
-    let stop_current = |c: &mut Option<(Arc<AtomicBool>, JoinHandle<()>)>| {
-        if let Some((stop, h)) = c.take() {
-            stop.store(true, Ordering::Relaxed);
-            let _ = h.join();
+/// `None`: the run is over.
+fn post_status(key: &str, s: Option<TrayStatus>) {
+    let mut all = STATUS.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(k, _)| k != key);
+    if let Some(s) = s {
+        all.push((key.to_string(), s));
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+    }
+    drop(all);
+    post(WM_STATUS);
+}
+
+struct Run {
+    key: String,
+    cfg: RunConfig,
+    stop: Arc<AtomicBool>,
+    handle: JoinHandle<()>,
+}
+
+/// Stop `runs`, all at once: each takes its virtual monitor down.
+fn stop_runs(runs: Vec<Run>) {
+    for r in &runs {
+        r.stop.store(true, Ordering::Relaxed);
+    }
+    display::leave_together(|| {
+        for r in runs {
+            let _ = r.handle.join();
+            post_status(&r.key, None);
         }
-    };
+    });
+}
+
+fn controller(rx: Receiver<Control>) {
+    let mut current: Vec<Run> = Vec::new();
     while let Ok(cmd) = rx.recv() {
         match cmd {
-            Control::Apply(cfg) => {
-                stop_current(&mut current);
-                let stop = Arc::new(AtomicBool::new(false));
-                let s = stop.clone();
-                let handle = std::thread::spawn(move || {
-                    let status: od_windows_sender::session::StatusFn =
-                        Arc::new(|st: Status| post_status(TrayStatus::Status(st)));
-                    if let Err(e) = app::run(&cfg, s, Some(status)) {
-                        tracing::error!("{e:#}");
-                        post_status(TrayStatus::Error(format!("{e:#}")));
-                    }
+            Control::Set { runs, restart } => {
+                let (keep, stop): (Vec<Run>, Vec<Run>) = current.into_iter().partition(|r| {
+                    !restart && runs.iter().any(|(k, c)| *k == r.key && *c == r.cfg)
                 });
-                current = Some((stop, handle));
+                stop_runs(stop);
+                current = keep;
+                for (key, cfg) in runs {
+                    if current.iter().any(|r| r.key == key) {
+                        continue;
+                    }
+                    post_status(&key, Some(TrayStatus::Starting));
+                    let stop = Arc::new(AtomicBool::new(false));
+                    let (s, k, c) = (stop.clone(), key.clone(), cfg.clone());
+                    let handle = std::thread::spawn(move || {
+                        let key = k.clone();
+                        let status: od_windows_sender::session::StatusFn =
+                            Arc::new(move |st: Status| {
+                                post_status(&key, Some(TrayStatus::Status(st)))
+                            });
+                        if let Err(e) = app::run(&c, s, Some(status)) {
+                            tracing::error!("{e:#}");
+                            post_status(&k, Some(TrayStatus::Error(format!("{e:#}"))));
+                        }
+                    });
+                    current.push(Run {
+                        key,
+                        cfg,
+                        stop,
+                        handle,
+                    });
+                }
             }
-            Control::Stop => stop_current(&mut current),
             Control::Quit(ack) => {
-                stop_current(&mut current);
+                stop_runs(std::mem::take(&mut current));
                 let _ = ack.send(());
                 return;
             }
@@ -335,14 +480,32 @@ fn controller(rx: Receiver<Control>) {
 
 // --- UI state (UI thread only) ------------------------------------------------
 
-struct Ui {
+pub(crate) struct Ui {
     hwnd: HWND,
-    hinst: HINSTANCE,
-    settings: Settings,
+    pub(crate) hinst: HINSTANCE,
+    pub(crate) settings: Settings,
     control: Sender<Control>,
-    last: TrayStatus,
-    /// Battery saver state the running session was started with.
+    /// The runs and their state, by key (a copy of `STATUS`).
+    runs: Vec<(String, TrayStatus)>,
+    /// Battery saver state the runs were started with.
     saver_applied: bool,
+    /// What the last scan found, and the device rows made of it.
+    pub(crate) scan: Scan,
+    pub(crate) rows: Vec<Row>,
+    /// Devices the user disconnected (by cable key and receiver id), until
+    /// they connect them again or the app restarts.
+    off: Vec<String>,
+    pub(crate) window: Window,
+    pub(crate) dpi: u32,
+    pub(crate) font: HFONT,
+    pub(crate) font_title: HFONT,
+    pub(crate) font_small: HFONT,
+    pub(crate) icon_large: HICON,
+    /// The sizes the driver was last asked to add: a declined administrator
+    /// prompt is not repeated on its own.
+    modes_asked: Vec<(u32, u32)>,
+    /// The sizes found missing, until they have stayed the same for a while.
+    modes_pending: Vec<(u32, u32)>,
 }
 
 thread_local! {
@@ -353,7 +516,7 @@ thread_local! {
 /// (TrackPopupMenu, MessageBox, waiting for the controller) inside `f`: the
 /// window procedure re-enters and would find the state borrowed. A nested
 /// call gets `None` instead of a panic.
-fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+pub(crate) fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     UI.with(|u| match u.try_borrow_mut() {
         Ok(mut ui) => ui.as_mut().map(f),
         Err(_) => {
@@ -369,13 +532,62 @@ static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::Atomic
 /// after the UI state is released.
 enum Action {
     None,
+    OpenWindow,
     Quit,
 }
 
+fn streaming(s: &TrayStatus) -> bool {
+    matches!(s, TrayStatus::Status(Status::Streaming { .. }))
+}
+
+/// A run that waits because every virtual screen is another device's.
+fn wants_screen(s: &TrayStatus) -> bool {
+    matches!(s, TrayStatus::Status(Status::NoScreen(why)) if why.contains(monitor::ALL_IN_USE))
+}
+
 impl Ui {
-    fn status_text(&self) -> (String, u16) {
+    /// How many devices are streamed to.
+    pub(crate) fn streaming(&self) -> usize {
+        self.runs.iter().filter(|(_, s)| streaming(s)).count()
+    }
+
+    /// Whether a device waits for a virtual screen of its own.
+    pub(crate) fn wants_screen(&self) -> bool {
+        driver::EXTEND && self.runs.iter().any(|(_, s)| wants_screen(s))
+    }
+
+    /// The runs there should be now.
+    fn dials(&self) -> Vec<devices::Dial> {
+        let s = &self.settings;
+        devices::dials(&self.rows, &s.learned, &s.devices, &self.off, s.connection)
+    }
+
+    /// The state of the run for the device in row `i`, if it has one.
+    pub(crate) fn run_of(&self, i: usize) -> Option<&TrayStatus> {
+        let row = self.rows.get(i)?;
+        self.runs.iter().find(|(k, _)| row.is(k)).map(|(_, s)| s)
+    }
+
+    /// Whether the device in row `i` is to be streamed to (the row's button
+    /// then disconnects it).
+    pub(crate) fn connected(&self, i: usize) -> bool {
+        self.rows.get(i).is_some_and(|r| {
+            r.id.as_deref().is_some_and(|id| self.settings.chosen(id))
+                || self.dials().iter().any(|d| r.is(&d.key))
+        })
+    }
+
+    /// What a run is called: its device's name.
+    fn name_of(&self, key: &str) -> Option<&str> {
+        self.rows
+            .iter()
+            .find(|r| r.is(key))
+            .map(|r| r.name.as_str())
+    }
+
+    pub(crate) fn status_text(&self) -> (String, u16) {
         let (text, icon) = self.base_status_text();
-        if self.saver_applied && matches!(self.last, TrayStatus::Status(Status::Streaming { .. })) {
+        if self.saver_applied && self.streaming() > 0 {
             (format!("{text} (battery saver)"), icon)
         } else {
             (text, icon)
@@ -383,27 +595,43 @@ impl Ui {
     }
 
     fn base_status_text(&self) -> (String, u16) {
-        let mirror_chosen = self.settings.display == DisplayMode::Mirror;
         if self.settings.needs_choice() {
             return ("Wi-Fi only: choose a receiver under Receiver".into(), 1);
         }
-        let picked = self.settings.receiver.as_ref().map(|r| r.name.as_str());
-        match &self.last {
+        match self.runs.as_slice() {
+            [] => (
+                match self.settings.connection {
+                    Connection::Usb => "Waiting for an iPad, iPhone or Android device on USB",
+                    Connection::Wifi => "Looking for an iPad, iPhone or Android device on Wi-Fi",
+                    Connection::Auto => "Waiting for a device on USB, or choose one under Receiver",
+                }
+                .into(),
+                1,
+            ),
+            [(key, status)] => self.run_text(key, status),
+            all => {
+                let icons: Vec<u16> = all.iter().map(|(k, s)| self.run_text(k, s).1).collect();
+                let on = self.streaming();
+                let icon = match on {
+                    0 if icons.contains(&3) => 3,
+                    0 => 1,
+                    _ => 2,
+                };
+                (format!("{on} of {} devices connected", all.len()), icon)
+            }
+        }
+    }
+
+    /// One run's state in words, and its icon (1 waiting, 2 active, 3 warning).
+    fn run_text(&self, key: &str, status: &TrayStatus) -> (String, u16) {
+        let mirror_chosen = self.settings.display == DisplayMode::Mirror;
+        let name = self.name_of(key);
+        match status {
             TrayStatus::Starting | TrayStatus::Status(Status::Searching) => (
-                match (self.settings.connection, picked) {
+                match (self.settings.connection, name) {
                     (Connection::Usb, Some(name)) => format!("Waiting for {name} on USB"),
                     (_, Some(name)) => format!("Looking for {name}"),
-                    (c, None) => match c {
-                        Connection::Usb => {
-                            "Waiting for an iPad, iPhone or Android device on USB".into()
-                        }
-                        Connection::Wifi => {
-                            "Looking for an iPad, iPhone or Android device on Wi-Fi".into()
-                        }
-                        Connection::Auto => {
-                            "Waiting for a device on USB, or choose one under Receiver".into()
-                        }
-                    },
+                    (_, None) => "Looking for the device".into(),
                 },
                 1,
             ),
@@ -440,7 +668,15 @@ impl Ui {
         }
     }
 
+    /// The tray icon for a state: 1 waiting, 2 active, 3 warning, in the
+    /// colour that shows on the taskbar (assets/opendisplay.rc).
     fn icon(&self, id: u16) -> HICON {
+        let id = match (id, light_taskbar()) {
+            (1, false) => 4,
+            (1, true) => 6,
+            (2, true) => 5,
+            (id, _) => id,
+        };
         unsafe {
             LoadIconMetric(
                 Some(self.hinst),
@@ -477,35 +713,233 @@ impl Ui {
 
     fn on_status(&mut self) {
         let new = STATUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let was_streaming = matches!(self.last, TrayStatus::Status(Status::Streaming { .. }));
-        self.last = new;
-        let balloon = match (&self.last, was_streaming) {
-            (TrayStatus::Status(Status::Streaming { device, .. }), false) => {
-                Some((format!("Connected to {device}"), self.status_text().0))
+        let old = std::mem::replace(&mut self.runs, new.clone());
+        let was_streaming = |key: &str| old.iter().any(|(k, s)| k == key && streaming(s));
+        let mut balloon = None;
+        let mut learned = false;
+        for (key, status) in &new {
+            let TrayStatus::Status(Status::Streaming {
+                device,
+                receiver,
+                cable,
+                ..
+            }) = status
+            else {
+                continue;
+            };
+            if !was_streaming(key) {
+                balloon = Some((
+                    format!("Connected to {device}"),
+                    self.run_text(key, status).0,
+                ));
             }
-            _ => None,
-        };
+            // Which receiver is on which cable: from now on its network
+            // entry and its cable are one device.
+            if let (Some(id), Some(cable)) = (receiver, cable)
+                && self.settings.learned.get(cable) != Some(id)
+            {
+                self.settings.learned.insert(cable.clone(), id.clone());
+                learned = true;
+            }
+        }
+        if learned {
+            self.settings.save();
+            self.rebuild(false);
+        }
+        self.add_missing_modes(false);
         self.notify(
             NIM_MODIFY,
             balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())),
         );
+        self.update_window();
     }
 
+    /// The default desktop of the device in row `i` while it is streamed
+    /// to on a virtual screen, and the size chosen for it.
+    pub(crate) fn size_of(&self, i: usize) -> Option<(OutputMode, Sizing)> {
+        let Some(TrayStatus::Status(Status::Streaming {
+            extended: true,
+            desktop: (width, height, scale),
+            ..
+        })) = self.run_of(i)
+        else {
+            return None;
+        };
+        let default = OutputMode {
+            width: *width,
+            height: *height,
+            hz: 60,
+            scale: *scale,
+        };
+        let name = self.rows[i]
+            .names()
+            .find(|n| self.settings.sizes.contains_key(*n));
+        Some((default, self.settings.sizing(name.unwrap_or_default())))
+    }
+
+    /// Choose a display size for the device in row `i`.
+    pub(crate) fn set_size(&mut self, i: usize, size: DisplaySize) {
+        let Some(row) = self.rows.get(i).cloned() else {
+            return;
+        };
+        for name in row.names() {
+            if size == DisplaySize::Default {
+                self.settings.sizes.remove(name);
+            } else {
+                self.settings.sizes.insert(name.to_string(), size);
+            }
+        }
+        self.apply();
+    }
+
+    /// A virtual screen runs at another size than the one chosen for its
+    /// device: the driver does not offer that size, and Windows took the
+    /// nearest. Add it to the driver, in both orientations (an
+    /// administrator prompt, once for each set of sizes).
+    fn add_missing_modes(&mut self, settled: bool) {
+        let mut modes: Vec<(u32, u32)> = Vec::new();
+        for i in 0..self.rows.len() {
+            let Some((default, sizing)) = self.size_of(i) else {
+                continue;
+            };
+            let want = size::output(&default, sizing);
+            let Some(TrayStatus::Status(Status::Streaming { width, height, .. })) = self.run_of(i)
+            else {
+                continue;
+            };
+            if (want.width, want.height) != (*width, *height) {
+                for mode in [(want.width, want.height), (want.height, want.width)] {
+                    if !modes.contains(&mode) {
+                        modes.push(mode);
+                    }
+                }
+            }
+        }
+        if modes.is_empty() || modes == self.modes_asked || driver::has_modes(&modes) {
+            return;
+        }
+        // Every device reports on its own: ask once they all have, for
+        // all their sizes together (`WM_TIMER` calls this again).
+        if !settled || modes != self.modes_pending {
+            self.modes_pending = modes;
+            unsafe {
+                SetTimer(Some(self.hwnd), TIMER_MODES, 3000, None);
+            }
+            return;
+        }
+        let list: Vec<String> = modes.iter().map(|(w, h)| format!("{w}x{h}")).collect();
+        tracing::info!(
+            "the virtual screens lack {}; asking to add them",
+            list.join(", ")
+        );
+        run_cli(&format!("install-driver --modes {}", list.join(",")));
+        self.modes_asked = modes;
+    }
+
+    /// A scan found other devices.
+    fn on_devices(&mut self) {
+        let Some(scan) = SCAN.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
+            return;
+        };
+        // A device that left the cable is streamed to again when it is
+        // plugged back in: that is a choice like the first time.
+        for row in &self.rows {
+            let gone = |c: &String| !scan.cable.iter().any(|now| now.key == *c);
+            if row.cable.as_ref().is_some_and(gone) {
+                self.off.retain(|o| !row.is(o));
+            }
+        }
+        self.scan = scan;
+        self.rebuild(false);
+    }
+
+    /// Save the settings and bring every run in line with them.
     fn apply(&mut self) {
         self.settings.save();
         self.saver_applied = self.settings.saver_active();
         LOG_ON.store(self.settings.log_file, Ordering::Relaxed);
-        self.last = TrayStatus::Starting;
-        self.notify(NIM_MODIFY, None);
-        self.start();
+        self.rebuild(false);
     }
 
-    fn start(&self) {
-        let _ = self.control.send(if self.settings.needs_choice() {
-            Control::Stop
+    /// Bring the rows, the runs and the window in line with the settings
+    /// and the last scan. `restart`: also runs that would stay as they are.
+    fn rebuild(&mut self, restart: bool) {
+        let s = &self.settings;
+        self.rows = devices::rows(&self.scan, &s.learned, &s.devices);
+        // Chosen receivers go by the name they have now.
+        let mut changed = false;
+        for d in &mut self.settings.devices {
+            let seen = self
+                .rows
+                .iter()
+                .find(|r| r.is(&d.id) && (r.on_net || r.cable.is_some()));
+            if let Some(r) = seen.filter(|r| r.name != d.name) {
+                d.name = r.name.clone();
+                changed = true;
+            }
+        }
+        let dials = self.dials();
+        let streamed: Vec<Row> = self
+            .rows
+            .iter()
+            .filter(|r| dials.iter().any(|d| r.is(&d.key)))
+            .cloned()
+            .collect();
+        changed |= devices::assign_slots(&streamed, &mut self.settings.slots);
+        if changed {
+            self.settings.save();
+        }
+        let runs = dials
+            .iter()
+            .map(|d| (d.key.clone(), self.settings.run_config(d)))
+            .collect();
+        let _ = self.control.send(Control::Set { runs, restart });
+        self.notify(NIM_MODIFY, None);
+        self.update_window();
+    }
+
+    /// The button of row `i`: disconnect a connected device, else connect it.
+    pub(crate) fn toggle_row(&mut self, i: usize) {
+        let Some(row) = self.rows.get(i).cloned() else {
+            return;
+        };
+        let is = |name: &String| row.is(name);
+        if self.connected(i) {
+            self.settings.devices.retain(|d| !row.is(&d.id));
+            self.off.extend(row.names().map(str::to_owned));
         } else {
-            Control::Apply(self.settings.run_config())
-        });
+            self.off.retain(|o| !is(o));
+            if let Some(id) = row.id.clone().filter(|id| !self.settings.chosen(id)) {
+                self.settings.devices.push(Chosen { id, name: row.name });
+            }
+        }
+        self.apply();
+    }
+
+    pub(crate) fn disconnect_all(&mut self) {
+        self.settings.devices.clear();
+        self.off = self
+            .rows
+            .iter()
+            .flat_map(|r| r.names())
+            .map(str::to_owned)
+            .collect();
+        self.apply();
+    }
+
+    pub(crate) fn set_mode(&mut self, mode: DisplayMode) {
+        let s = &mut self.settings;
+        match mode {
+            DisplayMode::Extend if driver::EXTEND && s.display != mode => {
+                s.display = mode;
+                self.apply();
+            }
+            DisplayMode::Mirror if s.display != mode => {
+                s.display = mode;
+                self.apply();
+            }
+            _ => self.update_window(),
+        }
     }
 
     /// The tray menu for the current state; the caller tracks and destroys it.
@@ -523,12 +957,21 @@ impl Ui {
                 ID_STATUS,
                 &self.status_text().0,
             );
-            // The run stopped, or waits for the app to reopen: retry now.
-            if matches!(
-                self.last,
-                TrayStatus::Error(_) | TrayStatus::Status(Status::AppClosed)
-            ) {
+            // A run stopped, or waits for the app to reopen: retry now.
+            if self.runs.iter().any(|(_, s)| stopped(s)) {
                 add(menu, MF_STRING, ID_RECONNECT, "&Connect again");
+            }
+            if self.wants_screen() {
+                add(
+                    menu,
+                    MF_STRING,
+                    ID_ADD_SCREEN,
+                    "&Add a virtual screen for another device...",
+                );
+            }
+            if !self.window.hwnd.is_invalid() {
+                add(menu, MF_STRING, ID_DEVICES, "&Devices...");
+                let _ = SetMenuDefaultItem(menu, ID_DEVICES as u32, 0);
             }
             add(menu, MF_SEPARATOR, 0, "");
 
@@ -575,6 +1018,14 @@ impl Ui {
                 let t = wide(label);
                 let _ = AppendMenuW(menu, MF_POPUP, mirror.0 as usize, PCWSTR(t.as_ptr()));
             }
+            if driver::EXTEND {
+                add(
+                    menu,
+                    MF_STRING | check(self.settings.real_size),
+                    ID_REAL_SIZE,
+                    "Screens at their &real size (softer picture)",
+                );
+            }
             add(menu, MF_SEPARATOR, 0, "");
 
             if let Ok(conn) = CreatePopupMenu() {
@@ -601,35 +1052,47 @@ impl Ui {
                 let _ = AppendMenuW(menu, MF_POPUP, conn.0 as usize, PCWSTR(t.as_ptr()));
             }
             if let Ok(rx) = CreatePopupMenu() {
-                let picked = self.settings.receiver.as_ref();
-                let nearby = NEARBY.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                for (i, (id, name)) in nearby.iter().enumerate() {
-                    let on = picked.is_some_and(|p| p.id.eq_ignore_ascii_case(id));
-                    add(rx, MF_STRING | check(on), ID_RECEIVER + i, name);
+                // Every receiver seen on the network or chosen, checked
+                // while it is chosen: several can be.
+                let picked = &self.settings.devices;
+                let mut offered: Vec<(String, String)> = Vec::new();
+                for r in self.rows.iter().filter(|r| r.on_net || r.cable.is_none()) {
+                    let Some(id) = &r.id else { continue };
+                    let name = if r.on_net || r.cable.is_some() {
+                        r.name.clone()
+                    } else {
+                        format!("{} (not seen right now)", r.name)
+                    };
+                    let on = self.settings.chosen(id);
+                    add(
+                        rx,
+                        MF_STRING | check(on),
+                        ID_RECEIVER + offered.len(),
+                        &name,
+                    );
+                    offered.push((id.clone(), r.name.clone()));
                 }
-                match picked {
-                    Some(p) if !nearby.iter().any(|(id, _)| id.eq_ignore_ascii_case(&p.id)) => {
-                        let text = format!("{} (not seen right now)", p.name);
-                        add(rx, MF_STRING | MF_GRAYED | MF_CHECKED, 0, &text);
-                    }
-                    None if nearby.is_empty() => {
-                        add(
-                            rx,
-                            MF_STRING | MF_GRAYED,
-                            0,
-                            "No receiver seen on Wi-Fi yet",
-                        );
-                    }
-                    _ => {}
+                if offered.is_empty() {
+                    add(
+                        rx,
+                        MF_STRING | MF_GRAYED,
+                        0,
+                        "No receiver seen on Wi-Fi yet",
+                    );
                 }
-                if let Some(p) = picked {
+                if !picked.is_empty() {
                     add(rx, MF_SEPARATOR, 0, "");
-                    add(rx, MF_STRING, ID_FORGET, &format!("&Forget {}", p.name));
+                    let what = match picked.as_slice() {
+                        [p] => format!("&Forget {}", p.name),
+                        _ => "&Forget all".into(),
+                    };
+                    add(rx, MF_STRING, ID_FORGET, &what);
                 }
-                *RECEIVER_CHOICES.lock().unwrap_or_else(|e| e.into_inner()) = nearby;
-                let label = match picked {
-                    Some(p) => format!("&Receiver: {}", p.name),
-                    None => "&Receiver".into(),
+                *RECEIVER_CHOICES.lock().unwrap_or_else(|e| e.into_inner()) = offered;
+                let label = match picked.as_slice() {
+                    [] => "&Receiver".into(),
+                    [p] => format!("&Receiver: {}", p.name),
+                    several => format!("&Receivers: {}", several.len()),
                 };
                 let t = wide(&label);
                 let _ = AppendMenuW(menu, MF_POPUP, rx.0 as usize, PCWSTR(t.as_ptr()));
@@ -737,15 +1200,19 @@ impl Ui {
                     .unwrap_or_else(|e| e.into_inner())
                     .get(id - ID_RECEIVER)
                     .cloned();
-                if let Some((id, name)) = choice
-                    && s.receiver.as_ref().map(|r| r.id.as_str()) != Some(id.as_str())
-                {
-                    s.receiver = Some(Chosen { id, name });
+                // Choosing a chosen receiver again lets it go.
+                if let Some((id, name)) = choice {
+                    if s.chosen(&id) {
+                        s.devices.retain(|d| !d.id.eq_ignore_ascii_case(&id));
+                    } else {
+                        self.off.retain(|o| !o.eq_ignore_ascii_case(&id));
+                        s.devices.push(Chosen { id, name });
+                    }
                     self.apply();
                 }
             }
-            ID_FORGET if s.receiver.is_some() => {
-                s.receiver = None;
+            ID_FORGET if !s.devices.is_empty() => {
+                s.devices.clear();
                 self.apply();
             }
             ID_SAVER_OFF | ID_SAVER_ON | ID_SAVER_AUTO => {
@@ -763,6 +1230,11 @@ impl Ui {
                     }
                 }
             }
+            ID_REAL_SIZE if driver::EXTEND => {
+                s.real_size = !s.real_size;
+                self.modes_asked.clear();
+                self.apply();
+            }
             ID_AUTOSTART => set_autostart(!autostart_enabled()),
             ID_LOG => {
                 s.log_file = !s.log_file;
@@ -772,9 +1244,14 @@ impl Ui {
                     *LOG_FILE.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 }
             }
-            ID_RECONNECT => self.apply(),
+            ID_RECONNECT => {
+                self.settings.save();
+                self.rebuild(true);
+            }
             ID_OPEN_LOG => open_path(&log_path()),
-            ID_INSTALL_DRIVER => install_driver(),
+            ID_INSTALL_DRIVER => install_driver(None),
+            ID_ADD_SCREEN => install_driver(Some(driver::screens() + 1)),
+            ID_DEVICES => return Action::OpenWindow,
             ID_QUIT => return Action::Quit,
             _ => {}
         }
@@ -782,7 +1259,16 @@ impl Ui {
     }
 }
 
-fn open_path(p: &std::path::Path) {
+/// A run that stays as it is until Connect again: it failed, or the app was
+/// closed on its device.
+fn stopped(s: &TrayStatus) -> bool {
+    matches!(
+        s,
+        TrayStatus::Error(_) | TrayStatus::Status(Status::AppClosed)
+    )
+}
+
+pub(crate) fn open_path(p: &std::path::Path) {
     let p = wide(&p.to_string_lossy());
     unsafe {
         ShellExecuteW(
@@ -798,8 +1284,17 @@ fn open_path(p: &std::path::Path) {
 
 /// Run `od-sender install-driver` (it asks for admin rights itself and
 /// shows the result). A running session sees the monitor within 2 s; a
-/// restart here would bypass the settings checks in `Ui::start`.
-fn install_driver() {
+/// restart here would bypass the settings checks in `Ui::rebuild`.
+/// `screens`: have that many virtual screens (a device waits for its own).
+pub(crate) fn install_driver(screens: Option<usize>) {
+    run_cli(&match screens {
+        Some(n) => format!("install-driver --screens {}", n.min(driver::MAX_SCREENS)),
+        None => "install-driver".into(),
+    });
+}
+
+/// Start `od-sender <args>` in a window of its own.
+fn run_cli(args: &str) {
     let Some(cli) = std::env::current_exe()
         .ok()
         .and_then(|e| Some(e.parent()?.join("od-sender.exe")))
@@ -807,16 +1302,36 @@ fn install_driver() {
         return;
     };
     let exe = wide(&cli.to_string_lossy());
+    let args = wide(args);
     unsafe {
         ShellExecuteW(
             None,
             w!("open"),
             PCWSTR(exe.as_ptr()),
-            w!("install-driver"),
+            PCWSTR(args.as_ptr()),
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
     }
+}
+
+/// Whether the taskbar is light (Settings > Personalization > Colors):
+/// the tray symbol is then drawn dark.
+fn light_taskbar() -> bool {
+    let mut value = 0u32;
+    let mut len = size_of::<u32>() as u32;
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("SystemUsesLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(&mut value as *mut u32 as _),
+            Some(&mut len),
+        )
+    };
+    read.is_ok() && value == 1
 }
 
 fn autostart_enabled() -> bool {
@@ -856,10 +1371,12 @@ fn set_autostart(on: bool) {
     }
 }
 
-/// Stop streaming (taking the virtual monitor down), remove the icon, exit.
-fn quit() {
+/// Stop streaming (taking the virtual monitors down), remove the icon, exit.
+pub(crate) fn quit() {
     let control = with_ui(|ui| {
-        ui.last = TrayStatus::Status(Status::Stopped);
+        for (_, s) in &mut ui.runs {
+            *s = TrayStatus::Status(Status::Stopped);
+        }
         ui.notify(NIM_MODIFY, None);
         ui.control.clone()
     });
@@ -874,7 +1391,7 @@ fn quit() {
 }
 
 /// Where the tray icon is on screen, if it is visible.
-fn icon_anchor(hwnd: HWND) -> Option<POINT> {
+pub(crate) fn icon_anchor(hwnd: HWND) -> Option<POINT> {
     let id = NOTIFYICONIDENTIFIER {
         cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
         hWnd: hwnd,
@@ -922,18 +1439,37 @@ fn run_command(id: usize) {
     if id == 0 {
         return;
     }
-    if let Some(Action::Quit) = with_ui(|ui| ui.command(id)) {
-        quit();
+    match with_ui(|ui| ui.command(id)) {
+        Some(Action::Quit) => quit(),
+        Some(Action::OpenWindow) => window::open(),
+        _ => {}
     }
 }
 
 fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match msg {
+        // A click opens the window, as the Mac app's menu bar icon does; the
+        // menu is on the right button (and on the left one where the window
+        // could not be created).
         WM_TRAY => {
             let event = lparam.0 as u32;
-            if event == WM_LBUTTONUP || event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
+            let has_window = with_ui(|ui| !ui.window.hwnd.is_invalid()).unwrap_or(false);
+            if event == WM_LBUTTONUP && has_window {
+                window::open();
+            } else if event == WM_LBUTTONUP || event == WM_RBUTTONUP || event == WM_CONTEXTMENU {
                 show_menu(hwnd, false);
             }
+            Some(LRESULT(0))
+        }
+        WM_DEVICES => {
+            with_ui(|ui| ui.on_devices());
+            Some(LRESULT(0))
+        }
+        WM_TIMER if wparam.0 == TIMER_MODES => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), TIMER_MODES);
+            }
+            with_ui(|ui| ui.add_missing_modes(true));
             Some(LRESULT(0))
         }
         WM_MENU_AT_ICON => {
@@ -960,10 +1496,7 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
         WM_POWERBROADCAST => {
             if wparam.0 == PBT_APMPOWERSTATUSCHANGE as usize {
                 with_ui(|ui| {
-                    let stopped = matches!(
-                        ui.last,
-                        TrayStatus::Error(_) | TrayStatus::Status(Status::AppClosed)
-                    );
+                    let stopped = ui.runs.iter().any(|(_, s)| stopped(s));
                     if ui.settings.battery_saver == BatterySaver::Auto
                         && ui.settings.saver_active() != ui.saver_applied
                         && !stopped
@@ -977,6 +1510,11 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                 });
             }
             Some(LRESULT(1))
+        }
+        // The taskbar may have changed colour: draw the symbol to match.
+        WM_SETTINGCHANGE => {
+            with_ui(|ui| ui.notify(NIM_MODIFY, None));
+            None
         }
         WM_QUERYENDSESSION => Some(LRESULT(1)),
         WM_ENDSESSION => {
@@ -1065,28 +1603,48 @@ pub fn main() {
             Ordering::Relaxed,
         );
 
+        // No session runs yet: a virtual monitor on the desktop is a leftover.
+        if driver::EXTEND {
+            display::detach_idle();
+        }
         let (tx, rx) = mpsc::channel();
-        watch_nearby();
         let ctl = std::thread::Builder::new()
             .name("controller".into())
             .spawn(move || controller(rx))
             .expect("controller thread");
 
+        let window = window::create(hinst);
         UI.with(|u| {
             *u.borrow_mut() = Some(Ui {
                 hwnd,
                 hinst,
                 settings,
                 control: tx,
-                last: TrayStatus::Starting,
+                runs: Vec::new(),
                 saver_applied: false,
+                scan: Scan::default(),
+                rows: Vec::new(),
+                off: Vec::new(),
+                window,
+                dpi: 96,
+                font: HFONT::default(),
+                font_title: HFONT::default(),
+                font_small: HFONT::default(),
+                icon_large: HICON::default(),
+                modes_asked: Vec::new(),
+                modes_pending: Vec::new(),
             })
         });
         with_ui(|ui| {
             ui.notify(NIM_ADD, None);
             ui.saver_applied = ui.settings.saver_active();
-            ui.start();
+            if !window.hwnd.is_invalid() {
+                ui.layout(windows::Win32::UI::HiDpi::GetDpiForWindow(window.hwnd));
+            }
+            // Chosen receivers start now; cabled devices with the first scan.
+            ui.rebuild(false);
         });
+        watch_devices();
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

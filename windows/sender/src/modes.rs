@@ -117,7 +117,33 @@ pub fn modes() -> Vec<(u32, u32)> {
 /// renders on `<friendlyname>default</friendlyname>` unless install-driver
 /// names a GPU there.
 pub fn settings_xml() -> String {
-    let resolutions: String = modes()
+    settings_xml_for(&modes())
+}
+
+/// [`modes`] and then `extra` (sizes a display size needs on this PC, see
+/// `size`), as far as the driver's limit allows.
+pub fn with_extra(extra: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    let mut all = modes();
+    for mode in extra {
+        if !all.contains(mode) && all.len() < MAX_MODES {
+            all.push(*mode);
+        }
+    }
+    all
+}
+
+/// The lines of `opendisplay.modes`, `<width>x<height>` each.
+pub fn parse_extra(text: &str) -> Vec<(u32, u32)> {
+    let mode = |l: &str| {
+        let (w, h) = l.trim().split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    };
+    text.lines().filter_map(mode).collect()
+}
+
+/// `vdd_settings.xml` with these modes.
+pub fn settings_xml_for(modes: &[(u32, u32)]) -> String {
+    let resolutions: String = modes
         .iter()
         .map(|(w, h)| {
             format!(
@@ -174,6 +200,20 @@ pub fn parse(xml: &str) -> Vec<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_modes_follow_the_table_and_respect_the_limit() {
+        let table = modes();
+        let extra = parse_extra("810x1080\r\n1080x810\nnot a mode\n2048x1536\n");
+        assert_eq!(extra, [(810, 1080), (1080, 810), (2048, 1536)]);
+        let all = with_extra(&extra);
+        // 2048x1536 is in the table already.
+        assert_eq!(all.len(), table.len() + 2);
+        assert_eq!(all[..table.len()], table[..]);
+        assert_eq!(parse(&settings_xml_for(&all)), all);
+        let many: Vec<(u32, u32)> = (0..200).map(|n| (3000 + 2 * n, 2000)).collect();
+        assert_eq!(with_extra(&many).len(), MAX_MODES);
+    }
     use opendisplay_proto::ControlMessage;
 
     /// The planner's hello fixtures, shared with the Linux sender.
