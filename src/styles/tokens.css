@@ -52,7 +52,7 @@
   --radius-stage: 32px;
   --radius-card: 24px;
   --bar-h: 56px;
-  /* The sticky Ko-fi nudge under the bar (landing.css). */
+  /* The Ko-fi nudge beside the hero's Download button (landing.css). */
   --nudge-h: 48px;
 
   /* A strong ease-out for everything, the iOS sheet curve for big moves, an

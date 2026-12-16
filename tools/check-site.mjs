@@ -44,7 +44,7 @@ const ORDER = ["hero", "how", "download", "demo", "support", "features", "wall-o
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes to the Support section", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge sits beside Download in the hero, before the panel, and goes to the Support section", /<a class="button big primary" href="#download">[\s\S]*?<\/a><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") > index.indexOf('<section class="hero">') && index.indexOf("support-nudge") < index.indexOf('<div class="reach"'))
 {
   // One Ko-fi URL everywhere (src/lib/links.ts): the Support button and the
   // footer. The pill (the nudge; the toast, client only, is the same
@@ -786,6 +786,15 @@ if (process.argv.includes("--no-browser")) {
       }
     })
     const ok = (m) => m.order.endsWith("kofi-pill-cup") && m.order.includes("kofi-pill-cta") && Math.abs(m.left - m.right) <= 2 && m.oneLine && m.fits
+    // At rest in the hero: beside Download on a wide screen (one row),
+    // below it on a phone when they don't fit; above the panel either way.
+    const spot = await page.evaluate(() => {
+      const d = document.querySelector(".hero .actions .button").getBoundingClientRect()
+      const n = document.querySelector(".support-nudge").getBoundingClientRect()
+      const panel = document.querySelector(".hero .reach").getBoundingClientRect()
+      return { row: Math.abs((d.top + d.bottom) / 2 - (n.top + n.bottom) / 2) < 2 && n.left > d.right, below: n.top >= d.bottom, abovePanel: n.bottom <= panel.top }
+    })
+    check(`Ko-fi pill ${width}px: at rest in the hero, ${width >= 600 ? "beside Download" : "beside or below Download"}, above the panel`, (width >= 600 ? spot.row : spot.row || spot.below) && spot.abovePanel, JSON.stringify(spot))
     check(`Ko-fi pill ${width}px: inline and toast share the same markup`, r.same)
     check(`Ko-fi pill ${width}px: cup last, even padding (inline ${r.inline.left}/${r.inline.right}, toast ${r.toast.left}/${r.toast.right}), one line`, ok(r.inline) && ok(r.toast) && r.toast.left >= 12, `${r.inline.order} | ${r.toast.order}`)
     await ctx.close()
@@ -1053,7 +1062,7 @@ if (process.argv.includes("--no-browser")) {
     check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped && upForTap.shown)
     // Deep in the page (the FAQ, near the end; the toast steps aside over the
     // footer): up to Support. Just past the nudge: down to it. And the
-    // nudge itself, just below the hero. Each lands within 600ms, the
+    // nudge itself, in the hero. Each lands within 600ms, the
     // address says #support, focus is on its heading (no ring for a pointer)
     // and the toast has gone.
     const name = width < 600 ? "tap" : "click"
@@ -1067,7 +1076,7 @@ if (process.argv.includes("--no-browser")) {
     await page.evaluate(() => history.replaceState(null, "", location.pathname))
     await at("nudge")
     const nudged = await trip(".support-nudge")
-    check(`Ko-fi nudge ${width}px: a ${name} just below the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
+    check(`Ko-fi nudge ${width}px: a ${name} in the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
     // Any input stops the trip where it is: a wheel (a touch, at 390) just
     // after the tap leaves it short of the section, at rest.
     await page.evaluate(() => history.replaceState(null, "", location.pathname))

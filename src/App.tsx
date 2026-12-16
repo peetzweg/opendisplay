@@ -322,13 +322,12 @@ export default function App() {
               <a className="button big primary" href="#download">
                 Download <span className="arrow down" aria-hidden="true">↓</span>
               </a>
+              {/* The calm support path: a slim link beside Download, above the panel. */}
+              <SupportNudge />
             </div>
           </div>
           <PlatformPanel />
         </section>
-
-        {/* The calm support path: a slim link right after the hero. */}
-        <SupportNudge />
 
         {/* 2 · How it works */}
         <section className="how" id="how">
