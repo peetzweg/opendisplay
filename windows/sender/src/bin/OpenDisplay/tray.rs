@@ -390,6 +390,9 @@ pub(crate) enum TrayStatus {
 
 /// The state of each run, by key.
 static STATUS: Mutex<Vec<(String, TrayStatus)>> = Mutex::new(Vec::new());
+/// Which receiver is on which cable, as runs found out: (cable key,
+/// receiver id), until the UI thread files them in `Settings::learned`.
+static IDENTIFIED: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 pub(crate) static HWND_TRAY: AtomicIsize = AtomicIsize::new(0);
 
 fn post(msg: u32) {
@@ -453,8 +456,15 @@ fn controller(rx: Receiver<Control>) {
                     let handle = std::thread::spawn(move || {
                         let key = k.clone();
                         let status: od_windows_sender::session::StatusFn =
-                            Arc::new(move |st: Status| {
-                                post_status(&key, Some(TrayStatus::Status(st)))
+                            Arc::new(move |st: Status| match st {
+                                Status::Identified { receiver, cable } => {
+                                    IDENTIFIED
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .push((cable, receiver));
+                                    post(WM_STATUS);
+                                }
+                                st => post_status(&key, Some(TrayStatus::Status(st))),
                             });
                         if let Err(e) = app::run(&c, s, Some(status)) {
                             tracing::error!("{e:#}");
@@ -627,7 +637,8 @@ impl Ui {
         let mirror_chosen = self.settings.display == DisplayMode::Mirror;
         let name = self.name_of(key);
         match status {
-            TrayStatus::Starting | TrayStatus::Status(Status::Searching) => (
+            TrayStatus::Starting
+            | TrayStatus::Status(Status::Searching | Status::Identified { .. }) => (
                 match (self.settings.connection, name) {
                     (Connection::Usb, Some(name)) => format!("Waiting for {name} on USB"),
                     (_, Some(name)) => format!("Looking for {name}"),
@@ -716,7 +727,18 @@ impl Ui {
         let old = std::mem::replace(&mut self.runs, new.clone());
         let was_streaming = |key: &str| old.iter().any(|(k, s)| k == key && streaming(s));
         let mut balloon = None;
+        // Which receiver is on which cable: from now on its network entry
+        // and its cable are one device, and a chosen receiver's run takes
+        // its cable (a Wi-Fi run moves onto it).
         let mut learned = false;
+        let found = std::mem::take(&mut *IDENTIFIED.lock().unwrap_or_else(|e| e.into_inner()));
+        for (cable, id) in found {
+            if self.settings.learned.get(&cable) != Some(&id) {
+                tracing::info!("{cable} is receiver {id}");
+                self.settings.learned.insert(cable, id);
+                learned = true;
+            }
+        }
         for (key, status) in &new {
             let TrayStatus::Status(Status::Streaming {
                 device,
@@ -733,8 +755,6 @@ impl Ui {
                     self.run_text(key, status).0,
                 ));
             }
-            // Which receiver is on which cable: from now on its network
-            // entry and its cable are one device.
             if let (Some(id), Some(cable)) = (receiver, cable)
                 && self.settings.learned.get(cable) != Some(id)
             {

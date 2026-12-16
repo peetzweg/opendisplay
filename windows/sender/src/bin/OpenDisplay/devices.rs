@@ -433,6 +433,44 @@ mod tests {
     }
 
     #[test]
+    fn a_receiver_streamed_over_wi_fi_moves_onto_its_cable_once_identified() {
+        // Chosen on Wi-Fi as "iPad"; on the cable it calls itself "Anna's iPad".
+        let scan = Scan {
+            cable: vec![cabled("usb:AAA111", Some("Anna's iPad"))],
+            net: vec![("ID-A".into(), "iPad".into())],
+            usb_error: None,
+        };
+        let picks = [chosen("ID-A")];
+        let none = learned(&[]);
+        let before = dials(
+            &rows(&scan, &none, &picks),
+            &none,
+            &picks,
+            &[],
+            Connection::Auto,
+        );
+        assert_eq!(
+            before.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(),
+            ["usb:AAA111", "ID-A"]
+        );
+        // Its first hello on the cable says who it is: one row, one run,
+        // the cable first.
+        let known = learned(&[("usb:AAA111", "ID-A")]);
+        let rows = rows(&scan, &known, &picks);
+        assert_eq!(rows.len(), 1);
+        let after = dials(&rows, &known, &picks, &[], Connection::Auto);
+        assert_eq!(after.len(), 1);
+        assert_eq!(
+            (
+                after[0].key.as_str(),
+                after[0].to,
+                after[0].cable.as_deref()
+            ),
+            ("ID-A", None, Some("usb:AAA111"))
+        );
+    }
+
+    #[test]
     fn a_device_disconnected_by_either_name_has_no_run() {
         let known = learned(&[("usb:AAA111", "ID-A")]);
         let rows = rows(&two_ipads(), &known, &[]);

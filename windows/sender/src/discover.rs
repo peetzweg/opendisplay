@@ -216,7 +216,7 @@ impl Target {
     }
 
     /// The socket and the device's stable key (see `cable_serials`).
-    fn dial_cable(&self) -> Result<(TcpStream, String)> {
+    pub(crate) fn dial_cable(&self) -> Result<(TcpStream, String)> {
         let android = |s: Option<&str>| adb::connect(s).map(|(t, s)| (t, format!("adb:{s}")));
         match &self.cable {
             Cable::Off => bail!("the cable is not used"),

@@ -18,7 +18,7 @@ use opendisplay_session::receiver::{
     ReceiverAction, ReceiverConfig, ReceiverEvent, ReceiverSession,
 };
 
-use super::{Options, Status, run};
+use super::{Options, Status, identify, run};
 use crate::desktop::{DesktopOptions, OutputMode, ScalePolicy};
 use crate::discover::{Cable, Net, Target};
 use crate::fake::{BLACK_MARK, SCRIPT, SERIAL};
@@ -350,6 +350,27 @@ fn streams_a_keyframe_after_hello() {
     assert!(config < first_video, "streamConfig before video");
     assert!(matches!(&rx.actions[first_video], ReceiverAction::Video(v) if v.is_idr));
     sender.finish().unwrap();
+}
+
+#[test]
+fn a_receiver_says_who_it_is_and_its_session_is_left_alone() {
+    let (l, addr) = listen();
+    let stream = TcpStream::connect(addr).unwrap();
+    let mut rx = Rx::accept(&l, hello("ID-A"), Duration::from_secs(3)).expect("a dial");
+    assert_eq!(
+        identify(stream, Duration::from_secs(3)).as_deref(),
+        Some("ID-A")
+    );
+    // Hung up without a byte: a receiver keeps its live session.
+    rx.pump(200);
+    assert!(rx.closed && rx.received == 0 && !rx.welcomed());
+    // No hello: no answer, within the time given.
+    let (l, addr) = listen();
+    let stream = TcpStream::connect(addr).unwrap();
+    let _silent = l.accept().unwrap();
+    let begin = Instant::now();
+    assert_eq!(identify(stream, Duration::from_millis(300)), None);
+    assert!(begin.elapsed() < Duration::from_secs(2));
 }
 
 #[test]

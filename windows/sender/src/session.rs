@@ -89,6 +89,15 @@ pub enum Status {
     /// The OpenDisplay app was closed on the device.
     AppClosed,
     Stopped,
+    /// The device on the cable `cable` is the receiver `receiver` (its
+    /// `hello.id`): known from its first `hello`, before anything is
+    /// streamed, or asked while there is no screen for it (`identify`). A UI
+    /// uses it to tell that a cabled device is a receiver it already knows
+    /// from the network. Not a state: the run's state stays as it was.
+    Identified {
+        receiver: String,
+        cable: String,
+    },
 }
 
 pub type StatusFn = Arc<dyn Fn(Status) + Send + Sync>;
@@ -218,6 +227,10 @@ pub fn run(
     let mut wait_unlock = false;
     // The receiver said `closing`: no dial until it is back (see AfterClosing).
     let mut closed: Option<redial::AfterClosing> = None;
+    // Who the cabled device is, once a `hello` said it (`Status::Identified`),
+    // and when it was last asked while there was no screen.
+    let mut identified = target.id.is_some();
+    let mut asked: Option<Instant> = None;
     // Sleep `d` unless stopped first.
     let nap = |d: Duration| {
         let until = Instant::now() + d;
@@ -283,6 +296,27 @@ pub fn run(
                 warn!("nothing to stream: {why}; waiting");
                 report(Status::NoScreen(why.clone()));
                 no_screen = Some(why);
+            }
+            // A device of its own on the cable, of unknown identity: ask who
+            // it is without streaming to it, so a UI can tell it is a
+            // receiver that is streamed to over the network already.
+            let cabled = matches!(
+                target.cable,
+                Cable::Apple(Some(_)) | Cable::Android(Some(_))
+            );
+            if cabled
+                && !identified
+                && opts.status.is_some()
+                && asked.is_none_or(|t| t.elapsed() >= IDENTIFY_EVERY)
+            {
+                asked = Some(Instant::now());
+                if let Ok((stream, cable)) = target.dial_cable()
+                    && let Some(receiver) = identify(stream, HELLO_TIMEOUT)
+                {
+                    info!("the device on {cable} is receiver {receiver}");
+                    report(Status::Identified { receiver, cable });
+                    identified = true;
+                }
             }
             std::thread::sleep(Duration::from_secs(2));
             continue;
@@ -354,6 +388,7 @@ pub fn run(
             Some(id) => {
                 target.learn(id.as_deref());
                 failures = 0;
+                identified |= usb && id.is_some();
             }
             // Closed before its hello: as good as a failed dial (the address
             // may belong to something else now).
@@ -777,6 +812,39 @@ const CURSOR_SKIP: usize = 64 << 10;
 /// greet on connect, §1).
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// How often a cabled device of unknown identity is asked who it is while
+/// there is no screen for it.
+const IDENTIFY_EVERY: Duration = Duration::from_secs(10);
+
+/// The receiver id in the first `hello` on `stream`, read within `within`
+/// without sending a byte: a receiver drops a newcomer that stays silent and
+/// keeps its live session (PROTOCOL.md §1). The connection closes on return.
+fn identify(stream: TcpStream, within: Duration) -> Option<String> {
+    let clock = Clock(Instant::now());
+    let mut session = SenderSession::new(SenderConfig::default());
+    // Whatever it would send stays here.
+    let _ = session.handle(clock.now(), SenderEvent::Connected);
+    let deadline = Instant::now() + within;
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut reader = &stream;
+    loop {
+        let left = deadline.checked_duration_since(Instant::now())?;
+        if left.is_zero() {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
+        let n = reader.read(&mut buf).ok()?;
+        if n == 0 {
+            return None;
+        }
+        for action in session.handle(clock.now(), SenderEvent::Bytes(&buf[..n])) {
+            if let SenderAction::Hello(h) = action {
+                return h.id;
+            }
+        }
+    }
+}
+
 /// How often the pipeline checks for the lock screen.
 const LOCK_POLL: Duration = Duration::from_millis(250);
 
@@ -1093,6 +1161,16 @@ fn connection(
                     // Every hello, before the welcome that follows it.
                     if !target.accepts(h.id.as_deref()) {
                         break 'outer Outcome::WrongReceiver(h.id.clone());
+                    }
+                    // Which receiver is on this cable, before the display is
+                    // prepared (that may wait for a screen).
+                    if hellos == 1
+                        && let (Some(cable), Some(receiver), Some(f)) = (cable, &h.id, &opts.status)
+                    {
+                        f(Status::Identified {
+                            receiver: receiver.clone(),
+                            cable: cable.to_string(),
+                        });
                     }
                     *greeted = Some(h.id.clone());
                     keeper.hold();
