@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.37.1](https://github.com/peetzweg/opendisplay/compare/v1.37.0...v1.37.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **mac:** stop encoding the cursor to TIFF on every sprite poll tick ([#604](https://github.com/peetzweg/opendisplay/issues/604)) ([647bb3a](https://github.com/peetzweg/opendisplay/commit/647bb3affd6b685a359b174415f581ee99d6a9c8))
+* **site:** say Donate instead of Support on the donation buttons ([#607](https://github.com/peetzweg/opendisplay/issues/607)) ([77034a8](https://github.com/peetzweg/opendisplay/commit/77034a823d847504aa2aba8b201c2b25ac3d9572))
+
 ## [1.37.0](https://github.com/peetzweg/opendisplay/compare/v1.36.0...v1.37.0) (2026-12-16)
 
 
