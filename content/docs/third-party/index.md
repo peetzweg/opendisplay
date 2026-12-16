@@ -1,7 +1,7 @@
 ---
 title: Third-party apps compatible with OpenDisplay
 nav: Third-party apps
-description: Community-built senders and receivers that speak the OpenDisplay protocol, for devices and systems the official apps do not cover yet, such as iPads on iOS 12 and de-Googled Android, plus alternative Linux senders.
+description: Community-built senders and receivers that speak the OpenDisplay protocol, for devices and systems the official apps do not cover yet, such as iPads on iOS 12, a jailbroken iPhone 4 on iOS 6, and de-Googled Android, plus alternative Linux senders.
 order: 20
 updated: 2026-12-02
 ---
@@ -26,6 +26,7 @@ runs the App Store receiver.
 
 | I want to… | Use | Page |
 |---|---|---|
+| Use a **jailbroken iPhone 4 on iOS 6.x** as a Mac display | OpenDisplay 4 | [Older iPhones and iPads](/docs/third-party/older-ios/#opendisplay-4-iphone-4-on-ios-6) |
 | Use an iPad or iPhone stuck on **iOS 12** (iPad Air 1, iPad mini 2/3, iPhone 5s/6) as a Mac display | A community iOS 12 receiver | [Older iPhones and iPads](/docs/third-party/older-ios/) |
 | Extend a **Linux X11** desktop (Linux Mint, Ubuntu on Xorg, …) onto an iPad | The official [Linux sender](/docs/linux/desktops/#x11), experimental on X11; or `opendisplay-x11`, a packaged app | [Linux senders](/docs/third-party/linux/) |
 | Extend a **Linux Wayland** desktop onto an iPhone or iPad | The official [Linux sender](/docs/linux/) first; community alternative listed | [Linux senders](/docs/third-party/linux/) |
@@ -38,6 +39,7 @@ For anything the official apps already cover, use those: they are on the
 
 | Project | Role | Runs on | Pairs with | Connection | Install |
 |---|---|---|---|---|---|
+| [IlieBanda/OpenDisplay-iPhone4](https://github.com/IlieBanda/OpenDisplay-iPhone4) | Receiver | Jailbroken iPhone 4, iOS 6.x | Official Mac sender | USB, Wi-Fi | Prebuilt jailbreak-only packages; SSH installation documented |
 | [Francesco149/opendisplay (iOSLegacy)](https://github.com/Francesco149/opendisplay/tree/ios12-legacy-receiver/iOSLegacy) | Receiver | iOS 12.2+ (iPad Air, iPad mini 2/3, iPhone 5s/6/6 Plus) | Official Mac sender | USB (tested) | Build it; developer profile or jailbreak |
 | [cuongpham1/ipad-iphone-second-monitor-ios12-free](https://github.com/cuongpham1/ipad-iphone-second-monitor-ios12-free) | Receiver | iOS 12.0+ iPad and iPhone | Official Mac sender | Lightning (USB), Wi-Fi | Prebuilt `.ipa`, sideload |
 | [cray2015/opendisplay-x11](https://github.com/cray2015/opendisplay-x11) | Sender | Linux X11 with a free HDMI/DP++ port | Official iPad receiver | USB cable only | `.deb` from GitHub releases (Linux Mint 22 / Ubuntu 24.04+) |

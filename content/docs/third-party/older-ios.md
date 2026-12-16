@@ -1,9 +1,9 @@
 ---
-title: Use an older iPhone or iPad (iOS 12) as a second display
+title: Use an older iPhone or iPad (iOS 6 or iOS 12) as a second display
 nav: Older iPhones and iPads
-description: The official OpenDisplay receiver needs iOS 15. Two community receivers bring iPads and iPhones stuck on iOS 12, such as the iPad Air 1, iPad mini 2 and 3 and iPhone 5s and 6, back as a second Mac display.
+description: Community receivers for older Apple devices, including a jailbroken iPhone 4 on iOS 6 and iPads and iPhones on iOS 12. The official OpenDisplay receiver needs iOS 15.
 order: 1
-updated: 2026-10-23
+updated: 2026-12-13
 ---
 
 ## Which devices need this
@@ -18,15 +18,11 @@ or newer. Devices whose last update is iOS 12 cannot install it:
 | iPhone 5s, iPhone 6, iPhone 6 Plus | 12.5.x |
 
 If your device runs iOS 15 or newer, use the
-[official app](https://apps.apple.com/app/id6780264891) instead. Devices
-that stop before iOS 12 (for example the iPad 4th generation or the original
-iPad mini) are not covered by either project below.
+[official app](https://apps.apple.com/app/id6780264891) instead. The iOS 12 clients below do not cover older systems. OpenDisplay 4 separately targets a jailbroken iPhone 4 on iOS 6.x; it does not claim support for other older devices or iOS versions.
 
-Both projects are **receivers only**: the Mac runs the normal, unmodified
+All three projects are **receivers only**: the Mac runs the normal, unmodified
 [OpenDisplay sender](https://github.com/peetzweg/opendisplay/releases/latest).
-Neither is on the App Store, so you install them yourself: one with a
-sideloading tool and a free Apple ID, the other with an Apple Developer
-account or a jailbreak.
+None is on the App Store. Installation differs by project: the iOS 12 clients use sideloading or a developer profile, while OpenDisplay 4 requires a jailbreak.
 
 > These are community projects, not official builds. See
 > [Third-party apps](/docs/third-party/) for what that means.
@@ -71,7 +67,31 @@ prebuilt app.
   trust your Apple ID under **Settings → General → Profiles & Device
   Management** on the device.
 
-## Which one to pick
+## OpenDisplay 4: iPhone 4 on iOS 6
+
+[IlieBanda/OpenDisplay-iPhone4](https://github.com/IlieBanda/OpenDisplay-iPhone4)
+is an experimental native Objective-C receiver using UIKit, legacy
+VideoToolbox and OpenGL ES 2. It works with the unmodified Mac sender.
+
+- **Runs on:** jailbroken iPhone 4 devices running iOS 6.x; tested by its author
+  on iPhone3,1 with iOS 6.1.3. Other devices and iOS versions are not claimed.
+- **Video and input:** H.264 at the native 960×640 panel resolution (640×960
+  in portrait), touch-to-click and drag, two-finger scroll, and a TCP cursor.
+  Audio stays on the Mac; HEVC is not supported.
+- **Author-reported performance:** a 30-second Wi-Fi test received and decoded
+  1,800 frames at 960×640, with steady presentation windows around 58.7–60 fps.
+  This is a 60 fps target, not a guarantee or an independent upstream test.
+  See the project's [device test notes](https://github.com/IlieBanda/OpenDisplay-iPhone4/blob/main/docs/DEVICE-TESTS.md).
+- **Connection:** USB data cable or the same Wi-Fi network. Select **Native
+  (1x)** in the Mac sender's display-size setting for rotation; macOS may
+  reject the small Retina display mode.
+- **Install:** use the [release packages](https://github.com/IlieBanda/OpenDisplay-iPhone4/releases/latest).
+  The documented, tested method installs `OpenDisplay4-device.tar.gz` over
+  SSH on the jailbroken phone. The ad hoc signed IPA also requires a
+  jailbreak-compatible installer; it is not an App Store or TestFlight build.
+  Build and installation steps are in the project's README.
+
+## Which iOS 12 client to pick
 
 | | iOSLegacy | ipad-iphone-second-monitor-ios12-free |
 |---|---|---|
@@ -85,7 +105,7 @@ If you have an Apple Developer account and want behaviour closest to the App
 Store receiver, use iOSLegacy. If you want to install a prebuilt file with a
 free Apple ID, use ipad-iphone-second-monitor-ios12-free.
 
-## Sideloading notes
+## iOS 12 sideloading notes
 
 - An app signed with a free Apple ID stops launching after **7 days**;
   re-sign it with the sideloading tool. A paid developer account's profile
