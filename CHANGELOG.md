@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.0](https://github.com/peetzweg/opendisplay/compare/v1.36.0...v1.37.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** native Windows sender ([#592](https://github.com/peetzweg/opendisplay/issues/592)) ([2815153](https://github.com/peetzweg/opendisplay/commit/28151533a542d8b585d459c92cec879ca6537372))
+
 ## [1.36.0](https://github.com/peetzweg/opendisplay/compare/v1.35.0...v1.36.0) (2026-12-15)
 
 
