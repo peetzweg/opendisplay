@@ -44,7 +44,7 @@ const ORDER = ["hero", "how", "download", "demo", "support", "features", "wall-o
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes to the Support section", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge sits beside Download in the hero, before the panel, and goes to the Support section", /<a class="button big primary" href="#download">[\s\S]*?<\/a><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") > index.indexOf('<section class="hero">') && index.indexOf("support-nudge") < index.indexOf('<div class="reach"'))
 {
   // One Ko-fi URL everywhere (src/lib/links.ts): the Support button and the
   // footer. The pill (the nudge; the toast, client only, is the same
@@ -56,7 +56,7 @@ check("the nudge comes right after the hero and goes to the Support section", /<
 }
 check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><svg viewBox="0 0 241 194"[^>]*>[\s\S]*?<\/svg><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
-check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
+check("the bar keeps a plain Donate link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Donate</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
 check("the footer's fine print doesn't repeat \"free\"", !/Free forever/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
@@ -275,11 +275,11 @@ check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", 
 }
 {
   // The Support section leads with its heading; Ko-fi's wordmark sits in the
-  // button: "Support on" + the wordmark (alt "Ko-fi").
+  // button: "Buy me a coffee on" + the wordmark (alt "Ko-fi").
   const sup = index.match(/<section class="support" id="support">[\s\S]*?<\/section>/)?.[0] ?? ""
   const top = sup.slice(0, sup.indexOf("<h2"))
   check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo|viewBox="0 0 738 202"/.test(top) && /<h2 tabindex="-1">If OpenDisplay saved you a monitor/.test(sup))
-  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
+  check("the Support button is \"Buy me a coffee on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Buy me a coffee on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
 }
 {
   // The star count, as the live site shows it: from the GitHub API, here
@@ -651,8 +651,8 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: the page is white`, r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
-      check(`${tag}: the Support button is named "Support on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Support on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
-      check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
+      check(`${tag}: the Support button is named "Buy me a coffee on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Buy me a coffee on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
+      check(`${tag}: "Buy me a coffee on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
 
       if (width < 600 && scheme === "light") {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
@@ -786,6 +786,15 @@ if (process.argv.includes("--no-browser")) {
       }
     })
     const ok = (m) => m.order.endsWith("kofi-pill-cup") && m.order.includes("kofi-pill-cta") && Math.abs(m.left - m.right) <= 2 && m.oneLine && m.fits
+    // At rest in the hero: beside Download on a wide screen (one row),
+    // below it on a phone when they don't fit; above the panel either way.
+    const spot = await page.evaluate(() => {
+      const d = document.querySelector(".hero .actions .button").getBoundingClientRect()
+      const n = document.querySelector(".support-nudge").getBoundingClientRect()
+      const panel = document.querySelector(".hero .reach").getBoundingClientRect()
+      return { row: Math.abs((d.top + d.bottom) / 2 - (n.top + n.bottom) / 2) < 2 && n.left > d.right, below: n.top >= d.bottom, abovePanel: n.bottom <= panel.top }
+    })
+    check(`Ko-fi pill ${width}px: at rest in the hero, ${width >= 600 ? "beside Download" : "beside or below Download"}, above the panel`, (width >= 600 ? spot.row : spot.row || spot.below) && spot.abovePanel, JSON.stringify(spot))
     check(`Ko-fi pill ${width}px: inline and toast share the same markup`, r.same)
     check(`Ko-fi pill ${width}px: cup last, even padding (inline ${r.inline.left}/${r.inline.right}, toast ${r.toast.left}/${r.toast.right}), one line`, ok(r.inline) && ok(r.toast) && r.toast.left >= 12, `${r.inline.order} | ${r.toast.order}`)
     await ctx.close()
@@ -1053,7 +1062,7 @@ if (process.argv.includes("--no-browser")) {
     check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped && upForTap.shown)
     // Deep in the page (the FAQ, near the end; the toast steps aside over the
     // footer): up to Support. Just past the nudge: down to it. And the
-    // nudge itself, just below the hero. Each lands within 600ms, the
+    // nudge itself, in the hero. Each lands within 600ms, the
     // address says #support, focus is on its heading (no ring for a pointer)
     // and the toast has gone.
     const name = width < 600 ? "tap" : "click"
@@ -1067,7 +1076,7 @@ if (process.argv.includes("--no-browser")) {
     await page.evaluate(() => history.replaceState(null, "", location.pathname))
     await at("nudge")
     const nudged = await trip(".support-nudge")
-    check(`Ko-fi nudge ${width}px: a ${name} just below the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
+    check(`Ko-fi nudge ${width}px: a ${name} in the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
     // Any input stops the trip where it is: a wheel (a touch, at 390) just
     // after the tap leaves it short of the section, at rest.
     await page.evaluate(() => history.replaceState(null, "", location.pathname))

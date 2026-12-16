@@ -4,7 +4,7 @@ import { useKofiWake } from "../lib/kofiWake"
 import { KofiCup } from "./KofiMarks"
 
 // The Ko-fi pill, one component for both places it appears: the inline nudge
-// after the hero and the toast from the bottom (SupportToast), so they always
+// beside the hero's Download button and the toast from the bottom (SupportToast), so they always
 // match. It takes you to the Support section (more about where the money
 // goes than Ko-fi's page says), whose button then goes on to Ko-fi. The trip
 // is lib/goTo.ts: the same short length from anywhere, never a glide through
