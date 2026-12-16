@@ -706,14 +706,16 @@ export default function App() {
               <p>Yes. The Windows sender and receiver are a beta, for Windows 10 and 11. Both run on
               x64 and Arm64, though Arm64 has only run in a virtual machine so far.</p>
               <p>The Windows sender extends a PC's desktop onto any OpenDisplay receiver, over Wi-Fi
-              or a USB cable to an iPhone, iPad or Android device. On x64 it extends or mirrors a
-              screen; the virtual display driver that Extend needs comes in the x64 zip. On Arm64
-              (Windows on Arm) it mirrors only. See the{" "}
+              or a USB cable to an iPhone, iPad or Android device, and onto several devices at once,
+              each with its own display size. On x64 it extends or mirrors a screen; the virtual
+              display driver that Extend needs comes in the x64 zip. On Arm64 (Windows on Arm) it
+              mirrors only. See the{" "}
               <a href={WINDOWS_SENDER_URL}>Windows sender docs</a>.</p>
               <p>The Windows receiver (<code>od-receiver.exe</code>) turns a PC into the display for
               a Mac, Linux or Windows sender, with mouse and touch going back, and the pen too on a
               Mac or Windows sender. See the <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a>.</p>
-              <p>Both are small tray apps in a zip, with no installer. The Windows beta is not signed
+              <p>Both come as a zip with no installer and run from the notification area; the sender
+              has a window like the Mac app's. The Windows beta is not signed
               yet: SmartScreen warns before the first start, and with Smart App Control on, Windows
               blocks it outright.</p>
               <p>Something wrong, or does it work on your PC? Either way, tell us with the{" "}

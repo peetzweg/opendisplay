@@ -3,7 +3,7 @@ title: Windows receiver (beta)
 nav: Receiver
 description: Install and run od-receiver.exe, the OpenDisplay receiver for Windows (beta), get past SmartScreen, open the firewall, configure monitor, port and decoder, and fix common problems.
 order: 2
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 
 `od-receiver.exe` makes a Windows 10 or 11 PC the display for the OpenDisplay
@@ -49,7 +49,8 @@ Then, on the sending computer:
 - **Mac:** pick the PC by that name in the OpenDisplay app.
 - **Linux:** `od-sender run --to "<name>"`, or `od-sender run` if it is the
   only receiver on the network.
-- **Windows:** pick the PC under **Receiver** in the tray app's menu, or run
+- **Windows:** click **Connect** next to the PC in the OpenDisplay window
+  (or pick it under **Receiver** in the tray menu), or run
   `od-sender run --to "<name>"` (`--to wifi` when it is the only receiver on
   the network).
 

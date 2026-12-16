@@ -3,7 +3,7 @@ title: OpenDisplay on Windows
 nav: Windows
 description: The OpenDisplay Windows sender and receiver (beta) for Windows 10 and 11. The sender extends a PC's desktop onto an iPhone, iPad, Android device or another computer; the receiver makes a PC the display. What they do, what beta means, and how to start.
 order: 15
-updated: 2026-12-13
+updated: 2026-12-16
 ---
 
 OpenDisplay has two Windows apps, one for each direction. Both ship in every
@@ -13,15 +13,17 @@ for x64 and Arm64 without an installer.
 ## What the Windows sender does
 
 The [Windows sender](/docs/windows/sender/) extends a Windows PC's desktop
-onto an OpenDisplay receiver: an iPhone, iPad or Android device running the
+onto OpenDisplay receivers: an iPhone, iPad or Android device running the
 OpenDisplay app, or a Mac, Linux or Windows computer running a receiver. With
 its virtual display driver, Windows gets an extra monitor that you arrange
-and drag windows onto like any other; without it, it can mirror a screen you
-choose. It connects over Wi-Fi to a receiver you pick, or a USB cable to an
-iPhone, iPad or Android device. On Windows on Arm it mirrors only. Touch, scrolling and Apple Pencil on the receiver work on
-the PC.
+and drag windows onto like any other, one for each device, up to four at
+once, each with its own display size; without it, it can mirror a screen you
+choose. It connects over Wi-Fi to a receiver you connect, or a USB cable to
+an iPhone, iPad or Android device. On Windows on Arm it mirrors only. Touch,
+scrolling and Apple Pencil on the receiver work on the PC.
 
-It is a tray app, `OpenDisplay.exe`, with `od-sender.exe` as its
+It is an app with a window like the Mac app's and an icon in the
+notification area, `OpenDisplay.exe`, with `od-sender.exe` as its
 command-line twin, and encodes H.264 on the GPU through Media Foundation.
 
 ## What the Windows receiver does
@@ -89,10 +91,10 @@ sender and [for the receiver](/docs/windows/receiver/#reporting-a-problem).
    release and unzip it.
 2. Start `OpenDisplay.exe` and
    [install the virtual display driver](/docs/windows/sender/#the-virtual-display-driver)
-   from its tray menu.
-3. Open OpenDisplay on the receiver, and plug it in or pick it under
-   **Receiver** in the tray menu. It becomes a second screen within a few
-   seconds.
+   from its tray menu (right-click the icon).
+3. Open OpenDisplay on the receiver, and plug it in, or click the icon and
+   then **Connect** next to it in the window. It becomes a second screen
+   within a few seconds.
 
 **To use this PC as the display:**
 
