@@ -328,3 +328,39 @@ struct FrameRateLimiter {
         return true
     }
 }
+
+/// The newest capture that was skipped because the encoder was still busy
+/// with the frame before it. With one encode in flight the latest frame wins,
+/// so that capture is not lost yet: it is encoded when the encoder is free,
+/// unless a newer capture has replaced it by then.
+struct WaitingCapture {
+    /// When the capture arrived, on a monotonic clock. Nil: nothing waits.
+    private var arrivedAt: TimeInterval?
+
+    var isWaiting: Bool { arrivedAt != nil }
+
+    /// The capture that arrived at `time` was skipped for a busy encoder.
+    mutating func begin(at time: TimeInterval) {
+        arrivedAt = time
+    }
+
+    /// Nothing waits any more: the capture was submitted, or a newer one
+    /// replaced it unsent.
+    mutating func end() {
+        arrivedAt = nil
+    }
+
+    /// Whether to encode the waiting capture now that the encoder is free:
+    /// only if that encode, taken to last as long as the one that just
+    /// finished, is done before the next capture is due. No later frame then
+    /// waits for it.
+    ///
+    /// A stream whose encode takes a frame or longer (4K and up) never
+    /// qualifies and goes on skipping every other capture. Encoding back to
+    /// back there would send more frames, each of them later, and that trade
+    /// is a decision of its own (research/hevc-m5-2026-09-29).
+    func fits(encodeDuration: TimeInterval, framesPerSecond: Int, now: TimeInterval) -> Bool {
+        guard let arrivedAt else { return false }
+        return now + encodeDuration <= arrivedAt + 1 / Double(max(1, framesPerSecond))
+    }
+}

@@ -114,6 +114,152 @@ final class MacSenderEncoderTests: XCTestCase {
         stopSender()   // before the redial a reconnect schedules
     }
 
+    // MARK: - A capture that arrives while the encoder is busy
+
+    /// The capture is skipped, and encoded in the very turn that frees the
+    /// encoder. Left to the drop replay timer, a frame later, it used to lose
+    /// to the next capture. (5 fps here so that the encode fits before "the
+    /// next capture is due" however slow the machine is.)
+    func testACaptureSkippedForABusyEncoderIsEncodedWhenTheEncoderIsFree() throws {
+        let slowStream = configuration(framesPerSecond: 5)
+        try EncoderTestMachine.requireHardwareEncoder(for: slowStream)
+        let encoder = try sender.setupEncoderForTesting(slowStream)
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.connectionReadyForTesting = true
+            sender.captureForTesting(frame, pts: time(0))   // takes the one slot
+            sender.needsKeyframeForTesting = true           // spent by the next frame submitted
+            sender.captureForTesting(frame, pts: time(1))
+
+            XCTAssertEqual(encoder.inFlight, 1, "the second capture was skipped")
+            XCTAssertTrue(sender.captureIsWaitingForTesting)
+            XCTAssertTrue(sender.needsKeyframeForTesting)
+        }
+        let leftWaitingBehindAFreeEncoder = waitForAnswers(of: encoder)
+
+        XCTAssertFalse(leftWaitingBehindAFreeEncoder, "it was not left to the replay timer")
+        sender.onQueueForTesting {
+            XCTAssertFalse(sender.needsKeyframeForTesting, "the capture that waited was submitted")
+            XCTAssertEqual(sender.encoderDropsForTesting, 0, "it was sent, so it is not a drop")
+        }
+    }
+
+    /// An encode that takes longer than a frame (4K and up; 1,000 fps here,
+    /// which no encode fits into) is left as it was: the capture stays with
+    /// the drop replay timer, which submits it a frame later. (At this rate
+    /// the encoder's rate control may skip that frame, so the test watches
+    /// the submission, not the keyframe.)
+    func testACaptureBehindAnEncodeLongerThanAFrameIsLeftToTheReplayTimer() throws {
+        let fastStream = configuration(framesPerSecond: 1_000)
+        try EncoderTestMachine.requireHardwareEncoder(for: fastStream)
+        let encoder = try sender.setupEncoderForTesting(fastStream)
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.connectionReadyForTesting = true
+            sender.captureForTesting(frame, pts: time(0))
+            sender.captureForTesting(frame, pts: time(1))
+        }
+        let leftWaitingBehindAFreeEncoder = waitForAnswers(of: encoder)
+
+        XCTAssertTrue(leftWaitingBehindAFreeEncoder, "not encoded in the turn that freed the encoder")
+        sender.onQueueForTesting {
+            XCTAssertFalse(sender.captureIsWaitingForTesting, "the timer submitted it, as before")
+            XCTAssertEqual(sender.encoderDropsForTesting, 0)
+        }
+    }
+
+    /// The capture is encoded under its own display time. Stamped "now", as
+    /// the timer's replay is, it moves the frame rate limit's next deadline
+    /// past the next capture's display time, and that capture is refused.
+    func testACaptureThatWaitedKeepsItsDisplayTime() throws {
+        let slowStream = configuration(framesPerSecond: 5)   // as above: the encode fits
+        try EncoderTestMachine.requireHardwareEncoder(for: slowStream)
+        let encoder = try sender.setupEncoderForTesting(slowStream)
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.connectionReadyForTesting = true
+            sender.captureForTesting(frame, pts: time(0))
+            sender.captureForTesting(frame, pts: time(1))
+        }
+        waitForAnswers(of: encoder)
+
+        sender.onQueueForTesting {
+            sender.captureForTesting(frame, pts: time(2))
+            XCTAssertEqual(encoder.inFlight, 1, "the capture after the one that waited was submitted")
+        }
+    }
+
+    /// Latest frame wins: a capture that is still waiting when the next one
+    /// arrives is replaced, and that is the drop the counter reports.
+    func testAWaitingCaptureReplacedByANewerOneIsTheDrop() throws {
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.connectionReadyForTesting = true
+            sender.captureForTesting(frame, pts: time(0))
+            sender.captureForTesting(frame, pts: time(1))
+            XCTAssertEqual(sender.encoderDropsForTesting, 0, "it may still be encoded")
+            sender.captureForTesting(frame, pts: time(2))
+
+            XCTAssertEqual(sender.encoderDropsForTesting, 1)
+            XCTAssertTrue(sender.captureIsWaitingForTesting, "the newer capture waits in its place")
+            XCTAssertEqual(encoder.inFlight, 1)
+        }
+        waitForAnswers(of: encoder)
+
+        sender.onQueueForTesting {
+            XCTAssertEqual(sender.encoderDropsForTesting, 1, "the newer one was sent")
+            XCTAssertFalse(sender.captureIsWaitingForTesting)
+        }
+    }
+
+    /// A frame in flight when the connection drops belongs to the old
+    /// connection, and so does the capture that waited behind it: nothing is
+    /// encoded for a receiver that is gone.
+    func testAWaitingCaptureIsNotEncodedForAConnectionThatDropped() throws {
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.connectionReadyForTesting = true
+            sender.captureForTesting(frame, pts: time(0))
+            sender.needsKeyframeForTesting = true
+            sender.captureForTesting(frame, pts: time(1))
+            sender.scheduleReconnectForTesting()
+        }
+        // The answer to the frame in flight and the drop replay timer (17 ms)
+        // both come within this; the redial is a second away.
+        usleep(150_000)
+
+        sender.onQueueForTesting {
+            XCTAssertEqual(encoder.inFlight, 0)
+            XCTAssertTrue(sender.needsKeyframeForTesting, "nothing was submitted")
+        }
+        stopSender()   // before the redial a reconnect schedules
+    }
+
+    /// Without a receiver the capture callback submits nothing, so nothing
+    /// can wait for the encoder either.
+    func testNothingWaitsWithoutAReceiver() throws {
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+
+        sender.onQueueForTesting {
+            sender.captureForTesting(frame, pts: time(0))
+            sender.captureForTesting(frame, pts: time(1))
+
+            XCTAssertEqual(encoder.inFlight, 0)
+            XCTAssertFalse(sender.captureIsWaitingForTesting)
+            XCTAssertEqual(sender.encoderDropsForTesting, 0)
+        }
+    }
+
     // MARK: - One encoder at a time (#474)
 
     /// Capture recovery and the rebuild after display renumbering set an
@@ -438,8 +584,10 @@ final class MacSenderEncoderTests: XCTestCase {
     // MARK: - Helpers
 
     private func configuration(_ codec: String = VideoStreamConfiguration.h264Codec,
-                               size: PixelSize = PixelSize(width: 640, height: 360)) -> VideoStreamConfiguration {
-        VideoStreamConfiguration(codec: codec, encodedSize: size, bitrate: 6_000_000, framesPerSecond: 60)
+                               size: PixelSize = PixelSize(width: 640, height: 360),
+                               framesPerSecond: Int = 60) -> VideoStreamConfiguration {
+        VideoStreamConfiguration(codec: codec, encodedSize: size, bitrate: 6_000_000,
+                                 framesPerSecond: framesPerSecond)
     }
 
     /// `stop()` on the sender's queue. The app calls it on the main thread,
@@ -487,6 +635,28 @@ final class MacSenderEncoderTests: XCTestCase {
             sender.onQueueForTesting {}
             sender.onQueueForTesting {}
         }
+    }
+
+    /// Returns once the encoder has answered every frame and no capture
+    /// waits for it any more, and says whether a capture was ever seen
+    /// waiting behind a free encoder on the way: that is one left to the
+    /// drop replay timer. Each look is a turn of the sender's queue, so it
+    /// never sees the middle of the turn that frees the encoder.
+    @discardableResult
+    private func waitForAnswers(of encoder: VideoEncoder) -> Bool {
+        var leftWaitingBehindAFreeEncoder = false
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            let (inFlight, waiting) = sender.onQueueForTesting {
+                (encoder.inFlight, sender.captureIsWaitingForTesting)
+            }
+            if inFlight == 0, waiting { leftWaitingBehindAFreeEncoder = true }
+            if inFlight == 0, !waiting { break }
+            usleep(200)
+        }
+        sender.onQueueForTesting {}
+        sender.onQueueForTesting {}
+        return leftWaitingBehindAFreeEncoder
     }
 
     /// A frame the way ScreenCaptureKit delivers it: IOSurface-backed NV12.
