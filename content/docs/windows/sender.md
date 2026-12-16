@@ -60,9 +60,10 @@ by MikeTheTech (version 25.7.23, MIT licence). Without it **Extend** waits and
 says why; it never streams another screen in its place. Choose **Mirror** to
 show one of your screens without the driver.
 
-Install it once: start `OpenDisplay.exe`, right-click its icon in the
-notification area and choose **Install virtual display driver...**, or run
-`od-sender install-driver` in a command prompt in the folder. Confirm the
+Install it once: start `OpenDisplay.exe`, click its icon in the
+notification area and press **Install Driver...** in the window (or
+right-click the icon and choose **Install virtual display driver...**), or
+run `od-sender install-driver` in a command prompt in the folder. Confirm the
 administrator prompt and Windows' question whether to install the device
 software. The installer:
 
@@ -189,6 +190,7 @@ while it is not connected. A device you connected that is not around says
 | **Disconnect** | Ends this device's session and removes its screen. A device on the cable stays off until you click **Connect** or plug it in again. |
 | **Size** | Opens the display size choices for this device. Shown while it extends the desktop. |
 | **Disconnect All** | At the top: ends every session. |
+| **Install Driver...** | Shown while Extend is chosen and the virtual display driver is not installed. See [The virtual display driver](#the-virtual-display-driver). Not on Windows on Arm. |
 | **Add Screen...** | Shown while a device waits for a virtual screen of its own, unless all four are in use. |
 | **Add Size...** | Shown while a screen runs at another size than its device needs, because the driver lacks that size. See [Sizes the driver lacks](#sizes-the-driver-lacks). |
 | **Mode**: **Extend** or **Mirror** | Extend makes each device an extra monitor. Mirror shows a copy of the main screen, or of the screen picked under **Mirror a screen** in the tray menu, as it is. Extend is not available on Windows on Arm. |
@@ -274,7 +276,7 @@ A left click opens the window. Right-click the icon for the menu:
 |---|---|
 | *(first line)* | What the sender is doing now. |
 | **Connect again** | Shown after a receiver's app was closed, or the sender stopped on an error. |
-| **Add a virtual screen for another device...** | Shown while a device waits for a screen of its own. |
+| **Add a virtual screen for another device...** | Shown while a device waits for a screen of its own, unless all four are in use. |
 | **Devices...** | Opens the window. |
 | **Extend: use as a second screen** | Each device is an extra monitor. Needs the driver; not available on Windows on Arm. |
 | **Mirror a screen** | **Mirror the main screen**, or another screen you pick: the devices show a copy of it, as it is. The first line names the screen being sent. |

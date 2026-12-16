@@ -28,9 +28,10 @@ and unzip it to a folder you keep, e.g. `Documents\OpenDisplay`.
 
 ### 2. Install the virtual screen (once)
 
-Double-click **`OpenDisplay.exe`**, click its icon next to the clock, choose
-**Install virtual display driver...** and click **Yes** in the Windows prompts.
-(From a command prompt: `od-sender install-driver`.) This adds an invisible
+Double-click **`OpenDisplay.exe`**, click its icon next to the clock, press
+**Install Driver...** in the window and click **Yes** in the Windows prompts.
+(Or right-click the icon and choose **Install virtual display driver...**;
+from a command prompt: `od-sender install-driver`.) This adds an invisible
 extra monitor to Windows, which the iPad then shows. Without it, Extend waits
 and says why; choose **Mirror a screen** in the menu to show one of your
 screens instead. On Windows on Arm skip this step: Windows refuses the driver
@@ -44,7 +45,7 @@ there, so the Arm build mirrors only.
 
 1. Open the **OpenDisplay** app on the iPad/iPhone.
 2. Plug in the USB cable. For Wi-Fi, stay on the same network as the PC and
-   pick the device under **Receiver** in the tray menu (once).
+   press **Connect** next to the device in the window (once).
 3. Start **`OpenDisplay.exe`** if it is not running yet.
 
 After a few seconds the iPad becomes your second screen, and Windows shows a
@@ -88,7 +89,8 @@ like the Mac app:
   a second device connects, press **Add Screen...** (one administrator
   prompt) to give it one. Four screens is the most.
 - **Size** changes how large things look on that device, with the Mac app's
-  choices. The picture stays as sharp as the device allows.
+  choices. The picture stays as sharp as the device allows. If the driver
+  lacks the size, the window says so and offers **Add Size...**.
 
 ![Display size choices](docs/images/display-size.png)
 
@@ -119,7 +121,7 @@ Right-click the icon for the menu:
 | **Start with Windows** | Start OpenDisplay automatically when you sign in. |
 | **Write log file** / **Open log file** | Keep a log for troubleshooting. |
 | **Install virtual display driver...** | Only shown if step 2 is missing. |
-| **Add a virtual screen for another device...** | Only shown while a device waits for a screen of its own. |
+| **Add a virtual screen for another device...** | Only shown while a device waits for a screen of its own, and fewer than four are set up. |
 | **Quit OpenDisplay** | Stop. The extra screen disappears and its windows move back to your main screen. |
 
 ![Battery saver options](docs/images/tray-battery.png)

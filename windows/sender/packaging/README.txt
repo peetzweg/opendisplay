@@ -16,7 +16,8 @@ driver (the stream is captured and converted on the GPU).
 
 Windows on Arm (aarch64): this build mirrors a screen only and has no
 "driver" folder, because Windows on Arm currently refuses the virtual display
-driver's signature. Skip step 3. It is untested on real Arm hardware.
+driver's signature. Skip step 3; there is no Extend, Size or driver install
+there. It is untested on real Arm hardware.
 
 
 Setup (once)
@@ -29,15 +30,16 @@ Setup (once)
    Windows blocks unsigned apps and offers no exception for one app, so this
    beta cannot run on that PC.
 
-3. Start OpenDisplay.exe, click its icon in the notification area and choose
-   "Install virtual display driver...". Confirm the administrator prompt and
-   the question whether to install the device software. Or, in a command
-   prompt in this folder: od-sender.exe install-driver
+3. Start OpenDisplay.exe and click its icon in the notification area (perhaps
+   under the ^ arrow) to open the window. Press "Install Driver..." and
+   confirm the administrator prompt and the question whether to install the
+   device software. (Or right-click the icon and choose "Install virtual
+   display driver...", or in a command prompt in this folder:
+   od-sender.exe install-driver)
    This adds a virtual monitor, so the device becomes an EXTRA screen
-   (Extend); without it, choose a screen to mirror in the tray menu. It also
-   adds the
-   "OpenDisplay sender" rule to Windows Firewall, so receivers can be found
-   on private networks. Your network must be set to Private.
+   (Extend); without it, choose Mirror to show one of your screens. It also
+   adds the "OpenDisplay sender" rule to Windows Firewall, so receivers can
+   be found on private networks. Your network must be set to Private.
 
 For USB:
 - iPhone or iPad: install the "Apple Devices" app (Microsoft Store) or
@@ -52,19 +54,36 @@ Use
 ---
 1. Open OpenDisplay on the device, in the foreground, and plug in the cable
    or stay on the same network as the PC.
-2. Start OpenDisplay.exe. Its icon sits in the notification area (perhaps
-   under the ^ arrow).
-3. Over USB that is all. On Wi-Fi, click the icon and pick the device under
-   Receiver: OpenDisplay only streams to a receiver you picked, and
-   remembers it. Within a few seconds the device becomes a second screen.
-   Arrange it in Windows Settings > System > Display.
+2. Start OpenDisplay.exe and click its icon to open the window. It lists
+   your devices, one row each.
+3. A device on the cable connects by itself. A device on Wi-Fi connects when
+   you press Connect next to it, and from then on whenever it is around.
+   Within a few seconds the device becomes a second screen. Press "Arrange
+   Displays..." to place it in Windows' display settings.
 
-The icon is grey while it waits, blue while it streams, and amber when
-something needs attention (such as Extend without the driver: it waits and
-never sends another screen instead). Hover over it for details, click it
-for the menu: Extend or Mirror a screen, Receiver (pick or Forget),
-Connection (Automatic, USB cable only, Wi-Fi only), Battery saver, Start
-with Windows, Write log file, and Quit OpenDisplay.
+In the window:
+- Connect / Disconnect: start or stop one device. Disconnect All at the top.
+- Size: how large things look on that device (Larger Text, Default, More
+  Space, Native). Shown while the device extends the desktop.
+- Several devices at once: each needs a virtual screen of its own, up to
+  four. When a device waits for one, press "Add Screen..." (an administrator
+  prompt).
+- "Add Size...": shown when a screen runs at another size than its device
+  needs, because the driver lacks that size. It asks for administrator
+  rights and restarts the virtual screens.
+- "Install Driver...": shown while Extend waits for the driver.
+- Extend or Mirror, Logs and Quit. Closing the window leaves OpenDisplay
+  running.
+
+Right-click the icon for the menu: Extend or Mirror a screen, Screens at
+their real size, Connection (Automatic, USB cable only, Wi-Fi only),
+Receiver, Battery saver, Start with Windows, Write log file, Install virtual
+display driver (while it is missing) and Quit OpenDisplay.
+
+The icon is an outline while it waits for a device, filled while a picture
+streams, and amber when something needs attention (such as Extend without
+the driver: it waits and never sends another screen instead). Hover over it
+for details.
 
 Leave it running: it reconnects by itself when the device locks or the
 cable is pulled, and after 10 seconds without the device the extra screen
@@ -87,7 +106,7 @@ Troubleshooting
 - Check the setup (driver, display sizes, firewall rule, USB support, GPU
   encoders) and paste the output into a bug report:
       od-sender.exe doctor
-- Log: tick "Write log file" in the tray menu, then "Open log file"
+- Log: press Logs in the window, or tick "Write log file" in the tray menu
   (%LOCALAPPDATA%\OpenDisplay\opendisplay.log). Or quit the tray app and run
       od-sender.exe run --wait --stay --log
 - Extend does not start: run od-sender.exe install-driver again; it also

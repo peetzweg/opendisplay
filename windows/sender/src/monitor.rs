@@ -99,6 +99,9 @@ pub const EXTEND: bool = !cfg!(target_arch = "aarch64");
 pub const NO_EXTEND_WHY: &str = "Extend is not available on Windows on Arm yet: Windows on Arm \
     currently refuses the virtual display driver's signature. Mirror a screen instead";
 
+/// Why Extend waits on a PC without the driver (the start of the reason).
+pub const NO_DRIVER: &str = "Extend needs the virtual display driver";
+
 /// Whether the bundled driver's monitors may be used: this build extends,
 /// there is one (`connected` counts them, attached to the desktop or not),
 /// and each belongs to a device OpenDisplay installed (`owned`). Asked
@@ -110,7 +113,7 @@ pub fn virtual_gate(extend: bool, connected: usize, owned: bool) -> anyhow::Resu
     }
     if connected == 0 {
         anyhow::bail!(
-            "Extend needs the virtual display driver: install it (tray menu, or \
+            "{NO_DRIVER}: install it (Install Driver... in the OpenDisplay window, or \
              `od-sender install-driver`), or mirror a screen instead"
         );
     }

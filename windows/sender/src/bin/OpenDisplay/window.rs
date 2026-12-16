@@ -33,6 +33,7 @@ const IDC_LOGS: usize = 1005;
 const IDC_QUIT: usize = 1006;
 const IDC_ADD_SCREEN: usize = 1007;
 const IDC_ADD_SIZE: usize = 1008;
+const IDC_INSTALL_DRIVER: usize = 1009;
 /// Connect / Disconnect of row n: IDC_ROW + n.
 const IDC_ROW: usize = 1100;
 /// Display size of row n: IDC_SIZE + n.
@@ -79,6 +80,7 @@ pub(crate) struct Window {
     size_buttons: [HWND; MAX_ROWS],
     add_screen: HWND,
     add_size: HWND,
+    install_driver: HWND,
     extend: HWND,
     mirror: HWND,
     arrange: HWND,
@@ -99,6 +101,7 @@ impl Ui {
     /// device that cannot be streamed to, or not at its size.
     fn notes(&self) -> Notes {
         Notes {
+            driver: self.driver_missing,
             usb: self.scan.usb_error.is_some(),
             screen: self.wants_screen(),
             size: !self.modes_missing.is_empty(),
@@ -154,6 +157,11 @@ impl Ui {
                 } else {
                     (DOT_ON, format!("{link} · Mirroring {source}"))
                 }
+            }
+            Some(TrayStatus::Status(Status::NoScreen(why)))
+                if why.starts_with(od_windows_sender::monitor::NO_DRIVER) =>
+            {
+                (DOT_WAIT, format!("{transport} · Needs the display driver"))
             }
             Some(TrayStatus::Status(Status::NoScreen(_))) if self.wants_screen() => (
                 DOT_WAIT,
@@ -232,7 +240,9 @@ impl Ui {
 
         let notes = self.notes();
         let top = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
-        let screen_y = top + notes.usb as i32 * NOTE_H;
+        place(w.install_driver, right - 110, top + 3, 110, 28);
+        show(w.install_driver, notes.driver);
+        let screen_y = top + (notes.driver as i32 + notes.usb as i32) * NOTE_H;
         let size_y = screen_y + notes.screen as i32 * NOTE_H;
         place(w.add_screen, right - 110, screen_y + 3, 110, 28);
         show(w.add_screen, notes.screen && !self.screens_full);
@@ -327,6 +337,7 @@ impl Ui {
                 w.disconnect_all,
                 w.add_screen,
                 w.add_size,
+                w.install_driver,
                 w.extend,
                 w.mirror,
                 w.arrange,
@@ -475,6 +486,17 @@ impl Ui {
         }
         let notes = self.notes();
         let mut y = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
+        if notes.driver {
+            let note = "Extend needs the virtual display driver.";
+            text(
+                self.font_small,
+                SECONDARY,
+                note,
+                (PAD, y + 9, right - 120, y + NOTE_H),
+                false,
+            );
+            y += NOTE_H;
+        }
         if notes.usb {
             let note =
                 "USB to an iPhone or iPad needs the Apple Devices app from the Microsoft Store.";
@@ -553,6 +575,8 @@ impl Ui {
 
 /// Which notes the window shows under the rows.
 struct Notes {
+    /// Extend waits for the driver.
+    driver: bool,
     /// USB to iPhones and iPads needs Apple's app.
     usb: bool,
     /// A device waits for a virtual screen of its own.
@@ -563,7 +587,7 @@ struct Notes {
 
 impl Notes {
     fn count(&self) -> i32 {
-        self.usb as i32 + self.screen as i32 + self.size as i32
+        self.driver as i32 + self.usb as i32 + self.screen as i32 + self.size as i32
     }
 }
 
@@ -634,6 +658,7 @@ pub(crate) fn create(hinst: HINSTANCE) -> Window {
             size_buttons,
             add_screen: button(w!("Add Screen..."), 0, IDC_ADD_SCREEN),
             add_size: button(w!("Add Size..."), 0, IDC_ADD_SIZE),
+            install_driver: button(w!("Install Driver..."), 0, IDC_INSTALL_DRIVER),
             extend: button(w!("Extend"), segment | WS_GROUP.0, IDC_EXTEND),
             mirror: button(w!("Mirror"), segment, IDC_MIRROR),
             arrange: button(w!("Arrange Displays..."), visible | WS_GROUP.0, IDC_ARRANGE),
@@ -790,6 +815,8 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                         SW_SHOWNORMAL,
                     );
                 },
+                // As the tray menu's item: x64 only (no Extend on Arm).
+                IDC_INSTALL_DRIVER if driver::EXTEND => install_driver(None),
                 IDC_ADD_SIZE => {
                     with_ui(|ui| ui.add_sizes());
                 }

@@ -517,6 +517,9 @@ pub(crate) struct Ui {
     /// A device waits for a virtual screen and there are as many as can be
     /// (`refresh_driver`).
     pub(crate) screens_full: bool,
+    /// Extend is chosen and the driver is not installed (`refresh_driver`).
+    /// Never on Windows on Arm, which has no driver and no Extend.
+    pub(crate) driver_missing: bool,
     /// The sizes found missing, until they have stayed the same for a while.
     modes_pending: Vec<(u32, u32)>,
     /// The sizes the window offers to add (`check_sizes`).
@@ -582,6 +585,8 @@ impl Ui {
     /// once for each change rather than on every paint.
     pub(crate) fn refresh_driver(&mut self) {
         self.screens_full = self.wants_screen() && driver::screens() >= driver::MAX_SCREENS;
+        self.driver_missing =
+            driver::EXTEND && self.settings.display == DisplayMode::Extend && !driver::installed();
     }
 
     /// The runs there should be now.
@@ -683,6 +688,10 @@ impl Ui {
                     // The screen actually streamed, as Windows names it now.
                     (format!("{device} over {link}: mirroring {source}"), 2)
                 }
+            }
+            // The window and the menu offer the install.
+            TrayStatus::Status(Status::NoScreen(why)) if why.starts_with(monitor::NO_DRIVER) => {
+                ("Not streaming: needs the display driver".into(), 3)
             }
             TrayStatus::Status(Status::NoScreen(why)) => (format!("Not streaming: {why}"), 3),
             TrayStatus::Status(Status::DeviceAsleep) => {
@@ -1738,6 +1747,7 @@ pub fn main() {
                 font_small: HFONT::default(),
                 icon_large: HICON::default(),
                 screens_full: false,
+                driver_missing: false,
                 modes_pending: Vec::new(),
                 modes_missing: Vec::new(),
                 size_chosen: None,
