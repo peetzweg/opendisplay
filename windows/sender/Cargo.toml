@@ -3,7 +3,7 @@
 # Linux sender, and the tray app OpenDisplay.exe (src/bin/OpenDisplay/).
 name = "od-windows-sender"
 # Kept equal to the root release by release-please (release-please-config.json).
-version = "1.33.0"
+version = "1.36.0"
 edition = "2024"
 # The workspace floor (the receiver's); the sender itself needs 1.88 for let chains.
 rust-version = "1.89"

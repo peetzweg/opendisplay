@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "od-windows-sender"
-version = "1.33.0"
+version = "1.36.0"
 dependencies = [
  "anyhow",
  "base64",
