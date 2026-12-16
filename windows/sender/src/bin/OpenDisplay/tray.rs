@@ -783,9 +783,13 @@ impl Ui {
         self.update_window();
     }
 
-    /// The default desktop of the device in row `i` while it is streamed
-    /// to on a virtual screen, and the size chosen for it.
+    /// The default desktop of the device in row `i` while it extends the
+    /// desktop on a virtual screen, and the size chosen for it. Not while it
+    /// mirrors, whatever the mirrored screen looks like.
     pub(crate) fn size_of(&self, i: usize) -> Option<(OutputMode, Sizing)> {
+        if !(driver::EXTEND && self.settings.display == DisplayMode::Extend) {
+            return None;
+        }
         let Some(TrayStatus::Status(Status::Streaming {
             extended: true,
             desktop: (width, height, scale),
