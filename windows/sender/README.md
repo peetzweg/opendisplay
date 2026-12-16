@@ -183,7 +183,8 @@ changes, so a run states the modes of all of them in one change.
 and its Windows scaling changes; with "real size" it has the plan's points
 at 100%. A size the driver's mode table lacks is added on this PC with
 `od-sender install-driver --modes <w>x<h>,...` (kept in
-`C:\VirtualDisplayDriver\opendisplay.modes`). Both executables share
+`C:\VirtualDisplayDriver\opendisplay.modes`): the window's **Add Size...**,
+or by itself only right after the user picked a size (`devices::missing_sizes`). Both executables share
 the library (`src/lib.rs`), and a named mutex allows only one sender per
 session. The exes embed `assets/opendisplay.rc`: icons from
 `tools/icon/export.py` (the app icon) and `packaging/make_icons.ps1` (the tray: the Mac app's menu bar symbol), version info, and a manifest requesting Common

@@ -307,6 +307,15 @@ pub fn has_modes(modes: &[(u32, u32)]) -> bool {
     modes.iter().all(|m| offered.contains(m))
 }
 
+/// Whether `install-driver --modes` can give the driver all of `modes`
+/// (`modes::fits`): asking for sizes past its limit changes nothing.
+pub fn room_for_modes(modes: &[(u32, u32)]) -> bool {
+    let extra = crate::modes::parse_extra(
+        &std::fs::read_to_string(Path::new(INSTALL_DIR).join(EXTRA_MODES)).unwrap_or_default(),
+    );
+    crate::modes::fits(&extra, modes)
+}
+
 static ADOPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// `install-driver --adopt`: take over a driver another app installed.

@@ -257,6 +257,38 @@ pub fn assign_slots(rows: &[Row], slots: &mut BTreeMap<String, usize>) -> bool {
     changed
 }
 
+/// What the app does about display sizes the driver lacks (a device's
+/// screen runs at the nearest size Windows found instead).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MissingSizes {
+    /// Nothing: none is missing, or the driver has no room for them.
+    Nothing,
+    /// A note with a button. Adding sizes takes an administrator prompt and
+    /// restarts every virtual screen, so only the user starts it.
+    Note,
+    /// Ask for the administrator prompt now: the user just chose a display
+    /// size (or real size) that needs sizes they were not asked for before.
+    Ask,
+}
+
+/// `missing`: the sizes the screens lack; `room`: the driver can take them;
+/// `just_chosen`: the user picked a size moments ago; `asked`: sizes asked
+/// for before (a declined prompt is not repeated on its own).
+pub fn missing_sizes(
+    missing: &[(u32, u32)],
+    room: bool,
+    just_chosen: bool,
+    asked: &[(u32, u32)],
+) -> MissingSizes {
+    if missing.is_empty() || !room {
+        MissingSizes::Nothing
+    } else if just_chosen && missing.iter().any(|m| !asked.contains(m)) {
+        MissingSizes::Ask
+    } else {
+        MissingSizes::Note
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,6 +510,26 @@ mod tests {
             let runs = dials(&rows, &known, &[], &[name.to_string()], Connection::Auto);
             assert!(runs.iter().all(|d| d.key != "usb:AAA111"), "{name}");
         }
+    }
+
+    #[test]
+    fn the_administrator_prompt_only_follows_a_choice() {
+        let size = [(2400, 1080), (1080, 2400)];
+        // A device of a size the driver lacks connects: a note, no prompt.
+        assert_eq!(missing_sizes(&size, true, false, &[]), MissingSizes::Note);
+        // Right after the user picked a size: asked, once.
+        assert_eq!(missing_sizes(&size, true, true, &[]), MissingSizes::Ask);
+        assert_eq!(
+            missing_sizes(&size, true, true, &size),
+            MissingSizes::Note,
+            "declined before"
+        );
+        // Nothing missing, or past the driver's limit: nothing to offer.
+        assert_eq!(missing_sizes(&[], true, true, &[]), MissingSizes::Nothing);
+        assert_eq!(
+            missing_sizes(&size, false, true, &[]),
+            MissingSizes::Nothing
+        );
     }
 
     #[test]

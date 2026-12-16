@@ -190,6 +190,7 @@ while it is not connected. A device you connected that is not around says
 | **Size** | Opens the display size choices for this device. Shown while it extends the desktop. |
 | **Disconnect All** | At the top: ends every session. |
 | **Add Screen...** | Shown while a device waits for a virtual screen of its own, unless all four are in use. |
+| **Add Size...** | Shown while a screen runs at another size than its device needs, because the driver lacks that size. See [Sizes the driver lacks](#sizes-the-driver-lacks). |
 | **Mode**: **Extend** or **Mirror** | Extend makes each device an extra monitor. Mirror shows a copy of the main screen, or of the screen picked under **Mirror a screen** in the tray menu, as it is. Extend is not available on Windows on Arm. |
 | **Display layout**: **Arrange Displays...** | Opens Windows' display settings, to place the screens. |
 | **Logs** | Turns on the log file and opens its folder. |
@@ -250,8 +251,15 @@ default. With it on, a device's screen has the pixels it looks like at 100%
 (810x1080 for an iPad of 1620x2160) and the device enlarges the picture:
 the screens fit together as they stand, but the picture is softer.
 
-With it on, the driver may lack a size a screen needs. OpenDisplay then asks
-once for administrator rights to add it.
+### Sizes the driver lacks
+
+The driver offers the sizes of the devices this version knows. A device of
+another size, a size you picked, or real size may need one it lacks. The
+screen then runs at the nearest size, and the window says so, for example
+*Tablet runs at 1920x1200, not 2112x1320.* Click **Add Size...** to add it:
+it asks for administrator rights and restarts the virtual screens, so every
+device reconnects. Right after you pick a size or turn on real size,
+OpenDisplay asks by itself, once; otherwise only the button does.
 
 ## The tray icon and menu
 
@@ -335,8 +343,9 @@ you used it.
 - H.264 only. The virtual monitor runs at 60 Hz at most; mirroring a faster
   monitor can stream faster to a receiver that takes it.
 - The virtual monitor offers the sizes of the receivers this version knows. A
-  receiver of another size gets a scaled desktop; `od-sender doctor` says
-  whether one of the built-in sizes is missing from the driver's settings.
+  receiver of another size gets a scaled desktop until you add its size with
+  **Add Size...**; `od-sender doctor` says whether one of the built-in sizes
+  is missing from the driver's settings.
 - A graphics driver is required (see the top of this page).
 - No encryption or pairing yet: anyone on the network sees what the stream
   carries, so use a network you trust.

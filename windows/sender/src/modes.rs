@@ -132,6 +132,20 @@ pub fn with_extra(extra: &[(u32, u32)]) -> Vec<(u32, u32)> {
     all
 }
 
+/// Whether adding `wanted` after the `extra` sizes already added on this PC
+/// (`install-driver --modes`) gives the driver all of them: past
+/// `MAX_MODES` the newest are left out, and asking again changes nothing.
+pub fn fits(extra: &[(u32, u32)], wanted: &[(u32, u32)]) -> bool {
+    let mut all = extra.to_vec();
+    for mode in wanted {
+        if !all.contains(mode) {
+            all.push(*mode);
+        }
+    }
+    let offered = with_extra(&all);
+    wanted.iter().all(|m| offered.contains(m))
+}
+
 /// The lines of `opendisplay.modes`, `<width>x<height>` each.
 pub fn parse_extra(text: &str) -> Vec<(u32, u32)> {
     let mode = |l: &str| {
@@ -213,6 +227,18 @@ mod tests {
         assert_eq!(parse(&settings_xml_for(&all)), all);
         let many: Vec<(u32, u32)> = (0..200).map(|n| (3000 + 2 * n, 2000)).collect();
         assert_eq!(with_extra(&many).len(), MAX_MODES);
+    }
+
+    #[test]
+    fn a_size_past_the_drivers_limit_does_not_fit() {
+        let room = MAX_MODES - modes().len();
+        assert!(room >= 2, "room for a size in both orientations");
+        assert!(fits(&[], &[(810, 1080), (1080, 810)]));
+        assert!(fits(&[], &[(2048, 1536)]), "in the table already");
+        // The added sizes fill the rest: the next one would be left out.
+        let full: Vec<(u32, u32)> = (0..room as u32).map(|n| (3000 + 2 * n, 2000)).collect();
+        assert!(fits(&full, &full[..1]));
+        assert!(!fits(&full, &[(810, 1080)]));
     }
     use opendisplay_proto::ControlMessage;
 

@@ -32,6 +32,7 @@ const IDC_ARRANGE: usize = 1004;
 const IDC_LOGS: usize = 1005;
 const IDC_QUIT: usize = 1006;
 const IDC_ADD_SCREEN: usize = 1007;
+const IDC_ADD_SIZE: usize = 1008;
 /// Connect / Disconnect of row n: IDC_ROW + n.
 const IDC_ROW: usize = 1100;
 /// Display size of row n: IDC_SIZE + n.
@@ -77,6 +78,7 @@ pub(crate) struct Window {
     /// Display size of each device streamed to on a virtual screen.
     size_buttons: [HWND; MAX_ROWS],
     add_screen: HWND,
+    add_size: HWND,
     extend: HWND,
     mirror: HWND,
     arrange: HWND,
@@ -93,19 +95,30 @@ impl Ui {
         self.rows.len().min(MAX_ROWS)
     }
 
-    /// The notes under the rows: what the user can do about a device that
-    /// cannot be streamed to.
-    fn notes(&self) -> (bool, bool) {
-        (self.scan.usb_error.is_some(), self.wants_screen())
+    /// The notes under the rows, in order: what the user can do about a
+    /// device that cannot be streamed to, or not at its size.
+    fn notes(&self) -> Notes {
+        Notes {
+            usb: self.scan.usb_error.is_some(),
+            screen: self.wants_screen(),
+            size: !self.modes_missing.is_empty(),
+        }
     }
 
     /// Where the part below the rows and notes starts.
     fn body_top(&self) -> i32 {
-        let (usb, screen) = self.notes();
-        ROWS_TOP
-            + self.shown_rows().max(1) as i32 * ROW_H
-            + (usb as i32 + screen as i32) * NOTE_H
-            + 6
+        ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H + self.notes().count() * NOTE_H + 6
+    }
+
+    /// The note about sizes the driver lacks.
+    fn size_note(&self) -> String {
+        match self.size_gaps().as_slice() {
+            [(i, (w, h), (now_w, now_h))] => format!(
+                "{} runs at {now_w}x{now_h}, not {w}x{h}.",
+                self.rows[*i].name
+            ),
+            _ => "Some screens run at another size than chosen.".into(),
+        }
     }
 
     /// Status dot colour, caption and button text of row `i`.
@@ -217,16 +230,14 @@ impl Ui {
         place(w.disconnect_all, right - 116, 24, 116, 28);
         show(w.disconnect_all, any);
 
-        let (usb, screen) = self.notes();
-        let notes = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
-        place(
-            w.add_screen,
-            right - 110,
-            notes + usb as i32 * NOTE_H + 3,
-            110,
-            28,
-        );
-        show(w.add_screen, screen && !self.screens_full);
+        let notes = self.notes();
+        let top = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
+        let screen_y = top + notes.usb as i32 * NOTE_H;
+        let size_y = screen_y + notes.screen as i32 * NOTE_H;
+        place(w.add_screen, right - 110, screen_y + 3, 110, 28);
+        show(w.add_screen, notes.screen && !self.screens_full);
+        place(w.add_size, right - 110, size_y + 3, 110, 28);
+        show(w.add_size, notes.size);
 
         let top = self.body_top();
         place(w.extend, right - 176, top + 11, 88, 28);
@@ -315,6 +326,7 @@ impl Ui {
             let buttons = [
                 w.disconnect_all,
                 w.add_screen,
+                w.add_size,
                 w.extend,
                 w.mirror,
                 w.arrange,
@@ -461,9 +473,9 @@ impl Ui {
                 true,
             );
         }
-        let (usb, screen) = self.notes();
+        let notes = self.notes();
         let mut y = ROWS_TOP + self.shown_rows().max(1) as i32 * ROW_H;
-        if usb {
+        if notes.usb {
             let note =
                 "USB to an iPhone or iPad needs the Apple Devices app from the Microsoft Store.";
             text(
@@ -475,7 +487,7 @@ impl Ui {
             );
             y += NOTE_H;
         }
-        if screen {
+        if notes.screen {
             let (note, end) = if self.screens_full {
                 let note = format!(
                     "Each device needs a virtual screen; all {} are in use.",
@@ -491,6 +503,17 @@ impl Ui {
                 SECONDARY,
                 &note,
                 (PAD, y + 9, end, y + NOTE_H),
+                false,
+            );
+            y += NOTE_H;
+        }
+        if notes.size {
+            let note = self.size_note();
+            text(
+                self.font_small,
+                SECONDARY,
+                &note,
+                (PAD, y + 9, right - 120, y + NOTE_H),
                 false,
             );
         }
@@ -525,6 +548,22 @@ impl Ui {
             (38, top + BODY_H + 12, end, top + BODY_H + 34),
             false,
         );
+    }
+}
+
+/// Which notes the window shows under the rows.
+struct Notes {
+    /// USB to iPhones and iPads needs Apple's app.
+    usb: bool,
+    /// A device waits for a virtual screen of its own.
+    screen: bool,
+    /// The driver lacks a size a screen needs.
+    size: bool,
+}
+
+impl Notes {
+    fn count(&self) -> i32 {
+        self.usb as i32 + self.screen as i32 + self.size as i32
     }
 }
 
@@ -594,6 +633,7 @@ pub(crate) fn create(hinst: HINSTANCE) -> Window {
             row_buttons,
             size_buttons,
             add_screen: button(w!("Add Screen..."), 0, IDC_ADD_SCREEN),
+            add_size: button(w!("Add Size..."), 0, IDC_ADD_SIZE),
             extend: button(w!("Extend"), segment | WS_GROUP.0, IDC_EXTEND),
             mirror: button(w!("Mirror"), segment, IDC_MIRROR),
             arrange: button(w!("Arrange Displays..."), visible | WS_GROUP.0, IDC_ARRANGE),
@@ -750,6 +790,9 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                         SW_SHOWNORMAL,
                     );
                 },
+                IDC_ADD_SIZE => {
+                    with_ui(|ui| ui.add_sizes());
+                }
                 IDC_ADD_SCREEN => {
                     if with_ui(|ui| !ui.screens_full).unwrap_or(false) {
                         install_driver(Some(driver::screens() + 1));

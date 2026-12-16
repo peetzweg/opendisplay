@@ -28,7 +28,7 @@ use windows::core::{PCWSTR, w};
 /// Logged at start; windows-release.yml checks that the exe carries it.
 const NAME_VERSION: &str = concat!("OpenDisplay ", env!("OD_SENDER_VERSION"));
 
-use crate::devices::{self, Cabled, Chosen, Connection, Row, Scan};
+use crate::devices::{self, Cabled, Chosen, Connection, MissingSizes, Row, Scan};
 use crate::window::{self, Window};
 
 pub(crate) const WM_TRAY: u32 = WM_APP + 1;
@@ -42,7 +42,7 @@ const ID_STATUS: usize = 1;
 const ID_DEVICES: usize = 2;
 const ID_ADD_SCREEN: usize = 36;
 const ID_REAL_SIZE: usize = 37;
-/// The missing sizes have had time to settle (`Ui::add_missing_modes`).
+/// The missing sizes have had time to settle (`Ui::check_sizes`).
 const TIMER_MODES: usize = 1;
 const ID_EXTEND: usize = 10;
 const ID_MIRROR: usize = 11;
@@ -233,6 +233,9 @@ pub(crate) struct Settings {
     sizes: BTreeMap<String, DisplaySize>,
     /// Virtual screens at the size they look like (`size`).
     real_size: bool,
+    /// Sizes the driver was asked to add (`devices::missing_sizes`): a
+    /// declined administrator prompt is not repeated on its own.
+    modes_asked: Vec<(u32, u32)>,
     battery_saver: BatterySaver,
     pub(crate) log_file: bool,
 }
@@ -514,11 +517,13 @@ pub(crate) struct Ui {
     /// A device waits for a virtual screen and there are as many as can be
     /// (`refresh_driver`).
     pub(crate) screens_full: bool,
-    /// The sizes the driver was last asked to add: a declined administrator
-    /// prompt is not repeated on its own.
-    modes_asked: Vec<(u32, u32)>,
     /// The sizes found missing, until they have stayed the same for a while.
     modes_pending: Vec<(u32, u32)>,
+    /// The sizes the window offers to add (`check_sizes`).
+    pub(crate) modes_missing: Vec<(u32, u32)>,
+    /// When the user last chose a display size or real size: the one time
+    /// the app asks for an administrator prompt by itself.
+    size_chosen: Option<std::time::Instant>,
 }
 
 thread_local! {
@@ -540,6 +545,10 @@ pub(crate) fn with_ui<R>(f: impl FnOnce(&mut Ui) -> R) -> Option<R> {
 }
 
 static TASKBAR_CREATED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// A device's screen at another size than wanted: (row, size wanted, size
+/// it has).
+pub(crate) type SizeGap = (usize, (u32, u32), (u32, u32));
 
 /// What a menu command asks for beyond changing settings; done by the caller
 /// after the UI state is released.
@@ -775,7 +784,7 @@ impl Ui {
             self.settings.save();
             self.rebuild(false);
         }
-        self.add_missing_modes(false);
+        self.check_sizes(false);
         self.notify(
             NIM_MODIFY,
             balloon.as_ref().map(|(t, b)| (t.as_str(), b.as_str())),
@@ -822,51 +831,115 @@ impl Ui {
                 self.settings.sizes.insert(name.to_string(), size);
             }
         }
+        self.chose_size();
         self.apply();
     }
 
-    /// A virtual screen runs at another size than the one chosen for its
-    /// device: the driver does not offer that size, and Windows took the
-    /// nearest. Add it to the driver, in both orientations (an
-    /// administrator prompt, once for each set of sizes).
-    fn add_missing_modes(&mut self, settled: bool) {
-        let mut modes: Vec<(u32, u32)> = Vec::new();
+    /// The user chose a size: the sizes the screens lack are judged again
+    /// once the runs restarted with it, not by the runs before.
+    fn chose_size(&mut self) {
+        self.size_chosen = Some(std::time::Instant::now());
+        self.modes_pending.clear();
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_MODES);
+        }
+    }
+
+    /// The devices whose virtual screen runs at another size than the one
+    /// chosen for them, because the driver does not offer that size and
+    /// Windows took the nearest.
+    pub(crate) fn size_gaps(&self) -> Vec<SizeGap> {
+        let mut gaps = Vec::new();
         for i in 0..self.rows.len() {
             let Some((default, sizing)) = self.size_of(i) else {
                 continue;
             };
             let want = size::output(&default, sizing);
-            let Some(TrayStatus::Status(Status::Streaming { width, height, .. })) = self.run_of(i)
-            else {
-                continue;
-            };
-            if (want.width, want.height) != (*width, *height) {
-                for mode in [(want.width, want.height), (want.height, want.width)] {
-                    if !modes.contains(&mode) {
-                        modes.push(mode);
-                    }
+            if let Some(TrayStatus::Status(Status::Streaming { width, height, .. })) =
+                self.run_of(i)
+                && (want.width, want.height) != (*width, *height)
+            {
+                gaps.push((i, (want.width, want.height), (*width, *height)));
+            }
+        }
+        gaps
+    }
+
+    /// The sizes the driver lacks, in both orientations; none when it has
+    /// them already (Windows has not caught up yet).
+    fn missing_modes(&self) -> Vec<(u32, u32)> {
+        let mut modes: Vec<(u32, u32)> = Vec::new();
+        for (_, (w, h), _) in self.size_gaps() {
+            for mode in [(w, h), (h, w)] {
+                if !modes.contains(&mode) {
+                    modes.push(mode);
                 }
             }
         }
-        if modes.is_empty() || modes == self.modes_asked || driver::has_modes(&modes) {
+        if !modes.is_empty() && driver::has_modes(&modes) {
+            modes.clear();
+        }
+        modes
+    }
+
+    /// Offer the sizes the driver lacks (`devices::missing_sizes`): a note
+    /// with a button, or the administrator prompt right after the user
+    /// chose a size. Every device reports on its own, so this waits until
+    /// the sizes stayed the same for a while (`WM_TIMER` calls it again
+    /// with `settled`).
+    fn check_sizes(&mut self, settled: bool) {
+        let missing = self.missing_modes();
+        if missing.is_empty() {
+            self.modes_pending.clear();
+            self.modes_missing.clear();
             return;
         }
-        // Every device reports on its own: ask once they all have, for
-        // all their sizes together (`WM_TIMER` calls this again).
-        if !settled || modes != self.modes_pending {
-            self.modes_pending = modes;
+        if missing != self.modes_pending {
+            self.modes_pending = missing;
             unsafe {
                 SetTimer(Some(self.hwnd), TIMER_MODES, 3000, None);
             }
             return;
         }
+        if !settled {
+            return;
+        }
+        let just_chosen = self
+            .size_chosen
+            .take()
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(60));
+        let room = driver::room_for_modes(&missing);
+        let asked = &self.settings.modes_asked;
+        let what = devices::missing_sizes(&missing, room, just_chosen, asked);
+        self.modes_missing = match what {
+            MissingSizes::Nothing => Vec::new(),
+            MissingSizes::Note | MissingSizes::Ask => missing,
+        };
+        if what == MissingSizes::Ask {
+            self.add_sizes();
+        }
+        self.update_window();
+    }
+
+    /// Add the sizes the screens lack to the driver: `install-driver
+    /// --modes` (an administrator prompt; it restarts the virtual screens).
+    pub(crate) fn add_sizes(&mut self) {
+        let modes = self.modes_missing.clone();
+        if modes.is_empty() {
+            return;
+        }
+        for mode in &modes {
+            if !self.settings.modes_asked.contains(mode) {
+                self.settings.modes_asked.push(*mode);
+            }
+        }
+        self.settings.save();
         let list: Vec<String> = modes.iter().map(|(w, h)| format!("{w}x{h}")).collect();
         tracing::info!(
             "the virtual screens lack {}; asking to add them",
             list.join(", ")
         );
         run_cli(&format!("install-driver --modes {}", list.join(",")));
-        self.modes_asked = modes;
     }
 
     /// A scan found other devices.
@@ -1265,7 +1338,7 @@ impl Ui {
             }
             ID_REAL_SIZE if driver::EXTEND => {
                 s.real_size = !s.real_size;
-                self.modes_asked.clear();
+                self.chose_size();
                 self.apply();
             }
             ID_AUTOSTART => set_autostart(!autostart_enabled()),
@@ -1502,7 +1575,7 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             unsafe {
                 let _ = KillTimer(Some(hwnd), TIMER_MODES);
             }
-            with_ui(|ui| ui.add_missing_modes(true));
+            with_ui(|ui| ui.check_sizes(true));
             Some(LRESULT(0))
         }
         WM_MENU_AT_ICON => {
@@ -1665,8 +1738,9 @@ pub fn main() {
                 font_small: HFONT::default(),
                 icon_large: HICON::default(),
                 screens_full: false,
-                modes_asked: Vec::new(),
                 modes_pending: Vec::new(),
+                modes_missing: Vec::new(),
+                size_chosen: None,
             })
         });
         with_ui(|ui| {
