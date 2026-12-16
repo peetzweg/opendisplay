@@ -132,6 +132,13 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
             Err(e) => return Err(e),
         }
     };
+    // The ADB forward this run may make: to its own Android device, or to
+    // whichever answers (only a run alone in its process takes any).
+    let forward = match &target.cable {
+        discover::Cable::Android(Some(serial)) => Some(Some(serial.clone())),
+        discover::Cable::Android(None) | discover::Cable::Any => Some(None),
+        _ => None,
+    };
     let backend = backend(&cfg.display, cfg.resize, cfg.screen);
     info!("display: {}", backend.name());
     let mut desktop = cfg.desktop;
@@ -154,7 +161,9 @@ pub fn run(cfg: &RunConfig, stop: Arc<AtomicBool>, status: Option<StatusFn>) -> 
         },
         stop,
     );
-    crate::adb::shutdown();
+    if let Some(serial) = forward {
+        crate::adb::shutdown(serial.as_deref());
+    }
     report(Status::Stopped);
     r
 }

@@ -48,7 +48,30 @@ const ADB_TIMEOUT: Duration = Duration::from_secs(10);
 /// Forwards this process created, `(serial, local port)`: the only ones it
 /// removes again. The ADB server is shared with other tools and left running.
 static CREATED: Mutex<Vec<(String, u16)>> = Mutex::new(Vec::new());
-static LAST_FAILURE: Mutex<Option<(Instant, String)>> = Mutex::new(None);
+/// The last failed attempt for each device asked for (`""`: any device),
+/// so one device with the app closed does not hold up another.
+static FAILURES: Mutex<Failures> = Mutex::new(Failures(Vec::new()));
+
+/// Failed attempts by the device asked for: when, and why.
+struct Failures(Vec<(String, Instant, String)>);
+
+impl Failures {
+    /// Why `key` failed less than `RETRY_AFTER` before `now`.
+    fn recent(&self, key: &str, now: Instant) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|(k, at, _)| k == key && now.saturating_duration_since(*at) < RETRY_AFTER)
+            .map(|(_, _, why)| why.as_str())
+    }
+
+    /// The outcome of an attempt for `key` at `now`: `None` succeeded.
+    fn record(&mut self, key: &str, now: Instant, failed: Option<String>) {
+        self.0.retain(|(k, _, _)| k != key);
+        if let Some(why) = failed {
+            self.0.push((key.to_string(), now, why));
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AdbDevice {
@@ -256,10 +279,24 @@ fn parse_forward_list(list: &str, serial: &str, remote: &str) -> Option<u16> {
     })
 }
 
-/// Remove the forwards this process created. The ADB server stays: other
-/// tools (Android Studio, scrcpy) may be using it, whoever started it.
-pub fn shutdown() {
-    let created = std::mem::take(&mut *CREATED.lock().unwrap_or_else(|e| e.into_inner()));
+/// The forwards in `created` to remove: those to `serial`, or all of them.
+fn take_created(created: &mut Vec<(String, u16)>, serial: Option<&str>) -> Vec<(String, u16)> {
+    let (gone, kept) = std::mem::take(created)
+        .into_iter()
+        .partition(|(s, _)| serial.is_none_or(|want| s == want));
+    *created = kept;
+    gone
+}
+
+/// Remove the forwards this process created, to `serial` (a run that ends
+/// leaves another device's run its forward) or to every device. The ADB
+/// server stays: other tools (Android Studio, scrcpy) may be using it,
+/// whoever started it.
+pub fn shutdown(serial: Option<&str>) {
+    let created = take_created(
+        &mut CREATED.lock().unwrap_or_else(|e| e.into_inner()),
+        serial,
+    );
     for (serial, port) in created {
         if let Err(e) = adb(&["-s", &serial, "forward", "--remove", &format!("tcp:{port}")]) {
             tracing::debug!("adb: {e:#}");
@@ -272,17 +309,15 @@ pub fn shutdown() {
 /// the connection even when the app is closed, then drops it.
 /// The forwarded socket and the device's serial.
 pub fn connect(serial: Option<&str>) -> Result<(TcpStream, String)> {
-    let mut last = LAST_FAILURE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, why)) = last.as_ref()
-        && at.elapsed() < RETRY_AFTER
-    {
+    let key = serial.unwrap_or_default();
+    // Not held while dialing: another device's run dials meanwhile.
+    let failures = || FAILURES.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(why) = failures().recent(key, Instant::now()) {
         bail!("{why}");
     }
     let r = connect_now(serial);
-    *last = match &r {
-        Ok(_) => None,
-        Err(e) => Some((Instant::now(), format!("{e:#}"))),
-    };
+    let failed = r.as_ref().err().map(|e| format!("{e:#}"));
+    failures().record(key, Instant::now(), failed);
     r
 }
 
@@ -374,6 +409,31 @@ mod tests {
         let echo = std::process::Command::new("echo");
         let (ok, out, _) = super::run_bounded(echo, std::time::Duration::from_secs(2)).unwrap();
         assert!(ok && out == "\n");
+    }
+
+    #[test]
+    fn one_device_failing_does_not_hold_up_another() {
+        let mut f = Failures(Vec::new());
+        let t0 = Instant::now();
+        f.record("A", t0, Some("OpenDisplay is not open on A".into()));
+        assert_eq!(f.recent("A", t0), Some("OpenDisplay is not open on A"));
+        assert_eq!(f.recent("B", t0), None, "another device dials at once");
+        assert_eq!(f.recent("", t0), None);
+        assert_eq!(f.recent("A", t0 + RETRY_AFTER), None, "and A again later");
+        f.record("B", t0, Some("no answer".into()));
+        f.record("A", t0, None);
+        assert_eq!(f.recent("A", t0), None, "a success clears it");
+        assert_eq!(f.recent("B", t0), Some("no answer"));
+    }
+
+    #[test]
+    fn a_run_that_ends_removes_only_its_own_forward() {
+        let mut created = vec![("A".to_string(), 9100), ("B".to_string(), 9200)];
+        assert_eq!(take_created(&mut created, Some("A")), [("A".into(), 9100)]);
+        assert_eq!(created, [("B".to_string(), 9200)]);
+        assert!(take_created(&mut created, Some("C")).is_empty());
+        assert_eq!(take_created(&mut created, None), [("B".into(), 9200)]);
+        assert!(created.is_empty());
     }
 
     #[test]
