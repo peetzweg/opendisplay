@@ -118,7 +118,7 @@ Right-click the icon for the menu:
 | **Battery saver** > Off | Smoothest picture, up to 60 frames per second. |
 | **Battery saver** > On | 30 frames per second and less work for the graphics chip: noticeably longer laptop battery life, the picture stays sharp. |
 | **Battery saver** > Automatic | On while the laptop runs on battery (or Windows' energy saver is on), off when plugged in. |
-| **Start with Windows** | Start OpenDisplay automatically when you sign in. |
+| **Start with Windows** | Start OpenDisplay automatically when you sign in, in the notification area without its window. |
 | **Write log file** / **Open log file** | Keep a log for troubleshooting. |
 | **Install virtual display driver...** | Only shown if step 2 is missing. |
 | **Add a virtual screen for another device...** | Only shown while a device waits for a screen of its own, and fewer than four are set up. |

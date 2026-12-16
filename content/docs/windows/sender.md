@@ -134,8 +134,8 @@ Wi-Fi needs neither.
 
 1. Open the OpenDisplay app on the receiver, in the foreground. On Wi-Fi it
    must be on the same network as the PC.
-2. Start `OpenDisplay.exe`. Its icon appears in the notification area; it may
-   be hidden under the **^** arrow. Click it to open the window.
+2. Start `OpenDisplay.exe`. Its window opens, and its icon appears in the
+   notification area (it may be hidden under the **^** arrow).
 3. Over USB, plugging the device in is enough. On Wi-Fi, find the device in
    the window and click **Connect**: the sender only ever streams to a
    receiver you chose, and remembers it for next time.
@@ -172,9 +172,10 @@ streams to another device that took over the address.
 
 ## The window
 
-Click the icon in the notification area to open the window. It opens in the
-bottom right corner of the screen, above the taskbar. Closing it leaves
-OpenDisplay running in the notification area; **Quit** stops it.
+The window opens when you start `OpenDisplay.exe`, when you start it again
+while it runs, and when you click its icon in the notification area. It
+opens in the bottom right corner of the screen, above the taskbar. Closing it
+leaves OpenDisplay running in the notification area; **Quit** stops it.
 
 The window lists your devices under **Devices**, one row each, whether a
 device is on the cable, on Wi-Fi or both. The line under its name says how it
@@ -284,7 +285,7 @@ A left click opens the window. Right-click the icon for the menu:
 | **Connection** | **Automatic (USB, else Wi-Fi)**, **USB cable only** or **Wi-Fi only** (needs a receiver you connected). |
 | **Receiver** | The receivers seen on Wi-Fi, checked while they are connected; the same as **Connect** in the window. Pick a checked one to let it go, or **Forget** them. |
 | **Battery saver** | **Off** (up to 60 fps), **On** (30 fps, less GPU and battery use) or **Automatic** (on while the laptop runs on battery). |
-| **Start with Windows** | Start OpenDisplay when you sign in. |
+| **Start with Windows** | Start OpenDisplay when you sign in, in the notification area without its window. |
 | **Write log file** / **Open log file** | Keep a log for troubleshooting. |
 | **Install virtual display driver...** | Shown while the driver is missing. |
 | **Quit OpenDisplay** | Stop. The extra screens go away and their windows move back to your other screens. |

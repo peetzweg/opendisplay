@@ -66,6 +66,9 @@ const ID_QUIT: usize = 99;
 
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const RUN_VALUE: PCWSTR = w!("OpenDisplay");
+/// How Start with Windows starts the app: in the background, with only the
+/// tray icon. Started any other way, it opens its window.
+const BACKGROUND_ARG: &str = "--background";
 
 pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -1471,7 +1474,7 @@ fn set_autostart(on: bool) {
             let Ok(exe) = std::env::current_exe() else {
                 return;
             };
-            let cmd = wide(&format!("\"{}\"", exe.display()));
+            let cmd = wide(&format!("\"{}\" {BACKGROUND_ARG}", exe.display()));
             let _ = RegSetKeyValueW(
                 HKEY_CURRENT_USER,
                 RUN_KEY,
@@ -1671,12 +1674,41 @@ fn message_box(text: &str) {
     }
 }
 
+/// Asks a running OpenDisplay to show its window, as a click on its tray
+/// icon does. False when none runs (the lock is the CLI's).
+fn show_running() -> bool {
+    unsafe {
+        let Ok(hwnd) = FindWindowW(w!("OpenDisplayTray"), PCWSTR::null()) else {
+            return false;
+        };
+        if hwnd.is_invalid() {
+            return false;
+        }
+        // Lets it bring its window to the front.
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        PostMessageW(
+            Some(hwnd),
+            WM_TRAY,
+            WPARAM(0),
+            LPARAM(WM_LBUTTONUP as isize),
+        )
+        .is_ok()
+    }
+}
+
 pub fn main() {
     app::set_dpi_awareness();
+    // Windows 11 hides a new tray icon behind the ^ button, so a start by
+    // hand opens the window (a second start shows the running app's), as
+    // opening the app on the Mac does. Start with Windows passes
+    // BACKGROUND_ARG and stays in the tray.
+    let background = std::env::args().any(|a| a == BACKGROUND_ARG);
     let _instance = match SingleInstance::acquire() {
         Ok(i) => i,
         Err(e) => {
-            message_box(&format!("{e:#}"));
+            if !(background || show_running()) {
+                message_box(&format!("{e:#}"));
+            }
             return;
         }
     };
@@ -1763,6 +1795,14 @@ pub fn main() {
             ui.rebuild(false);
         });
         watch_devices();
+        // An entry from before BACKGROUND_ARG, or for a folder the app has
+        // moved from, is written again.
+        if autostart_enabled() {
+            set_autostart(true);
+        }
+        if !background {
+            window::open();
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {

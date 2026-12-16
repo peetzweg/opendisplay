@@ -30,9 +30,9 @@ Setup (once)
    Windows blocks unsigned apps and offers no exception for one app, so this
    beta cannot run on that PC.
 
-3. Start OpenDisplay.exe and click its icon in the notification area (perhaps
-   under the ^ arrow) to open the window. Press "Install Driver..." and
-   confirm the administrator prompt and the question whether to install the
+3. Start OpenDisplay.exe. Its window opens (later, click its icon in the
+   notification area, perhaps under the ^ arrow, to open it). Press
+   "Install Driver..." and confirm the administrator prompt and the question whether to install the
    device software. (Or right-click the icon and choose "Install virtual
    display driver...", or in a command prompt in this folder:
    od-sender.exe install-driver)
@@ -54,7 +54,7 @@ Use
 ---
 1. Open OpenDisplay on the device, in the foreground, and plug in the cable
    or stay on the same network as the PC.
-2. Start OpenDisplay.exe and click its icon to open the window. It lists
+2. Start OpenDisplay.exe, and its window opens (or click its icon). It lists
    your devices, one row each.
 3. A device on the cable connects by itself. A device on Wi-Fi connects when
    you press Connect next to it, and from then on whenever it is around.
