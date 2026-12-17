@@ -264,11 +264,9 @@ impl NiriIpc {
             Err(e) if e == "error parsing request" => Ok(false),
             // The winit backend parses the request but cannot create one.
             Err(e) if e.contains("not supported on the Winit backend") => Ok(false),
-            // The request parsed and the handler validated it.
-            Err(e) if e.contains("must be greater than 0") || e.contains("cannot be empty") => {
-                Ok(true)
-            }
-            Err(e) => bail!("niri refused the virtual-output probe: {e}"),
+            // Unknown refusals may be validation errors from a newer niri;
+            // keep the capability optimistic instead of disabling the backend.
+            Err(_) => Ok(true),
         }
     }
 
@@ -446,12 +444,19 @@ mod tests {
     }
 
     #[test]
-    fn the_capability_probe_accepts_a_validation_error() {
+    fn the_capability_probe_accepts_validation_and_unknown_refusals() {
         // A patched niri refuses the 0-width probe before creating anything.
-        let (ipc, server, dir) = fake_niri("patched", r#"{"Err":"width must be greater than 0"}"#);
-        assert!(ipc.supports_virtual_outputs().unwrap());
-        server.join().unwrap();
-        let _ = std::fs::remove_dir_all(dir);
+        // Unknown refusal wording from a newer niri also stays optimistic.
+        for message in [
+            r#"{"Err":"width must be greater than 0"}"#,
+            r#"{"Err":"output name must not be empty"}"#,
+            r#"{"Err":"something new from a future niri"}"#,
+        ] {
+            let (ipc, server, dir) = fake_niri("patched", message);
+            assert!(ipc.supports_virtual_outputs().unwrap(), "{message}");
+            server.join().unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

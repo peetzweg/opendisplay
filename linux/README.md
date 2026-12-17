@@ -396,9 +396,9 @@ The sender creates an `od-xxxxxx` output at the display plan's output size
 and refresh rate (for example 2420x1668 @120 for an 11-inch iPad Pro in
 landscape, not a scaled 1920x1080), sets the scale and position like on the
 other desktops, captures it with ext-image-copy-capture and removes it on
-exit. It pins the other outputs where they are before placing the new one,
-so a placement does not reflow your layout. `od-sender clean` removes one
-left behind by `kill -9`. Auto-detection
+exit. It only moves the virtual output; niri may reflow other outputs that
+have no explicit position. `od-sender clean` removes one left behind by
+`kill -9`. Auto-detection
 picks niri when `NIRI_SOCKET` is set and its socket answers; a stock niri is
 refused with a message that names the PR, and `--output <name>` still works
 for an output you create yourself.

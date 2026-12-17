@@ -159,18 +159,6 @@ impl NiriOutput {
         }
     }
 
-    fn pin_others(&self, except: &str) -> Result<()> {
-        for (name, output) in self.ipc.outputs()? {
-            if name == except {
-                continue;
-            }
-            if let Some(logical) = output.logical {
-                self.ipc.set_position(&name, logical.x, logical.y)?;
-            }
-        }
-        Ok(())
-    }
-
     fn wait_for_position(&self, name: &str, x: i32, y: i32) -> Result<()> {
         let deadline = Instant::now() + APPLY_WITHIN;
         loop {
@@ -248,10 +236,9 @@ impl OutputControl for NiriOutput {
             &others,
         );
         if (logical.x, logical.y) != (x, y) {
-            // niri reflows outputs without an explicit position when another
-            // output is placed. Pin the existing ones where they are first,
-            // so only the virtual output moves.
-            self.pin_others(&spec.name)?;
+            // Move only the virtual output. niri may reflow outputs without
+            // an explicit position; rewriting the user's other outputs here
+            // would fight their own display arrangement.
             self.ipc.set_position(&spec.name, x, y)?;
             if let Err(e) = self.wait_for_position(&spec.name, x, y) {
                 warn!("{e:#}");
