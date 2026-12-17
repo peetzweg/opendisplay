@@ -245,6 +245,11 @@ impl XTestInput {
                 flush(&mut calls);
                 let _ = conn.flush();
             }
+            if let Some(mut pn) = pen.take() {
+                if let Err(e) = pn.release() {
+                    warn!("pen: release on exit failed: {e}");
+                }
+            }
             mapper.release().into_iter().for_each(&send);
             let _ = conn.flush();
             debug!("x11 input thread done");

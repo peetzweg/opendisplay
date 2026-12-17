@@ -56,8 +56,8 @@ pipeline, USB transport, input injection) are already working.
   pixel-for-pixel (@2x), so text is sharp.
 - 👆 **Touch input built in** — your iPhone becomes a touchscreen for macOS:
   **tap to click**, **drag to drag**, and **two-finger scroll** that feels
-  like a trackpad. (Apple Pencil pressure and tilt work with the Mac and Linux
-  senders.)
+  like a trackpad. (Apple Pencil pressure and tilt work with the Mac sender and
+  with the Linux sender on niri; other Linux sessions are experimental.)
 - 🔄 **Portrait or landscape** — rotate the device and the virtual display
   rebuilds itself as a vertical monitor at native resolution.
 - ⚡ **Low-latency pipeline** — hardware H.264 or HEVC encode (VideoToolbox,
@@ -151,7 +151,8 @@ adapters.
 
 **Does it support iPad?** The receiver app is universal (iPhone + iPad);
 iPad is the same codebase. Apple Pencil pressure and tilt work with the Mac
-and Linux senders; hover needs a supported iPad and Pencil.
+and Linux senders (Linux tested on niri; other Linux sessions are
+experimental); hover needs a supported iPad and Pencil.
 
 **Can another Mac be the display?** Yes. Install **OpenDisplay Receiver**
 (a separate, small app from the same release) on the spare Mac. It only needs

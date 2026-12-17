@@ -335,8 +335,11 @@ fn injector_thread(
         pointer.button(time(start), BTN_LEFT, wl_pointer::ButtonState::Released);
         pointer.frame();
     }
-    // Remove the pen before the final roundtrip, which can stall.
-    drop(pen);
+    if let Some(mut pn) = pen.take() {
+        if let Err(e) = pn.release() {
+            warn!("pen: release on exit failed: {e}");
+        }
+    }
     pointer.destroy();
     let _ = queue.roundtrip(&mut st);
     debug!("input thread done");
@@ -382,12 +385,26 @@ pub fn pen_map(info: &DisplayInfo) -> Option<pen::Map> {
                 return None;
             }
         };
-        let rects: Vec<LayoutRect> = snap
-            .outputs
-            .iter()
-            .map(|o| o.xdg_logical_rect())
-            .collect::<Option<_>>()?;
-        let layout = union(rects.into_iter())?;
+        let rects: Vec<LayoutRect> =
+            match snap.outputs.iter().map(|o| o.xdg_logical_rect()).collect() {
+                Some(rects) => rects,
+                None => {
+                    if attempt < 2 {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        continue;
+                    }
+                    debug!("pen: not every output has an xdg-output rect; not mapping the pen");
+                    return None;
+                }
+            };
+        let Some(layout) = union(rects.into_iter()) else {
+            if attempt < 2 {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                continue;
+            }
+            debug!("pen: layout has no usable output rect; not mapping the pen");
+            return None;
+        };
         if target.width <= 0 || target.height <= 0 {
             return None;
         }

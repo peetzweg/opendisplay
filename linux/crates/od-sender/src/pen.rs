@@ -236,7 +236,7 @@ impl State {
     pub fn pencil(&mut self, p: &Pencil) -> Vec<Change> {
         if !p.x.is_finite() || !p.y.is_finite() {
             // The tip must still lift; keep the last valid position.
-            if p.phase == PencilPhase::Up && self.down {
+            if self.down && matches!(p.phase, PencilPhase::Up | PencilPhase::Hover) {
                 self.down = false;
                 return vec![
                     Change::Axis(Axis::Pressure, 0),
@@ -285,6 +285,21 @@ impl State {
                 self.enter(&mut out);
                 self.point(p, 0, HOVER_DISTANCE, &mut out);
             }
+        }
+        out
+    }
+
+    /// Release everything this pen owns (leaving the tablet's range).
+    pub fn release(&mut self) -> Vec<Change> {
+        let mut out = Vec::new();
+        if self.down {
+            self.down = false;
+            out.push(Change::Button(Button::Touch, false));
+            out.push(Change::Axis(Axis::Pressure, 0));
+        }
+        if self.in_range {
+            self.in_range = false;
+            out.push(Change::Button(Button::ToolPen, false));
         }
         out
     }
@@ -584,6 +599,11 @@ impl Pen {
     pub fn proximity(&mut self, p: &Proximity) -> io::Result<()> {
         self.device.emit(&self.state.proximity(p))
     }
+
+    /// Best-effort tip-up/tool-leave before the device is destroyed.
+    pub fn release(&mut self) -> io::Result<()> {
+        self.device.emit(&self.state.release())
+    }
 }
 
 #[cfg(test)]
@@ -859,6 +879,31 @@ mod tests {
 
     /// The uinput ABI is checked against the kernel where the host allows it;
     /// CI containers usually have no /dev/uinput, so skip there.
+    #[test]
+    fn release_lifts_tip_and_leaves_range() {
+        let mut st = State::new(Map::full());
+        st.proximity(&Proximity {
+            entering: true,
+            x: 0.5,
+            y: 0.5,
+        });
+        st.pencil(&pencil(PencilPhase::Down, 0.5, 0.5, 0.7));
+        let out = st.release();
+        assert_eq!(pressed(&out, Button::Touch), Some(false));
+        assert_eq!(at(&out, Axis::Pressure), Some(0));
+        assert_eq!(pressed(&out, Button::ToolPen), Some(false));
+        assert!(st.release().is_empty());
+    }
+
+    #[test]
+    fn nan_hover_while_down_lifts_the_tip() {
+        let mut st = State::new(Map::full());
+        st.pencil(&pencil(PencilPhase::Down, 0.5, 0.5, 0.7));
+        let out = st.pencil(&pencil(PencilPhase::Hover, f64::NAN, 0.5, 0.0));
+        assert_eq!(pressed(&out, Button::Touch), Some(false));
+        assert_eq!(at(&out, Axis::Pressure), Some(0));
+    }
+
     #[test]
     fn the_uinput_device_is_a_direct_tablet() {
         if uinput_writable().is_err() {
