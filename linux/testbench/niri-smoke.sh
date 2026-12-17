@@ -61,7 +61,7 @@ trap cleanup EXIT
 niri_pid=$!
 for _ in $(seq 100); do
   sock="$(find "$runtime" -maxdepth 1 -name 'niri.*.sock' -print -quit)"
-  wl="$(find "$runtime" -maxdepth 1 -name 'wayland-[0-9]*' -print -quit)"
+  wl="$(find "$runtime" -maxdepth 1 -type s -name 'wayland-[0-9]*' -print -quit)"
   [ -n "$sock" ] && [ -n "$wl" ] && break
   sleep 0.1
 done
@@ -73,13 +73,31 @@ niri -j outputs | jq -r 'keys[]' | sed 's/^/output /'
 outputs() { niri -j outputs | jq -r 'keys[]' | sort; }
 
 echo "--- doctor"
-"$sender" doctor --backend niri 2>&1 | tee "$logdir/doctor.log" || true
-grep -q "=> niri" "$logdir/doctor.log" || { echo "doctor did not pick niri"; exit 1; }
+"$sender" doctor --backend niri > "$logdir/doctor.log" 2>&1 ||
+  { cat "$logdir/doctor.log"; echo "doctor exited non-zero"; exit 1; }
+grep -q "=> niri" "$logdir/doctor.log" || { cat "$logdir/doctor.log"; echo "doctor did not pick niri"; exit 1; }
 
-echo "--- dev smoke (niri, auto-down keeps HEADLESS-1 in place)"
+echo "--- dev smoke (niri, auto-down keeps HEADLESS-1 in place while held)"
 before="$(niri -j outputs | jq -r '."HEADLESS-1".logical | "\(.x),\(.y)"')"
 "$sender" dev smoke --backend niri --size 2732x2048 --hz 120 --scale 2 \
-  --position auto-down --frames 3 --timeout 30 2>&1 | tee "$logdir/smoke-down.log"
+  --position auto-down --frames 3 --hold 5 --timeout 30 > "$logdir/smoke-down.log" 2>&1 &
+smoke_pid=$!
+checked=
+for _ in $(seq 100); do
+  if grep -q "smoke: holding" "$logdir/smoke-down.log"; then
+    held="$(niri -j outputs | jq -r '."od-smoke".logical | "\(.x),\(.y)"')"
+    holding="$(niri -j outputs | jq -r '."HEADLESS-1".logical | "\(.x),\(.y)"')"
+    [ "$held" = "0,1080" ] || { cat "$logdir/smoke-down.log"; echo "auto-down output not at 0,1080 while held: $held"; kill "$smoke_pid" 2>/dev/null || true; exit 1; }
+    [ "$before" = "$holding" ] || { cat "$logdir/smoke-down.log"; echo "HEADLESS-1 moved from $before to $holding while held"; kill "$smoke_pid" 2>/dev/null || true; exit 1; }
+    checked=1
+    break
+  fi
+  kill -0 "$smoke_pid" 2>/dev/null || break
+  sleep 0.05
+done
+wait "$smoke_pid"
+cat "$logdir/smoke-down.log"
+[ -n "$checked" ] || { echo "never observed the held auto-down output"; exit 1; }
 grep -q "at 0,1080" "$logdir/smoke-down.log" || { echo "auto-down output not at 0,1080"; exit 1; }
 after="$(niri -j outputs | jq -r '."HEADLESS-1".logical | "\(.x),\(.y)"')"
 [ "$before" = "$after" ] || { echo "HEADLESS-1 moved from $before to $after"; exit 1; }

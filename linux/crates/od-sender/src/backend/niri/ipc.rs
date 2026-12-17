@@ -15,6 +15,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+use tracing::{debug, warn};
 
 /// niri answers every request on the connection it arrives on; a stuck
 /// compositor must not hang the sender's input thread.
@@ -262,11 +263,23 @@ impl NiriIpc {
             // niri's server collapses every deserialize error to this text
             // (src/ipc/server.rs): the request variant is unknown.
             Err(e) if e == "error parsing request" => Ok(false),
-            // The winit backend parses the request but cannot create one.
-            Err(e) if e.contains("not supported on the Winit backend") => Ok(false),
+            // The winit backend and any newer refusal saying unsupported means
+            // this compositor cannot create virtual outputs.
+            Err(e)
+                if {
+                    let lower = e.to_ascii_lowercase();
+                    lower.contains("not supported") || lower.contains("unsupported")
+                } =>
+            {
+                warn!("niri refused the virtual-output probe: {e}");
+                Ok(false)
+            }
             // Unknown refusals may be validation errors from a newer niri;
             // keep the capability optimistic instead of disabling the backend.
-            Err(_) => Ok(true),
+            Err(e) => {
+                debug!("niri virtual-output probe gave an unknown refusal: {e}");
+                Ok(true)
+            }
         }
     }
 
@@ -468,5 +481,18 @@ mod tests {
         assert!(!ipc.supports_virtual_outputs().unwrap());
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn capability_probe_rejects_other_unsupported_wordings() {
+        for message in [
+            r#"{"Err":"CreateVirtualOutput is NOT SUPPORTED in this backend"}"#,
+            r#"{"Err":"unsupported request"}"#,
+        ] {
+            let (ipc, server, dir) = fake_niri("other", message);
+            assert!(!ipc.supports_virtual_outputs().unwrap(), "{message}");
+            server.join().unwrap();
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }

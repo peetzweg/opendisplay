@@ -548,7 +548,7 @@ fn niri(
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or(wl);
-        if !name.contains(wl) {
+        if !name.split('.').any(|segment| segment == wl) {
             return Decision::Unsupported(format!(
                 "NIRI_SOCKET={} does not belong to WAYLAND_DISPLAY={wl}; start od-sender from the niri terminal",
                 socket.display()
@@ -984,6 +984,26 @@ mod tests {
             w.steps
         );
         std::fs::remove_file(&socket).unwrap();
+    }
+
+    #[test]
+    fn niri_socket_segment_is_not_a_prefix_match() {
+        let dir = std::env::temp_dir().join(format!("od-niri-detect-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("niri.wayland-10.1234.sock");
+        std::fs::write(&socket, b"").unwrap();
+        let env = Environment {
+            niri_socket: Some(socket.clone()),
+            wayland_display: Some("wayland-1".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(full_globals()));
+        assert!(
+            unsupported(&w).contains("does not belong to WAYLAND_DISPLAY=wayland-1"),
+            "{:?}",
+            w.steps
+        );
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
