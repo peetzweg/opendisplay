@@ -67,6 +67,8 @@ pub struct DesktopOptions {
     pub scale: ScalePolicy,
     /// `--max-fps`: lowers the stream rate below the receiver's panel rate.
     pub max_fps: Option<f32>,
+    /// Longest edge of the virtual desktop in pixels, independent of orientation.
+    pub max_output_edge: Option<u32>,
 }
 
 /// Where the panel facts came from.
@@ -118,8 +120,7 @@ pub struct DesktopPlan {
     pub facts: PanelFacts,
     pub output: OutputMode,
     pub stream: StreamPlan,
-    /// The default output was larger than the best stream and was shrunk to
-    /// it (§6.5, Mac sender #322).
+    /// The requested output was shrunk by the user cap or decoder limits.
     pub capped: bool,
 }
 
@@ -265,11 +266,12 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
     };
     // The default desktop: pixels, scale, and whether it was asked for in a
     // way that must not be shrunk to the stream (the Mac's `explicit`).
-    let (desktop, scale) = match opts.scale {
+    let (requested, scale) = match opts.scale {
         ScalePolicy::Passthrough => (presentable, facts.scale),
         ScalePolicy::Fixed(s) => (presentable, s),
         ScalePolicy::Mac => mac_desktop(&facts),
     };
+    let desktop = fit(requested, opts.max_output_edge, opts.max_output_edge);
     let explicit = desktop.w > presentable.w || desktop.h > presentable.h;
 
     let limits = Limits::from_hello(hello, presentable, opts);
@@ -315,7 +317,7 @@ pub fn plan(hello: &Hello, opts: &DesktopOptions) -> Result<DesktopPlan, PlanErr
             height: stream.h,
             fps,
         },
-        capped,
+        capped: capped || desktop != requested,
     })
 }
 
@@ -607,16 +609,19 @@ mod tests {
         DesktopOptions {
             scale,
             max_fps: None,
+            max_output_edge: None,
         }
     }
 
     const PASS: DesktopOptions = DesktopOptions {
         scale: ScalePolicy::Passthrough,
         max_fps: None,
+        max_output_edge: None,
     };
     const MAC: DesktopOptions = DesktopOptions {
         scale: ScalePolicy::Mac,
         max_fps: None,
+        max_output_edge: None,
     };
 
     /// (output w, h, hz, scale, capped), (stream w, h, fps)
@@ -835,11 +840,27 @@ mod tests {
     }
 
     #[test]
+    fn output_edge_cap_preserves_aspect_and_panel_refresh() {
+        let hello = fixture!("ipad-pro-12.9");
+        let opts = DesktopOptions {
+            max_output_edge: Some(2160),
+            ..PASS
+        };
+        let native = plan(&hello, &PASS).unwrap();
+        let capped = plan(&hello, &opts).unwrap();
+        assert_eq!((capped.output.width, capped.output.height), (2160, 1618));
+        assert_eq!((capped.stream.width, capped.stream.height), (2160, 1618));
+        assert_eq!(capped.output.hz, native.output.hz);
+        assert!(capped.capped);
+    }
+
+    #[test]
     fn max_fps_and_panel_rate() {
         let mut h = fixture!("ipad-pro-12.9");
         let o = DesktopOptions {
             scale: ScalePolicy::Passthrough,
             max_fps: Some(30.0),
+            max_output_edge: None,
         };
         assert_eq!(plan(&h, &o).unwrap().stream.fps, 30);
         // A 120 Hz panel is a display fact, not a decoder promise: the

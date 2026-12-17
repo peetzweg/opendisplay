@@ -201,10 +201,19 @@ Useful `run` options:
 | `--bitrate-mbps` | `20` | Video bitrate |
 | `--max-fps` | 60 | Frame-rate cap; above 60 only when the receiver's decoder advertises it, and never above its panel rate |
 | `--encoder` | `auto` | `auto`, `v4l2m2m`, `x264` or `openh264` |
+| `--max-output-edge` | receiver size | Maximum longest edge of a created virtual display, in pixels. |
 | `--cursor` | `auto` | `auto`, `video` (always paint the cursor into the video) or `off`; `--no-cursor` is `off`. `auto` sends the cursor separately when the receiver and desktop support it, which today means never on Hyprland |
-| `--capture` | `auto` | Screen-capture protocol on Hyprland and Sway: `auto`, `ext` or `wlr`. `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when a display disappears |
+| `--capture` | `auto` | Screen-capture protocol on Hyprland and Sway: `auto`, `ext`, `ext-gpu` or `wlr`. `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when a display disappears |
 | `--workspace` | next free one | Show this workspace (name or number) on the virtual display, keeping your focus where it is. Hyprland and Sway; ignored with a warning on KDE Plasma, GNOME and X11 |
 | `--backend` | detected | `hyprland`, `wlroots` (Sway), `kde`, `gnome`, `x11`, or `adopt` with `--output <name>` |
+
+`--capture ext-gpu` tries DMA-BUF capture on compositors that advertise
+it through ext-image-copy-capture. It loads the system GBM and EGL libraries
+at runtime and does pixel readback on the sender thread before software encoding.
+If DMA-BUF setup or capture fails, the sender reopens shared-memory capture and
+stays on it until the sender restarts. The developer command
+`od-sender dev capture-test --capture ext-gpu` reports errors directly so a
+benchmark identifies which path ran.
 
 `--instance <index|signature>` (any command) targets one of several running
 Hyprland instances, like `hyprctl -i`; `od-sender doctor` lists them.
@@ -243,7 +252,7 @@ bitrate-mbps = 20
 max-fps = 60
 encoder = "auto"         # "auto", "v4l2m2m", "x264" or "openh264"
 cursor = "auto"          # "auto", "video" or "off" (true/false: auto/off)
-capture = "auto"         # "auto", "ext" or "wlr"
+capture = "auto"         # "auto", "ext", "ext-gpu" or "wlr"
 workspace = "8"          # Hyprland/Sway: show workspace 8 on the virtual display
 tailscale = true         # false: never try Tailscale peers when Bonjour finds nothing
 

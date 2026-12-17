@@ -26,7 +26,7 @@ use crate::latest;
 
 /// Narrower frames convert in a few ms inside the encode call; a separate
 /// stage only pays off where conversion is a real share of the frame time.
-pub const MIN_STAGE_WIDTH: u32 = 2560;
+const MIN_STAGE_WIDTH: u32 = 2560;
 /// Converted frames kept for reuse: one in the encoder's slot, one being
 /// encoded, the one kept for an IDR replay, and one being converted.
 const POOL_FRAMES: usize = 4;
@@ -76,14 +76,24 @@ pub(super) fn new_video(format: Pixel, width: u32, height: u32) -> ff::frame::Vi
 
 /// Shared between the encode thread (which binds the target format) and
 /// the capture sink.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ConvertStage {
     target: Arc<Mutex<Option<Pixel>>>,
+    high_rate: bool,
 }
 
 impl ConvertStage {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(fps: f32) -> Self {
+        Self {
+            target: Arc::default(),
+            high_rate: fps >= 100.0,
+        }
+    }
+
+    pub fn uses_dimensions(&self, width: u32, height: u32) -> bool {
+        // A shorter frame budget makes conversion worth overlapping at iPad
+        // resolutions. Use both dimensions so rotation keeps the same policy.
+        width >= MIN_STAGE_WIDTH || (self.high_rate && width.max(height) >= 1920)
     }
 
     /// Tell the stage what the open encoder takes; call after every
@@ -93,10 +103,10 @@ impl ConvertStage {
     }
 
     fn target_for(&self, frame: &Frame) -> Option<Pixel> {
-        let (w, _) = frame.dimensions();
+        let (w, h) = frame.dimensions();
         let is_cpu = matches!(frame.buf, FrameBuf::Cpu { .. });
         let target = *self.target.lock().unwrap_or_else(|e| e.into_inner());
-        target.filter(|_| is_cpu && w >= MIN_STAGE_WIDTH)
+        target.filter(|_| is_cpu && self.uses_dimensions(w, h))
     }
 
     /// Wrap the encoder's sink. The returned sink is called on the capture
@@ -276,13 +286,23 @@ mod tests {
     }
 
     #[test]
+    fn high_rate_staging_covers_landscape_and_portrait_ipad_frames() {
+        let standard = ConvertStage::new(60.0);
+        let high_rate = ConvertStage::new(120.0);
+        assert!(!standard.uses_dimensions(2420, 1668));
+        assert!(high_rate.uses_dimensions(2420, 1668));
+        assert!(high_rate.uses_dimensions(1668, 2420));
+        assert!(!high_rate.uses_dimensions(1280, 800));
+    }
+
+    #[test]
     fn staged_frames_encode_to_the_same_bitstream() {
         let (w, h) = (2560, 1440);
         let (Some(mut direct), Some(mut via_stage)) = (x264(w, h), x264(w, h)) else {
             eprintln!("no libx264 in this FFmpeg; skipped");
             return;
         };
-        let stage = ConvertStage::new();
+        let stage = ConvertStage::new(60.0);
         stage.bind(&via_stage);
         let (mut sink, rx) = staged(&stage);
         for i in 0..4 {
@@ -302,7 +322,7 @@ mod tests {
 
     #[test]
     fn small_and_unbound_frames_pass_through() {
-        let stage = ConvertStage::new();
+        let stage = ConvertStage::new(60.0);
         let (mut sink, rx) = staged(&stage);
         // Not bound to an encoder yet.
         sink(CaptureEvent::Frame(bgra(2560, 1440, 0)));
@@ -319,7 +339,7 @@ mod tests {
     #[test]
     fn converted_frames_are_reused() {
         let Some(enc) = x264(2560, 1440) else { return };
-        let stage = ConvertStage::new();
+        let stage = ConvertStage::new(60.0);
         stage.bind(&enc);
         let (mut sink, rx) = staged(&stage);
         let mut seen = Vec::new();

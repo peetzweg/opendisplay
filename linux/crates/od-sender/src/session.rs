@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
@@ -241,12 +241,28 @@ fn spawn_reporting_panics(
 struct EncodePipeline {
     stop: Arc<AtomicBool>,
     force_idr: Arc<AtomicBool>,
+    captured_frames: Arc<AtomicU64>,
     raw_tx: Option<latest::Sender<Frame>>,
     /// Converts large frames ahead of the encoder (encoder/stage.rs).
     stage: ConvertStage,
     encoded_rx: mpsc::Receiver<Encoded>,
     lost_tx: mpsc::UnboundedSender<String>,
     lost_rx: mpsc::UnboundedReceiver<String>,
+}
+
+pub(crate) fn next_encode_deadline(
+    deadline: Instant,
+    started: Instant,
+    interval: Duration,
+    high_rate: bool,
+) -> Instant {
+    // At high refresh, small wake-up delays add up if each frame restarts
+    // the clock. Re-anchor after a stall to avoid a burst of catch-up frames.
+    if high_rate && started.saturating_duration_since(deadline) < interval / 2 {
+        deadline + interval
+    } else {
+        started + interval
+    }
 }
 
 impl EncodePipeline {
@@ -258,7 +274,7 @@ impl EncodePipeline {
         let (lost_tx, lost_rx) = mpsc::unbounded_channel();
         let enc_stop = stop.clone();
         let enc_force = force_idr.clone();
-        let stage = ConvertStage::new();
+        let stage = ConvertStage::new(settings.max_fps);
         let enc_stage = stage.clone();
         spawn_reporting_panics("encode", lost_tx.clone(), move || {
             let mut encoder: Option<Encoder> = None;
@@ -269,12 +285,11 @@ impl EncodePipeline {
             // last picture, and no further damage would ever replace it.
             let mut pending: Option<Frame> = None;
             let min_interval = Duration::from_secs_f32(1.0 / settings.max_fps.max(1.0));
-            // The cap is measured between encode starts, so encode time
-            // counts towards the interval instead of adding to it.
-            let mut last_start = Instant::now() - min_interval;
+            let high_rate = settings.max_fps >= 100.0;
+            let mut deadline = Instant::now();
             while !enc_stop.load(Ordering::Relaxed) {
                 let timeout = if pending.is_some() {
-                    min_interval.saturating_sub(last_start.elapsed())
+                    deadline.saturating_duration_since(Instant::now())
                 } else {
                     Duration::from_millis(100)
                 };
@@ -284,7 +299,7 @@ impl EncodePipeline {
                     Err(_) => break,
                 }
                 let frame = if pending.is_some() {
-                    if last_start.elapsed() < min_interval {
+                    if Instant::now() < deadline {
                         continue;
                     }
                     pending.take().unwrap()
@@ -294,7 +309,7 @@ impl EncodePipeline {
                 } else {
                     continue;
                 };
-                last_start = Instant::now();
+                deadline = next_encode_deadline(deadline, Instant::now(), min_interval, high_rate);
                 let (w, h) = frame.dimensions();
                 if encoder
                     .as_ref()
@@ -345,6 +360,7 @@ impl EncodePipeline {
         Ok(Self {
             stop,
             force_idr,
+            captured_frames: Arc::default(),
             raw_tx: Some(raw_tx),
             stage,
             encoded_rx,
@@ -359,14 +375,21 @@ impl EncodePipeline {
     fn sink(&mut self) -> FrameSink {
         let raw_tx = self.raw_tx.take().expect("one sink per pipeline");
         let lost_tx = self.lost_tx.clone();
-        self.stage.sink(Box::new(move |ev| match ev {
+        let mut downstream = self.stage.sink(Box::new(move |ev| match ev {
             CaptureEvent::Frame(f) => {
                 raw_tx.send(f);
             }
             CaptureEvent::Ended(why) => {
                 let _ = lost_tx.send(why);
             }
-        }))
+        }));
+        let captured = self.captured_frames.clone();
+        Box::new(move |ev| {
+            if matches!(ev, CaptureEvent::Frame(_)) {
+                captured.fetch_add(1, Ordering::Relaxed);
+            }
+            downstream(ev);
+        })
     }
 }
 
@@ -1044,6 +1067,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     // One warning per session when the side channel cannot be used.
     let mut cursor_warned = false;
     let mut udp: Option<tokio::net::UdpSocket> = None;
+    let mut cursor_udp_logged = false;
     let cursor_for = |opts: &RunOptions, backend: &dyn Backend, sess: &SenderSession| {
         let offers = sess.hello().is_some_and(|h| h.cursor_port.is_some());
         cursor_separately(opts.cursor, backend.caps().cursor_metadata, offers)
@@ -1204,13 +1228,16 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                     vec![]
                 }
                 _ = stats_tick.tick() => {
+                    let captured = active.as_ref().map_or(0, |a| {
+                        a.pipe.captured_frames.swap(0, Ordering::Relaxed)
+                    });
                     win_enc_ms.sort_by(f64::total_cmp);
                     win_lat_ms.sort_by(f64::total_cmp);
                     let p = |v: &[f64], q: f64| v.get(((v.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0.0);
                     info!(
-                        "sent {:.1} fps {:.1} Mbit/s | encode p50 {:.1} ms p95 {:.1} ms | capture->send p50 {:.1} ms p95 {:.1} ms | {:?}",
+                        "sent {:.1} fps {:.1} Mbit/s | captured {:.1} fps | encode p50 {:.1} ms p95 {:.1} ms | capture->send p50 {:.1} ms p95 {:.1} ms | {:?}",
                         win_frames as f64 / 5.0, win_bytes as f64 * 8.0 / 5.0 / 1e6,
-                        p(&win_enc_ms, 0.5), p(&win_enc_ms, 0.95), p(&win_lat_ms, 0.5), p(&win_lat_ms, 0.95), sess.counters
+                        captured as f64 / 5.0, p(&win_enc_ms, 0.5), p(&win_enc_ms, 0.95), p(&win_lat_ms, 0.5), p(&win_lat_ms, 0.95), sess.counters
                     );
                     win_frames = 0; win_bytes = 0; win_enc_ms.clear(); win_lat_ms.clear();
                     vec![]
@@ -1221,15 +1248,35 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                 match a {
                     SenderAction::Send(bytes) => stream.write_all(&bytes).await.map_err(|e| stream_err(e, "write"))?,
                     SenderAction::SendCursorDatagram(d) => {
-                        if let (Some(peer), Some(port)) = (peer, sess.cursor_udp_port()) {
-                            if udp.is_none() {
-                                let any: SocketAddr = if peer.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0u16; 8], 0).into() };
-                                udp = tokio::net::UdpSocket::bind(any).await.map_err(|e| warn!("cursor UDP socket: {e}")).ok();
+                        match (peer, sess.cursor_udp_port()) {
+                            (Some(peer), Some(port)) => {
+                                if udp.is_none() {
+                                    let any: SocketAddr = if peer.is_ipv4() { ([0, 0, 0, 0], 0).into() } else { ([0u16; 8], 0).into() };
+                                    udp = tokio::net::UdpSocket::bind(any).await.map_err(|e| warn!("cursor UDP socket: {e}")).ok();
+                                }
+                                if let Some(u) = &udp {
+                                    // Latest wins: a full socket buffer drops this one
+                                    // instead of blocking input and control handling.
+                                    match u.try_send_to(&d, SocketAddr::new(peer.ip(), port)) {
+                                        Ok(n) if !cursor_udp_logged => {
+                                            cursor_udp_logged = true;
+                                            debug!("cursor UDP: sent {n} bytes to {}:{port}", peer.ip());
+                                        }
+                                        Ok(_) => {}
+                                        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                                        Err(e) if !cursor_udp_logged => {
+                                            cursor_udp_logged = true;
+                                            warn!("cursor UDP: send to {}:{port} failed: {e}", peer.ip());
+                                        }
+                                        Err(_) => {}
+                                    }
+                                }
                             }
-                            if let Some(u) = &udp {
-                                // Latest wins: a full socket buffer drops this one.
-                                let _ = u.try_send_to(&d, SocketAddr::new(peer.ip(), port));
+                            (peer, port) if !cursor_udp_logged => {
+                                cursor_udp_logged = true;
+                                warn!("cursor UDP: unavailable peer={peer:?} port={port:?}");
                             }
+                            _ => {}
                         }
                     }
                     SenderAction::Hello(h) => {
@@ -1262,7 +1309,20 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                         // The first plan applies at once; re-sent hellos settle first (§6.1).
                         // At once means after this batch: `welcome` (and any
                         // `updateRequired`) go out before the streamConfig.
-                        if let Some(t) = debounce.on_hello(t, Instant::now()) {
+                        // A receiver can raise cursorPort in a re-sent hello
+                        // (candidate adoption); start the side channel then.
+                        let cursor_wanted = cursor_separately(
+                            opts.cursor,
+                            backend.caps().cursor_metadata,
+                            h.cursor_port.is_some(),
+                        );
+                        let cursor_missing = active
+                            .as_ref()
+                            .is_some_and(|a| a.cursor == CursorSide::Off);
+                        let immediate = debounce.on_hello(t.clone(), Instant::now()).or_else(|| {
+                            (cursor_wanted && cursor_missing).then_some(t)
+                        });
+                        if let Some(t) = immediate {
                             apply_now = Some((t, receiver_label(&h)));
                         }
                     }
@@ -1370,6 +1430,27 @@ mod tests {
 
     use super::*;
     use crate::backend::{BackendId, Caps};
+
+    #[test]
+    fn high_rate_deadline_keeps_phase_without_catching_up_after_a_stall() {
+        let deadline = Instant::now();
+        let interval = Duration::from_micros(8_333);
+        let slight_delay = deadline + Duration::from_micros(400);
+        let stall = deadline + Duration::from_millis(20);
+
+        assert_eq!(
+            next_encode_deadline(deadline, slight_delay, interval, true),
+            deadline + interval
+        );
+        assert_eq!(
+            next_encode_deadline(deadline, stall, interval, true),
+            stall + interval
+        );
+        assert_eq!(
+            next_encode_deadline(deadline, slight_delay, interval, false),
+            slight_delay + interval
+        );
+    }
 
     #[test]
     fn output_names_are_safe_for_ipc_lua_and_paths() {

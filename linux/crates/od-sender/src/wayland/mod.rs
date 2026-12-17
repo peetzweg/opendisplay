@@ -4,6 +4,7 @@
 pub mod capture;
 pub mod cursor;
 pub mod display;
+mod gpu_readback;
 pub mod input;
 pub mod registry;
 pub mod screencopy;

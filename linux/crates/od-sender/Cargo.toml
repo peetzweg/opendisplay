@@ -42,6 +42,9 @@ ffmpeg-next = { workspace = true }
 mdns-sd = { workspace = true }
 x11rb = { workspace = true }
 libc = { workspace = true }
+libloading = "0.8"
+khronos-egl = { version = "6", features = ["dynamic"] }
+glow = "0.17"
 plist = { workspace = true }
 uuid = { workspace = true }
 zbus = { workspace = true, optional = true }

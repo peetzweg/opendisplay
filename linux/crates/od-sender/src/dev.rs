@@ -66,7 +66,7 @@ pub enum Dev {
         #[arg(long, default_value_t = 0.5)]
         hold: f64,
     },
-    /// Capture an output via ext-image-copy-capture into shm and report frame timing.
+    /// Capture an output and report frame timing.
     CaptureTest {
         /// wl_output name; default: first output.
         #[arg(long)]
@@ -403,7 +403,7 @@ fn pipeline_bench(
         max_fps: fps as f32,
         threads: threads_or_all(threads),
     };
-    let stage = encoder::ConvertStage::new();
+    let stage = encoder::ConvertStage::new(settings.max_fps);
     let enc_stage = stage.clone();
     let (raw_tx, raw_rx) = latest::channel::<Frame>();
     let stop = Arc::new(AtomicBool::new(false));
@@ -413,15 +413,21 @@ fn pipeline_bench(
         let mut last: Option<Frame> = None;
         let (mut lat, mut enc_ms) = (Vec::new(), Vec::new());
         let min_interval = Duration::from_secs_f32(1.0 / settings.max_fps);
-        let mut last_start = Instant::now() - min_interval;
+        let high_rate = settings.max_fps >= 100.0;
+        let mut deadline = Instant::now();
         while !enc_stop.load(Ordering::Relaxed) {
             let Ok(frame) = raw_rx.recv_timeout(Duration::from_millis(100)) else {
                 continue;
             };
-            if let Some(wait) = min_interval.checked_sub(last_start.elapsed()) {
+            if let Some(wait) = deadline.checked_duration_since(Instant::now()) {
                 std::thread::sleep(wait);
             }
-            last_start = Instant::now();
+            deadline = crate::session::next_encode_deadline(
+                deadline,
+                Instant::now(),
+                min_interval,
+                high_rate,
+            );
             if enc.is_none() {
                 let (w, h) = frame.dimensions();
                 let e = encoder::Encoder::new(w, h, settings)?;
@@ -528,7 +534,7 @@ fn pipeline_bench(
     info!(
         "{label} {width}x{height} {} {}: {} frames {:.1} fps | capture->encoded p50 {:.1} ms p95 {:.1} ms | encode call p50 {:.1} ms",
         if copy { "copy" } else { "lease" },
-        if use_stage && width >= encoder::MIN_STAGE_WIDTH {
+        if use_stage && stage.uses_dimensions(width, height) {
             "stage"
         } else {
             "no stage"
@@ -576,10 +582,10 @@ fn capture_test(
     protocol: crate::backend::capture::CaptureChoice,
 ) -> Result<()> {
     use crate::backend::capture::CaptureChoice;
-    let mut last: Option<(capture::FrameInfo, crate::wayland::shm_pool::Lease)> = None;
-    let keep = |info: &capture::FrameInfo, lease| {
+    let mut last = None;
+    let mut keep = |info: &capture::FrameInfo, pixels: crate::backend::Pixels| {
         if save.is_some() {
-            last = Some((*info, lease));
+            last = Some((*info, pixels));
         }
     };
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -587,17 +593,28 @@ fn capture_test(
     let n = match protocol {
         CaptureChoice::Wlr => {
             let name = output.as_deref().context("--capture wlr needs --output")?;
-            crate::wayland::screencopy::capture_wlr(name, cursor, duration, stop, keep)?
+            crate::wayland::screencopy::capture_wlr(name, cursor, duration, stop, |info, lease| {
+                keep(info, crate::backend::Pixels::Leased(Box::new(lease)))
+            })?
         }
-        _ => capture::capture_shm(output.as_deref(), cursor, duration, stop, keep)?,
+        CaptureChoice::ExtGpu => {
+            capture::capture_gpu(output.as_deref(), cursor, duration, stop, keep)?
+        }
+        _ => capture::capture_shm(output.as_deref(), cursor, duration, stop, |info, lease| {
+            keep(info, crate::backend::Pixels::Leased(Box::new(lease)))
+        })?,
     };
     info!("{n} frames captured");
     if let (Some(path), Some((info, pixels))) = (save, last) {
         let mut ppm = format!("P6\n{} {}\n255\n", info.width, info.height).into_bytes();
         for row in pixels.chunks(info.stride as usize) {
             for px in row[..(info.width * 4) as usize].chunks(4) {
-                // XRGB8888 / ARGB8888 little-endian: B, G, R, X
-                ppm.extend_from_slice(&[px[2], px[1], px[0]]);
+                use wayland_client::protocol::wl_shm::Format;
+                if matches!(info.format, Format::Xbgr8888 | Format::Abgr8888) {
+                    ppm.extend_from_slice(&px[..3]);
+                } else {
+                    ppm.extend_from_slice(&[px[2], px[1], px[0]]);
+                }
             }
         }
         std::fs::write(&path, ppm)?;
