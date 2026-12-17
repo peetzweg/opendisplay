@@ -562,6 +562,12 @@ impl<P: Clone + PartialEq> Debounce<P> {
         }
     }
 
+    /// Record a plan applied eagerly, clearing any pending retry for it.
+    pub fn mark_applied(&mut self, plan: P) {
+        self.pending = None;
+        self.applied = Some(plan);
+    }
+
     /// When to call [`Debounce::poll`] next, if a rebuild is pending.
     pub fn deadline(&self) -> Option<Instant> {
         self.pending.as_ref().map(|(_, at)| *at)
@@ -1028,6 +1034,19 @@ mod tests {
         assert_eq!(d.applied(), Some(&"portrait"));
         assert_eq!(d.deadline(), None);
         assert_eq!(d.poll(t + ms(900)), None);
+    }
+
+    #[test]
+    fn debounce_mark_applied_clears_a_pending_plan() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let mut d = Debounce::new(ms(500));
+        assert_eq!(d.on_hello(1, t), Some(1));
+        assert_eq!(d.on_hello(2, t), None);
+        d.mark_applied(2);
+        assert_eq!(d.deadline(), None);
+        assert_eq!(d.poll(t + ms(1000)), None);
+        assert_eq!(d.on_hello(2, t + ms(1001)), None);
     }
 
     #[test]

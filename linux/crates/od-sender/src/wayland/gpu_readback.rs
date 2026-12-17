@@ -185,7 +185,10 @@ impl GlReadback {
                 egl::DynamicInstance::<egl::EGL1_5>::load_required().context("loading EGL 1.5")?;
             let display =
                 api.get_platform_display(EGL_PLATFORM_GBM, device.handle, &[egl::ATTRIB_NONE])?;
-            api.initialize(display)?;
+            if let Err(e) = api.initialize(display) {
+                let _ = api.terminate(display);
+                return Err(e.into());
+            }
             let mut reader = Self {
                 api,
                 display,

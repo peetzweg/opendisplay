@@ -141,6 +141,7 @@ impl Sender {
             desktop: DesktopOptions {
                 scale: ScalePolicy::Mac,
                 max_fps: None,
+                max_output_edge: None,
             },
             bitrate: None,
             software_encoder: false,

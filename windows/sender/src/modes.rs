@@ -94,6 +94,7 @@ pub fn modes() -> Vec<(u32, u32)> {
     let opts = DesktopOptions {
         scale: ScalePolicy::Mac,
         max_fps: None,
+        max_output_edge: None,
     };
     let mut out = Vec::new();
     let turn = |s: Option<(u32, u32)>| s.map(|(a, b)| (b, a));
@@ -287,6 +288,7 @@ mod tests {
         let opts = DesktopOptions {
             scale: ScalePolicy::Mac,
             max_fps: None,
+            max_output_edge: None,
         };
         for (name, json) in FIXTURES {
             let Ok(ControlMessage::Hello(h)) = ControlMessage::parse(json.trim().as_bytes()) else {

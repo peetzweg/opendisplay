@@ -236,7 +236,10 @@ impl Dispatch<ext_image_copy_capture_session_v1::ExtImageCopyCaptureSessionV1, (
             Event::DmabufFormat { format, modifiers }
                 if state.gpu && format == gpu_readback::XRGB8888 =>
             {
-                state.session.dma_modifiers = gpu_readback::parse_modifiers(&modifiers);
+                state
+                    .session
+                    .dma_modifiers
+                    .extend(gpu_readback::parse_modifiers(&modifiers));
             }
             Event::Done => state.session.done = true,
             Event::Stopped => state.session.stopped = true,

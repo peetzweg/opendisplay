@@ -478,6 +478,7 @@ fn build(
     target: Target,
     opts: &RunOptions,
     cursor: Option<&mpsc::UnboundedSender<CursorEvent>>,
+    cursor_rx: &mut mpsc::UnboundedReceiver<CursorEvent>,
 ) -> Result<StreamPlan> {
     let mut display = match active.take() {
         Some(Active {
@@ -513,6 +514,9 @@ fn build(
     let mut side = CursorSide::Off;
     if let Some(tx) = cursor {
         let tx = tx.clone();
+        // Drop events queued by the previous display's cursor thread before
+        // the new display starts, so an old SpriteUnavailable cannot fail it.
+        while cursor_rx.try_recv().is_ok() {}
         match display.start_cursor(Box::new(move |ev| {
             let _ = tx.send(ev);
         })) {
@@ -998,6 +1002,7 @@ async fn sleep_until_opt(at: Option<Instant>) {
 }
 
 /// Build the display for `target` and announce its stream.
+#[allow(clippy::too_many_arguments)]
 async fn apply<S: AsyncWrite + Unpin>(
     stream: &mut S,
     sess: &SenderSession,
@@ -1006,10 +1011,11 @@ async fn apply<S: AsyncWrite + Unpin>(
     target: Target,
     opts: &RunOptions,
     cursor: Option<&mpsc::UnboundedSender<CursorEvent>>,
+    cursor_rx: &mut mpsc::UnboundedReceiver<CursorEvent>,
 ) -> Result<()> {
     info!("plan: {}", target.plan);
     let position = target.spec.position;
-    let plan = build(backend, active, target, opts, cursor)?;
+    let plan = build(backend, active, target, opts, cursor, cursor_rx)?;
     if let (Some(a), Some(h)) = (active.as_ref(), sess.hello()) {
         info!(
             "{}",
@@ -1067,7 +1073,8 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
     // One warning per session when the side channel cannot be used.
     let mut cursor_warned = false;
     let mut udp: Option<tokio::net::UdpSocket> = None;
-    let mut cursor_udp_logged = false;
+    let mut cursor_udp_sent_logged = false;
+    let mut cursor_udp_failed_logged = false;
     let cursor_for = |opts: &RunOptions, backend: &dyn Backend, sess: &SenderSession| {
         let offers = sess.hello().is_some_and(|h| h.cursor_port.is_some());
         cursor_separately(opts.cursor, backend.caps().cursor_metadata, offers)
@@ -1122,7 +1129,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                             return Ok(SessionEnd::DisplayLost);
                         }
                         let cur = cursor_for(&ropts, backend, &sess);
-                        match build(backend, &mut active, target, &ropts, cur.as_ref()) {
+                        match build(backend, &mut active, target, &ropts, cur.as_ref(), &mut cursor_rx) {
                             Ok(plan) => {
                                 info!("recreated virtual display {name}");
                                 send_stream_config(&mut stream, &sess, &plan).await?;
@@ -1184,7 +1191,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                 _ = sleep_until_opt(debounce.deadline()) => {
                     if let Some(t) = debounce.poll(Instant::now()) {
                         let cur = cursor_for(&ropts, backend, &sess);
-                        if let Err(e) = apply(&mut stream, &sess, backend, &mut active, t, &ropts, cur.as_ref()).await {
+                        if let Err(e) = apply(&mut stream, &sess, backend, &mut active, t, &ropts, cur.as_ref(), &mut cursor_rx).await {
                             return conflict_or(e, sess.hello().map_or_else(|| "this receiver".into(), receiver_label));
                         }
                     }
@@ -1213,7 +1220,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                                 spec.name, spec.width, spec.height, spec.hz, spec.scale, spec.position
                             );
                             let cur = cursor_for(&ropts, backend, &sess);
-                            match build(backend, &mut active, target, &ropts, cur.as_ref()) {
+                            match build(backend, &mut active, target, &ropts, cur.as_ref(), &mut cursor_rx) {
                                 Ok(plan) => send_stream_config(&mut stream, &sess, &plan).await?,
                                 Err(e) => {
                                     warn!("cannot restore the virtual display: {e:#}; closing the connection");
@@ -1258,22 +1265,22 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                                     // Latest wins: a full socket buffer drops this one
                                     // instead of blocking input and control handling.
                                     match u.try_send_to(&d, SocketAddr::new(peer.ip(), port)) {
-                                        Ok(n) if !cursor_udp_logged => {
-                                            cursor_udp_logged = true;
+                                        Ok(n) if !cursor_udp_sent_logged => {
+                                            cursor_udp_sent_logged = true;
                                             debug!("cursor UDP: sent {n} bytes to {}:{port}", peer.ip());
                                         }
                                         Ok(_) => {}
                                         Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                                        Err(e) if !cursor_udp_logged => {
-                                            cursor_udp_logged = true;
+                                        Err(e) if !cursor_udp_failed_logged => {
+                                            cursor_udp_failed_logged = true;
                                             warn!("cursor UDP: send to {}:{port} failed: {e}", peer.ip());
                                         }
                                         Err(_) => {}
                                     }
                                 }
                             }
-                            (peer, port) if !cursor_udp_logged => {
-                                cursor_udp_logged = true;
+                            (peer, port) if !cursor_udp_failed_logged => {
+                                cursor_udp_failed_logged = true;
                                 warn!("cursor UDP: unavailable peer={peer:?} port={port:?}");
                             }
                             _ => {}
@@ -1319,9 +1326,14 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                         let cursor_missing = active
                             .as_ref()
                             .is_some_and(|a| a.cursor == CursorSide::Off);
-                        let immediate = debounce.on_hello(t.clone(), Instant::now()).or_else(|| {
-                            (cursor_wanted && cursor_missing).then_some(t)
-                        });
+                        let immediate = match debounce.on_hello(t.clone(), Instant::now()) {
+                            Some(t) => Some(t),
+                            None if cursor_wanted && cursor_missing => {
+                                debounce.mark_applied(t.clone());
+                                Some(t)
+                            }
+                            None => None,
+                        };
                         if let Some(t) = immediate {
                             apply_now = Some((t, receiver_label(&h)));
                         }
@@ -1364,7 +1376,7 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
             }
             if let Some((t, receiver)) = apply_now {
                 let cur = cursor_for(&ropts, backend, &sess);
-                if let Err(e) = apply(&mut stream, &sess, backend, &mut active, t, &ropts, cur.as_ref()).await {
+                if let Err(e) = apply(&mut stream, &sess, backend, &mut active, t, &ropts, cur.as_ref(), &mut cursor_rx).await {
                     return conflict_or(e, receiver);
                 }
             }
