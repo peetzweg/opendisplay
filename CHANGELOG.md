@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.37.2](https://github.com/peetzweg/opendisplay/compare/v1.37.1...v1.37.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **android:** track the release version for Gradle and F-Droid ([#621](https://github.com/peetzweg/opendisplay/issues/621)) ([3b92c3c](https://github.com/peetzweg/opendisplay/commit/3b92c3cc724319d5d02adad3eaf279dc9dc15003))
+
 ## [1.37.1](https://github.com/peetzweg/opendisplay/compare/v1.37.0...v1.37.1) (2026-12-16)
 
 
