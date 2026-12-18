@@ -141,6 +141,7 @@ def main():
     # Android.
     res = "Android/app/src/main/res"
     save(render("squircle", release, 512), f"{res}/drawable-nodpi/app_logo.png")
+    save(render("square", release, 512), "fastlane/metadata/android/en-US/images/icon.png", opaque=True)
     for dpi, k in (("mdpi", 1), ("hdpi", 1.5), ("xhdpi", 2), ("xxhdpi", 3), ("xxxhdpi", 4)):
         legacy = round(48 * k)
         save(render("squircle", release, legacy, margin=1 / 48), f"{res}/mipmap-{dpi}/ic_launcher.png")

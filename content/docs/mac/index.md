@@ -24,7 +24,7 @@ notarized, and both keep themselves up to date.
 The sender works with every OpenDisplay receiver, and the device that shows
 the display needs one installed: the iPhone and iPad app from the
 [App Store](https://apps.apple.com/app/id6780264891), the Android app from
-[Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay),
+[Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), [Obtainium or the direct APK](/docs/android/),
 [OpenDisplay Receiver](/docs/mac/receiver/#install) on another Mac, the
 [Linux receiver](/docs/linux/receiver/) or the
 [Windows receiver](/docs/windows/receiver/).
