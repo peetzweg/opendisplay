@@ -113,9 +113,9 @@ release-please creates. There are no per-platform tags.
   names it. The zip
   names carry no version, so `releases/latest/download/...` links keep
   working.
-- **Android:** `Android/version.properties` holds `versionName` and
-  `versionCode` in the tree so plain Gradle release builds and F-Droid
-  update checks read the release version directly; see below.
+- **Android** reads `versionName` and
+  `versionCode` from `Android/version.properties` so plain Gradle release builds and F-Droid
+  update checks read the release version directly.
 
 The manifest's version must always be the latest released version. Never edit
 it by hand except when bringing this config to a branch: a branch that adds
@@ -139,9 +139,11 @@ In every release PR, release-please bumps `versionName` in
 `Android/version.properties` through `extra-files`, and the `release-please`
 job runs `tools/android/version.py sync` to commit the matching `versionCode`
 (with `rebuild = 0`) onto the release PR branch. Do not edit
-`Android/version.properties` by hand: PR checks (`tests.yml`) fail if it
+`Android/version.properties` by hand. PR checks (`tests.yml`) fail if it
 disagrees with `.release-please-manifest.json` or the formula, and both
 `build-android` and `upload-play` fail if a release tag disagrees with it.
+Manual recovery builds of tags through `v1.37.1` still use the original
+Gradle project properties when the tracked file is absent.
 
 For a manual Google Play re-upload of the same version (since Play never frees
 a `versionCode` once used), leave `Android/version.properties` untouched and

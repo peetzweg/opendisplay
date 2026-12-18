@@ -93,61 +93,35 @@ jobs:
         # Unconditional and idempotent: no extra read that could still see
         # the old latest right after release-please created the new one.
         run: gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
-      # release-please updates versionName in Android/version.properties via
-      # extra-files, but it cannot compute versionCode. Find the open release
-      # PR branch (from release-please's `pr` output, or by querying the open
-      # release PR on main so re-runs / unchanged-body updates also self-heal)
-      # and commit the matching versionCode only when the file changes.
-      # Pushes made with GITHUB_TOKEN do not re-trigger workflows, and the sync
-      # is idempotent.
-      - name: Find open release PR branch
-        if: github.event_name == 'push'
+      # release-please updates versionName but cannot calculate versionCode.
+      # Look up the bot branch directly so a rerun can repair a failed push
+      # even if release-please has no new PR output. Never use a fork's head.
+      - name: Find the open release PR
         id: release-pr
+        if: >-
+          github.event_name == 'push' && steps.rp.outputs.release_created != 'true'
+          && steps.rp2.outputs.release_created != 'true' && steps.rp3.outputs.release_created != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          RP_PR: ${{ steps.rp.outputs.pr || steps.rp2.outputs.pr || steps.rp3.outputs.pr }}
-          RELEASE_CREATED: ${{ steps.rp.outputs.release_created || steps.rp2.outputs.release_created || steps.rp3.outputs.release_created }}
         run: |
-          set -euo pipefail
-          branch=""
-          if [ -n "$RP_PR" ]; then
-            branch="$(jq -r 'select((.number // 0) > 0) | .headBranchName // empty' <<<"$RP_PR")"
-          fi
-          if [ -z "$branch" ] && [ "$RELEASE_CREATED" != "true" ]; then
-            branch="$(gh pr list --repo "$GITHUB_REPOSITORY" \
-              --state open --base main --head release-please--branches--main \
-              --json headRefName --jq '.[0].headRefName // empty')"
-          fi
+          branch="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main" --jq '.[0].head.ref // empty')"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
-          echo "release PR branch: ${branch:-none}"
-      - name: Checkout release PR branch
-        if: github.event_name == 'push' && steps.release-pr.outputs.branch != ''
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
+        if: steps.release-pr.outputs.branch != ''
         with:
           ref: ${{ steps.release-pr.outputs.branch }}
       - name: Sync Android versionCode in release PR
-        if: github.event_name == 'push' && steps.release-pr.outputs.branch != ''
+        if: steps.release-pr.outputs.branch != ''
         env:
           PR_BRANCH: ${{ steps.release-pr.outputs.branch }}
         run: |
-          set -euo pipefail
-          if [ ! -f tools/android/version.py ] || [ ! -f Android/version.properties ]; then
-            echo "::notice::Release PR branch ${PR_BRANCH} predates Android/version.properties; skipping versionCode sync."
-            exit 0
-          fi
           python3 tools/android/version.py sync
-          python3 tools/android/version.py check
           git add Android/version.properties
-          if git diff --cached --quiet -- Android/version.properties; then
-            echo "Android/version.properties already matches .release-please-manifest.json"
-            exit 0
-          fi
-          version="$(jq -r '."."' .release-please-manifest.json)"
-          code="$(sed -n 's/^versionCode=//p' Android/version.properties)"
-          git config user.name  "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(android): set versionCode to ${code} for ${version}"
-          git push origin "HEAD:${PR_BRANCH}"
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(android): sync release version code"
+          git push origin "HEAD:$PR_BRANCH"
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
         id: rebuild
@@ -432,15 +406,22 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
 
-      # Gradle reads versionName and versionCode from Android/version.properties
-      # (bumped in the release PR), so a plain assembleRelease on the tag builds
-      # the exact release version for F-Droid reproducible builds. Fail before
-      # building if the tracked file disagrees with the tag or the formula.
       - name: Check Android version matches tag
         working-directory: .
         env:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: python3 tools/android/version.py check --tag "$TAG_NAME"
+        run: &android-version |
+          # Recovery builds of old tags predate the tracked version. Only
+          # those tags may use the former Gradle project properties.
+          version="${TAG_NAME#v}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -f Android/version.properties &&
+                "$(printf '%s\n' "$version" 1.37.1 | sort -V | head -1)" == "$version" ]]; then
+            IFS=. read -r major minor patch <<< "$version"
+            echo "ORG_GRADLE_PROJECT_appVersionName=$version" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_appVersionCode=$((major*1000000 + minor*10000 + patch*100))" >> "$GITHUB_ENV"
+          else
+            python3 tools/android/version.py check --tag "$TAG_NAME"
+          fi
 
       - uses: actions/setup-java@v5
         with:
@@ -520,7 +501,7 @@ jobs:
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
         env:
           TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: python3 tools/android/version.py check --tag "$TAG_NAME"
+        run: *android-version
 
       - uses: actions/setup-java@v5
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
