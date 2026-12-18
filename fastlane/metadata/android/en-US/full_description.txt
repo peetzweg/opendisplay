@@ -1,0 +1,25 @@
+OpenDisplay turns your Android phone or tablet into a real second display for your Mac, Linux, or Windows computer.
+
+Arrange it in your computer's display settings and drag windows onto it like any other monitor. Mirror mode is also supported where your sender offers it.
+
+IMPORTANT: This app is the receiver only. It requires the companion OpenDisplay sender running on your computer (macOS 14+, Linux, or Windows 10/11 beta). Download the sender from https://opendisplay.app or https://github.com/peetzweg/opendisplay. Without a sender, this app has nothing to connect to.
+
+Connection modes:
+• Wi-Fi: automatic local-network discovery via mDNS/Bonjour with macOS, Linux, and Windows senders. Keep both devices on the same network and pick your phone or tablet in the sender app.
+• USB cable: direct plug-and-play connection via Android Open Accessory (AOA) with the macOS sender (no ADB or developer mode needed), or over USB via ADB with the Windows sender.
+
+Features:
+• True extended display — your computer treats the Android screen as an additional monitor
+• Hardware-accelerated video decoding — H.264 on all devices, and HEVC when supported in hardware
+• Portrait or landscape — rotating your phone or tablet reshapes the virtual display to match
+• Touch input — tap to click, hold or drag to drag, and two-finger pan to scroll
+• Active stylus support — forwards pressure, tilt, and hover with palm rejection on compatible pens and senders
+• Smoother motion on 120 Hz screens (Android 11+) — requests a matching high refresh rate while the image moves and steps back down when still
+• Built-in diagnostics — shake the device or tap Settings & Help for an optional performance overlay and a local connection log
+• Runs on Android 5.0 (API 21) and later for this build, so older spare phones and tablets work too
+
+Open source and private:
+• Licensed under GPL-3.0 — inspect the source code, report issues, or contribute at https://github.com/peetzweg/opendisplay
+• No ads, no tracking, no analytics, no accounts, and no Google services
+• Direct connection only to your own sender on your local network or USB cable — your screen never goes through third-party servers
+• Note: Wi-Fi streaming is currently unencrypted, so use it only on a local network you trust
