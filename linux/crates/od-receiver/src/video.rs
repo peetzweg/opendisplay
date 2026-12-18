@@ -260,6 +260,7 @@ pub mod gst_out {
             }
             if cfg.decoder == "decodebin3" {
                 prefer_software_on_apple_avd();
+                prefer_software_over_va();
             }
             if cfg.decoder == "decodebin3" && !has_h264_decoder() {
                 return Err(anyhow!(
@@ -593,6 +594,40 @@ pub mod gst_out {
         }
     }
 
+    /// GStreamer's VA H.264 decoders keep the newest picture until the next
+    /// one arrives, even with `compliance=flexible` and a stream that rules
+    /// out reordering (1.28.8, Radeon RX 470). A desktop only sends frames
+    /// when something changes, so the last typed letter stays invisible until
+    /// the next change. Rank them just below avdec_h264 when it is installed:
+    /// they remain the fallback, and `--decoder vah264dec` forces one.
+    fn prefer_software_over_va() {
+        let Some(sw) = gst::ElementFactory::find("avdec_h264") else {
+            return;
+        };
+        if sw.rank() <= gst::Rank::NONE {
+            return;
+        }
+        for f in gst::ElementFactory::factories_with_type(
+            gst::ElementFactoryType::DECODER,
+            gst::Rank::NONE,
+        ) {
+            if is_va_h264(&f.name()) && f.rank() >= sw.rank() {
+                info!(
+                    "preferring avdec_h264 over {} (it holds back the newest frame); --decoder {} forces it",
+                    f.name(),
+                    f.name()
+                );
+                f.set_rank(sw.rank() - 1);
+            }
+        }
+    }
+
+    /// `vah264dec`, `vah264lpdec`, and the per-device names on machines with
+    /// several GPUs (`varenderD129h264dec`).
+    pub(crate) fn is_va_h264(name: &str) -> bool {
+        name.starts_with("va") && name.contains("h264") && name.ends_with("dec")
+    }
+
     impl VideoOutput for GstOutput {
         fn push(&mut self, annexb: &[u8], is_idr: bool) -> Result<()> {
             let mut buffer = gst::Buffer::from_slice(annexb.to_vec());
@@ -715,8 +750,18 @@ pub mod gst_out {
 
 #[cfg(all(test, feature = "gstreamer"))]
 mod tests {
-    use super::gst_out::frozen_wait;
+    use super::gst_out::{frozen_wait, is_va_h264};
     use std::time::Duration;
+
+    #[test]
+    fn recognises_va_h264_decoders() {
+        for n in ["vah264dec", "vah264lpdec", "varenderD129h264dec"] {
+            assert!(is_va_h264(n), "{n}");
+        }
+        for n in ["avdec_h264", "vah265dec", "vah264enc", "v4l2slh264dec"] {
+            assert!(!is_va_h264(n), "{n}");
+        }
+    }
 
     #[test]
     fn frozen_wait_doubles_to_a_cap() {
