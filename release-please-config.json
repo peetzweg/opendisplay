@@ -29,6 +29,10 @@
           "type": "toml",
           "path": "windows/Cargo.lock",
           "jsonpath": "$.package[?(!@.source)].version"
+        },
+        {
+          "type": "generic",
+          "path": "Android/version.properties"
         }
       ]
     }

@@ -57,9 +57,9 @@ jobs:
           echo "latest=$tag" >> "$GITHUB_OUTPUT"
           echo "latest release before this run: ${tag:-unknown}"
       # Manifest mode (release-please-config.json, .release-please-manifest.json)
-      # only to bump linux/Cargo.toml, windows/{receiver,sender}/Cargo.toml
-      # and their Cargo.lock files with the app version: one `simple` package at the
-      # root, tags stay `vX.Y.Z`.
+      # bumps linux/Cargo.toml, windows/{receiver,sender}/Cargo.toml, their
+      # Cargo.lock files, and Android/version.properties (versionName) with the
+      # app version: one `simple` package at the root, tags stay `vX.Y.Z`.
       #
       # GitHub's GraphQL API intermittently answers release-please's commit
       # query with "Something went wrong while executing your query" (seen
@@ -93,6 +93,35 @@ jobs:
         # Unconditional and idempotent: no extra read that could still see
         # the old latest right after release-please created the new one.
         run: gh release edit "$PREVIOUS" --repo "$GITHUB_REPOSITORY" --latest
+      # release-please updates versionName but cannot calculate versionCode.
+      # Look up the bot branch directly so a rerun can repair a failed push
+      # even if release-please has no new PR output. Never use a fork's head.
+      - name: Find the open release PR
+        id: release-pr
+        if: >-
+          github.event_name == 'push' && steps.rp.outputs.release_created != 'true'
+          && steps.rp2.outputs.release_created != 'true' && steps.rp3.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch="$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&head=$GITHUB_REPOSITORY_OWNER:release-please--branches--main" --jq '.[0].head.ref // empty')"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        if: steps.release-pr.outputs.branch != ''
+        with:
+          ref: ${{ steps.release-pr.outputs.branch }}
+      - name: Sync Android versionCode in release PR
+        if: steps.release-pr.outputs.branch != ''
+        env:
+          PR_BRANCH: ${{ steps.release-pr.outputs.branch }}
+        run: |
+          python3 tools/android/version.py sync
+          git add Android/version.properties
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(android): sync release version code"
+          git push origin "HEAD:$PR_BRANCH"
       - name: Check the release to rebuild exists
         if: github.event_name == 'workflow_dispatch'
         id: rebuild
@@ -377,27 +406,30 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
 
+      - name: Check Android version matches tag
+        working-directory: .
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: &android-version |
+          # Recovery builds of old tags predate the tracked version. Only
+          # those tags may use the former Gradle project properties.
+          version="${TAG_NAME#v}"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ! -f Android/version.properties &&
+                "$(printf '%s\n' "$version" 1.37.1 | sort -V | head -1)" == "$version" ]]; then
+            IFS=. read -r major minor patch <<< "$version"
+            echo "ORG_GRADLE_PROJECT_appVersionName=$version" >> "$GITHUB_ENV"
+            echo "ORG_GRADLE_PROJECT_appVersionCode=$((major*1000000 + minor*10000 + patch*100))" >> "$GITHUB_ENV"
+          else
+            python3 tools/android/version.py check --tag "$TAG_NAME"
+          fi
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
 
-      # versionName is the release tag; versionCode is derived from it as
-      # major*1000000 + minor*10000 + patch*100 + rebuild (1.26.0 -> 1260000)
-      # so it only ever grows. CI always uses rebuild 0; the last two digits
-      # leave room for manual Play re-uploads of the same version, since Play
-      # never frees a versionCode once used.
-      # Needs the -PappVersionName/-PappVersionCode hook in app/build.gradle.kts.
       - name: Build release APK (unsigned)
-        env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          set -euo pipefail
-          VERSION="${TAG_NAME#v}"
-          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
-          CODE=$(( MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 ))
-          ./gradlew --no-daemon assembleRelease \
-            -PappVersionName="$VERSION" -PappVersionCode="$CODE"
+        run: ./gradlew --no-daemon assembleRelease
 
       # minSdk 21 needs the v1 (JAR) signature for Android 5 and 6; apksigner
       # adds it on its own because it reads minSdk from the APK.
@@ -465,26 +497,24 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.tag_name }}
 
+      - name: Check Android version matches tag
+        if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: *android-version
+
       - uses: actions/setup-java@v5
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
         with:
           distribution: temurin
           java-version: 17
 
-      # Same versionCode formula as build-android, so the Play build and the
-      # APK of one release share it.
+      # Reads versionName and versionCode from Android/version.properties, so
+      # the Play bundle and the GitHub APK of one release share the same version.
       - name: Build Play bundle (minSdk 24)
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}
         working-directory: Android
-        env:
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
-        run: |
-          set -euo pipefail
-          VERSION="${TAG_NAME#v}"
-          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
-          CODE=$(( MAJOR * 1000000 + MINOR * 10000 + PATCH * 100 ))
-          ./gradlew --no-daemon bundleRelease -PappMinSdk=24 \
-            -PappVersionName="$VERSION" -PappVersionCode="$CODE"
+        run: ./gradlew --no-daemon bundleRelease -PappMinSdk=24
 
       - name: Sign bundle with the upload key
         if: ${{ env.PLAY_SERVICE_ACCOUNT_JSON != '' && env.ANDROID_UPLOAD_KEYSTORE_BASE64 != '' }}

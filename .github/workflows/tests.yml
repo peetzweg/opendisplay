@@ -107,6 +107,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # Android/version.properties must stay in lockstep with
+      # .release-please-manifest.json and the versionCode formula.
+      - name: Check Android tracked version
+        working-directory: .
+        run: |
+          python3 tools/android/version.py check
+          python3 -m unittest discover -s tools/android -p 'test_*.py'
+
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
