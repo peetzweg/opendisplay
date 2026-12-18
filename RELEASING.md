@@ -113,22 +113,41 @@ release-please creates. There are no per-platform tags.
   names it. The zip
   names carry no version, so `releases/latest/download/...` links keep
   working.
-- **Android**: `versionName` is the tag, see below.
+- **Android:** `Android/version.properties` holds `versionName` and
+  `versionCode` in the tree so plain Gradle release builds and F-Droid
+  update checks read the release version directly; see below.
 
 The manifest's version must always be the latest released version. Never edit
 it by hand except when bringing this config to a branch: a branch that adds
 it must carry the version of the latest `vX.Y.Z` release at merge time (and
-`linux/Cargo.toml`/`Cargo.lock`, `windows/{receiver,sender}/Cargo.toml` and
-`windows/Cargo.lock` the same), or release-please proposes a version that
-already exists.
+`linux/Cargo.toml`/`Cargo.lock`, `windows/{receiver,sender}/Cargo.toml`,
+`windows/Cargo.lock`, and `Android/version.properties` the same), or
+release-please proposes a version that already exists.
 
 ### Android receiver
 
-The app in `Android/` takes its version from the tag; nothing in the tree
-carries it. `versionName` is the tag without the `v`, and `versionCode` is
-major*1000000 + minor*10000 + patch*100 + rebuild (1.27.0 becomes 1270000).
-CI uses rebuild 0. A manual Play re-upload of the same version takes the next
-free rebuild number, because Play never frees a versionCode once used.
+The app in `Android/` reads its version from the tracked
+`Android/version.properties` file, so a plain `cd Android && ./gradlew
+assembleRelease` on a release tag builds the exact release version and
+F-Droid (`UpdateCheckMode: Tags`) can read both values from the tree without
+running Gradle or CI. `versionName` is the release version (`X.Y.Z`, the tag
+without the `v`), and `versionCode` is
+`major*1000000 + minor*10000 + patch*100 + rebuild` (`1.37.1` becomes
+`1370100`).
+
+In every release PR, release-please bumps `versionName` in
+`Android/version.properties` through `extra-files`, and the `release-please`
+job runs `tools/android/version.py sync` to commit the matching `versionCode`
+(with `rebuild = 0`) onto the release PR branch. Do not edit
+`Android/version.properties` by hand: PR checks (`tests.yml`) fail if it
+disagrees with `.release-please-manifest.json` or the formula, and both
+`build-android` and `upload-play` fail if a release tag disagrees with it.
+
+For a manual Google Play re-upload of the same version (since Play never frees
+a `versionCode` once used), leave `Android/version.properties` untouched and
+pass `-PappVersionCode=<base + rebuild>` to Gradle together with
+`-PappMinSdk=24` (for example `-PappVersionCode=1370101` for rebuild 1 of
+`1.37.1`).
 
 An Android-only fix still goes out as `X.Y.Z` of the shared version (a
 `fix(android):` commit), so the version a user reports names the same protocol
