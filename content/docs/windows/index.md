@@ -79,7 +79,7 @@ sender and [for the receiver](/docs/windows/receiver/#reporting-a-problem).
 - The other side: the OpenDisplay app on an iPhone, iPad
   ([App Store](https://apps.apple.com/us/app/opendisplay/id6780264891)) or
   Android device
-  ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)),
+  ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), [Obtainium or the direct APK](/docs/android/)),
   or the [OpenDisplay Mac apps](https://github.com/peetzweg/opendisplay/releases/latest)
   or [Linux apps](/docs/linux/), in a current version.
 

@@ -71,7 +71,7 @@
     "@type": "SoftwareApplication",
     "name": "OpenDisplay",
     "alternateName": "Open Display",
-    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 7.0+, Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11), Windows 10 and 11 (sender and receiver, beta)",
+    "operatingSystem": "macOS 14+, iPadOS 15+, iOS 15+, Android 5.0+ (7.0+ on Google Play), Linux (sender: tested on Hyprland 0.55+, less tested on Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; receiver: Flatpak, Wayland or X11), Windows 10 and 11 (sender and receiver, beta)",
     "applicationCategory": "UtilitiesApplication",
     "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
     "description": "Free, open-source alternative to Apple Sidecar, Duet Display and Luna Display: use your iPhone, iPad, Android device or an old Mac or Linux laptop as a true second monitor (extended display, not a mirror) for your Mac, Linux or Windows computer over USB or WiFi. Retina-sharp, low latency, with touch and scroll input. No subscription, no dongle, no account.",
@@ -81,7 +81,7 @@
       "Zero-config WiFi discovery via Bonjour",
       "Retina / HiDPI (@2x) display matching the device panel",
       "Touch input: tap to click, drag, two-finger scroll",
-      "Android receiver for phones and tablets, released on Google Play for Android 7.0 and later, over WiFi",
+      "Android receiver for phones and tablets available from GitHub Releases (Android 5.0+), Google Play (Android 7.0+) and Obtainium (Android 8.0+)",
       "OpenDisplay Linux sender: tested on Omarchy / Hyprland 0.56 on Apple silicon (Asahi), x86_64 expected to work; Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11 desktops less tested; over Wi-Fi, or a USB cable to an iPhone or iPad; CPU encoding (VA-API planned); an installer tarball and an Arch PKGBUILD in the latest release; Linux receiver (Flatpak or Arch package), on Wayland or in X11 sessions",
       "Windows sender and receiver (beta) for Windows 10 and 11: the sender extends on x64 and mirrors on Arm64",
       "Portrait or landscape virtual display",
@@ -195,7 +195,7 @@
         "name": "How do I get the Android app?",
         "acceptedAnswer": {
           "@type": "Answer",
-          "text": "Install the released app from Google Play (https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), for Android 7.0 and later. No beta enrollment is needed. For early builds, like TestFlight on iOS, join the OpenDisplay Google Group (https://groups.google.com/g/opendisplay) with your Google Play account, then join the Android beta (https://play.google.com/apps/testing/com.peetzweg.opendisplay) and update through Google Play. It connects over WiFi: open the app, and pick the device in the Mac app (or let od-sender find it on Linux). A USB cable connection isn't supported yet. Android 5 and 6 support via a direct download is coming."
+          "text": "Download the GitHub APK for Android 5.0 and later or install from Google Play on Android 7.0 and later. On Android 8.0 and later, use Obtainium to get updates from GitHub. GitHub and Obtainium deliver the same signed APK. Google Play uses a different signing key, so switching between Play and GitHub requires uninstalling first."
         }
       },
       {

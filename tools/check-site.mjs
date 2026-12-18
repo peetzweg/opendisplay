@@ -146,6 +146,8 @@ const REQUIRED = [
   "https://testflight.apple.com/join/3NYaY11c",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk",
+  "https://github.com/ImranR98/Obtainium",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-x86_64-pc-windows-msvc.zip",
@@ -181,12 +183,42 @@ check("Contribute asks for issues and PRs, in a real sentence", /<section class=
 const anchors = [...hrefs].filter((h) => h.startsWith("#")).map((h) => h.slice(1))
 const lost = anchors.filter((id) => !index.includes(`id="${id}"`))
 check("every #link has its target", lost.length === 0, lost.join(", ") || anchors.join(", "))
-const local = [...hrefs].filter((h) => !/^(https?:|mailto:|#)/.test(h) && h !== "./")
+const local = [...hrefs].filter((h) => !/^(https?:|mailto:|obtainium:|#)/.test(h) && h !== "./")
 const unresolved = local.filter((h) => {
   const path = join(DIST, h.split("#")[0])
   return !(existsSync(path) && (statSync(path).isFile() || existsSync(join(path, "index.html"))))
 })
 check("every link inside the site resolves to a built file", unresolved.length === 0, unresolved.join(", "))
+{
+  const obtainiumLinks = [...hrefs].filter((h) => h.startsWith("obtainium://app/"))
+  let payloadOk = false
+  let detail = "missing"
+  if (obtainiumLinks.length === 1) {
+    try {
+      const cfg = JSON.parse(decodeURIComponent(obtainiumLinks[0].slice("obtainium://app/".length)))
+      const add = typeof cfg.additionalSettings === "string" ? JSON.parse(cfg.additionalSettings) : null
+      const re = add && typeof add.apkFilterRegEx === "string" ? new RegExp(add.apkFilterRegEx) : null
+      payloadOk =
+        cfg.id === "com.peetzweg.opendisplay" &&
+        cfg.url === "https://github.com/peetzweg/opendisplay" &&
+        cfg.author === "peetzweg" &&
+        cfg.name === "OpenDisplay" &&
+        typeof cfg.additionalSettings === "string" &&
+        add?.apkFilterRegEx === "^OpenDisplay-Android\\.apk$" &&
+        add?.fallbackToOlderReleases === true &&
+        Boolean(re?.test("OpenDisplay-Android.apk")) &&
+        !re?.test("OpenDisplay-Android-legacy.apk") &&
+        !re?.test("debug-OpenDisplay-Android.apk")
+      detail = JSON.stringify({ id: cfg.id, additionalSettings: add })
+    } catch (e) {
+      detail = String(e)
+    }
+  } else {
+    detail = `${obtainiumLinks.length} distinct links`
+  }
+  check("the Obtainium deep link encodes a valid config with JSON-string additionalSettings, exact APK regex and fallbackToOlderReleases", payloadOk, detail)
+  check("no apps.obtainium.imranr.dev analytics redirect or hotlinked Obtainium badge", !/apps\.obtainium\.imranr\.dev|raw\.githubusercontent\.com\/ImranR98\/Obtainium/.test(index))
+}
 check('the brew lines are the casks ("opendisplay", "opendisplay-receiver")', index.includes("<code>brew install --cask opendisplay</code>") && index.includes("<code>brew install --cask opendisplay-receiver</code>"))
 check("GPL-3.0 is named on the page and linked", /GPL-3\.0/.test(index) && hrefs.has("https://github.com/peetzweg/opendisplay/blob/main/LICENSE"))
 
@@ -458,6 +490,12 @@ const badDocs = docsPages.filter((p) => {
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and are light only (one theme colour)`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
+  const guide = readFileSync(join(DIST, "docs/android/index.html"), "utf8")
+  check("the Android FAQ links to the Obtainium instructions and the guide links back to the download card",
+    index.includes('href="docs/android/#install-with-obtainium"') && guide.includes('id="install-with-obtainium"') &&
+    guide.includes('href="../../#dl-android"') && index.includes('id="dl-android"'))
+}
+{
   // Each Download card names its platform with its logo (Simple Icons, CC0),
   // inline and in currentColor: Apple, the Android robot, Tux, and the
   // Windows squares.
@@ -503,9 +541,10 @@ check(`the ${docsPages.length} docs pages share the stylesheet and are light onl
   const many = cardIds.filter((id) => noteText(cards[id]).length > 1 || (cards[id].match(/class="dl-sub"/g) ?? []).length !== 1)
   check("every Download card has one line and at most one note", cardIds.every((id) => cards[id]) && many.length === 0, many.join(", "))
   check("no \"compile\" or \"Build from source\" on the Download cards", !cardIds.some((id) => /compile|build from source|quick-start/i.test(cards[id])))
-  check("the requirements sit in each card's line, not in a note", /Captures a virtual display and streams it\. macOS[\u00a0 ]14 or later\./.test(cards["dl-mac"]) && /macOS[\u00a0 ]12 or later\./.test(cards["dl-mac-receiver"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && /over WiFi\. Android[\u00a0 ]7\.0 or later\./.test(cards["dl-android"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && !cardIds.some((id) => noteText(cards[id]).some((n) => /\d\+|or later/.test(n))))
+  check("the requirements sit in each card's line, not in a note", /Captures a virtual display and streams it\. macOS[\u00a0 ]14 or later\./.test(cards["dl-mac"]) && /macOS[\u00a0 ]12 or later\./.test(cards["dl-mac-receiver"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && /APK 5\.0\+, Google Play 7\.0\+, Obtainium 8\.0\+\./.test(cards["dl-android"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && !cardIds.some((id) => noteText(cards[id]).some((n) => /\d\+|or later/.test(n))))
   check("the iOS note is exactly \"Want early builds? Join the TestFlight beta\"", noteText(cards["dl-ios"]).join("|") === "Want early builds? Join the TestFlight beta" && /<a id="testflight" href="https:\/\/testflight\.apple\.com\/join\/3NYaY11c">Join the TestFlight beta<\/a>/.test(cards["dl-ios"]))
-  check("the Android note is exactly \"Want early builds? Join the OpenDisplay Google Group\"", noteText(cards["dl-android"]).join("|") === "Want early builds? Join the OpenDisplay Google Group" && /<a href="https:\/\/groups\.google\.com\/g\/opendisplay">Join the OpenDisplay Google Group<\/a>/.test(cards["dl-android"]))
+  check("the Android card offers Google Play, Obtainium (self-hosted badge + obtainium:// link), Download APK, Get Obtainium, fingerprint FAQ link, and Google Group", /class="store-badge google" href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.peetzweg\.opendisplay"/.test(cards["dl-android"]) && /class="store-badge obtainium" href="obtainium:\/\/app\/[^"]+"[^>]*><img src="obtainium-badge\.png" alt="" width="187" height="72"/.test(cards["dl-android"]) && /class="button" href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest\/download\/OpenDisplay-Android\.apk">Download APK<\/a>/.test(cards["dl-android"]) && /<a href="https:\/\/github\.com\/ImranR98\/Obtainium">Get Obtainium ↗<\/a>/.test(cards["dl-android"]) && /<a href="#faq-android">Signing fingerprint &amp; updates<\/a>/.test(cards["dl-android"]) && /<a href="https:\/\/groups\.google\.com\/g\/opendisplay">Android beta group<\/a>/.test(cards["dl-android"]))
+  check("the Android FAQ publishes the signing cert SHA-256 fingerprint, channel compatibility, release-window fallback, and drops the stale \"direct download is coming\" line", index.includes("19:48:31:ED:77:36:F3:6D:8B:4B:26:55:43:59:56:E6:E0:F2:46:ED:75:64:80:77:AC:E7:C7:F6:4F:97:E9:DD") && /cannot update each other/.test(index) && /falls back to the previous release/.test(index) && !/direct download is coming/i.test(index))
   const download = index.match(/<section class="download" id="download">[\s\S]*?<\/section>/)?.[0] ?? ""
   const groups = [...download.matchAll(/<div class="download-group">[\s\S]*?(?=<div class="download-group">|<\/section>)/g)].map((m) => m[0])
   const allReleases = [...download.matchAll(/<a href="([^"]*)">Browse all releases ↗<\/a>/g)]
@@ -2033,16 +2072,21 @@ if (process.argv.includes("--no-browser")) {
         const REF = { "dl-ios": ["app-store-qr.svg", 37, 4], "dl-android": ["android-play-qr.svg", 47, 5] }
         const out = {}
         for (const id of ["dl-ios", "dl-android"]) {
-          const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), note = c.querySelector(".note")
+          const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), alt = c.querySelector(".card-alt"), note = c.querySelector(".note")
           const cs = getComputedStyle(c), cr = R(c), inner = { left: cr.left + parseFloat(cs.paddingLeft), right: cr.right - parseFloat(cs.paddingRight), top: cr.top + parseFloat(cs.paddingTop), bottom: cr.bottom - parseFloat(cs.paddingBottom) }
           const n = svg.viewBox.baseVal.width, q = R(qr), i = R(svg), m = i.width / n, b = R(badge), inset = badge.classList.contains("google") ? (b.height * 42) / 250 : 0
           const vis = { left: b.left + inset, right: b.right - inset, top: b.top + inset, bottom: b.bottom - inset }
+          const altBoxes = alt ? [...alt.children].map((el) => {
+            const r = R(el), pad = el.classList.contains("obtainium") ? (r.height * 41) / 250 : 0
+            return { left: r.left + pad, right: r.right - pad, top: r.top + pad, bottom: r.bottom - pad }
+          }) : []
           const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode()
           const cv = document.createElement("canvas"); cv.width = cv.height = 480; const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 480, 480); x.drawImage(img, 60, 60, 360, 360)
           const [refFile, refTotal, refMargin] = REF[id]
           const same = (await grid(img.src, n, 0)) === (await grid(`/${refFile}`, refTotal, refMargin))
           const decoded = det ? (await det.detect(cv))[0]?.rawValue ?? null : same ? `(no BarcodeDetector; module for module ${refFile})` : null
-          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded, same, viaDetector: !!det, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner), clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)), top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
+          const altOk = altBoxes.every((ab, idx) => inside(ab, inner) && !meet(q, ab) && !meet(vis, ab) && !meet(R(note), ab) && altBoxes.slice(idx + 1).every((ab2) => !meet(ab, ab2)))
+          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded, same, viaDetector: !!det, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner) && altOk, clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)) && altOk, top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
         }
         return { cards: out, cls: +window.__cls.toFixed(4) }
       })

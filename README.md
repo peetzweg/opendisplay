@@ -484,15 +484,19 @@ everything else works the same on every supported version.
 
 ### Android app
 
-Install the released receiver from [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) on
-Android 7.0 or later. Beta enrollment is optional.
+Install the receiver on your phone or tablet, then open OpenDisplay on your computer.
 
-Want early builds, like TestFlight on iOS? Join the
-[OpenDisplay Google Group](https://groups.google.com/g/opendisplay) with your Google Play account,
-then [join the Android beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay)
-and install or update through Google Play.
+- [Download the APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) for Android 5.0 and later.
+- [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) supports Android 7.0 and later. [Beta enrollment](Android/README.md#install) is optional.
+- On Android 8.0 and later, use [Obtainium](https://github.com/ImranR98/Obtainium) to check GitHub for updates. Tap the badge on our [Android download card](https://opendisplay.app/#dl-android) or add `https://github.com/peetzweg/opendisplay` in Obtainium.
 
-Install the Mac sender above as well, then open the Android receiver.
+<a href="https://opendisplay.app/#dl-android"><img src="public/obtainium-badge.png" width="187" height="72" alt="Get it on Obtainium" /></a>
+
+GitHub and Obtainium use the same signed APK. Google Play uses a different signing key.
+Switching between Play and the GitHub APK requires uninstalling first, which clears local settings.
+
+The [signing certificate](Android/README.md#verification-and-update-channels) for the GitHub APK has SHA-256
+`194831ed7736f36d8b4b2655435956e6e0f246ed75648077ace7c7f64f97e9dd`.
 
 ## Quick start (from source)
 
@@ -675,6 +679,9 @@ must remain open source under the same license, with the original
 attribution intact — improvements flow back to everyone instead of into
 closed forks. (Versions up to v0.4.x were MIT-licensed; those releases
 remain available under MIT.)
+
+The "Get it on Obtainium" badge (`public/obtainium-badge.png`) is from
+[Obtainium](https://github.com/ImranR98/Obtainium) (GPL-3.0).
 
 ---
 

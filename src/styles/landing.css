@@ -959,6 +959,16 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   margin-top: 16px;
 }
 
+/* Secondary install row on a store card (Android direct APK + Obtainium),
+   spanning the full card width below the primary store badge and QR code. */
+.card-alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  margin-top: 12px;
+}
+
 /* One download per CPU architecture (the Windows card): a pair
    of equal buttons that fill the card's width, the common architecture
    first and solid, each with its plain-words hint in lighter ink. They
@@ -1130,6 +1140,7 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
     align-self: end;
   }
 
+  .card:has(.qr) .card-alt,
   .card:has(.qr) .note {
     grid-column: 1 / -1;
   }
@@ -1163,6 +1174,25 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 .store-badge.google img {
   width: auto;
   height: 100%;
+}
+
+/* Obtainium's official badge (ImranR98/Obtainium, GPL-3.0) uses the same
+   646×250 canvas as Google Play (41px clear space around a 168px badge):
+   keep it unaltered and match the 48px visible badge height. */
+.store-badge.obtainium {
+  height: calc(48px * 250 / 168);
+  margin: calc(48px * -41 / 168) calc(48px * -41 / 168);
+}
+
+.store-badge.obtainium img {
+  width: auto;
+  height: 100%;
+}
+
+/* Long hex fingerprints wrap cleanly on narrow phone screens without pushing
+   the page sideways. */
+.fingerprint {
+  overflow-wrap: anywhere;
 }
 
 @media (hover: hover) and (pointer: fine) {
