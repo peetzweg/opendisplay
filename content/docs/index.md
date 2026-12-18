@@ -86,9 +86,8 @@ receiver makes a PC the display for the Mac app or a Linux or Windows sender:
 
 ## Third-party apps
 
-Community projects speak the same protocol and cover devices the official
-apps do not, such as iPads and iPhones stuck on iOS 12 and de-Googled
-Android, plus alternative Linux senders. See [Third-party apps](/docs/third-party/):
+Community projects use the same protocol. The [third-party apps guide](/docs/third-party/)
+compares clients for older iOS devices and alternative Linux and Android setups.
 
 - [Older iPhones and iPads (iOS 12)](/docs/third-party/older-ios/)
 - [Linux senders](/docs/third-party/linux/), including a packaged X11 app
