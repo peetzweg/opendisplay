@@ -16,7 +16,8 @@
 #    x=0.25 / 0.75; the receiver sends touch to the sender, which moves its
 #    pointer on its own output, where focus-follows-mouse must pick the
 #    left / right window. That checks §6.1 normalisation end to end.
-# 4. Closing: SIGINT to the receiver sends `closing`; the sender logs it.
+# 4. Disconnect hides the receiver, reconnect presents it again, and SIGINT
+#    to the receiver sends `closing`; the sender logs it.
 set -euo pipefail
 
 sender="$(realpath "${1:?usage: $0 <od-sender> <od-receiver> [<logdir>]}")"
@@ -78,21 +79,23 @@ for _ in $(seq 100); do
 done
 [ -n "$up" ] || { cat "$logdir/receiver.log"; echo "receiver did not start"; exit 1; }
 grep "listening on\|monitor HEADLESS" "$logdir/receiver.log" || true
-# The receiver's window is fullscreen on HEADLESS-1.
+# The receiver listens without obscuring the desktop before video arrives.
 rxwin() {
   swaymsg -t get_tree -r |
     jq -c '.. | select((.app_id? // "") | test("^app.opendisplay.Receiver$")) | {app_id, fullscreen_mode, rect}'
 }
-for _ in $(seq 50); do
-  [ "$(rxwin | jq -r '.fullscreen_mode')" = 1 ] && break
-  sleep 0.1
-done
-echo "receiver window: $(rxwin)"
-[ "$(rxwin | jq -r '.fullscreen_mode')" = 1 ] || { echo "receiver window is not fullscreen"; exit 1; }
+[ -z "$(rxwin)" ] || { echo "idle receiver obscures the desktop"; exit 1; }
+wait_fullscreen() {
+  for _ in $(seq 50); do
+    [ "$(rxwin | jq -r '.fullscreen_mode')" = 1 ] && return
+    sleep 0.1
+  done
+  echo "receiver window is not fullscreen"; exit 1
+}
 
 echo "--- sender -> receiver"
 before="$(outputs)"
-RUST_LOG=info "$sender" run --to "127.0.0.1:$port" --backend wlroots --duration 12 \
+RUST_LOG=info "$sender" run --to "127.0.0.1:$port" --backend wlroots --duration 20 --keep-output \
   > "$logdir/sender.log" 2>&1 &
 sender_pid=$!
 pids+=("$sender_pid")
@@ -117,6 +120,7 @@ spawn() {
 }
 spawn left 'while :; do date +%s.%N; sleep 0.005; done'
 spawn right 'sleep 600'
+wait_fullscreen
 sleep 3
 
 best="$(grep -o '"renderFps":[0-9.]*' "$logdir/receiver.log" | cut -d: -f2 | sort -n | tail -1)"
@@ -138,7 +142,21 @@ for step in "0.25 left" "0.75 right" "0.25 left"; do
 done
 grep -o '"input_events": *[0-9]*\|input_events: [0-9]*' "$logdir/receiver.log" | tail -1 || true
 
-echo "--- closing"
+echo "--- disconnect returns to desktop"
+kill -INT "$sender_pid"
+wait "$sender_pid" || true
+for _ in $(seq 50); do
+  [ -z "$(rxwin)" ] && break
+  sleep 0.1
+done
+[ -z "$(rxwin)" ] || { echo "disconnected receiver still obscures desktop"; exit 1; }
+kill -0 "$receiver_pid" # Listening process survives while its window is hidden.
+
+echo "--- reconnect and closing"
+RUST_LOG=info "$sender" run --to "127.0.0.1:$port" --output "$made" --duration 5 \
+  >> "$logdir/sender.log" 2>&1 &
+pids+=($!)
+wait_fullscreen
 kill -INT "$receiver_pid"
 wait "$receiver_pid" || true
 for _ in $(seq 30); do

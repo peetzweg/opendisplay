@@ -45,6 +45,177 @@ fn sender_opts(addr: std::net::SocketAddr, secs: f64) -> od_fake_sender::Options
     }
 }
 
+/// Decoder flushes need not remove an already displayed frame, so observe
+/// presentation separately from reset().
+struct VisibleVideo {
+    visible: tokio::sync::watch::Sender<bool>,
+    clears: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+}
+
+impl od_receiver::video::VideoOutput for VisibleVideo {
+    fn push(&mut self, _: &[u8], _: bool) -> anyhow::Result<()> {
+        self.visible.send_replace(true);
+        Ok(())
+    }
+    fn reset(&mut self) -> anyhow::Result<()> {
+        Ok(())
+    }
+    fn clear(&mut self) -> anyhow::Result<()> {
+        self.clears
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.visible.send_replace(false);
+        Ok(())
+    }
+    fn poll_error(&mut self) -> Option<String> {
+        None
+    }
+    fn describe(&mut self) -> String {
+        "presentation observer".into()
+    }
+}
+
+async fn connect_and_show(addr: std::net::SocketAddr) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt;
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let clip = std::fs::read(testdata("clip-320x180-30.h264")).unwrap();
+    let units = opendisplay_proto::video::access_units(&clip);
+    stream
+        .write_all(&opendisplay_proto::encode_frame(&units[0].annexb))
+        .await
+        .unwrap();
+    stream
+}
+
+async fn wait_visible(rx: &mut tokio::sync::watch::Receiver<bool>, expected: bool) {
+    tokio::time::timeout(Duration::from_secs(1), rx.wait_for(|v| *v == expected))
+        .await
+        .expect("presentation changed promptly")
+        .unwrap();
+}
+
+#[tokio::test]
+async fn session_end_clears_video_and_reconnect_shows_new_frames() {
+    use od_receiver::power::PowerEvent;
+    use tokio::io::AsyncWriteExt;
+    for reason in ["eof", "framing", "sleep", "timeout"] {
+        let (visible_tx, mut visible) = tokio::sync::watch::channel(false);
+        let clears = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (power_tx, power_rx) = tokio::sync::mpsc::unbounded_channel();
+        let rx = Receiver::bind(
+            Config {
+                listen: "127.0.0.1:0".parse().unwrap(),
+                hello: hello(),
+                cursor_udp: false,
+                stats_every: Duration::from_secs(60),
+            },
+            Box::new(VisibleVideo {
+                visible: visible_tx,
+                clears: clears.clone(),
+            }),
+        )
+        .await
+        .unwrap()
+        .with_power(power_rx);
+        let addr = rx.local_addr().unwrap();
+        let (stop, stop_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(rx.run(stop_rx));
+        let mut stream = connect_and_show(addr).await;
+        wait_visible(&mut visible, true).await;
+        match reason {
+            "eof" => {
+                stream.shutdown().await.unwrap();
+            }
+            "framing" => {
+                stream.write_all(&u32::MAX.to_be_bytes()).await.unwrap();
+            }
+            "sleep" => {
+                power_tx.send(PowerEvent::Sleeping { done: None }).unwrap();
+            }
+            "timeout" => {
+                tokio::time::timeout(Duration::from_secs(7), visible.wait_for(|v| !*v))
+                    .await
+                    .expect("liveness timeout clears the displayed image")
+                    .unwrap();
+            }
+            _ => unreachable!(),
+        }
+        wait_visible(&mut visible, false).await;
+        assert_eq!(
+            clears.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "{reason}"
+        );
+        let _next = connect_and_show(addr).await;
+        wait_visible(&mut visible, true).await;
+        stop.send(true).unwrap();
+        task.await.unwrap().unwrap();
+        assert!(
+            !*visible.borrow(),
+            "shutdown clears {reason}'s replacement too"
+        );
+    }
+}
+
+#[tokio::test]
+async fn static_stream_and_probes_keep_picture_but_takeover_clears_it() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (visible_tx, mut visible) = tokio::sync::watch::channel(false);
+    let clears = std::sync::Arc::new(AtomicUsize::new(0));
+    let rx = Receiver::bind(
+        Config {
+            listen: "127.0.0.1:0".parse().unwrap(),
+            hello: hello(),
+            cursor_udp: false,
+            stats_every: Duration::from_secs(60),
+        },
+        Box::new(VisibleVideo {
+            visible: visible_tx,
+            clears: clears.clone(),
+        }),
+    )
+    .await
+    .unwrap();
+    let addr = rx.local_addr().unwrap();
+    let (stop, stop_rx) = tokio::sync::watch::channel(false);
+    let task = tokio::spawn(rx.run(stop_rx));
+    let mut first = connect_and_show(addr).await;
+    wait_visible(&mut visible, true).await;
+    let mut probe = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let length = probe.read_u32().await.unwrap();
+    let mut payload = vec![0; length as usize];
+    probe.read_exact(&mut payload).await.unwrap();
+    drop(probe);
+    // No new video for longer than the liveness window, but regular heartbeats.
+    for _ in 0..6 {
+        first
+            .write_all(&opendisplay_proto::encode_frame(
+                br#"{"type":"ping","t":1}"#,
+            ))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(*visible.borrow());
+        assert_eq!(clears.load(Ordering::SeqCst), 0);
+    }
+    let _second = connect_and_show(addr).await;
+    tokio::time::timeout(Duration::from_secs(1), async {
+        while clears.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    wait_visible(&mut visible, true).await;
+    assert_eq!(clears.load(Ordering::SeqCst), 1);
+    drop(first); // Retired sender cannot clear the replacement's picture.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(*visible.borrow());
+    assert_eq!(clears.load(Ordering::SeqCst), 1);
+    stop.send(true).unwrap();
+    task.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn null_sink_receives_stream_and_adopts_new_sender() {
     let cfg = Config {

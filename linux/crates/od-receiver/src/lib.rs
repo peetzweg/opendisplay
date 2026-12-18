@@ -141,6 +141,12 @@ impl Receiver {
         &self.cfg.hello
     }
 
+    fn clear_video(&mut self) {
+        if let Err(e) = self.video.clear() {
+            warn!("clearing disconnected video failed: {e:#}");
+        }
+    }
+
     /// Serve until `shutdown` flips to true. Sends `closing` to a live sender
     /// on the way out.
     pub async fn run(mut self, mut shutdown: watch::Receiver<bool>) -> Result<Report> {
@@ -212,6 +218,7 @@ impl Receiver {
                     // The race is decided: rival newcomers go.
                     newcomers.clear();
                     if let Some(old) = current.take() {
+                        self.clear_video();
                         report.adopted_over_live += 1;
                         info!("sender {} replaces {}", n.addr, peer.map(|p| p.to_string()).unwrap_or_default());
                         tokio::spawn(hang_up(old, HANG_UP_WITHIN));
@@ -231,6 +238,7 @@ impl Receiver {
                         Ok(0) | Err(_) => {
                             info!("sender {} disconnected", peer.map(|p| p.to_string()).unwrap_or_default());
                             current = None;
+                            self.clear_video();
                             sess.handle(now(start), ReceiverEvent::Disconnected)
                         }
                         Ok(n) => sess.handle(now(start), ReceiverEvent::Bytes(&buf[..n])),
@@ -247,6 +255,7 @@ impl Receiver {
                         }
                         tokio::spawn(hang_up(s, HANG_UP_WITHIN));
                         peer = None;
+                        self.clear_video();
                         sess.handle(now(start), ReceiverEvent::Disconnected);
                     }
                     if let Some(done) = done {
@@ -327,7 +336,11 @@ impl Receiver {
                             if let Err(e) = s.write_all(&bytes).await {
                                 warn!("write to sender failed: {e}");
                                 current = None;
+                                self.clear_video();
                                 sess.handle(now(start), ReceiverEvent::Disconnected);
+                                // Actions parsed from the same read may include
+                                // video/cursors; never redraw a closed session.
+                                break;
                             }
                         }
                     }
@@ -393,6 +406,7 @@ impl Receiver {
                         report.closes += 1;
                         info!("closing connection: {reason:?}");
                         current = None;
+                        self.clear_video();
                     }
                     ReceiverAction::Warn(m) => warn!("{m}"),
                 }
@@ -407,6 +421,7 @@ impl Receiver {
             }
         }
         if let Some(mut s) = current.take() {
+            self.clear_video();
             if let ReceiverAction::Send(bytes) = sess.control(&ControlMessage::Closing) {
                 let _ = s.write_all(&bytes).await;
             }

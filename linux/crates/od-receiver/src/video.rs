@@ -83,6 +83,11 @@ pub trait VideoOutput: Send {
     fn push(&mut self, annexb: &[u8], is_idr: bool) -> Result<()>;
     /// Parameter sets changed or a new sender connected: drop everything buffered.
     fn reset(&mut self) -> Result<()>;
+    /// The session ended: discard the displayed image as well as queued video.
+    /// A static but connected desktop must keep its last frame.
+    fn clear(&mut self) -> Result<()> {
+        Ok(())
+    }
     /// Non-blocking: has the pipeline reported an error since the last call?
     /// Implementations recover internally; the caller requests a keyframe.
     fn poll_error(&mut self) -> Option<String>;
@@ -594,6 +599,12 @@ pub mod gst_out {
     }
 
     impl VideoOutput for GstOutput {
+        fn clear(&mut self) -> Result<()> {
+            // A flush alone leaves the sink's last image visible. Replace the
+            // sink too so neither it nor an in-flight frame can revive it.
+            self.recreate()
+        }
+
         fn push(&mut self, annexb: &[u8], is_idr: bool) -> Result<()> {
             let mut buffer = gst::Buffer::from_slice(annexb.to_vec());
             if !is_idr {

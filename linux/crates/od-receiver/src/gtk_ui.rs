@@ -2,7 +2,7 @@
 //! monitor, shows `gtk4paintablesink`'s paintable, draws the sender's cursor
 //! sprite over the video (§6.2) and turns local pointer input into
 //! touch/scroll (§6.1). The receiver loop runs on another thread; it reaches
-//! the widgets through [`glib::MainContext::invoke`] and a thread-local, and
+//! the widgets through [`glib::idle_add_once`] and a thread-local, and
 //! the window reaches it through a channel.
 
 use std::cell::RefCell;
@@ -146,12 +146,26 @@ pub fn gl_available() -> bool {
 pub struct GtkVideo {
     inner: GstOutput,
     generation: u64,
+    showing: bool,
+    rendered_at_clear: u64,
 }
 
 impl GtkVideo {
     pub fn new(inner: GstOutput) -> Self {
         let generation = inner.generation();
-        Self { inner, generation }
+        Self {
+            inner,
+            generation,
+            showing: false,
+            rendered_at_clear: 0,
+        }
+    }
+
+    fn present_if_ready(&mut self) {
+        if !self.showing && self.inner.rendered().unwrap_or(0) > self.rendered_at_clear {
+            self.showing = true;
+            on_ui(|ui| ui.show_stream());
+        }
     }
 
     /// A decoder fallback replaced the pipeline: show the new sink's
@@ -171,9 +185,29 @@ impl GtkVideo {
 }
 
 impl VideoOutput for GtkVideo {
+    fn clear(&mut self) -> Result<()> {
+        // Detach immediately, even if stopping/rebuilding the decoder fails.
+        on_ui(|ui| {
+            ui.hide_stream();
+            ui.picture.set_paintable(None::<&gdk::Paintable>);
+            ui.cursor.set_paintable(None::<&gdk::Paintable>);
+            ui.cursor.set_visible(false);
+            ui.cursor_visible = false;
+            ui.cursor_pos = None;
+            ui.sprite = None;
+        });
+        self.showing = false;
+        let result = self.inner.clear();
+        self.rendered_at_clear = self.inner.rendered().unwrap_or(0);
+        result?;
+        self.follow_pipeline();
+        Ok(())
+    }
+
     fn push(&mut self, annexb: &[u8], is_idr: bool) -> Result<()> {
         let r = self.inner.push(annexb, is_idr);
         self.follow_pipeline();
+        self.present_if_ready();
         r
     }
     fn reset(&mut self) -> Result<()> {
@@ -182,6 +216,7 @@ impl VideoOutput for GtkVideo {
     fn poll_error(&mut self) -> Option<String> {
         let e = self.inner.poll_error();
         self.follow_pipeline();
+        self.present_if_ready();
         e
     }
     fn describe(&mut self) -> String {
@@ -210,6 +245,8 @@ impl VideoOutput for GtkVideo {
 /// Window-side state, owned by the GTK thread.
 struct Ui {
     app: gtk::Application,
+    window: gtk::ApplicationWindow,
+    idle_cookie: Option<u32>,
     picture: gtk::Picture,
     fixed: gtk::Fixed,
     cursor: gtk::Picture,
@@ -225,7 +262,9 @@ thread_local! {
 
 /// Run `f` on the GTK thread with the window state, if the window exists.
 fn on_ui(f: impl FnOnce(&mut Ui) + Send + 'static) {
-    glib::MainContext::default().invoke(move || {
+    // Always queue: invoke() can run inline on the worker before GTK owns
+    // its main context, losing early frames before the window state exists.
+    glib::idle_add_once(move || {
         UI.with(|ui| {
             if let Some(ui) = ui.borrow_mut().as_mut() {
                 f(ui);
@@ -247,6 +286,25 @@ fn video_rect(picture: &gtk::Picture) -> Option<(VideoRect, (f64, f64))> {
 }
 
 impl Ui {
+    fn show_stream(&mut self) {
+        if !self.window.is_visible() {
+            self.window.present();
+            let cookie = self.app.inhibit(
+                Some(&self.window),
+                gtk::ApplicationInhibitFlags::IDLE,
+                Some("Showing an OpenDisplay stream"),
+            );
+            self.idle_cookie = (cookie != 0).then_some(cookie);
+        }
+    }
+
+    fn hide_stream(&mut self) {
+        self.window.set_visible(false);
+        if let Some(cookie) = self.idle_cookie.take() {
+            self.app.uninhibit(cookie);
+        }
+    }
+
     fn set_sprite(&mut self, img: &CursorImg) {
         let png = glib::base64_decode(&img.png);
         match gdk::Texture::from_bytes(&glib::Bytes::from_owned(png)) {
@@ -425,12 +483,6 @@ pub fn run(
             w.set_visible(false);
             glib::Propagation::Stop
         });
-        // Keep the screen on while the window shows a stream.
-        let _cookie = app.inhibit(
-            Some(&window),
-            gtk::ApplicationInhibitFlags::IDLE,
-            Some("Showing an OpenDisplay stream"),
-        );
         picture.add_tick_callback(|_, _| {
             UI.with(|ui| {
                 if let Some(ui) = ui.borrow().as_ref() {
@@ -442,6 +494,8 @@ pub fn run(
         UI.with(|ui| {
             *ui.borrow_mut() = Some(Ui {
                 app: app.clone(),
+                window: window.clone(),
+                idle_cookie: None,
                 picture: picture.clone(),
                 fixed: fixed.clone(),
                 cursor: cursor.clone(),
@@ -450,7 +504,8 @@ pub fn run(
                 cursor_visible: false,
             })
         });
-        window.present();
+        // Keep the application/window alive, but leave the desktop visible
+        // until the first decoded frame. Disconnect hides it again.
     });
     // clap owns the command line; GTK gets none.
     let code = app.run_with_args::<&str>(&[]);
