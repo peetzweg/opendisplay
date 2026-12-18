@@ -130,7 +130,7 @@ jobs:
       - name: Unit tests, lint, debug and release builds
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
 
-      # Exercise the release signing path using only the ephemeral debug key.
+      # Exercise the release signing path with a disposable key.
       - name: Rebuild and verify Android releases on packaging changes
         working-directory: .
         run: |
@@ -146,7 +146,10 @@ jobs:
           sudo apt-get install -y --no-install-recommends apksigcopier
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           zipalign -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
-          apksigner sign --alignment-preserved --ks "$HOME/.android/debug.keystore" \
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -storetype PKCS12 \
+            -alias test -dname "CN=Disposable CI key" -keyalg RSA -keysize 4096 \
+            -validity 1 -storepass android -keypass android
+          apksigner sign --alignment-preserved --ks "$RUNNER_TEMP/test.p12" \
             --ks-pass pass:android --out "$RUNNER_TEMP/test.apk" "$RUNNER_TEMP/aligned.apk"
           apksigcopier compare "$RUNNER_TEMP/test.apk" --unsigned "$RUNNER_TEMP/rebuild/$apk"
 
