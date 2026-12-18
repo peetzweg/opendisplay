@@ -622,7 +622,7 @@ final class VideoEncoderTests: XCTestCase {
                 if result.failure == .rejected(status) { rejected.update { $0 += 1 } }
             }, .submitted)
             XCTAssertEqual(encoder.inFlight, 1)
-            encoder.rejectOldestFrameInFlightForTesting(status: status)
+            encoder.answerOldestFrameInFlightForTesting(.failure(.rejected(status)))
             XCTAssertEqual(encoder.inFlight, 0, "a rejected frame frees its slot")
         }
         XCTAssertEqual(rejected.value, 60, "each frame was answered on the spot")
