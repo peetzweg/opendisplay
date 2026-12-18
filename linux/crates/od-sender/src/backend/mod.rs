@@ -11,6 +11,7 @@ pub mod hyprland;
 #[cfg(feature = "kde")]
 pub mod kde;
 pub mod lock;
+pub mod niri;
 pub mod wlroots;
 pub mod x11;
 
@@ -32,6 +33,9 @@ pub enum BackendId {
     /// Sway >= 1.10: headless outputs over Sway IPC, sized through
     /// zwlr_output_manager_v1.
     Wlroots,
+    /// niri with virtual outputs (PR #3800): created and sized over the
+    /// niri IPC socket.
+    Niri,
     /// KDE Plasma (KWin): zkde_screencast virtual outputs over PipeWire,
     /// fake-input pointer.
     Kde,
@@ -50,6 +54,7 @@ impl fmt::Display for BackendId {
             BackendId::Hyprland => "hyprland",
             BackendId::Adopt => "adopt",
             BackendId::Wlroots => "wlroots",
+            BackendId::Niri => "niri",
             BackendId::Kde => "kde",
             BackendId::Gnome => "gnome",
             BackendId::Portal => "portal",
