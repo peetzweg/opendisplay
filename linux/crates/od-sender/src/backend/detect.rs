@@ -136,7 +136,7 @@ impl Environment {
 /// `:N`, `:N.M`, `unix:N` or `unix:N.M`: an X server on this machine,
 /// reached over its Unix socket. `localhost:10.0` (ssh -X) and `host:0`
 /// are TCP.
-fn local_display(d: &str) -> bool {
+pub(crate) fn local_display(d: &str) -> bool {
     let Some(rest) = d.strip_prefix(':').or_else(|| d.strip_prefix("unix:")) else {
         return false;
     };
