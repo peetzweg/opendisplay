@@ -388,23 +388,30 @@ jobs:
   # DMGs, so releases/latest/download/OpenDisplay-Android.apk (the website's
   # download link) always resolves. Gradle builds it unsigned; apksigner signs
   # it here, so the keystore never touches the Gradle config or the repo.
+  # Signing runs in this read-only job and uploads a workflow artifact; the
+  # secret-free verify-android-reproducible job rebuilds from the tag and proves
+  # apksigcopier can copy the signature before publish-android attaches the APK.
   build-android:
     needs: release-please
     if: needs.release-please.outputs.release_created == 'true'
-    runs-on: ubuntu-latest
-    # Same rule as build-mac: `secrets` can't appear in a step `if:`, so map
-    # the keystore to a job env var and guard on that. Until the maintainer
-    # adds the ANDROID_* secrets, this job builds but uploads nothing, and
-    # publish-latest then keeps the previous release latest.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.sign.outputs.signed || 'false' }}
+      apk_sha256: ${{ steps.sign.outputs.apk_sha256 }}
+    # Only the signing step receives the keystore. Without it, build but
+    # skip verification and publication, keeping the previous release latest.
     env:
-      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     defaults:
       run:
         working-directory: Android
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
 
       - name: Check Android version matches tag
         working-directory: .
@@ -432,16 +439,28 @@ jobs:
         run: ./gradlew --no-daemon assembleRelease
 
       # minSdk 21 needs the v1 (JAR) signature for Android 5 and 6; apksigner
-      # adds it on its own because it reads minSdk from the APK.
+      # adds it on its own because it reads minSdk from the APK. Pin
+      # build-tools 35.0.0 (matching Android/app/build.gradle.kts) and pass
+      # --alignment-preserved so apksigner keeps zipalign's zero padding
+      # instead of rewriting it to 0xd935 extra fields (which breaks
+      # apksigcopier 1.1.1 / F-Droid reproducible-build verification).
       - name: Sign APK
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+        id: sign
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
         env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_TOOLS_VERSION: "35.0.0"
         run: |
           set -euo pipefail
-          BUILD_TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          trap 'rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/aligned.apk"' EXIT
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION"
+          if [ ! -x "$BUILD_TOOLS/zipalign" ] || [ ! -x "$BUILD_TOOLS/apksigner" ]; then
+            echo "::error::Android SDK build-tools $BUILD_TOOLS_VERSION not found at $BUILD_TOOLS"
+            exit 1
+          fi
           echo "Using $BUILD_TOOLS"
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           mkdir -p dist
@@ -449,29 +468,129 @@ jobs:
             app/build/outputs/apk/release/app-release-unsigned.apk \
             "$RUNNER_TEMP/aligned.apk"
           "$BUILD_TOOLS/apksigner" sign \
+            --alignment-preserved \
             --ks "$RUNNER_TEMP/release.jks" \
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --ks-key-alias "$ANDROID_KEY_ALIAS" \
             --key-pass env:ANDROID_KEY_PASSWORD \
             --out dist/OpenDisplay-Android.apk \
             "$RUNNER_TEMP/aligned.apk"
-          rm -f "$RUNNER_TEMP/release.jks"
+          "$BUILD_TOOLS/zipalign" -c -p 4 dist/OpenDisplay-Android.apk
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs dist/OpenDisplay-Android.apk
           (cd dist && sha256sum OpenDisplay-Android.apk > OpenDisplay-Android.apk.sha256)
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "apk_sha256=$(cut -d' ' -f1 dist/OpenDisplay-Android.apk.sha256)" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK to release
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' }}
+      - name: Upload signed APK artifact
+        if: ${{ env.HAS_KEYSTORE == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-signed-apk
+          path: |
+            Android/dist/OpenDisplay-Android.apk
+            Android/dist/OpenDisplay-Android.apk.sha256
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+
+      - name: Report skipped signing
+        if: ${{ env.HAS_KEYSTORE != 'true' }}
+        run: echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so no APK was signed or attached to this release."
+
+  # Fresh path and runner, no signing credentials or repository write access.
+  verify-android-reproducible:
+    needs: [release-please, build-android]
+    if: needs.build-android.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      SIGNED: dist/OpenDisplay-Android.apk
+      UNSIGNED: rebuild/Android/app/build/outputs/apk/release/app-release-unsigned.apk
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          path: rebuild
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Check Android version matches tag
+        working-directory: rebuild
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: *android-version
+
+      - name: Rebuild without signing
+        working-directory: rebuild/Android
+        env:
+          TZ: America/New_York
+          LC_ALL: C
+        run: ./gradlew --no-daemon --max-workers=2 assembleRelease
+
+      - &download-android
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-signed-apk
+          path: dist
+
+      - &check-android
+        name: Check signed artifact against build digest
+        working-directory: dist
+        env:
+          EXPECTED: ${{ needs.build-android.outputs.apk_sha256 }}
+        run: |
+          echo "$EXPECTED  OpenDisplay-Android.apk" | sha256sum -c -
+          sha256sum OpenDisplay-Android.apk | cmp - OpenDisplay-Android.apk.sha256
+
+      - name: Install apksigcopier
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apksigcopier
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+      - name: Verify the release signature on the independent rebuild
+        id: verify
+        run: apksigcopier compare "$SIGNED" --unsigned "$UNSIGNED"
+
+      - name: Diagnose mismatched APKs
+        if: failure() && steps.verify.outcome == 'failure'
+        run: |
+          sudo apt-get install -y --no-install-recommends diffoscope-minimal unzip
+          # Compare with signatures in place when possible to reduce noise.
+          other=copied.apk
+          apksigcopier copy "$SIGNED" "$UNSIGNED" "$other" || other="$UNSIGNED"
+          diffoscope --html diffoscope.html "$SIGNED" "$other" || test $? -eq 1
+
+      - name: Upload diffoscope report
+        if: failure() && steps.verify.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-reproducibility-diffoscope
+          path: diffoscope.html
+          if-no-files-found: error
+          overwrite: true
+
+  # Only this job may attach the verified bytes. It runs no project code.
+  publish-android:
+    needs: [release-please, build-android, verify-android-reproducible]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - *download-android
+      - *check-android
+      - name: Attach verified APK and checksum
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "${{ needs.release-please.outputs.tag_name }}" \
-            dist/OpenDisplay-Android.apk \
-            dist/OpenDisplay-Android.apk.sha256 \
-            --clobber
-
-      - name: Report skipped upload
-        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' }}
-        run: echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so no APK was attached to this release."
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: gh release upload "$TAG" OpenDisplay-Android.apk OpenDisplay-Android.apk.sha256 --clobber
 
   # Google Play: the same release as an Android App Bundle on a testing track,
   # like build-ios does for TestFlight. Production stays a manual promotion in
@@ -555,13 +674,15 @@ jobs:
   # never points at a release without its DMGs. If a build fails, this job
   # is skipped and latest stays put; re-running the failed jobs runs it.
   publish-latest:
-    needs: [release-please, build-mac, build-linux, build-windows, build-android]
+    needs: [release-please, build-mac, build-linux, build-windows, build-android, verify-android-reproducible, publish-android]
     # A skipped build-windows would skip this job too, so spell out the
     # default: every build succeeded, Windows only where the tag has it.
     if: >-
       !cancelled() && needs.release-please.outputs.release_created == 'true'
       && needs.build-mac.result == 'success' && needs.build-linux.result == 'success'
       && needs.build-android.result == 'success'
+      && needs.verify-android-reproducible.result == 'success'
+      && needs.publish-android.result == 'success'
       && (needs.build-windows.result == 'success'
         || (needs.build-windows.result == 'skipped' && needs.release-please.outputs.windows == 'false'))
     runs-on: ubuntu-latest

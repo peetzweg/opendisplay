@@ -21,6 +21,8 @@ val trackedVersionCode = versionProps.getProperty("versionCode")?.trim()?.toIntO
 android {
     namespace = "app.opendisplay.android"
     compileSdk = 36
+    // Match the SDK build tools used for alignment and signing in CI.
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.peetzweg.opendisplay"
@@ -60,6 +62,11 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+    dependenciesInfo {
+        // Omit the Google Play dependency-metadata block from APKs (checked by
+        // F-Droid); leave includeInBundle untouched for the Play App Bundle.
+        includeInApk = false
     }
 }
 

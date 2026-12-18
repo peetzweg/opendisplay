@@ -184,6 +184,39 @@ One-time setup for the Play upload:
    repository variable `PLAY_TRACK` to its track name. The default closed
    track is `alpha`.
 
+#### Reproducing the GitHub APK locally
+
+The signing job saves the APK and checksum as a workflow artifact.
+On a fresh runner, `verify-android-reproducible` rebuilds the tag without
+signing credentials and checks that the original signature verifies on the
+rebuild. Only then can `publish-android` attach the verified bytes and
+`publish-latest` promote the release. A mismatch leaves the previous release
+as latest. Download the `android-reproducibility-diffoscope` artifact from
+the failed run to inspect the differences.
+
+Use Ubuntu 24.04 with Temurin JDK 17, Android SDK command-line tools on
+`PATH` and `ANDROID_HOME` set. From a clean checkout, set `TAG` to a
+published release that includes this workflow and run the following.
+
+```sh
+git checkout --detach "$TAG"
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends apksigcopier
+sdkmanager "platforms;android-36" "build-tools;35.0.0" platform-tools
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+python3 tools/android/version.py check --tag "$TAG"
+(cd Android && ./gradlew --no-daemon assembleRelease)
+curl -fLO "https://github.com/peetzweg/opendisplay/releases/download/$TAG/OpenDisplay-Android.apk"
+apksigcopier compare OpenDisplay-Android.apk --unsigned \
+  Android/app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+A successful comparison exits with status 0. Use Ubuntu's system package
+(Python 3.12). Python 3.15 changes ZIP filename flags when copying the
+signature with apksigcopier 1.1.1. Keep `--alignment-preserved` when signing
+with Build Tools 35.0.0. Otherwise apksigner rewrites ZIP padding after
+zipalign, breaking verification even when every file's contents match.
+
 ## Release impact record
 
 Fill this section in and post it as a comment on the release PR before
