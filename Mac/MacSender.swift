@@ -112,6 +112,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // buys frames only below 5K and roughly doubles p95 latency, at 5K it buys
     // none (research/hevc-m5-2026-09-29).
     //
+    // The skipped capture is fed from the encode's completion (`waitingCapture`),
+    // when that encode fits before the next capture is due. Left to the drop
+    // replay timer, which fires a frame later, it lost to the next capture or
+    // took the encoder from it: 1 to 5 of 60 frames a second never left the
+    // Mac at iPad sizes (M3 Max, 2048x1536 and 1620x2160 HEVC).
+    //
     // The encoder keeps the count and enforces the limit it was created with.
     // Backpressure reads that limit (`VideoEncoder.maxInFlight`), never
     // `maxPendingEncodes` again, so the two cannot diverge once the limit is
@@ -372,6 +378,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // keyframe on — so keep the last frame around and re-encode it.
     private var lastPixelBuffer: CVPixelBuffer?
     private var lastCaptureAt = Date.distantPast
+    /// Display time of `lastPixelBuffer`. A capture that waited for the
+    /// encoder is encoded under it, so the frame rate limit sees the capture
+    /// it is and not a replay stamped "now", which it refuses as early.
+    private var lastCapturePTS = CMTime.invalid
+    private var waitingCapture = WaitingCapture()
+    private var encodesWaitingCapture: Bool {
+        #if DEBUG
+        // A/B knob: -encodeWaitingCapture NO leaves it to the drop replay timer.
+        if UserDefaults.standard.object(forKey: "encodeWaitingCapture") != nil {
+            return UserDefaults.standard.bool(forKey: "encodeWaitingCapture")
+        }
+        #endif
+        return true
+    }
     /// Debounced replay after encoder/send backpressure drops a frame.
     /// At most one timer is active; each new drop resets the 30ms deadline.
     private var dropReplayTimer: DispatchSourceTimer?
@@ -2814,8 +2834,22 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
 
+        admitCapture(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer),
+                     generation: generation)
+    }
+
+    /// On `queue`: what the capture callback does with a frame of its own
+    /// display.
+    private func admitCapture(_ pixelBuffer: CVPixelBuffer, pts: CMTime, generation: UInt64) {
         lastPixelBuffer = pixelBuffer
         lastCaptureAt = Date()
+        lastCapturePTS = pts
+        if waitingCapture.isWaiting {
+            // The capture that waited for the encoder is replaced unsent.
+            waitingCapture.end()
+            dropsEncThisWindow += 1
+            dropsEncTotal += 1
+        }
         capFrames += 1
         #if DEBUG
         scheduleSettleRefinement()
@@ -2826,7 +2860,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         if shouldDropFrame(reason: "pending_encode") { return }  // encoder busy
         if shouldDropFrame(reason: "pending_sends") { return }   // TCP send queue full
 
-        encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), generation: generation)
+        encode(pixelBuffer, pts: pts, generation: generation)
     }
 
     /// On `queue`: whether this stream has been delivering some other
@@ -2946,14 +2980,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     #endif
 
     /// Re-encode the most recent pixel buffer once backpressure clears.
-    private func replayLastFrameAfterDrop() {
+    private func replayLastFrameAfterDrop(atCaptureTime: Bool = false) {
         guard !stopped, connectionReady, let pixelBuffer = lastPixelBuffer else { return }
         if isPipelineBackedUp() {
             scheduleDropReplayTimer()
             return
         }
-        encode(pixelBuffer, pts: CMClockGetTime(CMClockGetHostTimeClock()),
-               generation: captureGenerationNow)
+        let pts = atCaptureTime && lastCapturePTS.isNumeric
+            ? lastCapturePTS : CMClockGetTime(CMClockGetHostTimeClock())
+        encode(pixelBuffer, pts: pts, generation: captureGenerationNow)
     }
 
     /// Drop when encode or send pipeline is busy.
@@ -2976,8 +3011,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         scheduleDropReplayTimer()
         switch reason {
         case "pending_encode":
-            dropsEncThisWindow += 1
-            dropsEncTotal += 1
+            // Not a drop yet: counted in `admitCapture` if a newer capture
+            // replaces it before it is encoded.
+            waitingCapture.begin(at: ProcessInfo.processInfo.systemUptime)
         case "pending_sends":
             dropsNetThisWindow += 1
             dropsNetTotal += 1
@@ -2998,6 +3034,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let deliveryGeneration = connectionGeneration
         let forceKeyframe = needsKeyframe
         if forceKeyframe { needsKeyframe = false }
+        // A capture that waited for the encoder was captured when it arrived,
+        // not when it is submitted: `cap` says so.
+        let waitedSince = waitingCapture.isWaiting ? lastCaptureAt : nil
+        let framesPerSecond = encoder.configuration.framesPerSecond
         let submission = encoder.encode(pixelBuffer, pts: pts, forceKeyframe: forceKeyframe) { [weak self] result in
             // On `queue`, in the turn in which the encoder stops counting the
             // frame as in flight: it becomes a pending send without an
@@ -3017,17 +3057,25 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
             self.noteFrameDelivered()
-            let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
+            let capturedAtMs = Int64((waitedSince ?? frame.submittedAt).timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
             framed.append(frame.data)
             self.sendFramedOnQueue(framed)
+            // A capture that arrived while this frame held the encoder was
+            // skipped. Encode it now, if that is done before the next is due.
+            if self.encodesWaitingCapture,
+               self.waitingCapture.fits(encodeDuration: frame.encodeDuration, framesPerSecond: framesPerSecond,
+                                        now: ProcessInfo.processInfo.systemUptime) {
+                self.replayLastFrameAfterDrop(atCaptureTime: true)
+            }
         }
         switch submission {
         case .submitted:
             // Encode submission commits this frame to the pipeline; stale in-flight
             // encodes started before a drop won't reach here again, so cancel replay.
             cancelDropReplayTimer()
+            waitingCapture.end()
         case .busy:
             // Only a caller that did not check backpressure first gets here
             // (the watchdog's keyframe replay). Keep the keyframe request and
@@ -3239,6 +3287,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         if discardingLastFrame {
             lastPixelBuffer = nil
             lastCaptureAt = .distantPast
+            lastCapturePTS = .invalid
+            waitingCapture.end()
         }
     }
 }
@@ -3272,6 +3322,25 @@ extension MacSender {
     func encodeForTesting(_ pixelBuffer: CVPixelBuffer, pts: CMTime) {
         encode(pixelBuffer, pts: pts, generation: captureGenerationNow)
     }
+
+    /// On `queue`: one captured frame, through the checks the capture
+    /// callback makes before it submits one.
+    func captureForTesting(_ pixelBuffer: CVPixelBuffer, pts: CMTime) {
+        admitCapture(pixelBuffer, pts: pts, generation: captureGenerationNow)
+    }
+
+    /// On `queue`. A sender that was never started has no receiver, and the
+    /// capture callback skips every frame until it has one.
+    var connectionReadyForTesting: Bool {
+        get { connectionReady }
+        set { connectionReady = newValue }
+    }
+
+    /// On `queue`.
+    var captureIsWaitingForTesting: Bool { waitingCapture.isWaiting }
+
+    /// On `queue`: captures counted as lost to a busy encoder.
+    var encoderDropsForTesting: Int { dropsEncTotal }
 
     /// On `queue`.
     func scheduleReconnectForTesting() {

@@ -412,6 +412,65 @@ final class StreamConfigurationTests: XCTestCase {
         XCTAssertEqual(accepted.count, 600)
     }
 
+    // MARK: - A capture that waits for the encoder
+
+    func testNothingWaitsUntilACaptureIsSkipped() {
+        let waiting = WaitingCapture()
+        XCTAssertFalse(waiting.isWaiting)
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.001, framesPerSecond: 60, now: 0))
+    }
+
+    /// iPad sizes on an M3 Max: the encode takes 10 to 14 ms of the 16.7 ms
+    /// frame, and a capture that arrives during it waits a few ms.
+    func testAWaitingCaptureFitsWhenItsEncodeEndsBeforeTheNextCaptureIsDue() {
+        var waiting = WaitingCapture()
+        waiting.begin(at: 10.000)
+        XCTAssertTrue(waiting.isWaiting)
+        // 2 ms of waiting and a 13 ms encode end 15 ms after the capture.
+        XCTAssertTrue(waiting.fits(encodeDuration: 0.013, framesPerSecond: 60, now: 10.002))
+        // 4 ms of waiting and the same encode end after the next capture.
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.013, framesPerSecond: 60, now: 10.004))
+    }
+
+    /// 4K (17.5 ms) and 5K (28 ms): encoding back to back would send more
+    /// frames, each later. Such a stream is left as it was.
+    func testACaptureNeverFitsBehindAnEncodeThatTakesAFrameOrLonger() {
+        var waiting = WaitingCapture()
+        waiting.begin(at: 10)
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.0175, framesPerSecond: 60, now: 10))
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.028, framesPerSecond: 60, now: 10))
+        XCTAssertFalse(waiting.fits(encodeDuration: 1.0 / 60 + 0.0001, framesPerSecond: 60, now: 10))
+        XCTAssertTrue(waiting.fits(encodeDuration: 0.0166, framesPerSecond: 60, now: 10))
+    }
+
+    func testTheFrameIntervalIsTheStreams() {
+        var waiting = WaitingCapture()
+        waiting.begin(at: 10)
+        // A 20 ms encode is too long for 60 fps and fits a 30 fps stream.
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.020, framesPerSecond: 60, now: 10.005))
+        XCTAssertTrue(waiting.fits(encodeDuration: 0.020, framesPerSecond: 30, now: 10.005))
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.020, framesPerSecond: 30, now: 10.014))
+        // A rate of zero is read as 1 fps, as the limiter does.
+        XCTAssertTrue(waiting.fits(encodeDuration: 0.5, framesPerSecond: 0, now: 10.4))
+    }
+
+    func testEndingTheWaitLeavesNothingToEncode() {
+        var waiting = WaitingCapture()
+        waiting.begin(at: 10)
+        waiting.end()
+        XCTAssertFalse(waiting.isWaiting)
+        XCTAssertFalse(waiting.fits(encodeDuration: 0.001, framesPerSecond: 60, now: 10))
+    }
+
+    /// A newer capture skipped in turn is the one that waits: its own arrival
+    /// counts, not the arrival of the one it replaced.
+    func testANewerSkippedCaptureWaitsFromItsOwnArrival() {
+        var waiting = WaitingCapture()
+        waiting.begin(at: 10.000)
+        waiting.begin(at: 10.012)
+        XCTAssertTrue(waiting.fits(encodeDuration: 0.013, framesPerSecond: 60, now: 10.013))
+    }
+
     func testVideoCapabilityCodableKeepsUnknownFieldsAdditive() throws {
         let json = Data(#"{"codec":"h264","maxWidth":4096,"future":true}"#.utf8)
         let capability = try JSONDecoder().decode(VideoCapability.self, from: json)
