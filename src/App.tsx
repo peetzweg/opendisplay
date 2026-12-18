@@ -15,10 +15,12 @@ import { ROTORS, wordsFor, type Platform } from "./lib/heroWords"
 import { APP_STORE_QR, GOOGLE_PLAY_QR, type StoreQr } from "./lib/storeQr"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
-// The released Android receiver is on Google Play; beta enrollment stays optional.
 const ANDROID_STORE_URL = "https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay"
 const ANDROID_BETA_GROUP_URL = "https://groups.google.com/g/opendisplay"
 const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzweg.opendisplay"
+const OBTAINIUM_REPO_URL = "https://github.com/ImranR98/Obtainium"
+const ANDROID_SIGNING_CERT_SHA256 =
+  "19:48:31:ED:77:36:F3:6D:8B:4B:26:55:43:59:56:E6:E0:F2:46:ED:75:64:80:77:AC:E7:C7:F6:4F:97:E9:DD"
 // The Linux sender (od-sender) and receiver (od-receiver) ship with the
 // shared vX.Y.Z release: sender tarballs with an installer, receiver
 // Flatpak bundles, and in-repo PKGBUILDs for Arch (the AUR package follows
@@ -46,7 +48,24 @@ const WINDOWS_SENDER_ARM64_URL = LATEST_DOWNLOAD + "od-sender-aarch64-pc-windows
 const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
+const ANDROID_APK_URL = LATEST_DOWNLOAD + "OpenDisplay-Android.apk"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
+// Obtainium decodes additionalSettings separately. Skip tags that are
+// still building and have no matching release APK yet.
+const OBTAINIUM_ADD_URL =
+  "obtainium://app/" +
+  encodeURIComponent(
+    JSON.stringify({
+      id: "com.peetzweg.opendisplay",
+      url: GITHUB_URL,
+      author: "peetzweg",
+      name: "OpenDisplay",
+      additionalSettings: JSON.stringify({
+        apkFilterRegEx: "^OpenDisplay-Android\\.apk$",
+        fallbackToOlderReleases: true,
+      }),
+    })
+  )
 // Every release, older ones included: one line under the Download heading.
 const ALL_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases"
 
@@ -164,6 +183,19 @@ export default function App() {
 
   useEffect(() => {
     setRotate(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  }, [])
+
+  // Open a linked FAQ <details> (e.g. #faq-android from the Android card).
+  useEffect(() => {
+    const openDetailsTarget = () => {
+      const id = window.location.hash.slice(1)
+      if (!id) return
+      const el = document.getElementById(id)
+      if (el instanceof HTMLDetailsElement) el.open = true
+    }
+    openDetailsTarget()
+    window.addEventListener("hashchange", openDetailsTarget)
+    return () => window.removeEventListener("hashchange", openDetailsTarget)
   }, [])
 
   // Progressive enhancement: current release version + live star count.
@@ -419,7 +451,7 @@ export default function App() {
                 <div className="card-head">
                   <div>
                     <div className="platform"><PlatformLogo name="android" />Android</div>
-                    <p className="dl-sub">The receiver app for your Android phone and tablet, over WiFi. Android&nbsp;7.0 or later.</p>
+                    <p className="dl-sub">Android phone or tablet. APK 5.0+, Google Play 7.0+, Obtainium 8.0+.</p>
                   </div>
                   <QrCode code={GOOGLE_PLAY_QR} store="google" label="QR code for OpenDisplay on Google Play" />
                 </div>
@@ -428,8 +460,25 @@ export default function App() {
                     <img src="google-play-badge.png" alt="" width="187" height="72" />
                   </a>
                 </div>
+                <div className="card-alt">
+                  {/* Official self-hosted badge from ImranR98/Obtainium (assets/graphics/badge_obtainium.png, GPL-3.0). */}
+                  <a className="store-badge obtainium" href={OBTAINIUM_ADD_URL} aria-label="Get it on Obtainium">
+                    <img src="obtainium-badge.png" alt="" width="187" height="72" />
+                  </a>
+                  <a className="button" href={ANDROID_APK_URL}>Download APK</a>
+                </div>
                 <p className="note">
-                  Want early builds? <a href={ANDROID_BETA_GROUP_URL}>Join the OpenDisplay Google Group</a>
+                  <a href={OBTAINIUM_REPO_URL}>Get Obtainium ↗</a> ·{" "}
+                  <a
+                    href="#faq-android"
+                    onClick={() => {
+                      const el = document.getElementById("faq-android")
+                      if (el instanceof HTMLDetailsElement) el.open = true
+                    }}
+                  >
+                    Signing fingerprint &amp; updates
+                  </a>{" "}
+                  · <a href={ANDROID_BETA_GROUP_URL}>Android beta group</a>
                 </p>
               </div>
               <div className="card" id="dl-mac-receiver" data-reveal>
@@ -666,19 +715,23 @@ export default function App() {
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
               (Apple Pencil, pressure) are on the roadmap.</p>
             </details>
-            <details>
+            <details id="faq-android">
               <summary>How do I get the Android app?</summary>
-              <p>Install the released app from <a href={ANDROID_STORE_URL}>Google Play</a>,
-              for Android 7.0 and later. No beta enrollment is needed.</p>
-              <p>Want early builds, like TestFlight on iOS? Join the{" "}
-              <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a> with your Google Play
-              account, then <a href={ANDROID_BETA_TESTER_URL}>join the Android beta</a> and update
-              through Google Play.</p>
-              <p>Updates then arrive through Google Play like for any app. It connects over WiFi: open
-              the app, and pick the device in the Mac app (or let <code>od-sender</code> find it on
-              Linux). A USB cable isn't supported yet. Touch,
-              scroll and rotation work like on an iPad; HEVC is used when the device has a hardware
-              decoder, H.264 otherwise. Android 5 and 6 support via a direct download is coming.</p>
+              <p>On Android 5.0 and later, <a href={ANDROID_APK_URL}>download the APK</a> directly
+              from GitHub. On Android 7.0 and later, you can also install from{" "}
+              <a href={ANDROID_STORE_URL}>Google Play</a>. For early Play builds, join the{" "}
+              <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a>, then{" "}
+              <a href={ANDROID_BETA_TESTER_URL}>join the Android beta</a>.</p>
+              <p>On Android 8.0 and later, install <a href={OBTAINIUM_REPO_URL}>Obtainium</a> and{" "}
+              <a href={OBTAINIUM_ADD_URL}>add OpenDisplay</a> to get updates from GitHub.
+              You can also paste <code>{GITHUB_URL}</code> into Obtainium.
+              While a new APK is building, Obtainium falls back to the previous release.</p>
+              <p>GitHub and Obtainium deliver the same signed APK. Google Play uses a different key,
+              so the two versions cannot update each other. Uninstalling to switch clears local settings.</p>
+              <p>Check the GitHub APK's signing certificate with AppVerifier or <code>apksigner</code>.
+              Its SHA-256 fingerprint is <code className="fingerprint">{ANDROID_SIGNING_CERT_SHA256}</code>.</p>
+              <p>Open the receiver and select your device in the sender over WiFi.
+              Mac and Windows senders also support USB.</p>
             </details>
             <details>
               <summary>Does it work on Linux?</summary>
