@@ -12,7 +12,7 @@
 //! max-fps = 60
 //! encoder = "auto"            # auto | v4l2m2m | x264 | openh264
 //! cursor = "auto"            # auto | video | off; true = auto, false = off
-//! capture = "auto"           # auto | ext | wlr (auto: wlr on Hyprland < 0.57)
+//! capture = "auto"           # auto | ext | ext-gpu | wlr (auto: wlr on Hyprland < 0.57)
 //! tailscale = true           # false: never probe Tailscale peers (#409)
 //!
 //! [receiver."3F2A9C1E-..."]   # id (from `od-sender list`) or Bonjour name
@@ -89,6 +89,7 @@ struct RawConfig {
     scale: Option<ScaleValue>,
     bitrate_mbps: Option<f32>,
     max_fps: Option<f32>,
+    max_output_edge: Option<u32>,
     encoder: Option<String>,
     cursor: Option<CursorValue>,
     capture: Option<String>,
@@ -125,6 +126,7 @@ impl Layer {
 pub struct Config {
     pub to: Option<String>,
     pub max_fps: Option<f32>,
+    pub max_output_edge: Option<u32>,
     pub encoder: Option<encoder::Backend>,
     pub capture: Option<CaptureChoice>,
     pub cursor: Option<CursorMode>,
@@ -164,6 +166,9 @@ fn layer(
 impl Config {
     pub fn parse(text: &str) -> Result<Config> {
         let raw: RawConfig = toml::from_str(text)?;
+        if raw.max_output_edge.is_some_and(|edge| edge < 2) {
+            anyhow::bail!("max-output-edge must be at least 2");
+        }
         let mut receivers = BTreeMap::new();
         for (key, o) in raw.receiver {
             let l = layer(o.position, o.scale, o.bitrate_mbps, o.workspace)
@@ -173,6 +178,7 @@ impl Config {
         Ok(Config {
             to: raw.to,
             max_fps: raw.max_fps,
+            max_output_edge: raw.max_output_edge,
             encoder: raw
                 .encoder
                 .map(|e| encoder::Backend::from_str(&e, true).map_err(|m| anyhow!("encoder: {m}")))

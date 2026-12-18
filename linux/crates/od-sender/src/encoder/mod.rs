@@ -18,7 +18,7 @@ mod openh264;
 mod stage;
 mod v4l2;
 
-pub use stage::{ConvertStage, MIN_STAGE_WIDTH, YuvFrame};
+pub use stage::{ConvertStage, YuvFrame};
 
 use std::time::Instant;
 

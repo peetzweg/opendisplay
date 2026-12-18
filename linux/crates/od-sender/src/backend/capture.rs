@@ -21,6 +21,8 @@ pub enum CaptureChoice {
     Auto,
     /// ext-image-copy-capture-v1.
     Ext,
+    /// ext-image-copy-capture via DMA-BUF, falling back to shared memory.
+    ExtGpu,
     /// wlr-screencopy-unstable-v1.
     Wlr,
 }
@@ -30,13 +32,14 @@ pub enum CaptureChoice {
 pub enum CapturePath {
     #[default]
     Ext,
+    ExtGpu,
     Wlr,
 }
 
 impl CapturePath {
     pub fn global(self) -> &'static str {
         match self {
-            CapturePath::Ext => "ext_image_copy_capture_manager_v1",
+            CapturePath::Ext | CapturePath::ExtGpu => "ext_image_copy_capture_manager_v1",
             CapturePath::Wlr => "zwlr_screencopy_manager_v1",
         }
     }
@@ -46,6 +49,7 @@ impl fmt::Display for CapturePath {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             CapturePath::Ext => "ext-image-copy-capture",
+            CapturePath::ExtGpu => "ext-image-copy-capture (DMA-BUF)",
             CapturePath::Wlr => "wlr-screencopy",
         })
     }
@@ -71,7 +75,7 @@ pub struct Offered {
 impl Offered {
     fn has(self, p: CapturePath) -> bool {
         match p {
-            CapturePath::Ext => self.ext,
+            CapturePath::Ext | CapturePath::ExtGpu => self.ext,
             CapturePath::Wlr => self.wlr,
         }
     }
@@ -87,11 +91,11 @@ pub fn select(
 ) -> Result<CaptureSelection> {
     let pick = |path, reason: String| CaptureSelection { path, reason };
     match choice {
-        CaptureChoice::Ext | CaptureChoice::Wlr => {
-            let path = if choice == CaptureChoice::Ext {
-                CapturePath::Ext
-            } else {
-                CapturePath::Wlr
+        CaptureChoice::Ext | CaptureChoice::ExtGpu | CaptureChoice::Wlr => {
+            let path = match choice {
+                CaptureChoice::Ext => CapturePath::Ext,
+                CaptureChoice::ExtGpu => CapturePath::ExtGpu,
+                _ => CapturePath::Wlr,
             };
             if !offered.has(path) {
                 bail!(
@@ -186,6 +190,22 @@ mod tests {
         };
         assert!(select(CaptureChoice::Auto, None, none).is_err());
         assert!(select(CaptureChoice::Auto, HYPR, none).is_err());
+    }
+
+    #[test]
+    fn gpu_capture_requires_ext_and_is_opt_in() {
+        let selection = select(CaptureChoice::ExtGpu, None, BOTH).unwrap();
+        assert_eq!(selection.path, CapturePath::ExtGpu);
+        assert_eq!(selection.path.global(), CapturePath::Ext.global());
+        let wlr_only = Offered {
+            ext: false,
+            wlr: true,
+        };
+        assert!(select(CaptureChoice::ExtGpu, None, wlr_only).is_err());
+        assert_eq!(
+            select(CaptureChoice::Auto, None, BOTH).unwrap().path,
+            CapturePath::Ext
+        );
     }
 
     #[test]

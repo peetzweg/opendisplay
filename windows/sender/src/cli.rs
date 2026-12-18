@@ -149,7 +149,7 @@ fn run(args: RunArgs, silent: bool, logged: bool) -> Result<()> {
         receiver: None,
         display,
         resize,
-        desktop: DesktopOptions { scale, max_fps },
+        desktop: DesktopOptions { scale, max_fps, max_output_edge: None },
         bitrate: bitrate.map(|m| (m * 1e6) as u32),
         software_encoder,
         stay,

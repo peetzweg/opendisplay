@@ -35,9 +35,10 @@ Each key works at the top of `sender.toml` and as a `run` option.
 | `scale` | `passthrough` | `passthrough`, `mac` or a number |
 | `bitrate-mbps` | `20` | Video bitrate in Mbit/s |
 | `max-fps` | `60` | Frame-rate cap |
+| `max-output-edge` | receiver size | Maximum longest edge of a created virtual display, in pixels |
 | `encoder` | `auto` | `auto`, `v4l2m2m`, `x264` or `openh264` |
 | `cursor` | `auto` | `auto`, `video` or `off` (`true` / `false` mean `auto` / `off`) |
-| `capture` | `auto` | `auto`, `ext` or `wlr` |
+| `capture` | `auto` | `auto`, `ext`, `ext-gpu` or `wlr` |
 | `workspace` | next free one | Workspace name or number (Hyprland and Sway) |
 
 Only on the command line:
@@ -92,6 +93,13 @@ hardware encoder through FFmpeg, where the machine has one), `x264`,
 `openh264`. Naming one forces it. `od-sender doctor` lists which encoders
 open on this machine.
 
+### max-output-edge
+
+Optional maximum length, in pixels, of a virtual display's longest edge.
+For example, `max-output-edge = 2160` or `--max-output-edge 2160` keeps the
+display's aspect ratio and refresh rate while reducing the pixels captured and
+encoded. Existing displays selected with `--output` keep their current mode.
+
 ### cursor
 
 - `auto`: send the cursor separately when the receiver and desktop support
@@ -101,9 +109,14 @@ open on this machine.
 
 ### capture
 
-The screen-capture protocol on Hyprland and Sway: `auto`, `ext` or `wlr`.
+Choose `auto`, `ext`, `ext-gpu` or `wlr` for Hyprland, Sway and niri.
 `auto` uses `wlr` on Hyprland before 0.57, whose `ext` capture can crash when
-a display disappears. Leave it on `auto` unless you are debugging.
+a display disappears.
+
+`ext-gpu` tries DMA-BUF capture with GBM and EGL. The sender reads pixels
+on its own capture thread and falls back to shared memory if the GPU capture
+path fails. After a failure it stays on shared memory until the sender
+restarts. Leave the capture mode on `auto` for the established defaults.
 
 ### workspace
 
@@ -167,7 +180,7 @@ bitrate-mbps = 20
 max-fps = 60
 encoder = "auto"         # "auto", "v4l2m2m", "x264" or "openh264"
 cursor = "auto"          # "auto", "video" or "off" (true/false: auto/off)
-capture = "auto"         # "auto", "ext" or "wlr"
+capture = "auto"         # "auto", "ext", "ext-gpu" or "wlr"
 workspace = "8"          # Hyprland/Sway: show workspace 8 on the virtual display
 
 # Overrides for one receiver: position, scale, bitrate-mbps and workspace.

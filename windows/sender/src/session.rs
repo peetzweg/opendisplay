@@ -1574,6 +1574,7 @@ mod tests {
         let opts = DesktopOptions {
             scale: desktop::ScalePolicy::Mac,
             max_fps: None,
+            max_output_edge: None,
         };
         desktop::plan(&h, &opts).unwrap()
     }

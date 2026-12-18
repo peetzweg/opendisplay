@@ -674,8 +674,10 @@ impl Drop for CursorThread {
 
 /// Consecutive failed sprite frames before the sprite is given up.
 const MAX_SPRITE_FAILURES: u32 = 5;
-/// Empty copies taken with the pointer over the output before giving up.
+/// Empty copies before the log notes retries.
 const MAX_EMPTY_REFRESHES: u32 = 3;
+/// Empty copies retried before falling back to the painted video cursor.
+const MAX_EMPTY_RETRIES: u32 = MAX_EMPTY_REFRESHES * 4;
 /// Cursor sessions reopened to fetch a current sprite, at most this often.
 const REOPEN_INTERVAL: Duration = Duration::from_millis(500);
 
@@ -837,7 +839,10 @@ fn run(
 
         let entered = st.entered.take();
         match entered {
-            Some(true) => positions.enter(),
+            Some(true) => {
+                positions.enter();
+                empty_refreshes = 0;
+            }
             Some(false) => positions.leave(),
             None => {}
         }
@@ -852,7 +857,17 @@ fn run(
             wait = again;
         }
 
-        if stale && !sprite_failed && positions.inside() && last_open.elapsed() >= REOPEN_INTERVAL {
+        // Empty copies are often transient (right after an output resize or
+        // while the compositor is between pointer surfaces). Retry for a
+        // while at the normal cadence, then back off, and stop after a
+        // bounded number so a compositor that cannot deliver stays painted.
+        let refresh_interval = if empty_refreshes > MAX_EMPTY_REFRESHES * 3 {
+            Duration::from_secs(2)
+        } else {
+            REOPEN_INTERVAL
+        };
+        if stale && !sprite_failed && positions.inside() && last_open.elapsed() >= refresh_interval
+        {
             // Fetch the current sprite with a fresh session (Hyprland copies
             // the first frame of a session at once).
             stale = false;
@@ -875,6 +890,7 @@ fn run(
         let c = &st.constraints;
         if c.known && seen_constraints.as_ref() != Some(c) {
             seen_constraints = Some(c.clone());
+            empty_refreshes = 0;
             dbg(CursorDebug::Constraints {
                 size: c.size,
                 formats: c.formats.iter().map(|f| format!("{f:?}")).collect(),
@@ -931,22 +947,26 @@ fn run(
                     SpriteKind::Clear if have_sprite => true,
                     SpriteKind::Clear | SpriteKind::Placeholder => {
                         // No image yet. With the pointer over the output a
-                        // fresh session should have copied one; a compositor
-                        // whose copies stay empty cannot (Hyprland 0.56.2).
+                        // fresh session should have copied one; an empty copy
+                        // can be transient during output changes, so retry a
+                        // bounded number of times and stay painted meanwhile.
                         if positions.inside() && !have_sprite {
                             empty_refreshes += 1;
+                            if empty_refreshes >= MAX_EMPTY_RETRIES {
+                                sprite_failed = true;
+                                give_up(
+                                    format!(
+                                        "{empty_refreshes} cursor copies over the output were empty"
+                                    ),
+                                    &mut sink,
+                                );
+                            } else if empty_refreshes == MAX_EMPTY_REFRESHES + 1 {
+                                debug!(
+                                    "cursor sprite still unavailable after {empty_refreshes} empty copies; retrying"
+                                );
+                            }
                         }
-                        if empty_refreshes > MAX_EMPTY_REFRESHES && !sprite_failed {
-                            sprite_failed = true;
-                            give_up(
-                                format!(
-                                    "{empty_refreshes} cursor copies over the output were empty"
-                                ),
-                                &mut sink,
-                            );
-                        } else {
-                            stale = true;
-                        }
+                        stale = !sprite_failed;
                         false
                     }
                 };
@@ -968,6 +988,7 @@ fn run(
                         ay,
                     });
                     have_sprite = true;
+                    empty_refreshes = 0;
                     last_sprite = Some((px, hotspot));
                 }
             }
