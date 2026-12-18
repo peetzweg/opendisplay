@@ -11,7 +11,7 @@ updated: 2026-12-18
 The official Android receiver works without Google Play. Download the
 [APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk)
 for Android 5.0 and later. On Android 8.0 and later, you can also use
-[Obtainium](/#dl-android) to install and update the same APK from GitHub.
+[Obtainium](/docs/android/) to install and update the same APK from GitHub.
 
 [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)
 supports Android 7.0 and later. Play uses a different signing key, so switching

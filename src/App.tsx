@@ -725,7 +725,8 @@ export default function App() {
               <p>On Android 8.0 and later, install <a href={OBTAINIUM_REPO_URL}>Obtainium</a> and{" "}
               <a href={OBTAINIUM_ADD_URL}>add OpenDisplay</a> to get updates from GitHub.
               You can also paste <code>{GITHUB_URL}</code> into Obtainium.
-              While a new APK is building, Obtainium falls back to the previous release.</p>
+              While a new APK is building, Obtainium falls back to the previous release.{" "}
+              <a href="docs/android/#install-with-obtainium">Follow the step-by-step Obtainium guide</a>.</p>
               <p>GitHub and Obtainium deliver the same signed APK. Google Play uses a different key,
               so the two versions cannot update each other. Uninstalling to switch clears local settings.</p>
               <p>Check the GitHub APK's signing certificate with AppVerifier or <code>apksigner</code>.

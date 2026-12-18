@@ -3,7 +3,7 @@ title: OpenDisplay documentation
 nav: Docs
 description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device, Linux machine or Windows PC into a second monitor.
 order: 0
-updated: 2026-12-15
+updated: 2026-12-18
 ---
 
 ## What OpenDisplay is
@@ -31,7 +31,7 @@ any receiver works with any sender.
 |---|---|---|
 | **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 12+ |
 | **iPhone and iPad** | | [App Store](https://apps.apple.com/app/id6780264891), iOS / iPadOS 15+ |
-| **Android** | | [APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) (5.0+), [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) (7.0+) or [Obtainium](/#dl-android) (8.0+) |
+| **Android** | | [APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) (5.0+), [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) (7.0+) or [Obtainium](/docs/android/#install-with-obtainium) (8.0+) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
 | **Windows** | [Windows sender](/docs/windows/sender/) (beta), Windows 10+ | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
 
@@ -41,8 +41,8 @@ over WiFi and, where both ends support it, a cable. One feature needs a
 particular pair: [one mouse and keyboard for two Macs](/docs/mac/mac-to-mac/)
 works only between the Mac app and OpenDisplay Receiver.
 
-The iPhone, iPad and Android apps are covered on the [home page](/), with
-download links and the FAQ.
+For Android, see [how to install and update the receiver](/docs/android/).
+The [home page](/) has download links and the FAQ for iPhone and iPad.
 
 ## Mac
 

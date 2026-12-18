@@ -490,6 +490,12 @@ const badDocs = docsPages.filter((p) => {
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and are light only (one theme colour)`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
+  const guide = readFileSync(join(DIST, "docs/android/index.html"), "utf8")
+  check("the Android FAQ links to the Obtainium instructions and the guide links back to the download card",
+    index.includes('href="docs/android/#install-with-obtainium"') && guide.includes('id="install-with-obtainium"') &&
+    guide.includes('href="../../#dl-android"') && index.includes('id="dl-android"'))
+}
+{
   // Each Download card names its platform with its logo (Simple Icons, CC0),
   // inline and in currentColor: Apple, the Android robot, Tux, and the
   // Windows squares.

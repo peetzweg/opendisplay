@@ -29,7 +29,7 @@ runs the App Store receiver.
 | Use an iPad or iPhone stuck on **iOS 12** (iPad Air 1, iPad mini 2/3, iPhone 5s/6) as a Mac display | A community iOS 12 receiver | [Older iPhones and iPads](/docs/third-party/older-ios/) |
 | Extend a **Linux X11** desktop (Linux Mint, Ubuntu on Xorg, …) onto an iPad | The official [Linux sender](/docs/linux/desktops/#x11), experimental on X11; or `opendisplay-x11`, a packaged app | [Linux senders](/docs/third-party/linux/) |
 | Extend a **Linux Wayland** desktop onto an iPhone or iPad | The official [Linux sender](/docs/linux/) first; community alternative listed | [Linux senders](/docs/third-party/linux/) |
-| Use **Android without Google Play** | The official [APK or Obtainium download](/#dl-android), or a community receiver for reverse connections | [Android receivers](/docs/third-party/android/) |
+| Use **Android without Google Play** | The official [APK or Obtainium download](/docs/android/), or a community receiver for reverse connections | [Android receivers](/docs/third-party/android/) |
 
 For anything the official apps already cover, use those: they are on the
 [home page](/) and listed in [the docs overview](/docs/#platforms).
