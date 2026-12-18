@@ -301,6 +301,35 @@ mod tests {
     }
 
     #[test]
+    fn vaapi_encodes_staged_frames() {
+        let Ok(mut enc) = Encoder::new(
+            2560,
+            1440,
+            EncoderSettings {
+                backend: Backend::Vaapi,
+                bitrate_bps: 20_000_000,
+                max_fps: 60.0,
+                threads: 1,
+            },
+        ) else {
+            eprintln!("no VA-API H.264 encoder here; skipped");
+            return;
+        };
+        assert_eq!(enc.yuv_format(), Some(Pixel::NV12));
+        let stage = ConvertStage::new();
+        stage.bind(&enc);
+        let (mut sink, rx) = staged(&stage);
+        for i in 0..4 {
+            sink(CaptureEvent::Frame(bgra(2560, 1440, i)));
+            let converted = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert!(matches!(converted.buf, FrameBuf::Yuv(_)));
+            let out = enc.encode(&converted, i == 0).unwrap();
+            assert_eq!(out.len(), 1, "frame {i}");
+            assert_eq!(out[0].unit.is_idr, i == 0, "frame {i}");
+        }
+    }
+
+    #[test]
     fn small_and_unbound_frames_pass_through() {
         let stage = ConvertStage::new();
         let (mut sink, rx) = staged(&stage);

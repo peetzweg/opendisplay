@@ -1,5 +1,5 @@
 //! H.264 encoding behind one [`Encoder`] shape, with the backend picked at
-//! run time (#360):
+//! run time (#360). [`Backend::Auto`] takes the first that opens:
 //!
 //! 1. `v4l2m2m` — any V4L2 stateful mem2mem encoder through FFmpeg
 //!    (`h264_v4l2m2m`): Raspberry Pi, Rockchip, and Asahi's AVE once a
@@ -10,13 +10,17 @@
 //! 3. `openh264` — compiled in, so it works even where the system FFmpeg was
 //!    built without libx264 (Fedora's `ffmpeg-free`).
 //!
-//! VA-API (Intel/AMD) slots in as another FFmpeg backend ahead of x264.
+//! `vaapi` — the GPU's video engine (AMD VCN, Intel Quick Sync) through
+//! FFmpeg's `h264_vaapi` ([`vaapi`]) — is opt-in for now: verified on AMD
+//! only. Frames are still converted to NV12 on the CPU and uploaded; the
+//! encode is what moves off the CPU.
 
 mod convert;
 mod ffmpeg;
 mod openh264;
 mod stage;
 mod v4l2;
+mod vaapi;
 
 pub use stage::{ConvertStage, MIN_STAGE_WIDTH, YuvFrame};
 
@@ -34,6 +38,7 @@ use crate::backend::{Frame, FrameBuf};
 pub enum Backend {
     /// First that opens: v4l2m2m, x264, openh264.
     Auto,
+    Vaapi,
     V4l2m2m,
     X264,
     Openh264,
@@ -46,10 +51,17 @@ pub fn v4l2m2m_present() -> bool {
     v4l2::h264_encoder() != v4l2::Presence::Absent
 }
 
+/// `false` when there is no DRM render node, so [`Backend::Vaapi`] cannot
+/// open.
+pub fn vaapi_present() -> bool {
+    !vaapi::render_nodes().is_empty()
+}
+
 impl Backend {
     fn label(self) -> &'static str {
         match self {
             Backend::Auto => "auto",
+            Backend::Vaapi => "VA-API (hardware)",
             Backend::V4l2m2m => "V4L2 M2M (hardware)",
             Backend::X264 => "x264",
             Backend::Openh264 => "OpenH264",
@@ -93,6 +105,7 @@ impl Encoder {
         let (width, height) = (width & !1, height & !1);
         let order: &[Backend] = match s.backend {
             Backend::Auto => &[Backend::V4l2m2m, Backend::X264, Backend::Openh264],
+            Backend::Vaapi => &[Backend::Vaapi],
             Backend::V4l2m2m => &[Backend::V4l2m2m],
             Backend::X264 => &[Backend::X264],
             Backend::Openh264 => &[Backend::Openh264],
@@ -107,6 +120,7 @@ impl Encoder {
                     }
                     Err(anyhow!("no V4L2 H.264 encoder device"))
                 }
+                Backend::Vaapi => open_vaapi(width, height, s).map(Imp::Ffmpeg),
                 Backend::V4l2m2m => {
                     ffmpeg::FfmpegEncoder::new(ffmpeg::Kind::V4l2m2m, width, height, s)
                         .map(Imp::Ffmpeg)
@@ -165,10 +179,10 @@ impl Encoder {
 
     /// Encode one frame: 4-byte RGB pixels in the capture's byte order
     /// ([`crate::backend::PixelFormat`]), or already converted by a
-    /// [`ConvertStage`]; a dmabuf frame is an error until a VA-API backend
-    /// exists. Returns the pictures the encoder produced, in order: usually
-    /// one, none when it skipped the frame or holds it, two when a lagging
-    /// encoder catches up.
+    /// [`ConvertStage`]; a dmabuf frame is an error until capture hands
+    /// them to VA-API. Returns the pictures the encoder produced, in order:
+    /// usually one, none when it skipped the frame or holds it, two when a
+    /// lagging encoder catches up.
     pub fn encode(&mut self, frame: &Frame, force_idr: bool) -> Result<Vec<Encoded>> {
         match (&frame.buf, &mut self.imp) {
             (
@@ -194,4 +208,23 @@ impl Encoder {
             (FrameBuf::Dmabuf { .. }, _) => bail!("{} cannot encode dmabuf frames", self.label()),
         }
     }
+}
+
+/// `h264_vaapi` on the first render node it opens on.
+fn open_vaapi(width: u32, height: u32, s: EncoderSettings) -> Result<ffmpeg::FfmpegEncoder> {
+    let nodes = vaapi::render_nodes();
+    if nodes.is_empty() {
+        bail!("no DRM render node (/dev/dri/renderD*)");
+    }
+    let mut errors = Vec::new();
+    for node in &nodes {
+        match ffmpeg::FfmpegEncoder::new_vaapi(node, width, height, s) {
+            Ok(e) => {
+                debug!("encoder: VA-API on {}", node.display());
+                return Ok(e);
+            }
+            Err(e) => errors.push(format!("{}: {e:#}", node.display())),
+        }
+    }
+    bail!("{}", errors.join("; "))
 }
