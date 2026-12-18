@@ -97,10 +97,10 @@ final class StreamReceiver: ObservableObject {
     // an untracked silent socket would sit parked forever and could even
     // adopt into a receiver that was stopped in the meantime.
     private var pendingConnections: [NWConnection] = []
-    // What the last hello advertised, to notice a cable appearing
-    // mid-session: plugging one creates new interfaces, and a sender can
-    // only probe addresses it has been told about.
-    private var lastAdvertisedAddrs: [String] = []
+    // What the live session was last told in hello.addrs, to notice a cable
+    // appearing mid-session: plugging one creates new interfaces, and a
+    // sender can only probe addresses it has been told about.
+    private var advertisedAddrs = AdvertisedAddresses()
     private var addrWatchTimer: DispatchSourceTimer?
     // The cable upgrade (PROTOCOL.md 6.4) is Mac-to-Mac: only Mac
     // receivers put addrs in their hello — see sendHello for why phones
@@ -800,7 +800,7 @@ final class StreamReceiver: ObservableObject {
             addrWatch.setEventHandler { [weak self] in
                 guard let self, let conn = self.connection, conn.state == .ready else { return }
                 let now = Self.reachableAddresses()
-                guard now != self.lastAdvertisedAddrs else { return }
+                guard self.advertisedAddrs.sessionNeedsHello(reachableNow: now) else { return }
                 // A cable was plugged (or pulled) mid-session: tell the sender,
                 // it re-probes on the fresh list (PROTOCOL.md 6.4).
                 Log.info("reachable addresses changed — re-sending hello")
@@ -1036,9 +1036,9 @@ final class StreamReceiver: ObservableObject {
         if acceptsPowerActions(on: conn) { hello["power"] = powerActions.map(\.rawValue) }
         let addrs = advertisesAddresses ? Self.reachableAddresses() : []
         if !addrs.isEmpty { hello["addrs"] = addrs }
-        lastAdvertisedAddrs = addrs
         // A provisional hello goes to a candidate while the old connection is
         // still active; it must not change bookkeeping for that live session.
+        advertisedAddrs.helloSent(addrs, toLiveSession: connection === conn)
         if connection === conn { cursorPortAnnounced = announcesCursorPort }
         sendControl(hello, on: conn)
         let power = hello["power"] as? [String] ?? []
