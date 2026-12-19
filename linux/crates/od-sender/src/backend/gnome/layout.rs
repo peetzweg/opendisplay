@@ -1,10 +1,12 @@
 //! Scale and position for our virtual monitor through
 //! `org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig`. The call replaces the
 //! whole layout, so every other logical monitor is passed through exactly
-//! as `GetCurrentState` reports it: mode, scale, transform, primary, and the
-//! per-monitor colour mode, RGB range and underscanning. Method 1
-//! (temporary): nothing is written to monitors.xml, and Mutter restores the
-//! previous layout when the virtual monitor goes away.
+//! as `GetCurrentState` reported it before our virtual monitor existed: mode,
+//! scale, transform, primary, and the per-monitor colour mode, RGB range and
+//! underscanning. The pre-`RecordVirtual` snapshot matters because Mutter can
+//! reset existing fractional scales when the virtual monitor is added (#627).
+//! Method 1 (temporary): nothing is written to monitors.xml, and Mutter
+//! restores the previous layout when the virtual monitor goes away.
 
 use std::collections::HashMap;
 
@@ -60,26 +62,32 @@ fn carried_props(props: &HashMap<String, OwnedValue>) -> HashMap<String, OwnedVa
 }
 
 /// A complete configuration with `connector` at `scale` (nearest supported)
-/// and `position`; everything else unchanged. Returns the configs and the
-/// scale applied.
+/// and `position`; every other logical monitor comes from `before` (the state
+/// before our virtual monitor existed). `current` supplies our monitor's mode
+/// and supported scales, the layout mode, and the serial `ApplyMonitorsConfig`
+/// needs. Returns the configs and the scale applied.
 pub fn plan(
-    state: &State,
+    current: &State,
+    before: &State,
     connector: &str,
     scale: f64,
     position: Position,
 ) -> Result<(Vec<LogicalConfig>, f64)> {
-    let current = |c: &str| {
-        state.1.iter().find(|m| m.0.0 == c).and_then(|m| {
+    fn in_state<'a>(
+        state: &'a State,
+        connector: &str,
+    ) -> Option<(&'a super::mutter::Monitor, &'a super::mutter::Mode)> {
+        state.1.iter().find(|m| m.0.0 == connector).and_then(|m| {
             m.1.iter()
                 .find(|mode| mode.is_current())
                 .map(|mode| (m, mode))
         })
-    };
-    let Some((_, our_mode)) = current(connector) else {
+    }
+    let Some((_, our_mode)) = in_state(current, connector) else {
         bail!("{connector} has no current mode");
     };
     let scale = nearest_scale(&our_mode.5, scale);
-    let logical = logical_layout(state);
+    let logical = logical_layout(current);
     // Size in layout units for a mode at a scale.
     let size = |w: i32, h: i32, s: f64| {
         if logical {
@@ -91,14 +99,14 @@ pub fn plan(
     let (ow, oh) = size(our_mode.1, our_mode.2, scale);
 
     let mut others = Vec::new();
-    for l in &state.2 {
+    for l in &before.2 {
         if l.5.iter().any(|(c, ..)| c == connector) {
             continue;
         }
         let mut monitors = Vec::new();
         let mut extent = (0, 0);
         for (c, ..) in &l.5 {
-            let Some((m, mode)) = current(c) else {
+            let Some((m, mode)) = in_state(before, c) else {
                 bail!("{c} has no current mode");
             };
             // A rotated monitor swaps width and height in the layout.
@@ -251,7 +259,7 @@ mod tests {
 
     #[test]
     fn others_pass_through_unchanged_and_ours_goes_right() {
-        let (c, scale) = plan(&state(), "Meta-1", 3.0, Position::AutoRight).unwrap();
+        let (c, scale) = plan(&state(), &state(), "Meta-1", 3.0, Position::AutoRight).unwrap();
         assert_eq!(scale, 2.0);
         let panel = find(&c, "eDP-1");
         assert_eq!(
@@ -279,25 +287,97 @@ mod tests {
 
     #[test]
     fn left_and_up_shift_the_others() {
-        let (c, _) = plan(&state(), "Meta-1", 2.0, Position::AutoLeft).unwrap();
+        let (c, _) = plan(&state(), &state(), "Meta-1", 2.0, Position::AutoLeft).unwrap();
         // 1170 / 2 = 585 logical pixels wide.
         assert_eq!(find(&c, "Meta-1").x, 0);
         assert_eq!(find(&c, "eDP-1").x, 585);
         assert_eq!(find(&c, "DP-1").x, 1512 + 585);
-        let (c, _) = plan(&state(), "Meta-1", 1.0, Position::AutoUp).unwrap();
+        let (c, _) = plan(&state(), &state(), "Meta-1", 1.0, Position::AutoUp).unwrap();
         assert_eq!((find(&c, "Meta-1").x, find(&c, "Meta-1").y), (0, 0));
         assert_eq!(find(&c, "eDP-1").y, 2532);
     }
 
     #[test]
     fn an_unknown_connector_is_an_error() {
-        assert!(plan(&state(), "Meta-9", 1.0, Position::AutoRight).is_err());
+        assert!(plan(&state(), &state(), "Meta-9", 1.0, Position::AutoRight).is_err());
+    }
+
+    #[test]
+    fn replays_other_monitors_from_before_virtual_monitor_was_added() {
+        // Before RecordVirtual: DP-4 at 125% (2048 logical pixels wide).
+        let before = State(
+            9,
+            vec![Monitor(
+                connector("DP-4"),
+                vec![mode("2560x1440@300", 2560, 1440, &[1.0, 1.25, 1.5], true)],
+                HashMap::new(),
+            )],
+            vec![Logical(
+                0,
+                0,
+                1.25,
+                0,
+                true,
+                vec![connector("DP-4")],
+                HashMap::new(),
+            )],
+            HashMap::new(),
+        );
+        // Right after RecordVirtual, Mutter reports DP-4 reset to 1.0 and
+        // Meta-0 placed at x=2560.
+        let current = State(
+            10,
+            vec![
+                Monitor(
+                    connector("DP-4"),
+                    vec![mode("2560x1440@300", 2560, 1440, &[1.0, 1.25, 1.5], true)],
+                    HashMap::new(),
+                ),
+                Monitor(
+                    connector("Meta-0"),
+                    vec![mode(
+                        "1080x2400@120",
+                        1080,
+                        2400,
+                        &[1.0, 2.6666667461395264],
+                        true,
+                    )],
+                    HashMap::new(),
+                ),
+            ],
+            vec![
+                Logical(0, 0, 1.0, 0, true, vec![connector("DP-4")], HashMap::new()),
+                Logical(
+                    2560,
+                    0,
+                    1.0,
+                    0,
+                    false,
+                    vec![connector("Meta-0")],
+                    HashMap::new(),
+                ),
+            ],
+            HashMap::new(),
+        );
+        let (c, scale) = plan(&current, &before, "Meta-0", 2.625, Position::AutoRight).unwrap();
+        assert_eq!(scale, 2.6666667461395264);
+        let dp = find(&c, "DP-4");
+        assert_eq!((dp.x, dp.y, dp.scale, dp.primary), (0, 0, 1.25, true));
+        let ours = find(&c, "Meta-0");
+        // Right of DP-4's logical width 2560 / 1.25 = 2048, not 2560.
+        assert_eq!(
+            (ours.x, ours.y, ours.scale, ours.primary),
+            (2048, 0, 2.6666667461395264, false)
+        );
+        // ApplyMonitorsConfig needs the current serial, not the old one.
+        let b = body(&current, c);
+        assert_eq!((b.0, b.1), (10, 1));
     }
 
     #[test]
     fn the_body_has_mutters_signature() {
         use zbus::zvariant::DynamicType;
-        let (c, _) = plan(&state(), "Meta-1", 1.0, Position::AutoRight).unwrap();
+        let (c, _) = plan(&state(), &state(), "Meta-1", 1.0, Position::AutoRight).unwrap();
         let b = body(&state(), c);
         assert_eq!(b.signature().to_string(), "(uua(iiduba(ssa{sv}))a{sv})");
         assert_eq!((b.0, b.1), (9, 1));
