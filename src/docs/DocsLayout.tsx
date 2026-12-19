@@ -94,8 +94,10 @@ export default function DocsLayout(p: DocPageProps) {
           <div className="links docs-links">
             <a href={base || "./"}>Home</a>
             <a href={`${base}docs/`}>Docs</a>
+            <a href={`${base}docs/mac/`}>Mac</a>
             <a href={`${base}docs/linux/`}>Linux</a>
-            <a href={`${base}docs/third-party/`}>Third-party</a>
+            <a href={`${base}docs/windows/`}>Windows</a>
+            <a className="docs-links-extra" href={`${base}docs/third-party/`}>Third-party</a>
             <a href={GITHUB_URL}>GitHub</a>
           </div>
         </div>

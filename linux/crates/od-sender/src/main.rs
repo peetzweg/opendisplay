@@ -1,7 +1,6 @@
 mod backend;
 mod bounded;
 mod config;
-mod desktop;
 mod dev;
 mod disconnect;
 mod discover;
@@ -21,6 +20,7 @@ use std::time::Duration;
 
 use anyhow::Result;
 use clap::{Args as ClapArgs, Parser, Subcommand};
+use opendisplay_session::desktop; // The desktop planner, shared with the Windows sender.
 use tracing::{error, info};
 
 use backend::detect::{self, Request};

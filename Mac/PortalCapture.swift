@@ -53,6 +53,10 @@ final class PortalCapture {
     private var watchdog: DispatchSourceTimer?
     private let watchdogQueue = DispatchQueue(label: "sender.portal", qos: .userInteractive)
 
+    /// The edge's answer to a push, drawn on the virtual display.
+    private let lip = PortalPushLip()
+    private var lipShown = false
+
     private var leftAt: TimeInterval = 0
     private var secureInputLogged = false
     private var tapsRefusedLogged = false
@@ -62,8 +66,10 @@ final class PortalCapture {
     /// The virtual display the portal belongs to; 0 while there is none.
     func setDisplay(_ id: CGDirectDisplayID) {
         lock.lock(); defer { lock.unlock() }
+        if id != displayID { session.forgetPointer() }
         displayID = id
         if id == 0 { applyLocked(session.close("virtual display gone")) }
+        postLipLocked()
         syncTapsLocked()
     }
 
@@ -94,6 +100,7 @@ final class PortalCapture {
         guard edges != session.edges else { return }
         let wasOpen = !session.edges.isEmpty
         applyLocked(session.setEdges(edges))
+        postLipLocked()
         Log.info(edges.isEmpty ? "portal: closed"
                  : "portal: open over edges \(edges.map(\.rawValue).sorted().joined())")
         syncTapsLocked()
@@ -118,8 +125,15 @@ final class PortalCapture {
     /// The receiver's cursor came back into the video.
     func enter(at normalized: CGPoint) {
         lock.lock(); defer { lock.unlock() }
-        applyLocked(session.enter(at: normalized, bounds: CGDisplayBounds(displayID),
-                                  now: ProcessInfo.processInfo.systemUptime))
+        let now = ProcessInfo.processInfo.systemUptime
+        let outcome = session.enter(at: normalized, bounds: CGDisplayBounds(displayID), now: now,
+                                    isDesktop: Self.isDesktop)
+        applyLocked(outcome)
+        if case .home(_, _?) = outcome.change, let push = session.push(at: now) {
+            lip.post(push, display: displayID)
+            lipShown = true
+            lip.cameBack()
+        }
     }
 
     func alive() {
@@ -131,6 +145,8 @@ final class PortalCapture {
         lock.lock(); defer { lock.unlock() }
         stopped = true
         applyLocked(session.close("session stopped"))
+        lip.close()
+        lipShown = false
         watchdog?.cancel()
         watchdog = nil
         removeTapsLocked()
@@ -330,7 +346,17 @@ final class PortalCapture {
             bounds: displayID == 0 || !ready ? .zero : CGDisplayBounds(displayID),
             secureInput: { IsSecureEventInputEnabled() }, isDesktop: Self.isDesktop)
         applyLocked(outcome)
+        if case .move = portalEvent { postLipLocked() }
         return outcome.deliver ? pass : nil
+    }
+
+    /// The pointer at an open edge, or gone from it, to the lip.
+    private func postLipLocked() {
+        let push = stopped || displayID == 0 || session.edges.isEmpty
+            ? nil : session.push(at: ProcessInfo.processInfo.systemUptime)
+        guard push != nil || lipShown else { return }
+        lip.post(push, display: displayID)
+        lipShown = push != nil
     }
 
     private static func portalEvent(_ type: CGEventType, _ event: CGEvent) -> PortalSender.Event? {
@@ -421,6 +447,8 @@ final class PortalCapture {
         switch outcome.change {
         case let .left(edge):
             leftAt = ProcessInfo.processInfo.systemUptime
+            lip.wentThrough()
+            lipShown = false
             secureInputLogged = false
             // Freeze this Mac's cursor where it left; the mouse keeps
             // reporting its travel, which is all that is forwarded.

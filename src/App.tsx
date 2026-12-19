@@ -15,10 +15,12 @@ import { ROTORS, wordsFor, type Platform } from "./lib/heroWords"
 import { APP_STORE_QR, GOOGLE_PLAY_QR, type StoreQr } from "./lib/storeQr"
 
 const APP_STORE_URL = "https://apps.apple.com/us/app/opendisplay/id6780264891"
-// The released Android receiver is on Google Play; beta enrollment stays optional.
 const ANDROID_STORE_URL = "https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay"
 const ANDROID_BETA_GROUP_URL = "https://groups.google.com/g/opendisplay"
 const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzweg.opendisplay"
+const OBTAINIUM_REPO_URL = "https://github.com/ImranR98/Obtainium"
+const ANDROID_SIGNING_CERT_SHA256 =
+  "19:48:31:ED:77:36:F3:6D:8B:4B:26:55:43:59:56:E6:E0:F2:46:ED:75:64:80:77:AC:E7:C7:F6:4F:97:E9:DD"
 // The Linux sender (od-sender) and receiver (od-receiver) ship with the
 // shared vX.Y.Z release: sender tarballs with an installer, receiver
 // Flatpak bundles, and in-repo PKGBUILDs for Arch (the AUR package follows
@@ -26,11 +28,45 @@ const ANDROID_BETA_TESTER_URL = "https://play.google.com/apps/testing/com.peetzw
 // prerendered by tools/docs.mjs); linux/README.md mirrors them for GitHub.
 const LINUX_DOCS_URL = "docs/linux/"
 const LINUX_RECEIVER_URL = "docs/linux/receiver/"
-const LINUX_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+// The latest release's files, every platform: under the Windows cards, and
+// the Linux cards' Downloads link.
+const LATEST_RELEASE_URL = "https://github.com/peetzweg/opendisplay/releases/latest"
+// The Windows sender (OpenDisplay.exe, od-sender.exe) and receiver
+// (od-receiver.exe) ship as a beta, as zips for x64 and Arm64 in the same
+// vX.Y.Z release. Docs: /docs/windows/ (content/docs/windows/).
+const WINDOWS_SENDER_URL = "docs/windows/sender/"
+const WINDOWS_RECEIVER_URL = "docs/windows/receiver/"
+const LATEST_DOWNLOAD = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
+// The Windows cards link the zips themselves, one per architecture. The
+// Linux cards keep Get started to the docs (owner, 2026-12-15): Linux users
+// pick between the installer, the Flatpak and the Arch package there.
+const WINDOWS_X64_URL = LATEST_DOWNLOAD + "od-receiver-x86_64-pc-windows-msvc.zip"
+const WINDOWS_ARM64_URL = LATEST_DOWNLOAD + "od-receiver-aarch64-pc-windows-msvc.zip"
+const WINDOWS_SENDER_X64_URL = LATEST_DOWNLOAD + "od-sender-x86_64-pc-windows-msvc.zip"
+const WINDOWS_SENDER_ARM64_URL = LATEST_DOWNLOAD + "od-sender-aarch64-pc-windows-msvc.zip"
+// Beta testers' one place to report a problem (.github/ISSUE_TEMPLATE/windows-beta.yml).
+const WINDOWS_REPORT_URL = "https://github.com/peetzweg/opendisplay/issues/new?template=windows-beta.yml"
 const MAC_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg"
 const MAC_RECEIVER_DMG_URL = "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg"
+const ANDROID_APK_URL = LATEST_DOWNLOAD + "OpenDisplay-Android.apk"
 const GITHUB_URL = "https://github.com/peetzweg/opendisplay"
-// Every release, older ones included: one line under each Download group.
+// Obtainium decodes additionalSettings separately. Skip tags that are
+// still building and have no matching release APK yet.
+const OBTAINIUM_ADD_URL =
+  "obtainium://app/" +
+  encodeURIComponent(
+    JSON.stringify({
+      id: "com.peetzweg.opendisplay",
+      url: GITHUB_URL,
+      author: "peetzweg",
+      name: "OpenDisplay",
+      additionalSettings: JSON.stringify({
+        apkFilterRegEx: "^OpenDisplay-Android\\.apk$",
+        fallbackToOlderReleases: true,
+      }),
+    })
+  )
+// Every release, older ones included: one line under the Download heading.
 const ALL_RELEASES_URL = "https://github.com/peetzweg/opendisplay/releases"
 
 
@@ -45,12 +81,31 @@ function No({ children, os = false }: { children?: React.ReactNode; os?: boolean
   )
 }
 
-/** Under each Download group, outside the cards: older versions live on GitHub. */
+/** Once, under the Download heading and above every group: older versions
+    of every platform live on GitHub. */
 function AllReleases() {
   return (
     <p className="download-more" data-reveal>
       Looking for an older version? <a href={ALL_RELEASES_URL}>Browse all releases ↗</a>
     </p>
+  )
+}
+
+/** A card's download, one button per CPU architecture: the common one
+    first and primary, each with a plain-words hint at which PCs it fits,
+    and under them the install guide and every file of the latest release. */
+function ArchDownloads({ files, guide }: { files: { arch: string; hint: string; href: string }[]; guide: string }) {
+  return (
+    <>
+      <div className="card-action arch">
+        {files.map((f, i) => (
+          <a key={f.arch} className={i === 0 ? "button primary" : "button"} href={f.href}>
+            <span className="sr-only">Download for </span>{f.arch}<span className="arch-hint">{` ${f.hint}`}</span>
+          </a>
+        ))}
+      </div>
+      <p className="arch-guide"><a href={guide}>Install guide →</a><a href={LATEST_RELEASE_URL}>All downloads ↗</a></p>
+    </>
   )
 }
 
@@ -128,6 +183,19 @@ export default function App() {
 
   useEffect(() => {
     setRotate(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+  }, [])
+
+  // Open a linked FAQ <details> (e.g. #faq-android from the Android card).
+  useEffect(() => {
+    const openDetailsTarget = () => {
+      const id = window.location.hash.slice(1)
+      if (!id) return
+      const el = document.getElementById(id)
+      if (el instanceof HTMLDetailsElement) el.open = true
+    }
+    openDetailsTarget()
+    window.addEventListener("hashchange", openDetailsTarget)
+    return () => window.removeEventListener("hashchange", openDetailsTarget)
   }, [])
 
   // Progressive enhancement: current release version + live star count.
@@ -214,7 +282,7 @@ export default function App() {
           </a>
           <nav aria-label="Sections">
             <a className="nav-link" href="#demo">Demo</a>
-            <a className="nav-link" href="#support">Support</a>
+            <a className="nav-link" href="#support">Donate</a>
             <a className="nav-link" href="#features">Features</a>
             <a className="nav-link" href="#wall-of-love">Wall of love</a>
             <a className="nav-link" href="#why">Compare</a>
@@ -274,8 +342,8 @@ export default function App() {
             </h1>
             <p className="lede" style={{ "--i": 6 } as React.CSSProperties}>
               Your next monitor is probably already in a drawer. OpenDisplay turns an iPhone,
-              iPad, Android device or old laptop into a real extended display for your Mac or
-              Linux computer, over USB or WiFi. Forever free and open source.
+              iPad, Android device or old laptop into a real extended display for your Mac, Linux
+              or Windows computer, over USB or WiFi. Forever free and open source.
             </p>
             <p className="hook" style={{ "--i": 7 } as React.CSSProperties}><span className="no-break">No subscription.</span>{" "}
               <span className="no-break">No dongle.</span>{" "}
@@ -286,13 +354,12 @@ export default function App() {
               <a className="button big primary" href="#download">
                 Download <span className="arrow down" aria-hidden="true">↓</span>
               </a>
+              {/* The calm support path: a slim link beside Download, above the panel. */}
+              <SupportNudge />
             </div>
           </div>
           <PlatformPanel />
         </section>
-
-        {/* The calm support path: a slim link right after the hero. */}
-        <SupportNudge />
 
         {/* 2 · How it works */}
         <section className="how" id="how">
@@ -310,6 +377,7 @@ export default function App() {
         <section className="download" id="download">
           <p className="kicker" data-reveal>Download</p>
           <h2 data-reveal>Install both to get going.</h2>
+          <AllReleases />
 
           <div className="download-group">
             <div className="download-role" data-reveal>
@@ -334,11 +402,25 @@ export default function App() {
                 </div>
                 <p className="note">
                   Installer for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
+                </p>
+              </div>
+              <div className="card" id="dl-windows" data-reveal>
+                <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
+                <p className="dl-sub">Extends a Windows desktop onto any receiver. Windows&nbsp;10 or&nbsp;11.</p>
+                <ArchDownloads
+                  guide={WINDOWS_SENDER_URL}
+                  files={[
+                    { arch: "x64", hint: "Intel or AMD", href: WINDOWS_SENDER_X64_URL },
+                    { arch: "Arm64", hint: "mirror only", href: WINDOWS_SENDER_ARM64_URL },
+                  ]}
+                />
+                <p className="note">
+                  Unsigned zip, no installer.{" "}
+                  <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
 
           <div className="download-group">
@@ -369,7 +451,7 @@ export default function App() {
                 <div className="card-head">
                   <div>
                     <div className="platform"><PlatformLogo name="android" />Android</div>
-                    <p className="dl-sub">The receiver app for your Android phone and tablet, over WiFi. Android&nbsp;7.0 or later.</p>
+                    <p className="dl-sub">Android phone or tablet. APK 5.0+, Google Play 7.0+, Obtainium 8.0+.</p>
                   </div>
                   <QrCode code={GOOGLE_PLAY_QR} store="google" label="QR code for OpenDisplay on Google Play" />
                 </div>
@@ -378,15 +460,32 @@ export default function App() {
                     <img src="google-play-badge.png" alt="" width="187" height="72" />
                   </a>
                 </div>
+                <div className="card-alt">
+                  {/* Official self-hosted badge from ImranR98/Obtainium (assets/graphics/badge_obtainium.png, GPL-3.0). */}
+                  <a className="store-badge obtainium" href={OBTAINIUM_ADD_URL} aria-label="Get it on Obtainium">
+                    <img src="obtainium-badge.png" alt="" width="187" height="72" />
+                  </a>
+                  <a className="button" href={ANDROID_APK_URL}>Download APK</a>
+                </div>
                 <p className="note">
-                  Want early builds? <a href={ANDROID_BETA_GROUP_URL}>Join the OpenDisplay Google Group</a>
+                  <a href={OBTAINIUM_REPO_URL}>Get Obtainium ↗</a> ·{" "}
+                  <a
+                    href="#faq-android"
+                    onClick={() => {
+                      const el = document.getElementById("faq-android")
+                      if (el instanceof HTMLDetailsElement) el.open = true
+                    }}
+                  >
+                    Signing fingerprint &amp; updates
+                  </a>{" "}
+                  · <a href={ANDROID_BETA_GROUP_URL}>Android beta group</a>
                 </p>
               </div>
               <div className="card" id="dl-mac-receiver" data-reveal>
                 <div className="platform"><PlatformLogo name="apple" />macOS</div>
                 <p className="dl-sub">Turns an older Mac into a second display. macOS&nbsp;12 or later.</p>
                 <div className="card-action">
-                  <a className="button" href={MAC_RECEIVER_DMG_URL}>Download</a>
+                  <a className="button primary" href={MAC_RECEIVER_DMG_URL}>Download</a>
                 </div>
                 <Brew command="brew install --cask opendisplay-receiver" />
               </div>
@@ -398,11 +497,25 @@ export default function App() {
                 </div>
                 <p className="note">
                   Flatpak for any distribution, or the Arch package.{" "}
-                  <a href={LINUX_RELEASES_URL}>Downloads ↗</a>
+                  <a href={LATEST_RELEASE_URL}>Downloads ↗</a>
+                </p>
+              </div>
+              <div className="card" id="dl-windows-receiver" data-reveal>
+                <div className="platform"><PlatformLogo name="windows" />Windows<span className="badge">Beta</span></div>
+                <p className="dl-sub">Turns a Windows PC into an extra display. Windows&nbsp;10 or&nbsp;11.</p>
+                <ArchDownloads
+                  guide={WINDOWS_RECEIVER_URL}
+                  files={[
+                    { arch: "x64", hint: "Intel or AMD", href: WINDOWS_X64_URL },
+                    { arch: "Arm64", hint: "Snapdragon", href: WINDOWS_ARM64_URL },
+                  ]}
+                />
+                <p className="note">
+                  Unsigned zip, no installer.{" "}
+                  <a href={WINDOWS_REPORT_URL}>Report a problem ↗</a>
                 </p>
               </div>
             </div>
-            <AllReleases />
           </div>
         </section>
 
@@ -430,7 +543,7 @@ export default function App() {
                 for the domain. On top of that go a lot of unpaid evenings and weekends.
               </p>
               <p>
-                Supporting me on Ko-fi keeps OpenDisplay well maintained and free for
+                Donating on Ko-fi keeps OpenDisplay well maintained and free for
                 everyone, including the people who can't afford to chip in. My goal is to
                 make this the greatest display companion app there is, for any device, so the
                 hardware we already own, new and old, gets a second life.
@@ -602,19 +715,24 @@ export default function App() {
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
               (Apple Pencil, pressure) are on the roadmap.</p>
             </details>
-            <details>
+            <details id="faq-android">
               <summary>How do I get the Android app?</summary>
-              <p>Install the released app from <a href={ANDROID_STORE_URL}>Google Play</a>,
-              for Android 7.0 and later. No beta enrollment is needed.</p>
-              <p>Want early builds, like TestFlight on iOS? Join the{" "}
-              <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a> with your Google Play
-              account, then <a href={ANDROID_BETA_TESTER_URL}>join the Android beta</a> and update
-              through Google Play.</p>
-              <p>Updates then arrive through Google Play like for any app. It connects over WiFi: open
-              the app, and pick the device in the Mac app (or let <code>od-sender</code> find it on
-              Linux). A USB cable isn't supported yet. Touch,
-              scroll and rotation work like on an iPad; HEVC is used when the device has a hardware
-              decoder, H.264 otherwise. Android 5 and 6 support via a direct download is coming.</p>
+              <p>On Android 5.0 and later, <a href={ANDROID_APK_URL}>download the APK</a> directly
+              from GitHub. On Android 7.0 and later, you can also install from{" "}
+              <a href={ANDROID_STORE_URL}>Google Play</a>. For early Play builds, join the{" "}
+              <a href={ANDROID_BETA_GROUP_URL}>OpenDisplay Google Group</a>, then{" "}
+              <a href={ANDROID_BETA_TESTER_URL}>join the Android beta</a>.</p>
+              <p>On Android 8.0 and later, install <a href={OBTAINIUM_REPO_URL}>Obtainium</a> and{" "}
+              <a href={OBTAINIUM_ADD_URL}>add OpenDisplay</a> to get updates from GitHub.
+              You can also paste <code>{GITHUB_URL}</code> into Obtainium.
+              While a new APK is building, Obtainium falls back to the previous release.{" "}
+              <a href="docs/android/#install-with-obtainium">Follow the step-by-step Obtainium guide</a>.</p>
+              <p>GitHub and Obtainium deliver the same signed APK. Google Play uses a different key,
+              so the two versions cannot update each other. Uninstalling to switch clears local settings.</p>
+              <p>Check the GitHub APK's signing certificate with AppVerifier or <code>apksigner</code>.
+              Its SHA-256 fingerprint is <code className="fingerprint">{ANDROID_SIGNING_CERT_SHA256}</code>.</p>
+              <p>Open the receiver and select your device in the sender over WiFi.
+              Mac and Windows senders also support USB.</p>
             </details>
             <details>
               <summary>Does it work on Linux?</summary>
@@ -635,6 +753,26 @@ export default function App() {
               doesn't allow: it comes as an installer for any distribution, or the Arch package.
               The receiver is just a window playing the stream, so it comes as a Flatpak, or the
               Arch package.</p>
+            </details>
+            <details>
+              <summary>Does it work on Windows?</summary>
+              <p>Yes. The Windows sender and receiver are a beta, for Windows 10 and 11. Both run on
+              x64 and Arm64, though Arm64 has only run in a virtual machine so far.</p>
+              <p>The Windows sender extends a PC's desktop onto any OpenDisplay receiver, over Wi-Fi
+              or a USB cable to an iPhone, iPad or Android device, and onto several devices at once,
+              each with its own display size. On x64 it extends or mirrors a screen; the virtual
+              display driver that Extend needs comes in the x64 zip. On Arm64 (Windows on Arm) it
+              mirrors only. See the{" "}
+              <a href={WINDOWS_SENDER_URL}>Windows sender docs</a>.</p>
+              <p>The Windows receiver (<code>od-receiver.exe</code>) turns a PC into the display for
+              a Mac, Linux or Windows sender, with mouse and touch going back, and the pen too on a
+              Mac or Windows sender. See the <a href={WINDOWS_RECEIVER_URL}>Windows receiver docs</a>.</p>
+              <p>Both come as a zip with no installer and run from the notification area; the sender
+              has a window like the Mac app's. The Windows beta is not signed
+              yet: SmartScreen warns before the first start, and with Smart App Control on, Windows
+              blocks it outright.</p>
+              <p>Something wrong, or does it work on your PC? Either way, tell us with the{" "}
+              <a href={WINDOWS_REPORT_URL}>Windows beta report</a>.</p>
             </details>
             <details>
               <summary>Can another Mac be the display?</summary>
@@ -658,7 +796,7 @@ export default function App() {
               push against the top edge. Control-Option-Command-Escape takes them back at any time. No
               Apple ID is involved.</p>
               <p>It is off by default and waits for pairing before it works over WiFi: forwarded
-              keystrokes are full control of the other Mac. <a href="docs/mac/">The guide</a> has the
+              keystrokes are full control of the other Mac. <a href="docs/mac/mac-to-mac/">The guide</a> has the
               setup, the limits and what to check when it does not work.</p>
             </details>
             <details>

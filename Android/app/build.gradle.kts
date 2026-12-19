@@ -1,11 +1,28 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
 
+val versionPropsFile = rootProject.layout.projectDirectory.file("version.properties")
+val versionPropsText = providers.fileContents(versionPropsFile).asText.orNull
+    ?: error("Missing ${versionPropsFile.asFile.path}; Android release version must be tracked in Android/version.properties.")
+val versionProps = Properties().apply {
+    versionPropsText.reader().use { load(it) }
+}
+val trackedVersionName = versionProps.getProperty("versionName")?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: error("Missing versionName in ${versionPropsFile.asFile.path}")
+val trackedVersionCode = versionProps.getProperty("versionCode")?.trim()?.toIntOrNull()
+    ?.takeIf { it > 0 }
+    ?: error("Missing or invalid versionCode in ${versionPropsFile.asFile.path}")
+
 android {
     namespace = "app.opendisplay.android"
     compileSdk = 36
+    // Match the SDK build tools used for alignment and signing in CI.
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.peetzweg.opendisplay"
@@ -14,10 +31,15 @@ android {
         // keeps 21 for Android 5 and 6 devices.
         minSdk = (findProperty("appMinSdk") as String?)?.toInt() ?: 21
         targetSdk = 36
-        // CI passes the shared repo version (release-please) as Gradle
-        // properties; local builds fall back to these defaults.
-        versionCode = (findProperty("appVersionCode") as String?)?.toInt() ?: 1
-        versionName = findProperty("appVersionName") as String? ?: "0.1.0"
+        // Read from Android/version.properties (updated by the release PR) so a
+        // plain `./gradlew assembleRelease` on a tag builds the release version.
+        // Keep -PappVersionCode as an optional override for manual Google Play
+        // re-uploads (rebuild > 0).
+        versionCode = (findProperty("appVersionCode") as String?)?.let { raw ->
+            raw.trim().toIntOrNull()?.takeIf { it > 0 }
+                ?: error("Invalid -PappVersionCode=$raw; expected a positive integer.")
+        } ?: trackedVersionCode
+        versionName = trackedVersionName
     }
 
     buildTypes {
@@ -40,6 +62,11 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+    }
+    dependenciesInfo {
+        // Omit the Google Play dependency-metadata block from APKs (checked by
+        // F-Droid); leave includeInBundle untouched for the Play App Bundle.
+        includeInApk = false
     }
 }
 

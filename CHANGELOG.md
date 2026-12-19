@@ -1,5 +1,43 @@
 # Changelog
 
+## [1.37.1](https://github.com/peetzweg/opendisplay/compare/v1.37.0...v1.37.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **mac:** stop encoding the cursor to TIFF on every sprite poll tick ([#604](https://github.com/peetzweg/opendisplay/issues/604)) ([647bb3a](https://github.com/peetzweg/opendisplay/commit/647bb3affd6b685a359b174415f581ee99d6a9c8))
+* **site:** say Donate instead of Support on the donation buttons ([#607](https://github.com/peetzweg/opendisplay/issues/607)) ([77034a8](https://github.com/peetzweg/opendisplay/commit/77034a823d847504aa2aba8b201c2b25ac3d9572))
+
+## [1.37.0](https://github.com/peetzweg/opendisplay/compare/v1.36.0...v1.37.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** native Windows sender ([#592](https://github.com/peetzweg/opendisplay/issues/592)) ([2815153](https://github.com/peetzweg/opendisplay/commit/28151533a542d8b585d459c92cec879ca6537372))
+
+## [1.36.0](https://github.com/peetzweg/opendisplay/compare/v1.35.0...v1.36.0) (2026-12-15)
+
+
+### Features
+
+* **mac:** show the push through the portal edge as a drop of glass, and use the short push everywhere ([#593](https://github.com/peetzweg/opendisplay/issues/593)) ([d60c13f](https://github.com/peetzweg/opendisplay/commit/d60c13f15470e18df070106396b6d90c04af3637))
+* **site:** direct Windows downloads and a Mac docs section ([#598](https://github.com/peetzweg/opendisplay/issues/598)) ([544e857](https://github.com/peetzweg/opendisplay/commit/544e857dca24a3f85387a16e512492f8c8c899db))
+
+## [1.35.0](https://github.com/peetzweg/opendisplay/compare/v1.34.0...v1.35.0) (2026-12-14)
+
+
+### Features
+
+* **mac:** illustrated drag-to-Applications window in the DMGs ([#517](https://github.com/peetzweg/opendisplay/issues/517)) ([3c59a7a](https://github.com/peetzweg/opendisplay/commit/3c59a7a1e3c16305f0ec3a73016179ffecdb4e70))
+* new app icon everywhere ([#599](https://github.com/peetzweg/opendisplay/issues/599)) ([be3db11](https://github.com/peetzweg/opendisplay/commit/be3db11587cd4534c9053eefa267283bb65be81d))
+
+## [1.34.0](https://github.com/peetzweg/opendisplay/compare/v1.33.0...v1.34.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** native Windows receiver ([#416](https://github.com/peetzweg/opendisplay/issues/416)) ([4cb7344](https://github.com/peetzweg/opendisplay/commit/4cb73443f8469816ed3bd0e8eb975b2a3fd5fc3e))
+
 ## [1.33.0](https://github.com/peetzweg/opendisplay/compare/v1.32.0...v1.33.0) (2026-12-11)
 
 

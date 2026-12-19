@@ -44,7 +44,7 @@ const ORDER = ["hero", "how", "download", "demo", "support", "features", "wall-o
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
-check("the nudge comes right after the hero and goes to the Support section", /<\/section><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") < index.indexOf('id="how"'))
+check("the nudge sits beside Download in the hero, before the panel, and goes to the Support section", /<a class="button big primary" href="#download">[\s\S]*?<\/a><a class="kofi-pill support-nudge" href="#support"/.test(index) && index.indexOf("support-nudge") > index.indexOf('<section class="hero">') && index.indexOf("support-nudge") < index.indexOf('<div class="reach"'))
 {
   // One Ko-fi URL everywhere (src/lib/links.ts): the Support button and the
   // footer. The pill (the nudge; the toast, client only, is the same
@@ -56,7 +56,7 @@ check("the nudge comes right after the hero and goes to the Support section", /<
 }
 check("the nudge reads sentence, \"Buy Me a Coffee\", then the cup, with no arrow", /class="kofi-pill support-nudge"[^>]*><span class="kofi-pill-text">[\s\S]*?<\/span><span class="kofi-pill-cta">Buy Me a Coffee<\/span><span class="kofi-pill-cup kofi-mark"><svg viewBox="0 0 241 194"[^>]*>[\s\S]*?<\/svg><\/span><\/a>/.test(index) && !/nudge-arrow|↓<\/span><\/span><\/a>/.test(index.match(/<a class="kofi-pill support-nudge"[\s\S]*?<\/a>/)?.[0] ?? "↓"))
 const bar = index.match(/<header class="bar">([\s\S]*?)<\/header>/)?.[1] ?? ""
-check("the bar keeps a plain Support link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Support</a>') && !bar.includes("kofi-mark"))
+check("the bar keeps a plain Donate link and no second Ko-fi cup (the sticky nudge carries it)", bar.includes('<a class="nav-link" href="#support">Donate</a>') && !bar.includes("kofi-mark"))
 check("the toast isn't in the prerendered page (it's client only), and the nudge has no sticky scope", !/support-toast|nudge-scope/.test(index))
 check("the footer's fine print doesn't repeat \"free\"", !/Free forever/.test(index))
 check("the bar has one Download, to #download", (bar.match(/href="#download"/g) ?? []).length === 1)
@@ -146,6 +146,12 @@ const REQUIRED = [
   "https://testflight.apple.com/join/3NYaY11c",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay.dmg",
   "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplayReceiver.dmg",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk",
+  "https://github.com/ImranR98/Obtainium",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-x86_64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-receiver-aarch64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-x86_64-pc-windows-msvc.zip",
+  "https://github.com/peetzweg/opendisplay/releases/latest/download/od-sender-aarch64-pc-windows-msvc.zip",
   "https://github.com/peetzweg/opendisplay/releases/latest",
   "https://github.com/peetzweg/opendisplay/releases",
   "https://github.com/peetzweg/opendisplay",
@@ -163,7 +169,9 @@ const REQUIRED = [
   "docs/",
   "docs/linux/",
   "docs/linux/receiver/",
-  "docs/mac/",
+  "docs/windows/sender/",
+  "docs/windows/receiver/",
+  "docs/mac/mac-to-mac/",
   "privacy.html",
 ]
 const hrefs = new Set([...index.matchAll(/href="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, "&")))
@@ -175,12 +183,42 @@ check("Contribute asks for issues and PRs, in a real sentence", /<section class=
 const anchors = [...hrefs].filter((h) => h.startsWith("#")).map((h) => h.slice(1))
 const lost = anchors.filter((id) => !index.includes(`id="${id}"`))
 check("every #link has its target", lost.length === 0, lost.join(", ") || anchors.join(", "))
-const local = [...hrefs].filter((h) => !/^(https?:|mailto:|#)/.test(h) && h !== "./")
+const local = [...hrefs].filter((h) => !/^(https?:|mailto:|obtainium:|#)/.test(h) && h !== "./")
 const unresolved = local.filter((h) => {
   const path = join(DIST, h.split("#")[0])
   return !(existsSync(path) && (statSync(path).isFile() || existsSync(join(path, "index.html"))))
 })
 check("every link inside the site resolves to a built file", unresolved.length === 0, unresolved.join(", "))
+{
+  const obtainiumLinks = [...hrefs].filter((h) => h.startsWith("obtainium://app/"))
+  let payloadOk = false
+  let detail = "missing"
+  if (obtainiumLinks.length === 1) {
+    try {
+      const cfg = JSON.parse(decodeURIComponent(obtainiumLinks[0].slice("obtainium://app/".length)))
+      const add = typeof cfg.additionalSettings === "string" ? JSON.parse(cfg.additionalSettings) : null
+      const re = add && typeof add.apkFilterRegEx === "string" ? new RegExp(add.apkFilterRegEx) : null
+      payloadOk =
+        cfg.id === "com.peetzweg.opendisplay" &&
+        cfg.url === "https://github.com/peetzweg/opendisplay" &&
+        cfg.author === "peetzweg" &&
+        cfg.name === "OpenDisplay" &&
+        typeof cfg.additionalSettings === "string" &&
+        add?.apkFilterRegEx === "^OpenDisplay-Android\\.apk$" &&
+        add?.fallbackToOlderReleases === true &&
+        Boolean(re?.test("OpenDisplay-Android.apk")) &&
+        !re?.test("OpenDisplay-Android-legacy.apk") &&
+        !re?.test("debug-OpenDisplay-Android.apk")
+      detail = JSON.stringify({ id: cfg.id, additionalSettings: add })
+    } catch (e) {
+      detail = String(e)
+    }
+  } else {
+    detail = `${obtainiumLinks.length} distinct links`
+  }
+  check("the Obtainium deep link encodes a valid config with JSON-string additionalSettings, exact APK regex and fallbackToOlderReleases", payloadOk, detail)
+  check("no apps.obtainium.imranr.dev analytics redirect or hotlinked Obtainium badge", !/apps\.obtainium\.imranr\.dev|raw\.githubusercontent\.com\/ImranR98\/Obtainium/.test(index))
+}
 check('the brew lines are the casks ("opendisplay", "opendisplay-receiver")', index.includes("<code>brew install --cask opendisplay</code>") && index.includes("<code>brew install --cask opendisplay-receiver</code>"))
 check("GPL-3.0 is named on the page and linked", /GPL-3\.0/.test(index) && hrefs.has("https://github.com/peetzweg/opendisplay/blob/main/LICENSE"))
 
@@ -269,11 +307,11 @@ check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", 
 }
 {
   // The Support section leads with its heading; Ko-fi's wordmark sits in the
-  // button: "Support on" + the wordmark (alt "Ko-fi").
+  // button: "Buy me a coffee on" + the wordmark (alt "Ko-fi").
   const sup = index.match(/<section class="support" id="support">[\s\S]*?<\/section>/)?.[0] ?? ""
   const top = sup.slice(0, sup.indexOf("<h2"))
   check("no Ko-fi wordmark at the top of the Support section", !/kofi-logo|viewBox="0 0 738 202"/.test(top) && /<h2 tabindex="-1">If OpenDisplay saved you a monitor/.test(sup))
-  check("the Support button is \"Support on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Support on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
+  check("the Support button is \"Buy me a coffee on\" + Ko-fi's wordmark", /<a class="button big support-button" href="https:\/\/ko-fi\.com\/peetzweg"><span>Buy me a coffee on<\/span><svg class="support-wordmark" viewBox="0 0 738 202"[^>]*aria-label="Ko-fi"[^>]*>[\s\S]*?<\/svg><\/a>/.test(sup))
 }
 {
   // The star count, as the live site shows it: from the GitHub API, here
@@ -308,7 +346,7 @@ check("og.png is 1200×630, as og:image:width/height say", ogSize?.[0] === 1200 
   const metas = [...index.matchAll(/<meta [^>]*content="([^"]*)"/g)].map((m) => m[1]).join(" | ") + " | " + title
   check('no "macOS & iOS" anywhere in the head\'s meta (the site is Mac and Linux, any screen)', !/macOS (&amp;|&) iOS|MACOS &|partner's iPad/i.test(metas))
   const desc = meta("name", "description") ?? ""
-  check("the description names any screen, Mac and Linux, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac or Linux computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
+  check("the description names any screen, Mac, Linux and Windows, and ends on Sidecar and Duet; og/twitter:description the same without that line", /old laptop/.test(desc) && /Mac, Linux or Windows computer/.test(desc) && /An alternative to Apple Sidecar and Duet Display\.$/.test(desc) && meta("property", "og:description") === desc.replace(/ An alternative to Apple Sidecar and Duet Display\.$/, "") && meta("name", "twitter:description") === meta("property", "og:description"))
   check("the keywords keep Sidecar and Duet, and name Linux and laptops", /Sidecar alternative/.test(meta("name", "keywords") ?? "") && ["Linux second monitor", "use laptop as second monitor", "Android phone as second monitor", "Linux Wayland virtual display"].every((k) => (meta("name", "keywords") ?? "").includes(k)))
   const alt = "OpenDisplay: turn any screen into a second display. Free and open source."
   check("og.png is the og:video's end card, as its alt says (og:image:alt and twitter:image:alt)", meta("property", "og:image:alt") === alt && meta("name", "twitter:image:alt") === alt && ogSize?.[0] === 1200 && statSync(og).size < 300_000, JSON.stringify([meta("property", "og:image:alt"), ogSize, existsSync(og) && statSync(og).size]))
@@ -452,55 +490,80 @@ const badDocs = docsPages.filter((p) => {
 })
 check(`the ${docsPages.length} docs pages share the stylesheet and are light only (one theme colour)`, docsPages.length > 0 && badDocs.length === 0, badDocs.join(", "))
 {
+  const guide = readFileSync(join(DIST, "docs/android/index.html"), "utf8")
+  check("the Android FAQ links to the Obtainium instructions and the guide links back to the download card",
+    index.includes('href="docs/android/#install-with-obtainium"') && guide.includes('id="install-with-obtainium"') &&
+    guide.includes('href="../../#dl-android"') && index.includes('id="dl-android"'))
+}
+{
   // Each Download card names its platform with its logo (Simple Icons, CC0),
-  // inline and in currentColor: Apple, the Android robot, Tux.
-  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux" }
+  // inline and in currentColor: Apple, the Android robot, Tux, and the
+  // Windows squares.
+  const want = { "dl-mac": "apple", "dl-linux": "linux", "dl-ios": "apple", "dl-android": "android", "dl-mac-receiver": "apple", "dl-linux-receiver": "linux", "dl-windows": "windows", "dl-windows-receiver": "windows" }
   const got = Object.keys(want).map((id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?<div class="platform"><svg class="platform-logo"[^>]*data-logo="(\\w+)"><path fill="currentColor"`))?.[1] ?? "none")
   check("every Download card carries its platform's logo, in currentColor", got.join(",") === Object.values(want).join(","), got.join(", "))
 }
 {
   // The two Linux cards share one structure (title, one line, Get started to
   // the docs, one note with the format), and the copy matches main's Linux
-  // apps: X11, GNOME 48+, USB to iPhone and iPad.
-  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
-  const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action|note)"/g)].map((m) => m[1]).join(",")
-  const sender = card("dl-linux"), receiver = card("dl-linux-receiver")
+  // apps: X11, GNOME 48+, USB to iPhone and iPad. Linux keeps the docs as its
+  // way in (owner, 2026-12-15). Windows links its zips per architecture
+  // (owner, 2026-12-14): x64 first and solid, then the install guide and all
+  // of the latest release's files under them. The sender card has the same
+  // shape, with "mirror only" as its Arm64 hint: the Arm64 sender has no
+  // virtual display driver.
+  const card = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
+  const shape = (html) => [...html.matchAll(/class="(platform|dl-sub|card-action(?: arch)?|brew|arch-guide|note)"/g)].map((m) => m[1]).join(",")
+  const sender = card("dl-linux"), receiver = card("dl-linux-receiver"), windows = card("dl-windows-receiver"), windowsSender = card("dl-windows")
   check("the two Linux cards have the same structure", shape(sender) === "platform,dl-sub,card-action,note" && shape(sender) === shape(receiver), `${shape(sender)} | ${shape(receiver)}`)
   check("…and say how each installs: an installer or Flatpak, or the Arch package", /Installer for any distribution, or the Arch package\./.test(sender) && /Flatpak for any distribution, or the Arch package\./.test(receiver) && /href="docs\/linux\/"/.test(sender) && /href="docs\/linux\/receiver\/"/.test(receiver))
+  check("the Windows card: its line, a download per architecture, the guide, one note", shape(windows) === "platform,dl-sub,card-action arch,arch-guide,note", shape(windows))
+  const LATEST = "https://github.com/peetzweg/opendisplay/releases/latest/download/"
+  const arch = (html) => [...html.matchAll(/<a class="(button(?: primary)?)" href="([^"]*)"><span class="sr-only">Download for <\/span>([^<]+)<span class="arch-hint"> ([^<]+)<\/span><\/a>/g)].map((m) => [m[1], m[2], m[3], m[4]].join("|"))
+  check("…x64 (Intel or AMD) first and solid, then Arm64 (Snapdragon), both straight to the zips", arch(windows).join(" ") === [`button primary|${LATEST}od-receiver-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-receiver-aarch64-pc-windows-msvc.zip|Arm64|Snapdragon`].join(" "), arch(windows).join(" "))
+  check("…with the install guide and All downloads under the buttons, its Beta badge and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/receiver\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windows) && /<span class="badge">Beta<\/span>/.test(windows) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windows))
+  check("the Windows sender card has the receiver card's shape: its line, a download per architecture, the guide, one note", shape(windowsSender) === "platform,dl-sub,card-action arch,arch-guide,note" && shape(windowsSender) === shape(windows), shape(windowsSender))
+  check("…x64 (Intel or AMD) first and solid, then Arm64 (mirror only), both straight to the sender zips", arch(windowsSender).join(" ") === [`button primary|${LATEST}od-sender-x86_64-pc-windows-msvc.zip|x64|Intel or AMD`, `button|${LATEST}od-sender-aarch64-pc-windows-msvc.zip|Arm64|mirror only`].join(" "), arch(windowsSender).join(" "))
+  check("…with the sender's install guide and All downloads under the buttons, its Beta badge, its line and Report a problem", /<p class="arch-guide"><a href="docs\/windows\/sender\/">Install guide →<\/a><a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest">All downloads ↗<\/a><\/p>/.test(windowsSender) && /<span class="badge">Beta<\/span>/.test(windowsSender) && /class="dl-sub">Extends a Windows desktop onto any receiver\. Windows[\u00a0 ]10 or[\u00a0 ]11\.<\/p>/.test(windowsSender) && /issues\/new\?template=windows-beta\.yml">Report a problem ↗<\/a>/.test(windowsSender) && !/Get started/.test(windowsSender))
   check("the Linux copy is current: a Linux (not Wayland-only) desktop, GNOME 48+, X11, USB to iPhone and iPad", /Extends a Linux desktop onto any receiver/.test(sender) && /GNOME 48\+/.test(index) && /X11/.test(index) && /USB cable to an iPhone or iPad/.test(index) && !/GNOME 50|Wayland desktop onto/.test(index))
 }
 {
   // The Download cards follow one pattern (owner, round 8): logo and name,
   // one line (with the requirement folded in), the action, at most one short
   // note. No "compile it yourself" (open source implies it); older versions
-  // get one line under each group, outside the cards, to every release.
-  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver"]
-  const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|<p class="download-more"|</div></div></div>)`))?.[0] ?? ""
+  // get one line under the section heading, above every group and outside
+  // the cards, to every release (owner, 2026-12-14: under the last group it
+  // read as if it belonged to the last card).
+  const cardIds = ["dl-mac", "dl-linux", "dl-ios", "dl-android", "dl-mac-receiver", "dl-linux-receiver", "dl-windows", "dl-windows-receiver"]
+  const cardOf = (id) => index.match(new RegExp(`<div class="card" id="${id}"[\\s\\S]*?(?=<div class="card"|</div></div></div>)`))?.[0] ?? ""
   const cards = Object.fromEntries(cardIds.map((id) => [id, cardOf(id)]))
   const noteText = (html) => [...html.matchAll(/<p class="note">([\s\S]*?)<\/p>/g)].map((m) => m[1].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim())
   const many = cardIds.filter((id) => noteText(cards[id]).length > 1 || (cards[id].match(/class="dl-sub"/g) ?? []).length !== 1)
   check("every Download card has one line and at most one note", cardIds.every((id) => cards[id]) && many.length === 0, many.join(", "))
   check("no \"compile\" or \"Build from source\" on the Download cards", !cardIds.some((id) => /compile|build from source|quick-start/i.test(cards[id])))
-  check("the requirements sit in each card's line, not in a note", /Captures a virtual display and streams it\. macOS[\u00a0 ]14 or later\./.test(cards["dl-mac"]) && /macOS[\u00a0 ]12 or later\./.test(cards["dl-mac-receiver"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && /over WiFi\. Android[\u00a0 ]7\.0 or later\./.test(cards["dl-android"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && !cardIds.some((id) => noteText(cards[id]).some((n) => /\d\+|or later/.test(n))))
+  check("the requirements sit in each card's line, not in a note", /Captures a virtual display and streams it\. macOS[\u00a0 ]14 or later\./.test(cards["dl-mac"]) && /macOS[\u00a0 ]12 or later\./.test(cards["dl-mac-receiver"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && /APK 5\.0\+, Google Play 7\.0\+, Obtainium 8\.0\+\./.test(cards["dl-android"].match(/class="dl-sub">[^<]*/)?.[0] ?? "") && !cardIds.some((id) => noteText(cards[id]).some((n) => /\d\+|or later/.test(n))))
   check("the iOS note is exactly \"Want early builds? Join the TestFlight beta\"", noteText(cards["dl-ios"]).join("|") === "Want early builds? Join the TestFlight beta" && /<a id="testflight" href="https:\/\/testflight\.apple\.com\/join\/3NYaY11c">Join the TestFlight beta<\/a>/.test(cards["dl-ios"]))
-  check("the Android note is exactly \"Want early builds? Join the OpenDisplay Google Group\"", noteText(cards["dl-android"]).join("|") === "Want early builds? Join the OpenDisplay Google Group" && /<a href="https:\/\/groups\.google\.com\/g\/opendisplay">Join the OpenDisplay Google Group<\/a>/.test(cards["dl-android"]))
+  check("the Android card offers Google Play, Obtainium (self-hosted badge + obtainium:// link), Download APK, Get Obtainium, fingerprint FAQ link, and Google Group", /class="store-badge google" href="https:\/\/play\.google\.com\/store\/apps\/details\?id=com\.peetzweg\.opendisplay"/.test(cards["dl-android"]) && /class="store-badge obtainium" href="obtainium:\/\/app\/[^"]+"[^>]*><img src="obtainium-badge\.png" alt="" width="187" height="72"/.test(cards["dl-android"]) && /class="button" href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases\/latest\/download\/OpenDisplay-Android\.apk">Download APK<\/a>/.test(cards["dl-android"]) && /<a href="https:\/\/github\.com\/ImranR98\/Obtainium">Get Obtainium ↗<\/a>/.test(cards["dl-android"]) && /<a href="#faq-android">Signing fingerprint &amp; updates<\/a>/.test(cards["dl-android"]) && /<a href="https:\/\/groups\.google\.com\/g\/opendisplay">Android beta group<\/a>/.test(cards["dl-android"]))
+  check("the Android FAQ publishes the signing cert SHA-256 fingerprint, channel compatibility, release-window fallback, and drops the stale \"direct download is coming\" line", index.includes("19:48:31:ED:77:36:F3:6D:8B:4B:26:55:43:59:56:E6:E0:F2:46:ED:75:64:80:77:AC:E7:C7:F6:4F:97:E9:DD") && /cannot update each other/.test(index) && /falls back to the previous release/.test(index) && !/direct download is coming/i.test(index))
   const download = index.match(/<section class="download" id="download">[\s\S]*?<\/section>/)?.[0] ?? ""
   const groups = [...download.matchAll(/<div class="download-group">[\s\S]*?(?=<div class="download-group">|<\/section>)/g)].map((m) => m[0])
   const allReleases = [...download.matchAll(/<a href="([^"]*)">Browse all releases ↗<\/a>/g)]
-  check("exactly two \"Browse all releases\" links, both to /releases", allReleases.length === 2 && allReleases.every((m) => m[1] === "https://github.com/peetzweg/opendisplay/releases"), allReleases.map((m) => m[1]).join(", "))
-  check("…one under each group, outside the cards", groups.length === 2 && groups.every((g) => /<\/div><\/div><p class="download-more"[^>]*>Looking for an older version\? <a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases">Browse all releases ↗<\/a><\/p><\/div>/.test(g)) && !cardIds.some((id) => /Browse all releases|older version/.test(cards[id])))
+  check("exactly one \"Browse all releases\" link, to /releases", allReleases.length === 1 && allReleases.every((m) => m[1] === "https://github.com/peetzweg/opendisplay/releases"), allReleases.map((m) => m[1]).join(", "))
+  check("…under the heading, above the groups, outside the cards", groups.length === 2 && /Install both to get going\.<\/h2><p class="download-more"[^>]*>Looking for an older version\? <a href="https:\/\/github\.com\/peetzweg\/opendisplay\/releases">Browse all releases ↗<\/a><\/p><div class="download-group">/.test(download) && !groups.some((g) => /Browse all releases|older version/.test(g)))
 }
 {
   // No "beta" on the Linux sender or receiver anywhere (owner, 2026-12-02):
   // not on the page, not in the meta or the JSON-LD, not in the docs pages.
   // The iOS TestFlight and the Google Play beta track are a different beta
-  // and stay; people's quoted posts on the wall are theirs.
+  // and stay; people's quoted posts on the wall are theirs. The Windows
+  // receiver does ship as a beta (owner, 2026-12-13): its docs pages and
+  // sentences that name Windows may say so.
   const text = (html) => html.replace(/<section class="wall" id="wall-of-love">[\s\S]*?<\/section>/, "").replace(/<\/(td|th|tr|li|p|h\d|summary|dt|dd)>|<br\s*\/?>/gi, " . ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")
   // Sentences end at ". ", "! " or "? " (not inside "7.0+").
-  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
+  const linuxBeta = (t) => t.split(/(?<=[.!?])\s+/).filter((sentence) => /\bbeta\b/i.test(sentence) && !/Windows/.test(sentence)).filter((sentence) => /Linux|od-sender|od-receiver|Flatpak|Hyprland/i.test(sentence) || !/TestFlight|Android|Google Play|enrollment|tester/i.test(sentence))
   const onPage = linuxBeta(text(index))
   check("no \"beta\" on Linux on the page, in the meta or in the JSON-LD (TestFlight and the Play beta track aside)", onPage.length === 0 && !/beta-tag/.test(index), onPage.join(" | ").slice(0, 200))
-  const docsBeta = docsPages.flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
+  const docsBeta = docsPages.filter((p) => !/[\\/]docs[\\/]windows[\\/]/.test(p)).flatMap((p) => linuxBeta(text(readFileSync(p, "utf8"))).map((x) => `${p.replace(DIST, "")}: ${x.trim()}`))
   check("no \"beta\" on Linux in the docs pages", docsBeta.length === 0, docsBeta.join(" | ").slice(0, 200))
 }
 
@@ -627,8 +690,8 @@ if (process.argv.includes("--no-browser")) {
       check(`${tag}: the page is white`, r.bg === "rgb(255, 255, 255)", r.bg)
       check(`${tag}: no script errors`, errors.length === 0, errors.join(" | "))
       check(`${tag}: the support section fits on one screen below the bar (${Math.round(r.support.height)} ≤ ${Math.round(r.support.room)} px)`, r.support.height <= r.support.room)
-      check(`${tag}: the Support button is named "Support on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Support on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
-      check(`${tag}: "Support on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
+      check(`${tag}: the Support button is named "Buy me a coffee on Ko-fi" and the wordmark sits on a light background`, r.wordmark.name === "Buy me a coffee on Ko-fi" && r.wordmark.light, `${r.wordmark.name} on ${r.wordmark.bg}`)
+      check(`${tag}: "Buy me a coffee on Ko-fi" is centred in its section`, r.support.offCentre < 2, `${r.support.offCentre.toFixed(1)}px off`)
 
       if (width < 600 && scheme === "light") {
         check(`${tag}: no tap highlight, button labels not selectable`, r.tap === "rgba(0, 0, 0, 0)" && r.buttonSelect === "none", `${r.tap}, ${r.buttonSelect}`)
@@ -762,6 +825,15 @@ if (process.argv.includes("--no-browser")) {
       }
     })
     const ok = (m) => m.order.endsWith("kofi-pill-cup") && m.order.includes("kofi-pill-cta") && Math.abs(m.left - m.right) <= 2 && m.oneLine && m.fits
+    // At rest in the hero: beside Download on a wide screen (one row),
+    // below it on a phone when they don't fit; above the panel either way.
+    const spot = await page.evaluate(() => {
+      const d = document.querySelector(".hero .actions .button").getBoundingClientRect()
+      const n = document.querySelector(".support-nudge").getBoundingClientRect()
+      const panel = document.querySelector(".hero .reach").getBoundingClientRect()
+      return { row: Math.abs((d.top + d.bottom) / 2 - (n.top + n.bottom) / 2) < 2 && n.left > d.right, below: n.top >= d.bottom, abovePanel: n.bottom <= panel.top }
+    })
+    check(`Ko-fi pill ${width}px: at rest in the hero, ${width >= 600 ? "beside Download" : "beside or below Download"}, above the panel`, (width >= 600 ? spot.row : spot.row || spot.below) && spot.abovePanel, JSON.stringify(spot))
     check(`Ko-fi pill ${width}px: inline and toast share the same markup`, r.same)
     check(`Ko-fi pill ${width}px: cup last, even padding (inline ${r.inline.left}/${r.inline.right}, toast ${r.toast.left}/${r.toast.right}), one line`, ok(r.inline) && ok(r.toast) && r.toast.left >= 12, `${r.inline.order} | ${r.toast.order}`)
     await ctx.close()
@@ -1029,7 +1101,7 @@ if (process.argv.includes("--no-browser")) {
     check(`Ko-fi toast ${width}px: back after a reload; Esc dismisses it`, reloaded.shown && !escaped && upForTap.shown)
     // Deep in the page (the FAQ, near the end; the toast steps aside over the
     // footer): up to Support. Just past the nudge: down to it. And the
-    // nudge itself, just below the hero. Each lands within 600ms, the
+    // nudge itself, in the hero. Each lands within 600ms, the
     // address says #support, focus is on its heading (no ring for a pointer)
     // and the toast has gone.
     const name = width < 600 ? "tap" : "click"
@@ -1043,7 +1115,7 @@ if (process.argv.includes("--no-browser")) {
     await page.evaluate(() => history.replaceState(null, "", location.pathname))
     await at("nudge")
     const nudged = await trip(".support-nudge")
-    check(`Ko-fi nudge ${width}px: a ${name} just below the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
+    check(`Ko-fi nudge ${width}px: a ${name} in the hero goes down to Support in ${nudged.ms}ms`, landed(nudged) && nudged.from < nudged.y, JSON.stringify(nudged))
     // Any input stops the trip where it is: a wheel (a touch, at 390) just
     // after the tap leaves it short of the section, at rest.
     await page.evaluate(() => history.replaceState(null, "", location.pathname))
@@ -2000,16 +2072,21 @@ if (process.argv.includes("--no-browser")) {
         const REF = { "dl-ios": ["app-store-qr.svg", 37, 4], "dl-android": ["android-play-qr.svg", 47, 5] }
         const out = {}
         for (const id of ["dl-ios", "dl-android"]) {
-          const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), note = c.querySelector(".note")
+          const c = document.getElementById(id), qr = c.querySelector(".qr"), svg = qr.querySelector("svg"), text = c.querySelector(".card-head > div"), badge = c.querySelector(".store-badge"), alt = c.querySelector(".card-alt"), note = c.querySelector(".note")
           const cs = getComputedStyle(c), cr = R(c), inner = { left: cr.left + parseFloat(cs.paddingLeft), right: cr.right - parseFloat(cs.paddingRight), top: cr.top + parseFloat(cs.paddingTop), bottom: cr.bottom - parseFloat(cs.paddingBottom) }
           const n = svg.viewBox.baseVal.width, q = R(qr), i = R(svg), m = i.width / n, b = R(badge), inset = badge.classList.contains("google") ? (b.height * 42) / 250 : 0
           const vis = { left: b.left + inset, right: b.right - inset, top: b.top + inset, bottom: b.bottom - inset }
+          const altBoxes = alt ? [...alt.children].map((el) => {
+            const r = R(el), pad = el.classList.contains("obtainium") ? (r.height * 41) / 250 : 0
+            return { left: r.left + pad, right: r.right - pad, top: r.top + pad, bottom: r.bottom - pad }
+          }) : []
           const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg)); await img.decode()
           const cv = document.createElement("canvas"); cv.width = cv.height = 480; const x = cv.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, 480, 480); x.drawImage(img, 60, 60, 360, 360)
           const [refFile, refTotal, refMargin] = REF[id]
           const same = (await grid(img.src, n, 0)) === (await grid(`/${refFile}`, refTotal, refMargin))
           const decoded = det ? (await det.detect(cv))[0]?.rawValue ?? null : same ? `(no BarcodeDetector; module for module ${refFile})` : null
-          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded, same, viaDetector: !!det, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner), clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)), top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
+          const altOk = altBoxes.every((ab, idx) => inside(ab, inner) && !meet(q, ab) && !meet(vis, ab) && !meet(R(note), ab) && altBoxes.slice(idx + 1).every((ab2) => !meet(ab, ab2)))
+          out[id] = { n, code: +i.width.toFixed(2), m: +m.toFixed(3), quiet: +(Math.min(i.left - q.left, q.right - i.right, i.top - q.top, q.bottom - i.bottom) / m).toFixed(2), decoded, same, viaDetector: !!det, href: badge.href, fits: inside(q, inner) && inside(R(text), inner) && inside(vis, inner) && inside(R(note), inner) && altOk, clear: !meet(q, R(text)) && !meet(q, vis) && !meet(q, R(note)) && altOk, top: +cr.top.toFixed(1), height: +cr.height.toFixed(1), grid: cs.display === "grid", badgeBeside: vis.top < q.bottom && vis.left < q.left, badgeUnder: vis.top >= q.bottom, box: [i.x, i.y, i.width, i.height] }
         }
         return { cards: out, cls: +window.__cls.toFixed(4) }
       })
