@@ -80,6 +80,16 @@ final class StreamReceiver: ObservableObject {
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
 
+    /// The sender's `welcome` lists `pointer` / `key`: it takes this
+    /// computer's own mouse / keyboard (PROTOCOL.md 6.9). Main thread, like
+    /// `macProtocolVersion`, and so is `sessionOnDirectCable`.
+    private(set) var senderTakesPointer = false
+    private(set) var senderTakesKey = false
+    /// The live session rides the direct host-to-host cable, judged from
+    /// this side when it became ready. Keystrokes need it unless the user
+    /// allowed them elsewhere (6.9).
+    private(set) var sessionOnDirectCable = false
+
     private var listener: NWListener?
     private var listenerHealthy = false
     private var connection: NWConnection?
@@ -730,7 +740,14 @@ final class StreamReceiver: ObservableObject {
         resetStreamState()
         portalRefusalLogged = false
         portalGate = nil
-        DispatchQueue.main.async { self.onPortalSessionReplaced?() }
+        DispatchQueue.main.async {
+            self.onPortalSessionReplaced?()
+            // What the old sender took and how it was connected is not this
+            // session's; its welcome and readiness say so again.
+            self.senderTakesPointer = false
+            self.senderTakesKey = false
+            self.sessionOnDirectCable = false
+        }
         lastCursorSeq = 0   // the sender restarts its cursor sequence per session
         cursorPortAnnounced = false
         // Hide the previous sender's cursor: replayed into a fresh video view
@@ -750,6 +767,8 @@ final class StreamReceiver: ObservableObject {
                 self.transport = path.usesInterfaceType(.wifi) ? "WiFi" : "Cable"
             }
             self.setConnected(true)
+            let direct = DirectCable.carries(conn)
+            DispatchQueue.main.async { self.sessionOnDirectCable = direct }
             self.sendHello(on: conn)
             self.sendPortalOffer(on: conn)
         }
@@ -876,8 +895,12 @@ final class StreamReceiver: ObservableObject {
             // older than we support, it's the Mac that needs updating — and an
             // old Mac can't diagnose that itself, so we surface it here.
             let macPV = obj["pv"] as? Int ?? WireProtocol.assumedWhenAbsent
+            let takesPointer = ReceiverInput.senderAccepts(ReceiverInput.pointerCapability, welcome: obj)
+            let takesKey = ReceiverInput.senderAccepts(ReceiverInput.keyCapability, welcome: obj)
             DispatchQueue.main.async {
                 self.macProtocolVersion = macPV
+                self.senderTakesPointer = takesPointer
+                self.senderTakesKey = takesKey
             }
             if macPV < WireProtocol.minSupportedPeer {
                 let msg = "OpenDisplay on the connecting computer is too old for this \(deviceKind) app. Update it there to reconnect."
@@ -1161,6 +1184,27 @@ final class StreamReceiver: ObservableObject {
 
     func sendProximity(entering: Bool, x: Double, y: Double) {
         sendControl(["type": "proximity", "entering": entering, "x": x, "y": y])
+    }
+
+    /// This computer's own mouse over the video (PROTOCOL.md 6.9), stamped
+    /// like `touch`. Only for a sender with `senderTakesPointer`.
+    func sendPointer(_ input: ReceiverInput.Pointer) {
+        var input = input
+        if let offset = clockOffsetMs { input.t = nowMs + offset }
+        sendControl(input.json)
+    }
+
+    func sendPointerScroll(_ input: ReceiverInput.Scroll) {
+        sendControl(input.json)
+    }
+
+    /// A key of this computer's own keyboard (6.9). Keystrokes cross the
+    /// connection in the clear, so the session must ride the direct cable
+    /// unless `allowOffCable`. Main thread, in order with `sendPointer`: a
+    /// Shift must reach the sender before the click it modifies.
+    func sendKey(_ input: ReceiverInput.Key, allowOffCable: Bool) {
+        guard senderTakesKey, allowOffCable || sessionOnDirectCable else { return }
+        sendControl(input.json)
     }
 
     private func sendControl(_ message: [String: Any], on conn: NWConnection? = nil,
@@ -1653,6 +1697,9 @@ final class StreamReceiver: ObservableObject {
             self.connected = value
             if !value {
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
+                self.senderTakesPointer = false
+                self.senderTakesKey = false
+                self.sessionOnDirectCable = false
             }
         }
         if !value { setStatus("Ready to connect") }

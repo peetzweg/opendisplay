@@ -71,6 +71,9 @@ receiver's panel brings it back.
 |---|---|
 | **This Mac as a display** | *Waiting for a computer…* while it listens, *Connected* while a Mac streams to it, and the stream's size and frame rate. |
 | **Name** | How this Mac appears in the other Mac's Devices list. Empty uses the computer's name. |
+| **Use this Mac's mouse on the stream** | Point, click, drag, right-click and scroll on the video with this Mac's own trackpad or mouse. On by default. See [Mac to Mac](/docs/mac/mac-to-mac/#the-other-way-the-spare-macs-own-trackpad-and-keyboard). |
+| **Use this Mac's keyboard on the stream** | While the video window is in front and the pointer is over the video, this Mac's keys type on the sending Mac. Command-Shift-Escape pauses and resumes that. On by default. |
+| **Also over WiFi (not encrypted)** | Shown while the keyboard switch is on. Lets keystrokes go over WiFi as well as a direct cable. Off by default. |
 | **Shared mouse and keyboard** | Use this Mac itself with the sending Mac's mouse and keyboard, over a direct cable. See [Mac to Mac](/docs/mac/mac-to-mac/). |
 | **Performance overlay** | Frame rate, bitrate, frame timing and latency graphs at the bottom of the video window while streaming. |
 
