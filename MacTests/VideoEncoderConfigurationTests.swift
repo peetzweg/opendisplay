@@ -72,6 +72,9 @@ final class VideoEncoderConfigurationTests: XCTestCase {
             (kVTCompressionPropertyKey_MaxKeyFrameInterval, 3600 as CFNumber),
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 60 as CFNumber),
             (kVTCompressionPropertyKey_MaxFrameDelayCount, 0 as CFNumber),
+            (kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_P3_D65),
+            (kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_sRGB),
+            (kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
             (kVTCompressionPropertyKey_AverageBitRate, 18_000_000 as CFNumber),
             (kVTCompressionPropertyKey_ExpectedFrameRate, 60 as CFNumber),
             (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue),
@@ -89,9 +92,20 @@ final class VideoEncoderConfigurationTests: XCTestCase {
             (kVTCompressionPropertyKey_MaxKeyFrameInterval, 3600 as CFNumber),
             (kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, 60 as CFNumber),
             (kVTCompressionPropertyKey_MaxFrameDelayCount, 0 as CFNumber),
+            (kVTCompressionPropertyKey_ColorPrimaries, kCVImageBufferColorPrimaries_P3_D65),
+            (kVTCompressionPropertyKey_TransferFunction, kCVImageBufferTransferFunction_sRGB),
+            (kVTCompressionPropertyKey_YCbCrMatrix, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
             (kVTCompressionPropertyKey_AverageBitRate, 25_000_000 as CFNumber),
             (kVTCompressionPropertyKey_ExpectedFrameRate, 55 as CFNumber),
             (kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, kCFBooleanTrue),
+        ])
+    }
+
+    func testPixelBufferColorAttachmentsMatchTheSessionProperties() {
+        assertProperties(VideoEncoder.colorAttachments, [
+            (kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_P3_D65),
+            (kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_sRGB),
+            (kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2),
         ])
     }
 
@@ -134,6 +148,9 @@ final class VideoEncoderConfigurationTests: XCTestCase {
         kVTCompressionPropertyKey_ProfileLevel as String,
         kVTCompressionPropertyKey_MaxKeyFrameInterval as String,
         kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration as String,
+        kVTCompressionPropertyKey_ColorPrimaries as String,
+        kVTCompressionPropertyKey_TransferFunction as String,
+        kVTCompressionPropertyKey_YCbCrMatrix as String,
         kVTCompressionPropertyKey_AverageBitRate as String,
         kVTCompressionPropertyKey_ExpectedFrameRate as String,
     ]
