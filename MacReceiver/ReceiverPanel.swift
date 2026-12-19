@@ -25,6 +25,14 @@ struct ReceiverSections: View {
             SectionFooter("How this Mac appears in the other Mac's Devices list.")
         }
 
+        if #available(macOS 13.0, *) {
+            Section {
+                LaunchAtLoginToggle()
+            } footer: {
+                SectionFooter("Be a display again after a restart without opening the app. With automatic login on in Users & Groups, that is at power-on.")
+            }
+        }
+
         Section {
             Toggle("Shared mouse and keyboard", isOn: Binding(
                 get: { sharedInput },

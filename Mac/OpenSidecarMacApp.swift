@@ -1123,6 +1123,8 @@ struct ContentView: View {
                     }
                 }
 
+                LaunchAtLoginToggle()
+
                 LabeledContent("Display layout") {
                     Button("Arrange Displays…") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {

@@ -191,6 +191,15 @@ field (or Terminal's *Secure Keyboard Entry*) has the keyboard on your Mac, the
 pointer stays on your Mac. Media keys and trackpad gestures always act on your
 Mac.
 
+**Can it start by itself after a restart?** Turn on **Open at login** in the
+OpenDisplay window, and in OpenDisplay Receiver on a spare Mac (macOS 13 or
+newer). Each app then opens when you log in. If that Mac also logs in by itself
+(*Automatically log in as* in *Users & Groups*, which macOS offers only with
+FileVault off), it is ready at power-on: the sending Mac connects to the
+receiver it finds and moves onto a cable when one is plugged in. Nothing can
+run before someone logs in, so with FileVault on, the Mac waits for your
+password first.
+
 **Which settings give the best picture?** Out of the box OpenDisplay already
 picks the sharpest setup it can, so you rarely need to change anything. The
 defaults are: sender on **Best**, receiver at its **Default** display
