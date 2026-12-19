@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type 
 import KofiPill from "./KofiPill"
 
 // The Ko-fi nudge's second life: once the visitor has scrolled past the inline
-// nudge after the hero (above the screen, or tucked under the bar), a small
+// nudge beside the hero's Download button (above the screen, or tucked under the bar), a small
 // toast slides up from the bottom with the same words and link. It goes away
 // while the inline nudge, the Support section or the footer is on screen.
 //
@@ -167,7 +167,7 @@ export default function SupportToast() {
       ref={ref}
       className="support-toast"
       data-visible={visible ? "" : undefined}
-      aria-label="Support OpenDisplay (swipe down or press Escape to hide)"
+      aria-label="Donate to OpenDisplay (swipe down or press Escape to hide)"
       aria-hidden={!visible}
       inert={!visible}
       onPointerDown={onPointerDown}

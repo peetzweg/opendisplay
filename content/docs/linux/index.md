@@ -1,16 +1,16 @@
 ---
 title: OpenDisplay on Linux
 nav: Linux
-description: The OpenDisplay Linux sender extends a Linux desktop onto an iPhone, iPad, Android device or spare Mac; the Linux receiver makes a Linux machine the display.
+description: The OpenDisplay Linux sender extends a Linux desktop onto an iPhone, iPad, Android device, spare Mac, Windows PC or another Linux machine; the Linux receiver makes a Linux machine the display.
 order: 10
-updated: 2026-12-02
+updated: 2026-12-15
 ---
 
 ## What the Linux sender does
 
 The OpenDisplay Linux sender, `od-sender`, extends a Linux desktop onto an
-OpenDisplay receiver: an iPhone, iPad, Android device or spare Mac running the
-OpenDisplay app. It creates a **virtual display** on your desktop sized for
+OpenDisplay receiver: an iPhone, iPad, Android device, spare Mac, Windows PC
+or another Linux machine running its OpenDisplay receiver app. It creates a **virtual display** on your desktop sized for
 the receiver (an "output", in compositor terms), captures it, encodes it as
 H.264 and streams it over Wi-Fi, or a USB cable to an iPhone or iPad
 (experimental). Taps and two-finger scrolls on the receiver
@@ -42,7 +42,7 @@ too. Reports are very welcome in
 | | Setup |
 |---|---|
 | **Tested** | Arch / Omarchy, Hyprland 0.56, aarch64 (Asahi Linux on an M1 Pro), CPU encoding. Receivers: iPhone (App Store), Mac receiver app (Intel iMac) |
-| **Expected to work** | Arch / Omarchy on x86_64. Any distribution with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay)) as receivers: Android streamed fine in a first session, but touch, scroll, rotation, lock and quit are not checked yet |
+| **Expected to work** | Arch / Omarchy on x86_64. Any distribution with Hyprland 0.55+. iPad and Android ([Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), [Obtainium or the direct APK](/docs/android/)) as receivers: Android streamed fine in a first session, but touch, scroll, rotation, lock and quit are not checked yet. The [Linux receiver](/docs/linux/receiver/) and the [Windows receiver](/docs/windows/receiver/) (beta) |
 | **Experimental** | **Sway 1.10+**, **KDE Plasma 6.8+** (6.7 and older with the desktop entry in place, see [KDE Plasma](/docs/linux/desktops/#kde-plasma)), **GNOME 48+** (older GNOME untested). Verified on headless desktops only |
 | **Experimental on X11** | **Any desktop on Xorg** with a free video connector (expected on most Intel and AMD laptops). Tried on KDE Plasma 5.27, Intel Iris Xe, with an iPhone; see [X11](/docs/linux/desktops/#x11) |
 | **Experimental over USB** | iPhone and iPad on a USB cable through usbmuxd (`od-sender run --usb`). Tried on an iPad with Arch / KDE; see [Over a USB cable](/docs/linux/usage/#over-a-usb-cable-iphone-and-ipad) |
@@ -59,8 +59,8 @@ use and about 60 ms of latency, against ~20 ms for a phone.
 
 1. [Install the sender](/docs/linux/install/) from the latest release, or
    build the Arch package.
-2. Open the OpenDisplay app on your iPhone, iPad, Android device or Mac, on
-   the same Wi-Fi.
+2. Install the receiver on the device that becomes the display
+   ([which app](/docs/#platforms)), open it, and put it on the same Wi-Fi.
 3. Run `od-sender run` and move a window onto the new display. The
    [usage guide](/docs/linux/usage/) covers the details.
 

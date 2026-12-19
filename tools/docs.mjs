@@ -7,6 +7,7 @@
 //
 // See content/docs/README.md for the frontmatter fields.
 import fs from "node:fs/promises"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { Marked } from "marked"
 import YAML from "yaml"
@@ -20,14 +21,35 @@ const HOME = { title: "OpenDisplay", route: "/" }
 
 // ---- collect pages -------------------------------------------------------
 
-async function walk(dir) {
+// Screenshots sit next to the pages that show them and are copied to the
+// same place under docs/docs/ (content/docs/mac/receiver@2x.webp →
+// /docs/mac/receiver@2x.webp).
+const IMAGE = /\.(png|webp|jpe?g|avif|svg)$/i
+
+async function walk(dir, match = (name) => name.endsWith(".md") && name !== "README.md") {
   const out = []
   for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name)
-    if (entry.isDirectory()) out.push(...(await walk(p)))
-    else if (entry.name.endsWith(".md") && entry.name !== "README.md") out.push(p)
+    if (entry.isDirectory()) out.push(...(await walk(p, match)))
+    else if (match(entry.name)) out.push(p)
   }
   return out
+}
+
+// The pixel size of a PNG or WebP, read from its header, so every <img>
+// carries its width and height and nothing shifts while it loads.
+function imageSize(buf, file) {
+  if (buf.readUInt32BE(0) === 0x89504e47) return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) }
+  if (buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
+    const chunk = buf.toString("ascii", 12, 16)
+    if (chunk === "VP8 ") return { w: buf.readUInt16LE(26) & 0x3fff, h: buf.readUInt16LE(28) & 0x3fff }
+    if (chunk === "VP8L") {
+      const bits = buf.readUInt32LE(21)
+      return { w: (bits & 0x3fff) + 1, h: ((bits >> 14) & 0x3fff) + 1 }
+    }
+    if (chunk === "VP8X") return { w: buf.readUIntLE(24, 3) + 1, h: buf.readUIntLE(27, 3) + 1 }
+  }
+  throw new Error(`docs: cannot read the size of ${file}; use a PNG or WebP`)
 }
 
 function parseFrontmatter(src, file) {
@@ -160,6 +182,18 @@ function renderMarkdown(md, base, file) {
         if (depth <= 3) toc.push({ id, depth, text: plainText(inner) })
         return `<h${depth} id="${id}"><a class="h-anchor" href="#${id}">${inner}</a></h${depth}>\n`
       },
+      // ![Alt text](/docs/mac/receiver@2x.webp): a site-absolute src to an
+      // image under content/docs/. Sized from the file, halved for an @2x
+      // name, and loaded lazily. Alt text is required.
+      image({ href, title, text }) {
+        if (!href.startsWith("/docs/")) throw new Error(`docs: ${file} links an image outside /docs/: ${href}`)
+        if (!text.trim()) throw new Error(`docs: ${file} has an image without alt text: ${href}`)
+        const source = path.join(CONTENT_DIR, href.slice("/docs/".length))
+        let { w, h } = imageSize(readFileSync(source), source)
+        if (/@2x\.[a-z]+$/i.test(href)) [w, h] = [Math.round(w / 2), Math.round(h / 2)]
+        const t = title ? ` title="${escapeHtml(title)}"` : ""
+        return `<img src="${escapeHtml(base + href.slice(1))}" alt="${escapeHtml(text)}" width="${w}" height="${h}" loading="lazy" decoding="async"${t} />`
+      },
       link({ href, title, tokens }) {
         // Site-absolute links ("/docs/linux/install/") become relative to the
         // page, so they work on the custom domain and under a subpath.
@@ -286,6 +320,12 @@ for (const [i, route] of order.entries()) {
   const outFile = path.join(OUT_DIR, ...route.split("/").filter(Boolean), "index.html")
   await fs.mkdir(path.dirname(outFile), { recursive: true })
   await fs.writeFile(outFile, pageHtml(page, i))
+}
+
+for (const file of await walk(CONTENT_DIR, (name) => IMAGE.test(name))) {
+  const outFile = path.join(OUT_DIR, "docs", path.relative(CONTENT_DIR, file))
+  await fs.mkdir(path.dirname(outFile), { recursive: true })
+  await fs.copyFile(file, outFile)
 }
 
 // ---- sitemap ---------------------------------------------------------------

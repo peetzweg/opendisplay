@@ -267,8 +267,7 @@ main section {
   padding-right: calc(var(--pad) + var(--safe-right));
 }
 
-main section + section,
-.support-nudge + section {
+main section + section {
   margin-top: clamp(80px, 10vw, 136px);
 }
 
@@ -441,7 +440,7 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 }
 
 /* ---------- The Ko-fi link (components/KofiPill.tsx) ----------
-   One component for the inline nudge after the hero and the toast, so they
+   One component for the inline nudge in the hero and the toast, so they
    match: the sentence, "Buy Me a Coffee", then Ko-fi's cup, as one tight
    group with the same gaps, centred, with even padding at both ends. */
 .kofi-pill {
@@ -502,14 +501,14 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   height: 20px;
 }
 
-/* ---------- The inline nudge, right after the hero ----------
-   A quiet pill on a wide screen; on a phone a band between two hairlines.
-   It stays where it is; the toast takes over once it has scrolled away. */
+/* ---------- The inline nudge, beside the hero's Download button ----------
+   A quiet pill in the hero's actions row: beside Download where both fit,
+   on the next row where they don't (a phone), always above the panel. It
+   stays where it is; the toast takes over once it has scrolled away. */
 .support-nudge {
   width: fit-content;
-  max-width: calc(100% - 2 * var(--pad));
+  max-width: 100%;
   min-height: var(--nudge-h);
-  margin: clamp(40px, 5vw, 64px) auto 0;
   border-radius: 999px;
   box-shadow: inset 0 0 0 1px var(--separator);
   transition: background-color 140ms ease, transform 140ms var(--ease-out);
@@ -521,20 +520,6 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 
 @media (hover: hover) and (pointer: fine) {
   .support-nudge:hover {
-    background: var(--fill);
-  }
-}
-
-@media (max-width: 599px) {
-  .support-nudge {
-    width: auto;
-    max-width: none;
-    border-radius: 0;
-    box-shadow: inset 0 0.5px 0 var(--separator), inset 0 -0.5px 0 var(--separator);
-  }
-
-  .support-nudge:active {
-    transform: none;
     background: var(--fill);
   }
 }
@@ -865,10 +850,10 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   }
 }
 
-/* One quiet line under each group, outside the cards, on their left edge:
-   older versions are on GitHub. */
+/* One quiet line under the section heading, above every group: older
+   versions of every platform are on GitHub. */
 .download-more {
-  margin-top: 14px;
+  margin-top: 12px;
   color: var(--label-2);
   font-size: 15px;
   line-height: 1.5;
@@ -918,6 +903,13 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   vertical-align: -0.07em;
 }
 
+/* The Windows squares are solid ink: a touch smaller to carry the same weight. */
+.platform-logo[data-logo="windows"] {
+  width: 0.76em;
+  height: 0.76em;
+  vertical-align: -0.04em;
+}
+
 /* Tux is an open outline: drawn a little larger to carry the same weight. */
 .platform-logo[data-logo="linux"] {
   width: 0.92em;
@@ -939,6 +931,20 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   vertical-align: middle;
 }
 
+/* A quiet tag after a platform's name, such as "Beta" for an app still in
+   testing: a pill in the card's second fill, in secondary ink. */
+.badge {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--label-2);
+  font: 600 12px/1 var(--sans);
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
 
 .dl-sub {
   margin-top: 8px;
@@ -951,6 +957,48 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
   align-items: center;
   gap: 10px;
   margin-top: 16px;
+}
+
+/* Secondary install row on a store card (Android direct APK + Obtainium),
+   spanning the full card width below the primary store badge and QR code. */
+.card-alt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  margin-top: 12px;
+}
+
+/* One download per CPU architecture (the Windows card): a pair
+   of equal buttons that fill the card's width, the common architecture
+   first and solid, each with its plain-words hint in lighter ink. They
+   stack once the card is too narrow for both on one line. */
+.card-action.arch {
+  align-self: stretch;
+}
+
+.card-action.arch .button {
+  flex: 1 1 10em;
+  gap: 0.45em;
+}
+
+.arch-hint {
+  font-weight: 500;
+  opacity: 0.66;
+}
+
+/* The small links under the pair: the install guide and all the files. */
+.arch-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin-top: 12px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.arch-guide a {
+  color: var(--label-2);
 }
 
 .note {
@@ -1092,6 +1140,7 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
     align-self: end;
   }
 
+  .card:has(.qr) .card-alt,
   .card:has(.qr) .note {
     grid-column: 1 / -1;
   }
@@ -1125,6 +1174,25 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 .store-badge.google img {
   width: auto;
   height: 100%;
+}
+
+/* Obtainium's official badge (ImranR98/Obtainium, GPL-3.0) uses the same
+   646×250 canvas as Google Play (41px clear space around a 168px badge):
+   keep it unaltered and match the 48px visible badge height. */
+.store-badge.obtainium {
+  height: calc(48px * 250 / 168);
+  margin: calc(48px * -41 / 168) calc(48px * -41 / 168);
+}
+
+.store-badge.obtainium img {
+  width: auto;
+  height: 100%;
+}
+
+/* Long hex fingerprints wrap cleanly on narrow phone screens without pushing
+   the page sideways. */
+.fingerprint {
+  overflow-wrap: anywhere;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -1774,14 +1842,19 @@ thead th a {
   font-weight: 600;
 }
 
-/* "Support on" + Ko-fi's wordmark. White with a hairline, so the wordmark
-   reads; even padding at both ends; the section's one button, centred. */
-.support-button {
+/* "Buy me a coffee on" + Ko-fi's wordmark. White with a hairline, so the wordmark
+   reads; even padding at both ends; the section's one button, centred.
+   Never wider than the card: where a wider font (Linux's DejaVu Sans) leaves
+   no room for one line, the wordmark goes under the words, still centred,
+   instead of the button hanging out of the card on the right. */
+.button.support-button {
   display: flex;
+  flex-wrap: wrap;
   width: fit-content;
-  gap: 8px;
+  max-width: 100%;
+  gap: 4px 8px;
   margin: 22px auto 0;
-  padding: 0 24px;
+  padding: 10px 26px;
   background: var(--bg);
   color: var(--label);
   box-shadow: inset 0 0 0 1px rgba(29, 29, 31, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
@@ -1824,7 +1897,7 @@ thead th a {
     margin-top: 6px;
   }
 
-  .support-button {
+  .button.support-button {
     margin-top: 16px;
   }
 }
@@ -1842,6 +1915,19 @@ thead th a {
 
   .support-note {
     line-height: 1.4;
+  }
+
+  /* "Buy me a coffee on" + the wordmark on one line within a 320 screen:
+     a size smaller, the wordmark at its own proportions. */
+  .button.support-button {
+    column-gap: 6px;
+    padding-inline: 16px;
+    font-size: 15px;
+  }
+
+  .support-wordmark {
+    width: 72px;
+    height: 20px;
   }
 }
 

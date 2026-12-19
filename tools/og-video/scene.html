@@ -13,9 +13,11 @@
   as a thumbnail. The tile pops away, a laptop draws itself and its face pops
   in and looks around. A second screen drops in and tries on shapes (phone,
   tablet, display), which surprises the face. The cursor drags the face
-  across, it splits over both screens, dark blue on the left and light blue on
-  the right, and a rounded-square mask closes in: the scene was the app icon
-  all along. The wordmark joins it and the loop lands back on the end card.
+  across and it shows on both screens, offset like a window dragged onto an
+  extended display: dark blue on the laptop, light blue on the display. A
+  rounded-square mask closes in: the scene was the app icon
+  (tools/icon/icon.svg) all along. The wordmark joins it and the loop lands
+  back on the end card.
 -->
 <style>
   :root {
@@ -23,6 +25,7 @@
     --accent: #0090fc;
     --dark: #009bff;   /* icon, left face */
     --light: #6edbff;  /* icon, right face */
+    --ink: #151515;    /* icon outlines and face */
     --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -36,6 +39,7 @@
   #stage { position: relative; width: 1200px; height: 630px; overflow: hidden; background: #fff; }
   body:not(.render) #stage { outline: 1px solid #eee; }
   svg { position: absolute; inset: 0; }
+  .outline { stroke: var(--ink); stroke-linejoin: round; }
 
   #copy { position: absolute; left: 412px; top: 0; height: 630px;
     display: flex; flex-direction: column; justify-content: center; }
@@ -58,7 +62,7 @@
 <div id="stage">
   <svg viewBox="0 0 1200 630" width="1200" height="630">
     <defs>
-      <clipPath id="clipL"><rect id="clipLRect" /></clipPath>
+      <clipPath id="clipL"><path id="clipLPath" /></clipPath>
       <clipPath id="clipR"><rect id="clipRRect" /></clipPath>
       <clipPath id="clipTile"><rect id="clipTileRect" /></clipPath>
       <filter id="tileShadow" x="-30%" y="-30%" width="160%" height="160%">
@@ -77,9 +81,9 @@
           <g clip-path="url(#clipR)">
             <g id="faceRShift"><g class="face" data-fill="light"></g></g>
           </g>
-          <rect id="laptop" fill="none" stroke="#111" stroke-width="16" pathLength="1" />
-          <rect id="base" fill="#fff" stroke="#111" stroke-width="14" />
-          <g id="device"><rect id="deviceRect" fill="none" stroke="#111" stroke-width="16" /></g>
+          <path id="laptop" class="outline" fill="none" pathLength="1" />
+          <path id="base" class="outline" fill="#fff" />
+          <g id="device"><rect id="deviceRect" class="outline" fill="none" /></g>
           <g id="cursor">
             <path d="M0 0 L0 34 L8.5 26 L14.5 40 L21 37 L15 23.5 L26.5 23.5 Z"
                   fill="#111" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" />
@@ -97,7 +101,6 @@
 </div>
 
 <script>
-const INK = 16;
 const INTRO = 1.3;     // end card hold + pop-out before the story starts
 const STORY = 7.7;     // story length, ending on the end card
 const DURATION = INTRO + STORY;
@@ -143,19 +146,28 @@ function blink(t, times) {
 }
 
 // ---------- geometry (composition space, origin near the middle) ----------
-// The end state mirrors the app icon: TILE is the part of the scene the icon
-// crops to, and the face/arrangement values put each eye where the icon has it.
-const LAPTOP = { x: -300, y: -175, w: 320, h: 240, r: 24 };
-const BASE = { x: -334, y: 80, w: 356, h: 28, r: 14 };
+// The end state is the app icon, tools/icon/icon.svg: TILE is the part of the
+// scene the icon crops to, and I() maps the icon's 1024 units into it, so the
+// numbers below are copied from icon.svg. The lid, base and display run on
+// past the icon's edge (it only shows their inner corners).
+const TILE = { x: -134, y: -197, size: 324 };
+const K = TILE.size / 1024;
+const I = (x, y) => ({ x: TILE.x + x * K, y: TILE.y + y * K });
+const OUTLINE = 50 * K;
+const LAPTOP = { ...I(-568, 70), w: 1044 * K, h: 783 * K, r: 56 * K };  // lid, square at the hinge
+const BASE = { ...I(-598, 853), w: 1104 * K, h: 96 * K, rt: 24 * K, rb: 36 * K };
 const SHAPES = {
   phone:   { x: 56, y: -112, w: 118, h: 232, r: 28 },
   tablet:  { x: 50, y: -120, w: 196, h: 256, r: 24 },
-  display: { x: 44, y: -93, w: 270, h: 200, r: 22 },
+  display: { ...I(571, 280), w: 903 * K, h: 669 * K, r: 56 * K },
 };
-const ARRANGE = { dx: 58, dy: 37 };
-const FACE_SOLO = { x: -140, y: -55, R: 88 };  // centred on the laptop
-const FACE_SPLIT = { x: 3, y: -33, R: 114 };   // straddling the bezel gap
-const TILE = { x: -134, y: -197, size: 324 };
+const ARRANGE = { dx: 145 * K, dy: 96 * K };        // where the display's copy sits
+const FACE_SOLO = { x: -148.5, y: -51, R: 88 };      // centred on the lid
+const FACE_SPLIT = { ...I(451, 468), R: 384 * K };   // the icon's laptop face
+// The face in face radii, from icon.svg (R 384): capsule eyes, a smile that is
+// a 150-unit arc over 120 degrees, all stroked 0.15 R.
+const FACE = { eyeX: 192 / 384, eyeY: -48 / 384, eyeH: 37.2 / 384, ink: 57.6 / 384,
+  mouthY: 129 / 384, mouthW: 129.9 / 384, mouthD: 75 / 384 };
 const CARD_TILE = { x: 60, y: 165, size: 300, r: 67 };
 const HERO = { x: 615, y: 347, s: 1 };
 const CARD = (() => {
@@ -170,6 +182,24 @@ const setRect = (el, r, inset = 0) => {
   el.setAttribute('height', Math.max(0, r.h - 2 * inset));
   el.setAttribute('rx', Math.max(0, r.r - inset));
 };
+// The lid: rounded on top, square where it meets the base.
+const lidPath = ({ x, y, w, h, r }) =>
+  `M${x + r} ${y}H${x + w - r}A${r} ${r} 0 0 1 ${x + w} ${y + r}V${y + h}H${x}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+// The base: a slab with smaller corners on top than below, as in the icon.
+const basePath = ({ x, y, w, h, rt, rb }) => {
+  rt = Math.min(rt, w / 2); rb = Math.min(rb, w / 2);
+  return `M${x + rt} ${y}H${x + w - rt}A${rt} ${rt} 0 0 1 ${x + w} ${y + rt}V${y + h - rb}`
+    + `A${rb} ${rb} 0 0 1 ${x + w - rb} ${y + h}H${x + rb}A${rb} ${rb} 0 0 1 ${x} ${y + h - rb}`
+    + `V${y + rt}A${rt} ${rt} 0 0 1 ${x + rt} ${y}Z`;
+};
+// A circular arc to (x1, y) that dips d below the straight chord of half-width
+// w (sweep 0 heads left to right, 1 back); nearly flat, it is a line.
+const dip = (x1, y, w, d, sweep) => {
+  if (d < 0.05) return `L${x1} ${y}`;
+  const r = (w * w + d * d) / (2 * d);
+  return `A${r} ${r} 0 0 ${sweep} ${x1} ${y}`;
+};
+for (const el of document.querySelectorAll('.outline')) el.setAttribute('stroke-width', OUTLINE);
 
 // Build both face copies once; render only moves attributes.
 const NS = 'http://www.w3.org/2000/svg';
@@ -180,12 +210,12 @@ const faces = [...document.querySelectorAll('.face')].map(g => {
     g.appendChild(el); return el;
   };
   const fill = g.dataset.fill === 'dark' ? 'var(--dark)' : 'var(--light)';
-  const ink = { stroke: '#111', 'stroke-width': INK, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+  const ink = { stroke: 'var(--ink)', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
   return {
     disc: mk('circle', { fill }),
     eyeL: mk('line', { ...ink, fill: 'none' }),
     eyeR: mk('line', { ...ink, fill: 'none' }),
-    mouth: mk('path', { ...ink, fill: '#111' }),
+    mouth: mk('path', { ...ink, fill: 'var(--ink)' }),
     oh: mk('ellipse', { ...ink, fill: 'none' }),
   };
 });
@@ -199,16 +229,16 @@ function story(u) {
   // 1. the laptop draws itself, then its base slides out from the hinge
   const draw = easeInOut(seg(u, 0.05, 0.75));
   const lap = $('laptop');
-  setRect(lap, LAPTOP);
+  lap.setAttribute('d', lidPath(LAPTOP));
   // Dash only while drawing; a finished dash leaves a hairline seam.
   lap.style.strokeDasharray = draw < 1 ? '1 1' : 'none';
   lap.style.strokeDashoffset = 1 - draw;
   lap.style.strokeLinecap = draw < 1 ? 'round' : 'butt';
   lap.style.opacity = draw > 0 ? 1 : 0;
   const baseK = spring(u, 0.5, { f: 2.2, z: 0.6 });
-  setRect($('base'), { ...BASE, w: BASE.w * baseK, x: BASE.x + BASE.w * (1 - baseK) / 2 });
+  $('base').setAttribute('d', basePath({ ...BASE, w: BASE.w * baseK, x: BASE.x + BASE.w * (1 - baseK) / 2 }));
   $('base').style.opacity = baseK > 0.01 ? 1 : 0;
-  setRect($('clipLRect'), LAPTOP, INK / 2);
+  $('clipLPath').setAttribute('d', lidPath(LAPTOP));
 
   // 2. the second screen drops in as a phone, then tries on bigger shapes
   const enter = spring(u, 1.55, { f: 1.5, z: 0.62 });
@@ -225,9 +255,9 @@ function story(u) {
   const slide = (1 - enter) * 620, tilt = (1 - enter) * 18;
   $('device').setAttribute('transform', `translate(${slide} ${-slide * 0.15}) rotate(${tilt} ${scx} ${scy})`);
   $('device').style.opacity = u < 1.55 ? 0 : 1;
-  setRect($('clipRRect'), { ...shape, x: shape.x + slide }, INK / 2);
+  setRect($('clipRRect'), { ...shape, x: shape.x + slide });
 
-  // 3. the cursor grabs the face and drags it over the bezel
+  // 3. the cursor grabs the face and drags it over; the display shows it too
   const DRAG0 = 3.85, DRAG1 = 4.6;
   const drag = spring(u, DRAG0, { f: 1.25, z: 0.72 });
   const grow = easeInOut(seg(u, DRAG0 + 0.1, DRAG1 + 0.15));
@@ -251,33 +281,37 @@ function story(u) {
     [2.9, 0.12, -0.03], [3.3, -0.12, 0.08], [3.75, -0.06, 0.06],        // watch the cursor arrive
     [3.95, 0.1, 0], [4.6, 0.1, 0], [4.9, 0, 0],                          // look where it's dragged, then at you
   ]);
+  // smile is the dip of the mouth, 1 being the icon's.
   const [smile, grin, oh] = keys(u, [
-    [0, 0.4, 0, 0], [1.75, 0.4, 0, 0], [1.9, 0.3, 0, 1], [2.75, 0.3, 0, 1],
-    [3.0, 0.45, 0, 0], [3.9, 0.45, 0, 0], [4.15, 0.6, 0.55, 0], [4.75, 0.6, 0.7, 0],
-    [5.4, 0.62, 0.7, 0], [5.8, 0.48, 0, 0],
+    [0, 0.85, 0, 0], [1.75, 0.85, 0, 0], [1.9, 0.6, 0, 1], [2.75, 0.6, 0, 1],
+    [3.0, 0.95, 0, 0], [3.9, 0.95, 0, 0], [4.15, 1.25, 0.55, 0], [4.75, 1.25, 0.7, 0],
+    [5.4, 1.3, 0.7, 0], [5.8, 1, 0, 0],
   ]);
   const lids = blink(u, [1.3, 3.15, 5.0, 6.75]);
   for (const f of faces) {
     f.disc.setAttribute('cx', face.x); f.disc.setAttribute('cy', face.y);
     f.disc.setAttribute('r', Math.max(0, R));
-    const gx = lookX * R, gy = lookY * R;
-    const ex = 0.33 * R, ey = face.y - 0.16 * R + gy, eh = 0.15 * R * lids;
+    const gx = lookX * R, gy = lookY * R, sw = FACE.ink * Math.max(0, R);
+    const ex = FACE.eyeX * R, ey = face.y + FACE.eyeY * R + gy, eh = FACE.eyeH * R * lids;
     for (const [el, sx] of [[f.eyeL, -1], [f.eyeR, 1]]) {
       const x = face.x + sx * ex + gx;
       el.setAttribute('x1', x); el.setAttribute('x2', x);
       el.setAttribute('y1', ey - eh); el.setAttribute('y2', ey + eh);
+      el.setAttribute('stroke-width', sw);
       el.style.opacity = R > 4 ? 1 : 0;
     }
-    // The mouth is a closed lens: lower lip curve, upper lip curve. With no
-    // grin both curves coincide and it reads as a line smile.
-    const mx = face.x + gx * 0.5, sy = face.y + 0.28 * R + gy * 0.5;
-    const sw = 0.55 * R * (1 - oh * 0.85);
-    const low = sy + smile * R, up = sy + smile * R * (1 - grin);
+    // The mouth is a closed lens: lower lip arc, upper lip arc back. With no
+    // grin both arcs coincide and it reads as the icon's stroked smile.
+    const mx = face.x + gx * 0.5, sy = face.y + FACE.mouthY * R + gy * 0.5;
+    const hw = FACE.mouthW * R * (1 - oh * 0.85);
+    const low = smile * FACE.mouthD * R, up = low * (1 - grin);
     f.mouth.setAttribute('d',
-      `M${mx - sw} ${sy} Q${mx} ${low} ${mx + sw} ${sy} Q${mx} ${up} ${mx - sw} ${sy} Z`);
+      `M${mx - hw} ${sy}${dip(mx + hw, sy, hw, low, 0)}${dip(mx - hw, sy, hw, up, 1)}Z`);
+    f.mouth.setAttribute('stroke-width', sw);
     f.mouth.style.opacity = R > 4 ? 1 - oh : 0;
-    f.oh.setAttribute('cx', mx); f.oh.setAttribute('cy', sy + 0.12 * R);
+    f.oh.setAttribute('cx', mx); f.oh.setAttribute('cy', sy + 0.06 * R);
     f.oh.setAttribute('rx', 0.09 * R * oh); f.oh.setAttribute('ry', 0.12 * R * oh);
+    f.oh.setAttribute('stroke-width', sw);
     f.oh.style.opacity = oh > 0.05 ? 1 : 0;
   }
   $('faceRShift').setAttribute('transform', `translate(${ARRANGE.dx} ${ARRANGE.dy})`);

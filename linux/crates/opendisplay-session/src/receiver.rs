@@ -1,6 +1,5 @@
 //! The receiver's half of a session (§1, §5, §6.1/6.2, §8, Appendix A).
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use opendisplay_proto::control::{
@@ -11,7 +10,7 @@ use opendisplay_proto::{Channel, Deframer, classify, encode_frame, version};
 
 use crate::clock::ClockSync;
 use crate::cursor::CursorSeqTracker;
-use crate::{CloseReason, LIVENESS_TIMEOUT, Now, PING_INTERVAL};
+use crate::{CloseReason, LIVENESS_TIMEOUT, Now, PING_INTERVAL, Warned};
 
 #[derive(Debug, Clone)]
 pub struct ReceiverConfig {
@@ -129,7 +128,7 @@ pub struct ReceiverSession {
     last_rx: Duration,
     next_ping: Duration,
     last_kf: Option<Duration>,
-    warned: HashSet<String>,
+    warned: Warned,
     pub counters: ReceiverCounters,
 }
 
@@ -150,7 +149,7 @@ impl ReceiverSession {
             last_rx: Duration::ZERO,
             next_ping: Duration::ZERO,
             last_kf: None,
-            warned: HashSet::new(),
+            warned: Warned::default(),
             counters: ReceiverCounters::default(),
         }
     }
@@ -421,7 +420,7 @@ impl ReceiverSession {
     }
 
     fn warn_once(&mut self, msg: String, out: &mut Vec<ReceiverAction>) {
-        if self.warned.insert(msg.clone()) {
+        if let Some(msg) = self.warned.first(msg) {
             out.push(ReceiverAction::Warn(msg));
         }
     }

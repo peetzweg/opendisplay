@@ -1,128 +1,52 @@
 ---
-title: One mouse and keyboard for two Macs
-nav: Mac to Mac
-description: With a spare Mac as your OpenDisplay display, use that Mac itself with the sending Mac's mouse and keyboard, over a direct cable and without an Apple ID. How to turn it on, how to cross over and back, and what to check when it does not work.
+title: OpenDisplay on Mac
+nav: Mac
+description: The OpenDisplay Mac app extends or mirrors a Mac onto an iPhone, iPad, Android device, Windows PC, Linux machine or spare Mac, and OpenDisplay Receiver turns a spare Mac into the display. What each app does and where to start.
 order: 5
-updated: 2026-12-11
+updated: 2026-12-15
 ---
 
-A spare Mac running **OpenDisplay Receiver** is a display for another Mac.
-With **Shared mouse and keyboard** it is also still a Mac you can use: push
-the pointer out of the OpenDisplay window and the mouse and keyboard of the
-sending Mac work on the spare Mac itself, with its own cursor, until you move
-back into the window. One desk, one mouse, one keyboard, two Macs.
+## Two Mac apps
 
-It needs no Apple ID and no second connection. It works over a **direct
-cable** between the two Macs and is **off by default**.
+OpenDisplay on a Mac comes as two separate apps from the same release:
 
-## What you need
+- **OpenDisplay**, the sender, goes on the Mac whose desktop you want to
+  extend. It needs macOS 14 or later. For every device you connect it creates
+  a virtual display, captures it, encodes it in hardware as H.264 or HEVC and
+  streams it over a cable or WiFi. Taps and scrolls on the device come back as
+  mouse input.
+- **OpenDisplay Receiver** goes on a spare Mac that should *be* the display.
+  It needs only macOS 12 or later, so Macs from around 2015 on qualify.
 
-- OpenDisplay on the sending Mac and OpenDisplay Receiver on the spare Mac,
-  both version 1.33.0 or newer.
-- A direct cable between the two Macs: Thunderbolt, USB4, Ethernet, or on
-  recent macOS a USB-C data cable. The sending Mac's device row says *Cable*
-  when the session is on it. See *Can another Mac be the display?* in the
-  [FAQ](/#faq) for the cables.
-- The Accessibility permission on **both** Macs. The sending Mac needs it to
-  hand over its mouse and keyboard, the spare Mac to act on them.
+Both are universal apps for Apple silicon and Intel Macs, signed and
+notarized, and both keep themselves up to date.
 
-## Turn it on
+The sender works with every OpenDisplay receiver, and the device that shows
+the display needs one installed: the iPhone and iPad app from the
+[App Store](https://apps.apple.com/app/id6780264891), the Android app from
+[Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), [Obtainium or the direct APK](/docs/android/),
+[OpenDisplay Receiver](/docs/mac/receiver/#install) on another Mac, the
+[Linux receiver](/docs/linux/receiver/) or the
+[Windows receiver](/docs/windows/receiver/).
 
-1. On the spare Mac, open OpenDisplay Receiver and turn on **Shared mouse
-   and keyboard**.
-2. A row named **Accessibility** appears under the switch. Click **Grant…**
-   and allow *OpenDisplay Receiver* under *System Settings > Privacy &
-   Security > Accessibility*. The row turns green.
-3. On the sending Mac, open OpenDisplay. Under **Permissions**, Accessibility
-   must be green too. It usually is already: touch input from an iPhone or
-   iPad uses the same permission.
+## Start here
 
-Nothing needs a restart.
+1. [Install the Mac app](/docs/mac/install/) and give it its permissions.
+2. Install the receiver on the device that becomes the display (the list
+   above). For a spare Mac that is
+   [OpenDisplay Receiver](/docs/mac/receiver/), which also covers its
+   window, settings, sleep and shutdown.
+3. [Connect the device](/docs/mac/connect/) over a cable or WiFi, extend or
+   mirror, arrange the new display and stop again.
+4. [Change the resolution and display size](/docs/mac/display-size/) per
+   device, and pick a quality.
+5. With a spare Mac on a cable, one mouse and keyboard can drive both Macs:
+   [Mac to Mac](/docs/mac/mac-to-mac/).
+6. Something not working? See [Troubleshooting](/docs/mac/troubleshooting/).
 
-## Use it
+## Privacy
 
-- **With the stream in a window:** push the pointer against an edge of the
-  OpenDisplay window for a moment. The spare Mac's own cursor carries on from
-  that edge. Click, drag, scroll and type as if you sat at that Mac. Move
-  back into the window and you are on the sending Mac's display again.
-- **In full screen:** push against the top edge. The pointer lands on the top
-  of the spare Mac's screen and its menu bar slides in, with the green button
-  to leave full screen. Move back down into the picture to return.
-- **The push:** short at the left and right, a little longer at the top and
-  bottom. Your own menu bar and Dock live at those edges, and a pointer you
-  only throw at them should stay where it is.
-- **Always back:** **Control-Option-Command-Escape** returns the mouse and
-  keyboard to the sending Mac at once.
-
-The keyboard follows the pointer: while the pointer is on the spare Mac, so
-are your keystrokes and shortcuts. Trackpad gestures follow it too: Mission
-Control, the swipe between desktops, Launchpad, and pinching to zoom or
-rotate act on the spare Mac, not on yours.
-
-## Good to know
-
-- **Cable only, for now.** Forwarded keystrokes are full control of the
-  other Mac, and OpenDisplay sessions are not authenticated until pairing
-  exists. Over WiFi the switch does nothing.
-- **What counts as a direct cable** is a link with no router on it. A wired
-  network without one looks the same, so leave the switch off on a Mac that
-  is plugged into a network you do not control.
-- **Password fields keep the keyboard.** While a password field has the
-  keyboard on the sending Mac, or Terminal's *Secure Keyboard Entry* is on
-  and Terminal is in front, the pointer stays on the sending Mac. Click into
-  another app first.
-- **Media keys** always act on the sending Mac.
-- **Trackpad gestures** are confirmed with a spare Mac on macOS 13. On newer
-  macOS the spare Mac may not react to them yet. Smart zoom, the swipe
-  between pages and Look Up are not carried over.
-- **Turning the switch off from the other Mac** asks first. With it off, the
-  spare Mac needs a mouse or keyboard of its own to turn it on again.
-- **The edge towards your own screens** still leads to your own screens.
-  Only edges of the extended display with nothing of yours beyond them lead
-  to the spare Mac.
-- **Keys you are holding when you cross** stay with the sending Mac.
-
-## If it does not work
-
-| What you see | What to check |
-|---|---|
-| The pointer stops at the edge | The session is on the cable (*Cable* in the device row), the switch is on, and Accessibility is green on both Macs. Push for a moment instead of flicking. |
-| It works in a window but not in full screen | In full screen only the top edge leads out. |
-| The pointer will not leave while Terminal is in front | Secure Keyboard Entry holds the keyboard. Click another app, or turn it off in Terminal's menu. |
-| The mouse and keyboard seem stuck on the spare Mac | Control-Option-Command-Escape. They also come back by themselves when the spare Mac stops answering, the cable is pulled or the switch is turned off. |
-| The spare Mac's cursor is gone after you came back | Move that Mac's own mouse; its cursor returns. |
-| A swipe does nothing while the pointer is on the spare Mac | Gestures are kept from your own Mac while you are over there. If the spare Mac does not act on them either, it is on a macOS they are not confirmed on yet. |
-
-## How it works
-
-The sending Mac watches for the push at the edge and then forwards its mouse
-and keyboard over the connection that already carries the picture. The spare
-Mac replays them as its own input. The messages are part of the open
-[protocol](https://github.com/peetzweg/opendisplay/blob/main/PROTOCOL.md)
-(section 6.8), so other receivers can implement it.
-
-## The other way: the spare Mac's own trackpad and keyboard
-
-The spare Mac's own trackpad, mouse and keyboard also work on the picture,
-as if they were plugged into the sending Mac. Nothing to turn on beyond what
-is below; both switches are in OpenDisplay Receiver's panel.
-
-- **Pointer:** move, click, drag, right-click and scroll over the video.
-  Clicks land where you see them. Works over WiFi and the cable.
-- **Keyboard:** while the video window is in front and the pointer is over
-  the video (anywhere in full screen), keys type on the sending Mac,
-  shortcuts included. Move the pointer out of a windowed video and the
-  keyboard is the spare Mac's again. **Use this Mac's keyboard on the
-  stream** turns it off.
-- **Command-Shift-Escape** pauses typing on the other Mac and resumes it.
-  A short note at the top of the video says where typing goes.
-- **Cable only by default.** Keystrokes travel unencrypted. **Also over WiFi
-  (not encrypted)** allows them on WiFi too; leave it off on networks you do
-  not control.
-- In full screen, macOS keeps its own shortcuts such as the app switcher and
-  Spotlight on the spare Mac.
-
-The sending Mac needs Accessibility permission for this, the same as for
-touch input from a phone. The messages are in
-[protocol](https://github.com/peetzweg/opendisplay/blob/main/PROTOCOL.md)
-section 6.9.
+There is no account, no server and no telemetry. The picture goes over one
+direct connection between the two devices, over your cable or your own
+network. The stream is not encrypted yet, so use WiFi you trust. The
+[privacy page](/privacy.html) has the details.

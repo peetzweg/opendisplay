@@ -105,7 +105,7 @@ The display side is any OpenDisplay receiver:
 
 - **iPhone and iPad**: OpenDisplay from the
   [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891).
-- **Android**: install the released app from
+- **Android**: [direct APK or Obtainium](/docs/android/), or
   [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay), Android 7.0+.
   For early builds, join the [OpenDisplay Google Group](https://groups.google.com/g/opendisplay),
   then [join the Android beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay) with the same Google Play account.

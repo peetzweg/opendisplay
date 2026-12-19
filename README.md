@@ -352,10 +352,43 @@ Omarchy, build its package from this repository with `makepkg -si`; see
 [linux/README.md#linux-receiver](linux/README.md#linux-receiver).
 Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
 
+## Windows sender (beta)
+
+The OpenDisplay Windows sender extends a Windows 10 or 11 PC's desktop onto
+any OpenDisplay receiver (iPhone, iPad, Android, or a Mac, Linux or Windows
+computer) over Wi-Fi, or a USB cable to an iPhone, iPad or Android device.
+A signed virtual display driver, included, gives Windows the extra monitor.
+It is a **beta**: it builds on the community sender testers already ran, and
+the current code has had little use on real PCs yet. Download
+`od-sender-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows on Arm)
+from the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
+(Windows ships in every release, same version as the other apps), unzip it,
+run `OpenDisplay.exe` and install the driver from its tray menu. The exes are
+not signed yet: SmartScreen needs **More info > Run anyway**, and Smart App
+Control blocks them. USB to an iPhone or iPad needs Apple Devices; USB to
+Android needs Google's platform-tools (adb, not included). The stream is not
+encrypted, so use a network you trust. Install, usage and troubleshooting:
+[opendisplay.app/docs/windows/sender](https://opendisplay.app/docs/windows/sender/);
+build and architecture: [windows/sender/README.md](windows/sender/README.md).
+The sender started as [vhdlmike's opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win).
+
+### Windows receiver (beta)
+
+`od-receiver.exe` turns a Windows 10 or 11 PC's screen into the display, for
+a Mac, a Linux desktop or another Windows PC. It is a **beta**: testers ran an
+earlier version, and the current code has had little use on real PCs yet.
+Download `od-receiver-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows
+on Arm) from the same release, unzip it and run `od-receiver.exe`. The exe is
+not signed yet, so the same SmartScreen and Smart App Control notes apply.
+Allow it through Windows Firewall on private networks (TCP 9000, UDP 9001).
+Install, configuration, limits and troubleshooting:
+[opendisplay.app/docs/windows/receiver](https://opendisplay.app/docs/windows/receiver/);
+build and architecture: [windows/receiver/README.md](windows/receiver/README.md).
+
 ## Third-party projects
 
-OpenDisplay's own apps cover the Mac and Linux senders and receivers for
-iPhone, iPad, Mac, Android and Linux. Fans have also built their own clients
+OpenDisplay's own apps cover the Mac, Linux and Windows senders and receivers for
+iPhone, iPad, Mac, Android, Linux and Windows. Fans have also built their own clients
 against the same protocol ([PROTOCOL.md](PROTOCOL.md)), for example for
 de-Googled Android phones, iPads too old for the official app, or other
 Linux senders. Requirements, install steps and comparisons are in the docs:
@@ -456,15 +489,19 @@ everything else works the same on every supported version.
 
 ### Android app
 
-Install the released receiver from [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) on
-Android 7.0 or later. Beta enrollment is optional.
+Install the receiver on your phone or tablet, then open OpenDisplay on your computer.
 
-Want early builds, like TestFlight on iOS? Join the
-[OpenDisplay Google Group](https://groups.google.com/g/opendisplay) with your Google Play account,
-then [join the Android beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay)
-and install or update through Google Play.
+- [Download the APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) for Android 5.0 and later.
+- [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) supports Android 7.0 and later. [Beta enrollment](Android/README.md#install) is optional.
+- On Android 8.0 and later, use [Obtainium](https://github.com/ImranR98/Obtainium) to check GitHub for updates. Tap the badge on our [Android download card](https://opendisplay.app/#dl-android) or add `https://github.com/peetzweg/opendisplay` in Obtainium.
 
-Install the Mac sender above as well, then open the Android receiver.
+<a href="https://opendisplay.app/#dl-android"><img src="public/obtainium-badge.png" width="187" height="72" alt="Get it on Obtainium" /></a>
+
+GitHub and Obtainium use the same signed APK. Google Play uses a different signing key.
+Switching between Play and the GitHub APK requires uninstalling first, which clears local settings.
+
+The [signing certificate](Android/README.md#verification-and-update-channels) for the GitHub APK has SHA-256
+`194831ed7736f36d8b4b2655435956e6e0f246ed75648077ace7c7f64f97e9dd`.
 
 ## Quick start (from source)
 
@@ -647,6 +684,9 @@ must remain open source under the same license, with the original
 attribution intact — improvements flow back to everyone instead of into
 closed forks. (Versions up to v0.4.x were MIT-licensed; those releases
 remain available under MIT.)
+
+The "Get it on Obtainium" badge (`public/obtainium-badge.png`) is from
+[Obtainium](https://github.com/ImranR98/Obtainium) (GPL-3.0).
 
 ---
 

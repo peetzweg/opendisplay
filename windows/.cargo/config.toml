@@ -1,0 +1,9 @@
+# Link the C runtime into the exes instead of importing VCRUNTIME140.dll and
+# the api-ms-win-crt-* DLLs, which a fresh Windows install may lack: the
+# release zips must start without a Visual C++ Redistributable. Here, not in
+# the workflow, so CI, local and release builds are the same binary.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

@@ -38,3 +38,6 @@ fastlane/test_output/
 node_modules/
 dist-ssr/
 /docs/
+
+# Python
+__pycache__/

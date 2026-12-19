@@ -52,7 +52,9 @@ immersive insets) are used when present.
 
 Not yet: sender-side ADB discovery.
 
-## Install from Google Play
+## Install
+
+### Google Play (Android 7.0+)
 
 Install the released app from [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay).
 The Play release requires Android 7.0 or later; beta enrollment is optional.
@@ -61,9 +63,44 @@ For early builds, join the [OpenDisplay Google Group](https://groups.google.com/
 with your Google Play account, then [join the Android beta](https://play.google.com/apps/testing/com.peetzweg.opendisplay)
 and install or update through Google Play, similar to TestFlight on iOS.
 
+### Direct APK (Android 5.0+)
+
+Download [OpenDisplay-Android.apk](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk).
+Use this option on Android 5 and 6. To update, install a newer APK over the existing one.
+
+### Obtainium (Android 8.0+)
+
+Install [Obtainium](https://github.com/ImranR98/Obtainium) and tap the Obtainium badge
+on the [Android download card](https://opendisplay.app/#dl-android).
+
+<a href="https://opendisplay.app/#dl-android"><img src="../public/obtainium-badge.png" width="187" height="72" alt="Get it on Obtainium" /></a>
+
+1. Confirm the import. For manual setup, tap **Add** in Obtainium and paste
+   `https://github.com/peetzweg/opendisplay` as the source.
+2. Open OpenDisplay in Obtainium and pull down to refresh if the latest version
+   shows as unknown. Select **Install** or **Update** and confirm the Android prompt.
+   Android may ask you to allow installs from Obtainium.
+3. Check that the release shows **Installed / Latest**.
+
+The badge selects `OpenDisplay-Android.apk` with the filter `^OpenDisplay-Android\.apk$`.
+Leave **Fall back to older releases** enabled so Obtainium skips new releases
+until their APK is ready.
+
+### Verification and update channels
+
+GitHub and Obtainium deliver the same APK for `com.peetzweg.opendisplay`.
+Check the signing certificate in AppVerifier or run
+`apksigner verify --print-certs OpenDisplay-Android.apk`. Its SHA-256 fingerprint is
+`194831ed7736f36d8b4b2655435956e6e0f246ed75648077ace7c7f64f97e9dd`.
+
+Google Play signs the app with a different key. If Obtainium reports **Signing
+certificate mismatch**, cancel the update and check the installed source.
+Switching between Play and the GitHub APK requires uninstalling first, which
+clears the app's local settings.
+
 ## Build and install
 
-Needs JDK 17 and the Android SDK (platform 35).
+Needs JDK 17 and the Android SDK (platform 36).
 
 ```sh
 cd Android
