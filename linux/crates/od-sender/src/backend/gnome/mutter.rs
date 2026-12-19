@@ -291,6 +291,10 @@ pub struct VirtualMonitor {
     /// Our monitor and the monitors before it, for the log: whether Mutter
     /// reused a connector name shows here.
     pub origin: String,
+    /// The display layout before our virtual monitor was created. Mutter can
+    /// reset existing fractional scales when `RecordVirtual` adds the monitor
+    /// (#627), so `arrange` replays other outputs from this snapshot.
+    before_state: State,
     stopped: bool,
 }
 
@@ -311,7 +315,8 @@ impl VirtualMonitor {
         stream_ended: impl Fn(&T) -> Option<String>,
     ) -> Result<(Self, T)> {
         let conn = Connection::session().context("connecting to the session bus")?;
-        let before = display_state(&conn)?.monitor_ids();
+        let before_state = display_state(&conn)?;
+        let before = before_state.monitor_ids();
 
         let reply = conn
             .call_method(Some(RD), RD_PATH, Some(RD), "CreateSession", &())
@@ -337,6 +342,7 @@ impl VirtualMonitor {
                 logical_layout: true,
             },
             origin: String::new(),
+            before_state,
             stopped: false,
         };
         let conn = vm.conn.clone();
@@ -448,7 +454,13 @@ impl VirtualMonitor {
     pub fn arrange(&mut self, scale: f64, position: crate::backend::Position) -> Result<f64> {
         use super::layout;
         let state = display_state(&self.conn)?;
-        let (configs, scale) = layout::plan(&state, &self.placement.connector, scale, position)?;
+        let (configs, scale) = layout::plan(
+            &state,
+            &self.before_state,
+            &self.placement.connector,
+            scale,
+            position,
+        )?;
         let ours = configs
             .iter()
             .find(|c| c.monitors[0].0 == self.placement.connector)
