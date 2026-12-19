@@ -446,6 +446,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             let displayMode = CGDisplayCopyDisplayMode(display.displayID)
             let pixelsW = displayMode?.pixelWidth ?? display.width
             let pixelsH = displayMode?.pixelHeight ?? display.height
+            // Receivers send their input in mirror mode too; without an
+            // injector for the captured display it was dropped (#110).
+            inputInjector = InputInjector(displayID: display.displayID)
             try await startCapture(display: display,
                                    sourcePixelsWide: pixelsW, sourcePixelsHigh: pixelsH,
                                    receiver: info)
@@ -965,6 +968,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                       userInfo: [NSLocalizedDescriptionKey: "no display found"])
                     }
                     let displayMode = CGDisplayCopyDisplayMode(display.displayID)
+                    inputInjector = InputInjector(displayID: display.displayID)
                     try await startCapture(
                         display: display,
                         sourcePixelsWide: displayMode?.pixelWidth ?? display.width,
