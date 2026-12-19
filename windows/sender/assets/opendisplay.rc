@@ -1,0 +1,40 @@
+// VER_MAJOR, VER_MINOR, VER_PATCH and VER_STRING, written by build.rs.
+#include "version.h"
+
+// Icons, as in the Mac app. 1 = the app (tools/icon/export.py renders it
+// from tools/icon/icon.svg): what Explorer, the taskbar and the window
+// show. The tray icon is its menu bar symbol (OpenDisplaySymbol, filled while
+// a device is streamed to), white for a dark taskbar and dark for a light
+// one: 4 and 6 = waiting, 2 and 5 = streaming, 3 = warning (amber).
+1 ICON "app.ico"
+2 ICON "tray-active-dark.ico"
+3 ICON "tray-warning.ico"
+4 ICON "tray-waiting-dark.ico"
+5 ICON "tray-active-light.ico"
+6 ICON "tray-waiting-light.ico"
+
+// RT_MANIFEST (24), id 1: Common Controls v6, PerMonitorV2 DPI awareness.
+1 24 "opendisplay.manifest"
+
+1 VERSIONINFO
+FILEVERSION     VER_MAJOR,VER_MINOR,VER_PATCH,0
+PRODUCTVERSION  VER_MAJOR,VER_MINOR,VER_PATCH,0
+FILEOS          0x40004
+FILETYPE        0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "OpenDisplay sender for Windows"
+      VALUE "ProductName", "OpenDisplay for Windows"
+      VALUE "FileVersion", VER_STRING
+      VALUE "ProductVersion", VER_STRING
+      VALUE "LegalCopyright", "GPL-3.0-only"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

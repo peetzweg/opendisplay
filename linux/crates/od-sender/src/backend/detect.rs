@@ -29,6 +29,8 @@ pub struct Environment {
     pub session_type: Option<String>,
     pub current_desktop: Option<String>,
     pub kde_full_session: bool,
+    /// `DISPLAY`: an X server, which a Wayland session also has (Xwayland).
+    pub display: Option<String>,
 }
 
 impl Environment {
@@ -42,6 +44,7 @@ impl Environment {
             session_type: var("XDG_SESSION_TYPE"),
             current_desktop: var("XDG_CURRENT_DESKTOP"),
             kde_full_session: var("KDE_FULL_SESSION").is_some(),
+            display: var("DISPLAY"),
         }
     }
 }
@@ -70,7 +73,86 @@ pub enum Decision {
     Adopt {
         output: String,
     },
+    /// An X11 session: RandR, MIT-SHM, XTest (checked when the backend
+    /// starts). `output` is `--output`: stream that output, create nothing.
+    X11 {
+        display: String,
+        output: Option<String>,
+    },
     Unsupported(String),
+}
+
+impl Environment {
+    /// An X11 session, not Xwayland inside a Wayland one: a local X
+    /// display, no live WAYLAND_DISPLAY, and the session type says x11 or
+    /// nothing hints at Wayland. A missing WAYLAND_DISPLAY alone is not
+    /// enough: systemd user units and ssh shells often lack it (and
+    /// XDG_SESSION_TYPE) inside a Wayland session, which the desktop checks
+    /// below still recognise. A forwarded display (`ssh -X`) is not the
+    /// desktop the receiver should extend; `--backend x11` still tries it.
+    fn x11_session(&self) -> bool {
+        self.display.as_deref().is_some_and(local_display)
+            && !self.wayland_display_live()
+            && (self.session_type.as_deref() == Some("x11")
+                || (self.session_type.as_deref() != Some("wayland")
+                    && !self.wayland_socket_exists()))
+    }
+
+    /// WAYLAND_DISPLAY is set and its socket exists (relative to
+    /// XDG_RUNTIME_DIR, or an absolute path). A systemd user manager can
+    /// keep a stale one from an earlier Wayland login; that one does not
+    /// count. Without a runtime dir to look in, a set one counts.
+    fn wayland_display_live(&self) -> bool {
+        let Some(d) = &self.wayland_display else {
+            return false;
+        };
+        let path = std::path::Path::new(d);
+        let path = match &self.runtime_dir {
+            _ if path.is_absolute() => path.to_path_buf(),
+            Some(rt) => rt.join(path),
+            None => return true,
+        };
+        // Only a socket known to be gone is stale; an unreadable dir is not.
+        !matches!(path.try_exists(), Ok(false))
+    }
+
+    /// A compositor's `wayland-N` socket in XDG_RUNTIME_DIR.
+    fn wayland_socket_exists(&self) -> bool {
+        let Some(dir) = &self.runtime_dir else {
+            return false;
+        };
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return false;
+        };
+        entries.flatten().any(|e| {
+            e.file_name()
+                .to_str()
+                .and_then(|n| n.strip_prefix("wayland-"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+    }
+}
+
+/// `:N`, `:N.M`, `unix:N` or `unix:N.M`: an X server on this machine,
+/// reached over its Unix socket. `localhost:10.0` (ssh -X) and `host:0`
+/// are TCP.
+fn local_display(d: &str) -> bool {
+    let Some(rest) = d.strip_prefix(':').or_else(|| d.strip_prefix("unix:")) else {
+        return false;
+    };
+    let (n, screen) = rest.split_once('.').unwrap_or((rest, "0"));
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    digits(n) && digits(screen)
+}
+
+fn x11_decision(env: &Environment, output: Option<String>) -> Decision {
+    match &env.display {
+        Some(d) => Decision::X11 {
+            display: d.clone(),
+            output,
+        },
+        None => Decision::Unsupported("--backend x11: DISPLAY is not set".into()),
+    }
 }
 
 /// The decision plus every probe that led to it, for `doctor`.
@@ -203,6 +285,13 @@ pub fn decide(
             }
         };
     match (req.backend, &req.output) {
+        (Some(BackendId::X11), output) => {
+            return done(steps, x11_decision(env, output.clone()));
+        }
+        (None, Some(output)) if env.x11_session() => {
+            steps.push(format!("--output {output}: an existing X11 output"));
+            return done(steps, x11_decision(env, Some(output.clone())));
+        }
         (Some(BackendId::Adopt) | None, Some(output)) => {
             steps.push(format!("--output {output}: adopt mode"));
             let d = adopt(output, &mut steps, &mut registry);
@@ -286,6 +375,22 @@ pub fn decide(
         return done(steps, d);
     }
 
+    // X11 before the desktop checks: GNOME and Plasma on Xorg set the same
+    // XDG_CURRENT_DESKTOP as on Wayland.
+    if let Some(d) = env.display.as_deref().filter(|d| !local_display(d)) {
+        steps.push(format!(
+            "DISPLAY={d} is not a local X server (ssh -X?); --backend x11 tries it anyway"
+        ));
+    }
+    if env.x11_session() {
+        steps.push(format!(
+            "X11 session (XDG_SESSION_TYPE={}, DISPLAY={})",
+            env.session_type.as_deref().unwrap_or("unset"),
+            env.display.as_deref().unwrap_or("")
+        ));
+        return done(steps, x11_decision(env, None));
+    }
+
     // 4. A Wayland compositor that can capture and inject, but no IPC we know.
     if env.wayland_display.is_some() {
         if let Ok(s) = registry(&mut steps) {
@@ -327,19 +432,11 @@ pub fn decide(
     // 6. Portal (sandboxed and other desktops): lands with the portal backend.
 
     // 7. Nothing.
-    if env.session_type.as_deref() == Some("x11") {
-        return done(
-            steps,
-            Decision::Unsupported(
-                "od-sender needs a Wayland session (XDG_SESSION_TYPE=x11)".into(),
-            ),
-        );
-    }
     let desktop = env.current_desktop.as_deref().unwrap_or("unknown desktop");
     done(
         steps,
         Decision::Unsupported(hyprland_hint(format!(
-            "no supported compositor found ({desktop}). od-sender creates displays on Hyprland 0.55+, Sway 1.10+, KDE Plasma 6.8+ and GNOME 50+; on other Wayland compositors pass --output <name> to use an output you created. See {README_SETUPS}"
+            "no supported compositor found ({desktop}). od-sender creates displays on Hyprland 0.55+, Sway 1.10+, KDE Plasma 6.8+, GNOME 48+ and X11; on other Wayland compositors pass --output <name> to use an output you created. See {README_SETUPS}"
         ))),
     )
 }
@@ -422,6 +519,12 @@ pub fn instantiate(decision: Decision) -> Result<Box<dyn Backend>> {
         #[cfg(not(feature = "gnome"))]
         Decision::Gnome => Err(anyhow!(Unsupported("built without GNOME support".into()))),
         Decision::Adopt { output } => Ok(Box::new(AdoptBackend::new(output))),
+        Decision::X11 { display, output } => {
+            match super::x11::X11Backend::connect(Some(display.clone()), output) {
+                Ok(b) => Ok(Box::new(b)),
+                Err(e) => Err(anyhow!(Unsupported(format!("X11 ({display}): {e:#}")))),
+            }
+        }
         Decision::Unsupported(msg) => Err(anyhow!(Unsupported(msg))),
     }
 }
@@ -449,7 +552,7 @@ pub fn detect(req: &Request) -> Result<Box<dyn Backend>> {
                     backend.id()
                 );
             }
-            tracing::info!("capture: n/a (PipeWire)");
+            tracing::info!("capture: n/a ({})", backend.capture_label());
         }
     }
     Ok(backend)
@@ -834,12 +937,227 @@ mod tests {
         };
         let (w, _) = run(&plain, &forced, Some(kwin(6, 6)));
         assert_kde(&w);
+    }
 
+    fn x11(display: &str, output: Option<&str>) -> Decision {
+        Decision::X11 {
+            display: display.into(),
+            output: output.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn x11_sessions_pick_the_x11_backend() {
+        // Plasma and GNOME on Xorg name the same desktops as on Wayland.
+        for desktop in ["KDE", "GNOME", "XFCE"] {
+            let env = Environment {
+                session_type: Some("x11".into()),
+                display: Some(":0".into()),
+                current_desktop: Some(desktop.into()),
+                kde_full_session: desktop == "KDE",
+                ..Default::default()
+            };
+            let (w, calls) = run(&env, &Request::default(), None);
+            assert_eq!(w.decision, x11(":0", None), "{desktop}: {:?}", w.steps);
+            assert_eq!(calls, 0);
+        }
+        // No session type (startx): an X display and no Wayland one.
+        let env = Environment {
+            display: Some(":1".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&env, &Request::default(), None).0.decision,
+            x11(":1", None)
+        );
+        // --output streams that X11 output.
         let env = Environment {
             session_type: Some("x11".into()),
+            display: Some(":0".into()),
+            ..Default::default()
+        };
+        let req = Request {
+            output: Some("DP-1".into()),
+            ..Default::default()
+        };
+        assert_eq!(run(&env, &req, None).0.decision, x11(":0", Some("DP-1")));
+    }
+
+    #[test]
+    fn a_wayland_socket_without_wayland_display_is_not_x11() {
+        // A systemd user unit or ssh shell in a GNOME Wayland session:
+        // DISPLAY (Xwayland) was imported, WAYLAND_DISPLAY and the session
+        // type were not. The compositor's socket gives it away.
+        let rt = std::env::temp_dir().join(format!("od-detect-wl-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        std::fs::write(rt.join("wayland-0.lock"), b"").unwrap();
+        let env = Environment {
+            runtime_dir: Some(rt.clone()),
+            display: Some(":0".into()),
+            current_desktop: Some("GNOME".into()),
+            ..Default::default()
+        };
+        // A lock file alone is not a compositor.
+        assert_eq!(
+            run(&env, &Request::default(), None).0.decision,
+            x11(":0", None)
+        );
+        std::fs::write(rt.join("wayland-0"), b"").unwrap();
+        let (w, calls) = run(&env, &Request::default(), None);
+        assert_gnome(&w);
+        assert_eq!(calls, 0);
+        let _ = std::fs::remove_dir_all(rt);
+    }
+
+    #[test]
+    fn only_local_displays_are_x11_sessions() {
+        for d in [":0", ":1.0", ":12", "unix:0", "unix:3.1"] {
+            assert!(local_display(d), "{d}");
+        }
+        for d in [
+            "localhost:10.0",
+            "host:0",
+            "127.0.0.1:0",
+            ":",
+            ":x",
+            ":0.",
+            "unix:",
+            "",
+        ] {
+            assert!(!local_display(d), "{d}");
+        }
+        // ssh -X into an X11 desktop: not picked on its own.
+        let env = Environment {
+            session_type: Some("x11".into()),
+            display: Some("localhost:10.0".into()),
             ..Default::default()
         };
         let (w, _) = run(&env, &Request::default(), None);
-        assert!(unsupported(&w).contains("needs a Wayland session"));
+        assert!(unsupported(&w).contains("no supported compositor"));
+        assert!(
+            w.steps.iter().any(|s| s.contains("not a local X server")),
+            "{:?}",
+            w.steps
+        );
+        let req = Request {
+            output: Some("DP-1".into()),
+            ..Default::default()
+        };
+        assert!(!matches!(
+            run(&env, &req, None).0.decision,
+            Decision::X11 { .. }
+        ));
+        // Asked for, it is tried (and refused later if capture cannot work).
+        let forced = Request {
+            backend: Some(BackendId::X11),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&env, &forced, None).0.decision,
+            x11("localhost:10.0", None)
+        );
+        let env = Environment {
+            display: Some("unix:0".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            run(&env, &Request::default(), None).0.decision,
+            x11("unix:0", None)
+        );
+    }
+
+    #[test]
+    fn wayland_display_beats_an_x11_session_type() {
+        // A Wayland compositor started from an X11 login (or a stale
+        // XDG_SESSION_TYPE): its live socket says where the desktop is.
+        let rt = std::env::temp_dir().join(format!("od-detect-live-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        std::fs::write(rt.join("wayland-0"), b"").unwrap();
+        let env = Environment {
+            runtime_dir: Some(rt.clone()),
+            session_type: Some("x11".into()),
+            wayland_display: Some("wayland-0".into()),
+            display: Some(":0".into()),
+            current_desktop: Some("GNOME".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(Snapshot::default()));
+        assert_gnome(&w);
+        let req = Request {
+            output: Some("DP-1".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &req, Some(full_globals()));
+        assert_eq!(
+            w.decision,
+            Decision::Adopt {
+                output: "DP-1".into()
+            }
+        );
+        let _ = std::fs::remove_dir_all(rt);
+    }
+
+    #[test]
+    fn a_stale_wayland_display_does_not_hide_an_x11_session() {
+        // A systemd user manager kept WAYLAND_DISPLAY from an earlier
+        // Wayland login; this X11 login has no such socket.
+        let rt = std::env::temp_dir().join(format!("od-detect-stale-{}", std::process::id()));
+        std::fs::create_dir_all(&rt).unwrap();
+        let env = Environment {
+            runtime_dir: Some(rt.clone()),
+            session_type: Some("x11".into()),
+            wayland_display: Some("wayland-1".into()),
+            display: Some(":0".into()),
+            current_desktop: Some("XFCE".into()),
+            ..Default::default()
+        };
+        let (w, calls) = run(&env, &Request::default(), None);
+        assert_eq!(w.decision, x11(":0", None), "{:?}", w.steps);
+        assert_eq!(calls, 0);
+        // An absolute path that is gone is stale too.
+        let abs = Environment {
+            wayland_display: Some(rt.join("wayland-1").to_string_lossy().into()),
+            ..env.clone()
+        };
+        assert_eq!(
+            run(&abs, &Request::default(), None).0.decision,
+            x11(":0", None)
+        );
+        // The socket is there: Wayland wins.
+        std::fs::write(rt.join("wayland-1"), b"").unwrap();
+        assert!(!matches!(
+            run(&env, &Request::default(), Some(Snapshot::default()))
+                .0
+                .decision,
+            Decision::X11 { .. }
+        ));
+        assert!(!matches!(
+            run(&abs, &Request::default(), Some(Snapshot::default()))
+                .0
+                .decision,
+            Decision::X11 { .. }
+        ));
+        let _ = std::fs::remove_dir_all(rt);
+    }
+
+    #[test]
+    fn xwayland_is_not_an_x11_session() {
+        let env = Environment {
+            session_type: Some("wayland".into()),
+            wayland_display: Some("wayland-0".into()),
+            display: Some(":0".into()),
+            current_desktop: Some("GNOME".into()),
+            ..Default::default()
+        };
+        let (w, _) = run(&env, &Request::default(), Some(Snapshot::default()));
+        assert_gnome(&w);
+        // Forced, it is tried anyway; without DISPLAY it is refused.
+        let forced = Request {
+            backend: Some(BackendId::X11),
+            ..Default::default()
+        };
+        assert_eq!(run(&env, &forced, None).0.decision, x11(":0", None));
+        let (w, _) = run(&Environment::default(), &forced, None);
+        assert!(unsupported(&w).contains("DISPLAY is not set"));
     }
 }

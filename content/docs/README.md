@@ -29,6 +29,12 @@ updated: 2026-10-22                  # optional: shown on the page and used as s
   renaming a heading breaks links to it.
 - Plain GitHub-flavoured markdown: tables, fenced code blocks, lists. Code is
   shown as is, without highlighting. No HTML-only features or client JS.
+- Images: put a PNG or WebP next to the page (`content/docs/mac/receiver@2x.webp`)
+  and link it site-absolute, with alt text that says what it shows:
+  `![The receiver window, waiting for a Mac](/docs/mac/receiver@2x.webp)`.
+  The build copies it to the same path and sizes the `<img>` from the file,
+  at half its pixels for an `@2x` name. Crop screenshots to the window or
+  popover, with no personal names, hostnames or wallpaper in them.
 - Each page is also published as markdown at `/docs/<section>/<slug>/index.md`
   and listed in `/llms.txt`, for assistants and crawlers. The `description`
   is the summary they see first, so make it say what the page answers.

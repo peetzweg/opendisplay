@@ -84,7 +84,7 @@ func makeTrace() {
         imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil,
         compressionSessionOut: &session) == noErr)
     let s = session!
-    // Same settings as MacSender.setupEncoder.
+    // Same settings as VideoEncoder.properties.
     VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
     VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
     VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: mbps * 1_000_000 as CFNumber)

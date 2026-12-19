@@ -16,8 +16,10 @@ release workflow handles these artifacts:
 | macOS sender | `OpenSidecarMac` | Notarized universal DMG on GitHub Releases and its Sparkle feed |
 | macOS receiver | `OpenSidecarMacReceiver` | Notarized universal DMG on GitHub Releases and its separate Sparkle feed |
 | iPhone and iPad receiver | `OpenSidecariOS` | One universal build uploaded to TestFlight |
-| Linux sender (beta) | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
-| Linux receiver (beta) | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
+| Linux sender | `linux/crates/od-sender` | `od-sender-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` (static FFmpeg) on the same GitHub release |
+| Linux receiver | `linux/crates/od-receiver` | `od-receiver-{x86_64,aarch64}.flatpak` on the same GitHub release |
+| Windows sender (beta) | `windows/sender` | `od-sender-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `OpenDisplay.exe` and `od-sender.exe`, the signed MTT virtual display driver in `driver\` on x64 only, `README.txt`, licences) on the same GitHub release |
+| Windows receiver (beta) | `windows/receiver` | `od-receiver-{x86_64,aarch64}-pc-windows-msvc.zip` (unsigned `od-receiver.exe`, `README.txt`, licences) on the same GitHub release |
 | Android receiver | `Android/` (Gradle) | Signed `OpenDisplay-Android.apk` plus its `.sha256` on GitHub Releases, and an App Bundle uploaded to a Google Play testing track |
 
 Both macOS apps are rebuilt and published on every release. The iPhone/iPad
@@ -25,10 +27,64 @@ build is uploaded to TestFlight on every release, but publishing it to the App
 Store is a separate manual decision. A TestFlight upload does not update App
 Store users. The Linux artifacts are built by `linux-release.yml`, which
 `release.yml` calls with the new tag (job `build-linux`); it uploads them,
-each with a `.sha256`, next to the DMGs and appends a "Linux (beta)" section
-to the release notes. A failed Linux build does not hold back the Mac or iOS
-jobs; re-run the failed jobs of that `Release` run (the upload uses
-`--clobber` and the notes section is replaced, not duplicated).
+each with a `.sha256`, next to the DMGs and appends a "Linux" section
+to the release notes. The Windows zips are built the same way by
+`windows-release.yml` (job `build-windows`), which appends a "Windows
+(beta)" section. A failed Linux or Windows build does not hold back
+the Mac, iOS or Android jobs, or each other; re-run the failed jobs of that
+`Release` run (the upload uses `--clobber` and the notes section is
+replaced, not duplicated). The Linux and Windows jobs edit the notes one at
+a time (a shared concurrency group), so neither overwrites the other's
+section.
+
+The new release is public from the start, but it only becomes GitHub's
+"latest" release once every file is attached: both DMGs, the APK, the four
+Linux files, the four Windows zips and their checksums. Until then the previous release stays
+latest, so the `releases/latest/download/...` links on the website and in
+the docs keep working. The `publish-latest` job at the end of `release.yml`
+checks the files and moves "latest". If a build fails, that job is skipped
+and the old release stays latest; re-running the failed jobs runs it too.
+It never moves "latest" back to an older version.
+
+The uploads replace files that are already there, so a re-run can finish a
+half-done upload. The catch: the manual `workflow_dispatch` rebuild (run it
+from `main`) replaces the DMGs of a release that already shipped with a new
+build of the same version and rewrites the Sparkle feeds for it. Use it only
+for a release whose builds never finished. A rebuild builds only the
+Windows apps the tag has: a tag from before the Windows receiver (v1.33.0
+and older) skips the Windows job, a tag from before the Windows sender
+builds the receiver alone, and `publish-latest` checks only the files the
+tag has.
+
+When only the Linux part failed and a re-run fails the same way because the
+fix belongs in `linux-release.yml` itself (a re-run uses the workflow as it
+was at the release commit): merge the fix, then run **Linux release** by
+hand from `main` with the tag. It builds the tag's sources with the fixed
+workflow and attaches the Linux files and notes; nothing else is rebuilt.
+`publish-latest` does not run then, so check that all twenty files (sixteen
+for a tag without the Windows sender) are on the release and mark it latest with `gh release edit vX.Y.Z --latest`.
+
+Windows works the same way: when only the Windows part failed and a re-run
+cannot fix it, merge the fix to `windows-release.yml`, run **Windows
+release** by hand from `main` with the tag (it builds only the apps the tag
+has, and writes the notes for those), then check the files and mark the
+release latest as above. A Windows failure therefore keeps the previous
+release latest until it is fixed, exactly like a Linux failure; the new
+release's other files are already downloadable from its own page.
+
+Every run of `windows-release.yml` also uploads the zips as workflow
+artifacts named `od-sender-<arch>-pc-windows-msvc-<version>` and
+`od-receiver-<arch>-pc-windows-msvc-<version>`: the test builds to hand to
+testers. A pull request that touches either app builds them; for `main`,
+run **Windows release** by hand without a tag. Such a run never touches a
+release.
+
+The x64 sender zip carries the MTT Virtual Display Driver 25.7.23, pinned in
+`windows-release.yml` by URL and SHA-256 together with its licence. The job
+fails unless the driver's catalog is validly signed and covers every driver
+file. The Arm64 zip has no driver: Windows on Arm refuses its signature.
+Moving to another driver release means new pins there and a hardware test
+of the new driver first.
 
 ## One version for every platform
 
@@ -48,21 +104,52 @@ release-please creates. There are no per-platform tags.
   from `release.yml`) runs `linux/packaging/arch/opendisplay-sender/bump.sh
   X.Y.Z` (and the receiver's) and commits the checksum and `.SRCINFO` to
   main.
-- **Android**: `versionName` is the tag, see below.
+- **Windows:** release-please bumps `windows/receiver/Cargo.toml`,
+  `windows/sender/Cargo.toml` and the workspace crates in
+  `windows/Cargo.lock` the same way, and `windows-release.yml` refuses a tag
+  that differs from that version. The receiver writes `od-receiver X.Y.Z` as
+  the first line of its log and in its tray tooltip; `od-sender --version`
+  and `od-sender doctor` print the version, and each zip's `README.txt`
+  names it. The zip
+  names carry no version, so `releases/latest/download/...` links keep
+  working.
+- **Android** reads `versionName` and
+  `versionCode` from `Android/version.properties` so plain Gradle release builds and F-Droid
+  update checks read the release version directly.
 
 The manifest's version must always be the latest released version. Never edit
 it by hand except when bringing this config to a branch: a branch that adds
 it must carry the version of the latest `vX.Y.Z` release at merge time (and
-`linux/Cargo.toml`/`Cargo.lock` the same), or release-please proposes a
-version that already exists.
+`linux/Cargo.toml`/`Cargo.lock`, `windows/{receiver,sender}/Cargo.toml`,
+`windows/Cargo.lock`, and `Android/version.properties` the same), or
+release-please proposes a version that already exists.
 
 ### Android receiver
 
-The app in `Android/` takes its version from the tag; nothing in the tree
-carries it. `versionName` is the tag without the `v`, and `versionCode` is
-major*1000000 + minor*10000 + patch*100 + rebuild (1.27.0 becomes 1270000).
-CI uses rebuild 0. A manual Play re-upload of the same version takes the next
-free rebuild number, because Play never frees a versionCode once used.
+The app in `Android/` reads its version from the tracked
+`Android/version.properties` file, so a plain `cd Android && ./gradlew
+assembleRelease` on a release tag builds the exact release version and
+F-Droid (`UpdateCheckMode: Tags`) can read both values from the tree without
+running Gradle or CI. `versionName` is the release version (`X.Y.Z`, the tag
+without the `v`), and `versionCode` is
+`major*1000000 + minor*10000 + patch*100 + rebuild` (`1.37.1` becomes
+`1370100`).
+
+In every release PR, release-please bumps `versionName` in
+`Android/version.properties` through `extra-files`, and the `release-please`
+job runs `tools/android/version.py sync` to commit the matching `versionCode`
+(with `rebuild = 0`) onto the release PR branch. Do not edit
+`Android/version.properties` by hand. PR checks (`tests.yml`) fail if it
+disagrees with `.release-please-manifest.json` or the formula, and both
+`build-android` and `upload-play` fail if a release tag disagrees with it.
+Manual recovery builds of tags through `v1.37.1` still use the original
+Gradle project properties when the tracked file is absent.
+
+For a manual Google Play re-upload of the same version (since Play never frees
+a `versionCode` once used), leave `Android/version.properties` untouched and
+pass `-PappVersionCode=<base + rebuild>` to Gradle together with
+`-PappMinSdk=24` (for example `-PappVersionCode=1370101` for rebuild 1 of
+`1.37.1`).
 
 An Android-only fix still goes out as `X.Y.Z` of the shared version (a
 `fix(android):` commit), so the version a user reports names the same protocol
@@ -96,6 +183,39 @@ One-time setup for the Play upload:
 4. If the closed testing track is not Play Console's default one, set the
    repository variable `PLAY_TRACK` to its track name. The default closed
    track is `alpha`.
+
+#### Reproducing the GitHub APK locally
+
+The signing job saves the APK and checksum as a workflow artifact.
+On a fresh runner, `verify-android-reproducible` rebuilds the tag without
+signing credentials and checks that the original signature verifies on the
+rebuild. Only then can `publish-android` attach the verified bytes and
+`publish-latest` promote the release. A mismatch leaves the previous release
+as latest. Download the `android-reproducibility-diffoscope` artifact from
+the failed run to inspect the differences.
+
+Use Ubuntu 24.04 with Temurin JDK 17, Android SDK command-line tools on
+`PATH` and `ANDROID_HOME` set. From a clean checkout, set `TAG` to a
+published release that includes this workflow and run the following.
+
+```sh
+git checkout --detach "$TAG"
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends apksigcopier
+sdkmanager "platforms;android-36" "build-tools;35.0.0" platform-tools
+export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
+python3 tools/android/version.py check --tag "$TAG"
+(cd Android && ./gradlew --no-daemon assembleRelease)
+curl -fLO "https://github.com/peetzweg/opendisplay/releases/download/$TAG/OpenDisplay-Android.apk"
+apksigcopier compare OpenDisplay-Android.apk --unsigned \
+  Android/app/build/outputs/apk/release/app-release-unsigned.apk
+```
+
+A successful comparison exits with status 0. Use Ubuntu's system package
+(Python 3.12). Python 3.15 changes ZIP filename flags when copying the
+signature with apksigcopier 1.1.1. Keep `--alignment-preserved` when signing
+with Build Tools 35.0.0. Otherwise apksigner rewrites ZIP padding after
+zipalign, breaking verification even when every file's contents match.
 
 ## Release impact record
 
@@ -216,10 +336,16 @@ A clean average does not excuse severe tail latency or recovery failures.
 - [ ] The GitHub release contains both `OpenDisplay.dmg` and
       `OpenDisplayReceiver.dmg`, and the Linux tarballs and Flatpak bundles
       for x86_64 and aarch64 with their `.sha256` files.
-- [ ] The release notes end with the "Linux (beta)" section, and
+- [ ] The release notes have the "Linux" section, and
       `od-sender --version` from a tarball prints the release version.
+- [ ] The release contains the four Windows zips with their `.sha256`
+      files, the notes have the "Windows (beta)" section, the tray tooltip
+      of `od-receiver.exe` from a zip shows the release version, and
+      `od-sender --version` from a sender zip prints it.
 - [ ] Both DMGs and contained apps pass signature, notarization, and Gatekeeper
       checks.
+- [ ] Each DMG opens to the install window: the app on the left and the
+      Applications alias on the laptop's screen, with both labels readable.
 - [ ] The release contains `OpenDisplay-Android.apk` and its `.sha256`,
       `apksigner verify --print-certs` shows the release certificate (the same
       one as every earlier release), and the APK installs over the previous

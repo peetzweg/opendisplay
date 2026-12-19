@@ -1,0 +1,511 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 667,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-06T14:24:56.000Z",
+  "display_text_range": [
+    0,
+    130
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/n5JrePMuGb",
+        "expanded_url": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/1",
+        "indices": [
+          130,
+          153
+        ],
+        "url": "https://t.co/n5JrePMuGb"
+      }
+    ]
+  },
+  "id_str": "2074137525669753178",
+  "text": "家里吃灰的 iPhone 或 iPad，居然还能给 Mac 当副屏。\n\nOpenDisplay 装好后，Mac 会把它认成一块正经显示器，窗口能直接拖过去。插线能用，Wi-Fi 也能连，触控、双指滚动、横竖屏切换都有。\n\n免费开源，也没有订阅。地址放下一条👇 https://t.co/n5JrePMuGb",
+  "user": {
+    "id_str": "1861449351328854016",
+    "name": "Vincent",
+    "screen_name": "Vincent_AINotes",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2010360210008023040/tDA3CwgH_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074137525669753178"
+    ],
+    "editable_until_msecs": "1783351496000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/n5JrePMuGb",
+      "expanded_url": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        130,
+        153
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMjRE26bUAAG1MG.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1210,
+            "w": 2160,
+            "x": 0,
+            "y": 1627
+          },
+          {
+            "h": 2160,
+            "w": 2160,
+            "x": 0,
+            "y": 720
+          },
+          {
+            "h": 2462,
+            "w": 2160,
+            "x": 0,
+            "y": 418
+          },
+          {
+            "h": 2880,
+            "w": 1440,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2880,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2880,
+        "width": 2160
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1536
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/n5JrePMuGb"
+    },
+    {
+      "display_url": "pic.x.com/n5JrePMuGb",
+      "expanded_url": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/2",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        130,
+        153
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMjRE3AagAAkjJ3.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1210,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2160,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2462,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2880,
+            "w": 1440,
+            "x": 720,
+            "y": 0
+          },
+          {
+            "h": 2880,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2880,
+        "width": 2160
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1536
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/n5JrePMuGb"
+    },
+    {
+      "display_url": "pic.x.com/n5JrePMuGb",
+      "expanded_url": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/3",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        130,
+        153
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMjRE25bQAAaIvr.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1210,
+            "w": 2160,
+            "x": 0,
+            "y": 475
+          },
+          {
+            "h": 2160,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2462,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2880,
+            "w": 1440,
+            "x": 360,
+            "y": 0
+          },
+          {
+            "h": 2880,
+            "w": 2160,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2880,
+        "width": 2160
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1536
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/n5JrePMuGb"
+    },
+    {
+      "display_url": "pic.x.com/n5JrePMuGb",
+      "expanded_url": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/4",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        130,
+        153
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMjRE27bwAE-2cV.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 722,
+            "w": 1290,
+            "x": 0,
+            "y": 628
+          },
+          {
+            "h": 1290,
+            "w": 1290,
+            "x": 0,
+            "y": 344
+          },
+          {
+            "h": 1471,
+            "w": 1290,
+            "x": 0,
+            "y": 249
+          },
+          {
+            "h": 1720,
+            "w": 860,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1720,
+            "w": 1290,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1720,
+        "width": 1290
+      },
+      "sizes": {
+        "large": {
+          "h": 1720,
+          "resize": "fit",
+          "w": 1290
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/n5JrePMuGb"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1210,
+          "w": 2160,
+          "x": 0,
+          "y": 1627
+        },
+        {
+          "h": 2160,
+          "w": 2160,
+          "x": 0,
+          "y": 720
+        },
+        {
+          "h": 2462,
+          "w": 2160,
+          "x": 0,
+          "y": 418
+        },
+        {
+          "h": 2880,
+          "w": 1440,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2880,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/1",
+      "url": "https://pbs.twimg.com/media/HMjRE26bUAAG1MG.jpg",
+      "width": 2160,
+      "height": 2880
+    },
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1210,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2160,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2462,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2880,
+          "w": 1440,
+          "x": 720,
+          "y": 0
+        },
+        {
+          "h": 2880,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/2",
+      "url": "https://pbs.twimg.com/media/HMjRE3AagAAkjJ3.jpg",
+      "width": 2160,
+      "height": 2880
+    },
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1210,
+          "w": 2160,
+          "x": 0,
+          "y": 475
+        },
+        {
+          "h": 2160,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2462,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2880,
+          "w": 1440,
+          "x": 360,
+          "y": 0
+        },
+        {
+          "h": 2880,
+          "w": 2160,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/3",
+      "url": "https://pbs.twimg.com/media/HMjRE25bQAAaIvr.jpg",
+      "width": 2160,
+      "height": 2880
+    },
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 722,
+          "w": 1290,
+          "x": 0,
+          "y": 628
+        },
+        {
+          "h": 1290,
+          "w": 1290,
+          "x": 0,
+          "y": 344
+        },
+        {
+          "h": 1471,
+          "w": 1290,
+          "x": 0,
+          "y": 249
+        },
+        {
+          "h": 1720,
+          "w": 860,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1720,
+          "w": 1290,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/Vincent_AINotes/status/2074137525669753178/photo/4",
+      "url": "https://pbs.twimg.com/media/HMjRE27bwAE-2cV.jpg",
+      "width": 1290,
+      "height": 1720
+    }
+  ],
+  "conversation_count": 17,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

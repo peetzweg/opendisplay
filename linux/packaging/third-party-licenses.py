@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Writes THIRD-PARTY-LICENSES.txt for an od-sender release tarball.
+"""Writes THIRD-PARTY-LICENSES.txt for a release archive: the od-sender
+tarball, and the Windows zips (windows-release.yml).
 
-Covers everything linked into the binary:
-  * every Rust crate od-sender links (normal dependencies, transitively, for
-    the target being built; build scripts and dev-dependencies are not
-    shipped), with its declared licence and the licence files it ships;
-  * OpenH264 (BSD-2-Clause, built from source by openh264-sys2);
-  * FFmpeg and x264 (GPL), from the licence files build-static.sh installs
-    under <prefix>/share/licenses.
+Covers everything linked into the package's binary:
+  * every Rust crate it links (normal dependencies, transitively, for the
+    host, which is the target being built; build scripts and
+    dev-dependencies are not shipped), with its declared licence and the
+    licence files it ships;
+  * OpenH264 (BSD-2-Clause, built from source by openh264-sys2), if linked;
+  * with a static FFmpeg prefix (od-sender): FFmpeg and x264 (GPL), from the
+    licence files build-static.sh installs under <prefix>/share/licenses.
 
-  third-party-licenses.py <linux workspace dir> <static ffmpeg prefix> > THIRD-PARTY-LICENSES.txt
+  third-party-licenses.py <workspace dir> [<static ffmpeg prefix>] [--package <name>] > THIRD-PARTY-LICENSES.txt
+
+The package defaults to od-sender. Keep that call working: a recovery run of
+linux-release.yml on main checks out an older tag and runs that tag's copy of
+this script as `<workspace dir> <static ffmpeg prefix>`.
 """
 
+import argparse
 import json
 import pathlib
 import subprocess
@@ -65,28 +72,38 @@ def section(title: str) -> str:
 
 
 def main() -> int:
-    workspace, prefix = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("workspace", type=pathlib.Path)
+    parser.add_argument("prefix", type=pathlib.Path, nargs="?")
+    parser.add_argument("--package", default="od-sender")
+    args = parser.parse_args()
+    workspace, package, prefix = args.workspace, args.package, args.prefix
     meta = metadata(workspace)
     own = {p["name"] for p in meta["packages"] if p["source"] is None}
-    out = [
-        "Third-party software in this od-sender binary\n",
-        "od-sender itself is GPL-3.0-only (see LICENSE). It statically links the\n"
-        "components below. FFmpeg is built with --enable-gpl and x264 is GPL, so the\n"
-        "binary as a whole is distributed under the GPL-3.0; the other components'\n"
-        "notices follow as their licences require.\n",
-    ]
+    out = [f"Third-party software in this {package} binary\n"]
+    if prefix is None:
+        out.append(
+            f"{package} itself is GPL-3.0-only (see LICENSE). It links the Rust crates\n"
+            "below; their notices follow as their licences require.\n"
+        )
+    else:
+        out.append(
+            f"{package} itself is GPL-3.0-only (see LICENSE). It statically links the\n"
+            "components below. FFmpeg is built with --enable-gpl and x264 is GPL, so the\n"
+            "binary as a whole is distributed under the GPL-3.0; the other components'\n"
+            "notices follow as their licences require.\n"
+        )
+        ffmpeg = prefix / "share" / "licenses"
+        out.append(section("FFmpeg and x264 (GPL-2.0-or-later, linked statically)"))
+        found = sorted(ffmpeg.rglob("*")) if ffmpeg.is_dir() else []
+        found = [f for f in found if f.is_file()]
+        if not found:
+            print(f"third-party-licenses: no licence files under {ffmpeg}", file=sys.stderr)
+            return 1
+        for f in found:
+            out.append(f"\n--- {f.relative_to(ffmpeg)} ---\n{f.read_text(errors='replace')}")
 
-    ffmpeg = prefix / "share" / "licenses"
-    out.append(section("FFmpeg and x264 (GPL-2.0-or-later, linked statically)"))
-    found = sorted(ffmpeg.rglob("*")) if ffmpeg.is_dir() else []
-    found = [f for f in found if f.is_file()]
-    if not found:
-        print(f"third-party-licenses: no licence files under {ffmpeg}", file=sys.stderr)
-        return 1
-    for f in found:
-        out.append(f"\n--- {f.relative_to(ffmpeg)} ---\n{f.read_text(errors='replace')}")
-
-    pkgs = [p for p in linked_packages(meta, "od-sender") if p["name"] not in own]
+    pkgs = [p for p in linked_packages(meta, package) if p["name"] not in own]
     out.append(section(f"Rust crates ({len(pkgs)})"))
     for p in pkgs:
         out.append(f"{p['name']} {p['version']}: {p.get('license') or p.get('license_file') or 'UNKNOWN'}"

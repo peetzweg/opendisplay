@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 3,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-30T06:03:10.000Z",
+  "display_text_range": [
+    0,
+    178
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/R8YaU1eb2D",
+        "expanded_url": "https://x.com/kyosyo/status/2105176606914597330/photo/1",
+        "indices": [
+          179,
+          202
+        ],
+        "url": "https://t.co/R8YaU1eb2D"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "pc.watch.impress.co.jp/docs/column/ma…",
+        "expanded_url": "https://pc.watch.impress.co.jp/docs/column/macinfo/2144467.html",
+        "indices": [
+          69,
+          92
+        ],
+        "url": "https://t.co/ptoheGBlR0"
+      }
+    ]
+  },
+  "id_str": "2105176606914597330",
+  "text": "【Mac Info】使わなくなったiPhoneがMacの3台目モニターに！無料の「OpenDisplay」を試した - PC Watch\nhttps://t.co/ptoheGBlR0 \n\nBetterDisplayではどうしてもできなかったiPadの縦回転ができる\n再接続時にディスプレイのレイアウトが初期化されてしまう不具合が改善されたら完璧なんだけど https://t.co/R8YaU1eb2D",
+  "user": {
+    "id_str": "39823100",
+    "name": "倉澤京章@2日目ユ-40b「東京大陸」",
+    "screen_name": "kyosyo",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2121088125082746880/a7bZGbIR_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2105176606914597330"
+    ],
+    "editable_until_msecs": "1790751790000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/R8YaU1eb2D",
+      "expanded_url": "https://x.com/kyosyo/status/2105176606914597330/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        179,
+        202
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HTcWYYma8AEvTEw.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1792,
+            "w": 3200,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2133,
+            "w": 2133,
+            "x": 934,
+            "y": 0
+          },
+          {
+            "h": 2133,
+            "w": 1871,
+            "x": 1065,
+            "y": 0
+          },
+          {
+            "h": 2133,
+            "w": 1067,
+            "x": 1467,
+            "y": 0
+          },
+          {
+            "h": 2133,
+            "w": 3200,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2133,
+        "width": 3200
+      },
+      "sizes": {
+        "large": {
+          "h": 1365,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 800,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 453,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/R8YaU1eb2D"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1792,
+          "w": 3200,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2133,
+          "w": 2133,
+          "x": 934,
+          "y": 0
+        },
+        {
+          "h": 2133,
+          "w": 1871,
+          "x": 1065,
+          "y": 0
+        },
+        {
+          "h": 2133,
+          "w": 1067,
+          "x": 1467,
+          "y": 0
+        },
+        {
+          "h": 2133,
+          "w": 3200,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/kyosyo/status/2105176606914597330/photo/1",
+      "url": "https://pbs.twimg.com/media/HTcWYYma8AEvTEw.jpg",
+      "width": 3200,
+      "height": 2133
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

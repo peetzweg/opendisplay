@@ -797,6 +797,9 @@ struct VideoLayerView: UIViewRepresentable {
             receiver.onDecodedFrame = nil   // route frames back to AVSBDL
             displayLayer.frame = view.bounds
             view.layer.addSublayer(displayLayer)
+            let hold = PanelRateHold.forVideoView()
+            view.panelRateHold = hold
+            receiver.setOnFrameEnqueued { [weak hold] in hold?.noteFrame() }
         }
 
         view.inputEngine.normalize = { [weak view] point in view?.normalized(point) }
@@ -842,6 +845,9 @@ struct VideoLayerView: UIViewRepresentable {
     final class VideoView: UIView {
         weak var receiver: StreamReceiver?
         var metalRenderer: MetalVideoRenderer?
+        /// AVSampleBufferDisplayLayer path, iPhone only: keeps a ProMotion
+        /// panel at 120 Hz while this view shows a moving picture.
+        var panelRateHold: PanelRateHold?
         let inputEngine = InputCaptureEngine()
 
         private let cursorLayer: CALayer = {
@@ -926,8 +932,21 @@ struct VideoLayerView: UIViewRepresentable {
             }
         }
 
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updatePanelRate()
+        }
+
+        /// The screen under a living window can change without a window
+        /// change (an iPhone Duo's fold, an external display), and that
+        /// relayouts, so layoutSubviews reports it too.
+        private func updatePanelRate() {
+            panelRateHold?.panelRate = window?.windowScene?.screen.maximumFramesPerSecond ?? 0
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
+            updatePanelRate()
             let holdBegan = updateHold()
             if blurView.superview == nil { addSubview(blurView) }
             blurView.frame = bounds

@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 29,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-14T05:06:39.000Z",
+  "display_text_range": [
+    0,
+    154
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/SNAFPjqWBf",
+        "expanded_url": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+        "indices": [
+          155,
+          178
+        ],
+        "url": "https://t.co/SNAFPjqWBf"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "github.com/peetzweg/opend…",
+        "expanded_url": "https://github.com/peetzweg/opendisplay",
+        "indices": [
+          131,
+          154
+        ],
+        "url": "https://t.co/iSbE1hEJ8K"
+      }
+    ]
+  },
+  "id_str": "2076896134455566495",
+  "text": "闲置iPhone/iPad变Mac第二屏？OpenDisplay免费开源版来了！不用Sidecar限制、不用Duet订阅，直接USB或WiFi连，低延迟Retina画质还能触屏操作！\n\n真·扩展显示，不是镜像！插上线就能拖窗口过去用，锐利清晰、支持横竖屏切换\n\nhttps://t.co/iSbE1hEJ8K https://t.co/SNAFPjqWBf",
+  "user": {
+    "id_str": "2607668312",
+    "name": "小鹏Digital",
+    "screen_name": "RocM301",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2005193849535361024/PxufCG8Y_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2076896134455566495"
+    ],
+    "editable_until_msecs": "1784009199000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/SNAFPjqWBf",
+      "expanded_url": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        155,
+        178
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HNKeBi7bMAA_nHL.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1075,
+            "w": 1920,
+            "x": 0,
+            "y": 279
+          },
+          {
+            "h": 1440,
+            "w": 1440,
+            "x": 480,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 1263,
+            "x": 569,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 720,
+            "x": 840,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 1920,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1440,
+        "width": 1920
+      },
+      "sizes": {
+        "large": {
+          "h": 1440,
+          "resize": "fit",
+          "w": 1920
+        },
+        "medium": {
+          "h": 900,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 510,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/SNAFPjqWBf"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1075,
+          "w": 1920,
+          "x": 0,
+          "y": 279
+        },
+        {
+          "h": 1440,
+          "w": 1440,
+          "x": 480,
+          "y": 0
+        },
+        {
+          "h": 1440,
+          "w": 1263,
+          "x": 569,
+          "y": 0
+        },
+        {
+          "h": 1440,
+          "w": 720,
+          "x": 840,
+          "y": 0
+        },
+        {
+          "h": 1440,
+          "w": 1920,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+      "url": "https://pbs.twimg.com/media/HNKeBi7bMAA_nHL.jpg",
+      "width": 1920,
+      "height": 1440
+    }
+  ],
+  "conversation_count": 5,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

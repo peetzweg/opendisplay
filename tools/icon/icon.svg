@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- OpenDisplay's app icon, full bleed: a laptop on the left and a second
+       display on the right, the face cut between them and offset, the way a
+       window shows while it is dragged onto an extended screen.
+       The source for every icon in the repository: tools/icon/export.py
+       renders this file, and its Dev and monochrome variants, into each
+       platform's sizes. -->
+  <defs>
+    <clipPath id="lap"><path d="M-200 70H420A56 56 0 0 1 476 126V853H-200Z"/></clipPath>
+    <clipPath id="dsp"><path d="M1300 280H627A56 56 0 0 0 571 336V893A56 56 0 0 0 627 949H1300Z"/></clipPath>
+  </defs>
+  <rect id="bg" width="1024" height="1024" fill="#FFFFFF"/>
+  <g fill="none" stroke="#151515" stroke-linecap="round" stroke-linejoin="round">
+    <g clip-path="url(#lap)" stroke-width="57.6">
+      <circle cx="451" cy="468" r="384" fill="#009BFF" stroke="none"/>
+      <path d="M259 382.8V457.2M643 382.8V457.2"/>
+      <path d="M321.1 597A150 150 0 0 0 580.9 597"/>
+    </g>
+    <g clip-path="url(#dsp)" stroke-width="57.6">
+      <circle cx="596" cy="564" r="384" fill="#6EDBFF" stroke="none"/>
+      <path d="M404 478.8V553.2M788 478.8V553.2"/>
+      <path d="M466.1 693A150 150 0 0 0 725.9 693"/>
+    </g>
+    <g stroke-width="50">
+      <path d="M-60 70H420A56 56 0 0 1 476 126V853"/>
+      <path d="M-60 853H482A24 24 0 0 1 506 877V913A36 36 0 0 1 470 949H-60"/>
+      <path d="M1100 280H627A56 56 0 0 0 571 336V893A56 56 0 0 0 627 949H1100"/>
+    </g>
+  </g>
+</svg>

@@ -176,6 +176,18 @@ jobs:
             OD_RECEIVER="$GITHUB_WORKSPACE/linux/target/release/od-receiver" \
             timeout 180 linux/testbench/sway-smoke.sh /usr/bin/od-sender "$RUNNER_TEMP/sway-smoke"
 
+      # The X11 backend on a headless Xorg (dummy driver, whose DUMMY1..15
+      # connectors are free like a laptop's HDMI/DP sockets): create, stream
+      # into od-receiver --sink none, remove, crash + clean, --output.
+      # Xorg needs root here; the container is ours alone.
+      # See linux/testbench/x11-smoke.sh.
+      - name: X11 smoke (Xorg dummy)
+        run: |
+          pacman -S --noconfirm --needed xorg-server xf86-video-dummy xorg-xrandr xdotool xterm
+          install -d "$RUNNER_TEMP/x11-smoke"
+          env LANG=C.UTF-8 timeout 180 linux/testbench/x11-smoke.sh /usr/bin/od-sender \
+            "$GITHUB_WORKSPACE/linux/target/release/od-receiver" "$RUNNER_TEMP/x11-smoke"
+
       # The receiver presenting for real: GTK window, GStreamer decode, the
       # packaged sender streaming into it on the same headless Sway, input
       # back (linux/testbench/receiver-smoke.sh).
@@ -206,6 +218,19 @@ jobs:
             "$GITHUB_WORKSPACE/linux/target/release/od-fake-sender" \
             linux/testdata/clip-640x360-30.h264 "$RUNNER_TEMP/cage-smoke"
 
+      # The receiver in an X11 session (Xvfb, Mesa's software GL), on the GL
+      # path and with --no-gl: an X11 session once showed nothing because
+      # gtk4paintablesink lacked an X11 GL backend.
+      - name: Receiver X11 smoke
+        run: |
+          pacman -S --noconfirm --needed xorg-server-xvfb mesa
+          install -d -o builder "$RUNNER_TEMP/x11-receiver-smoke"
+          sudo -u builder -H env LANG=C.UTF-8 PATH=/usr/local/bin:/usr/bin \
+            timeout 120 linux/testbench/x11-receiver-smoke.sh \
+            "$GITHUB_WORKSPACE/linux/target/release/od-receiver" \
+            "$GITHUB_WORKSPACE/linux/target/release/od-fake-sender" \
+            linux/testdata/clip-640x360-30.h264 "$RUNNER_TEMP/x11-receiver-smoke"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -214,6 +239,8 @@ jobs:
             ${{ runner.temp }}/sway-smoke
             ${{ runner.temp }}/receiver-smoke
             ${{ runner.temp }}/cage-smoke
+            ${{ runner.temp }}/x11-smoke
+            ${{ runner.temp }}/x11-receiver-smoke
           if-no-files-found: ignore
 
   # The KDE backend on a headless KWin:
@@ -297,23 +324,33 @@ jobs:
   # pointer input, scale/position, cleanup after kill -9. The run happens
   # under strace and fails if anything reaches the system bus. Green since
   # 2026-10-20, also without a render node. See linux/testbench/gnome-smoke.sh.
+  # Twice: current Mutter on Arch, and Mutter 48 on Debian 13, which adds
+  # the virtual monitor only after the PipeWire format is negotiated (#471).
   gnome-smoke:
-    name: gnome smoke (x86_64)
+    name: gnome smoke (${{ matrix.distro }}, x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+          - distro: debian-13
+            image: debian:trixie
     steps:
       - uses: actions/checkout@v6
 
-      - name: GNOME smoke in an Arch container
+      - name: GNOME smoke in a ${{ matrix.distro }} container
         run: |
           mkdir -p "$RUNNER_TEMP/gnome-smoke"
           docker run --rm \
             -v "$PWD:/src" -v "$RUNNER_TEMP/gnome-smoke:/logs" \
-            archlinux:latest bash /src/linux/testbench/gnome-ci-container.sh
+            ${{ matrix.image }} bash /src/linux/testbench/gnome-ci-container.sh
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: gnome-smoke-logs
+          name: gnome-smoke-logs-${{ matrix.distro }}
           path: ${{ runner.temp }}/gnome-smoke
           if-no-files-found: ignore

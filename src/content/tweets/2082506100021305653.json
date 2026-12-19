@@ -1,0 +1,176 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 45,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-29T16:38:39.000Z",
+  "display_text_range": [
+    0,
+    277
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/u9B6F12zch",
+        "expanded_url": "https://x.com/oliviscusAI/status/2082506100021305653/video/1",
+        "indices": [
+          278,
+          301
+        ],
+        "url": "https://t.co/u9B6F12zch"
+      }
+    ]
+  },
+  "id_str": "2082506100021305653",
+  "text": "apple's sidecar only works if your ipad and mac share the same apple id. \n\nduet charges a subscription. \n\nopendisplay does it free, no account, no dongle.\n\nit turns any iphone or ipad into a true second monitor for your mac. \n\n→ streams over usb for the lowest latency\n→ retina https://t.co/u9B6F12zch",
+  "user": {
+    "id_str": "1526717916934176769",
+    "name": "Oliver",
+    "screen_name": "oliviscusAI",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2008566513469427712/xbIOS-Fo_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2082506100021305653"
+    ],
+    "editable_until_msecs": "1785346719000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/u9B6F12zch",
+      "expanded_url": "https://x.com/oliviscusAI/status/2082506100021305653/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        278,
+        301
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2082505987236433921/img/n2lLThOFbyfTxvby.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 3180,
+        "width": 2606
+      },
+      "sizes": {
+        "large": {
+          "h": 2048,
+          "resize": "fit",
+          "w": 1678
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 983
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 557
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/u9B6F12zch",
+      "video_info": {
+        "aspect_ratio": [
+          1303,
+          1590
+        ],
+        "duration_millis": 31466,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/pl/790cyiR-r8ekkjwC.m3u8"
+          },
+          {
+            "bitrate": 632000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/320x390/cQr6wy5jCE5LDEba.mp4"
+          },
+          {
+            "bitrate": 950000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/480x584/AqC5eIIRycutS4la.mp4"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/720x878/T9m8dST-2S9l0ngX.mp4"
+          },
+          {
+            "bitrate": 10368000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/1080x1316/mREmdFUx2CHR_SsU.mp4"
+          },
+          {
+            "bitrate": 25128000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/2160x2634/ZMT7o6i6B-9KYH8h.mp4"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      1303,
+      1590
+    ],
+    "contentType": "media_entity",
+    "durationMs": 31466,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2082505987236433921/img/n2lLThOFbyfTxvby.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/pl/790cyiR-r8ekkjwC.m3u8"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/320x390/cQr6wy5jCE5LDEba.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/480x584/AqC5eIIRycutS4la.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/720x878/T9m8dST-2S9l0ngX.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/1080x1316/mREmdFUx2CHR_SsU.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2082505987236433921/vid/avc1/2160x2634/ZMT7o6i6B-9KYH8h.mp4"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2082506100021305653"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 5,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDgyNTA2MDk5OTUwMDAyMTc2"
+  }
+}

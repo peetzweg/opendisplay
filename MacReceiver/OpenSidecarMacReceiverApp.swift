@@ -134,7 +134,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 struct ReceiverContentView: View {
     /// Fixed panel size; the window is built to it and is not resizable.
-    static let size = CGSize(width: 440, height: 520)
+    static let size = CGSize(width: 440, height: 620)
 
     @ObservedObject var controller: ReceiverController
     let updater: SPUStandardUpdaterController?

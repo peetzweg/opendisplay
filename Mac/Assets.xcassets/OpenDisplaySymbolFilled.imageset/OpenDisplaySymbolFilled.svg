@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 19 15" width="19" height="15">
+  <!-- The outline's outer contours, filled, with the same 1 pt gaps. The
+       sides the outline leaves open get smaller corners (0.75 pt), so the
+       shapes look neither clipped nor closed. -->
+  <g fill="#000">
+    <path d="M2.25 1H7.3a1.45 1.45 0 0 1 1.45 1.45V10.55a1.45 1.45 0 0 1 -1.45 1.45H2.25a0.75 0.75 0 0 1 -0.75 -0.75V1.75a0.75 0.75 0 0 1 0.75 -0.75Z"/>
+    <path d="M2 13H8.25a0.5 0.5 0 0 1 0.5 0.5V13.5a0.5 0.5 0 0 1 -0.5 0.5H2a0.5 0.5 0 0 1 -0.5 -0.5V13.5a0.5 0.5 0 0 1 0.5 -0.5Z"/>
+    <path d="M11.2 4.5H16.75a0.75 0.75 0 0 1 0.75 0.75V13.25a0.75 0.75 0 0 1 -0.75 0.75H11.2a1.45 1.45 0 0 1 -1.45 -1.45V5.95a1.45 1.45 0 0 1 1.45 -1.45Z"/>
+  </g>
+</svg>
