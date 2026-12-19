@@ -21,7 +21,7 @@ fi
 
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || { echo "run this inside a Wayland session" >&2; exit 1; }
 
-before="$(hyprctl -j instances | tr -d '\n ' | grep -o '"instance":"[^"]*"')"
+before="$(hyprctl -j instances | tr -d '\n ' | grep -o '"instance":"[^"]*"' || true)"
 Hyprland -c "$here/nested-hyprland.lua" >"$state/hyprland.log" 2>&1 &
 pid=$!
 trap 'kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rm -f "$state/env"' EXIT INT TERM
@@ -30,7 +30,10 @@ sig="" sock=""
 for _ in $(seq 100); do
     kill -0 "$pid" 2>/dev/null || { echo "nested Hyprland exited; see $state/hyprland.log" >&2; exit 1; }
     # The new entry is whichever instance was not listed before we started.
-    line="$(hyprctl -j instances | tr -d '\n ' | grep -o '{[^}]*}' | grep -vF -f <(printf '%s\n' "$before") || true)"
+    line="$(hyprctl -j instances | tr -d '\n ' | grep -o '{[^}]*}' || true)"
+    if [[ -n "$before" && -n "$line" ]]; then
+        line="$(grep -vF -f <(printf '%s\n' "$before") <<<"$line" || true)"
+    fi
     if [[ -n "$line" ]]; then
         sig="$(grep -o '"instance":"[^"]*"' <<<"$line" | cut -d'"' -f4)"
         sock="$(grep -o '"wl_socket":"[^"]*"' <<<"$line" | cut -d'"' -f4)"
