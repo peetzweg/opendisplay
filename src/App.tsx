@@ -571,7 +571,7 @@ export default function App() {
             <div className="fcell" data-reveal><span className="n">007</span><h3>Touch &amp; scroll</h3><p>Tap to click, drag to drag, two-finger pan to scroll. A tiny touchscreen for your Mac.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">008</span><h3>Portrait mode</h3><p>Rotate the phone and the virtual display rebuilds as a vertical monitor — perfect for chat, logs, or docs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 2 } as React.CSSProperties}><span className="n">009</span><h3>Private by design</h3><p>One direct TCP connection between your devices. No servers, no accounts, no telemetry. Read the code.</p></div>
-            <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor. Over a cable, one mouse and keyboard work on both Macs.</p></div>
+            <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 11+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor. Over a cable, one mouse and keyboard work on both Macs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling.</p></div>
           </div>
         </section>
@@ -777,8 +777,8 @@ export default function App() {
             <details>
               <summary>Can another Mac be the display?</summary>
               <p>Yes. Install <em>OpenDisplay Receiver</em>, a separate small app from the same release, on
-              the spare Mac. It needs only macOS 12 Monterey or newer (the sending Mac needs 14), so Macs
-              from around 2015 onward qualify. It appears on the sending Mac like a phone would and
+              the spare Mac. It needs only macOS 11 Big Sur or newer (the sending Mac needs 14), so Macs
+              from around 2013 onward qualify. It appears on the sending Mac like a phone would and
               becomes a real extended Retina display. WiFi works out of the box. For a cable, use a{" "}
               <em>Thunderbolt or USB4</em> cable (macOS sets up a Thunderbolt Bridge network between
               the two), Ethernet, or — on recent macOS on both Macs — a plain USB-C data cable (approve

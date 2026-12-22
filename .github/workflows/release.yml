@@ -295,7 +295,7 @@ jobs:
           bundle exec fastlane mac build_receiver_release
 
       # Both Mac apps ship on every release: the sender (macOS 14+) and the
-      # standalone receiver (macOS 12+, issue #241).
+      # standalone receiver (macOS 11+, issue #241).
       # --clobber: a re-run after a later step failed must replace the
       # DMGs it already uploaded, or publish-latest never runs. The names
       # are unique to this job.

@@ -16,7 +16,7 @@ OpenDisplay on a Mac comes as two separate apps from the same release:
   streams it over a cable or WiFi. Taps and scrolls on the device come back as
   mouse input.
 - **OpenDisplay Receiver** goes on a spare Mac that should *be* the display.
-  It needs only macOS 12 or later, so Macs from around 2015 on qualify.
+  It needs only macOS 11 or later, so Macs from around 2013 on qualify.
 
 Both are universal apps for Apple silicon and Intel Macs, signed and
 notarized, and both keep themselves up to date.

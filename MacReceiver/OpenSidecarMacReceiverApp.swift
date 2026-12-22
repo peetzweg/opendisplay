@@ -191,7 +191,7 @@ struct ReceiverContentView: View {
 
 extension View {
     /// `.formStyle(.grouped)` where it exists (macOS 13); the default form on
-    /// macOS 12 is the same content in the older flat layout.
+    /// macOS 11 and 12 is the same content in the older flat layout.
     @ViewBuilder
     func groupedFormStyle() -> some View {
         if #available(macOS 13, *) {
