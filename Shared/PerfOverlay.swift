@@ -21,29 +21,29 @@ struct PerfOverlay: View {
                     .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(stats.transport == "USB" || stats.transport == "Cable"
-                                    ? Color.green.opacity(0.35)
-                                : stats.transport == "WiFi" ? Color.blue.opacity(0.4)
-                                : Color.gray.opacity(0.3),
-                                in: Capsule())
-                    .foregroundStyle(.white)
+                    .background(Capsule().fill(
+                        stats.transport == "USB" || stats.transport == "Cable"
+                            ? Color.green.opacity(0.35)
+                        : stats.transport == "WiFi" ? Color.blue.opacity(0.4)
+                        : Color.gray.opacity(0.3)))
+                    .foregroundColor(.white)
                 if !stats.codec.isEmpty {
                     Text(stats.codec)
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.white.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(Capsule().fill(Color.white.opacity(0.15)))
+                        .foregroundColor(.white)
                 }
                 // Frame rate is the number people know; lead with it.
                 VStack(spacing: 1) {
                     Text("\(stats.fps)")
                         .font(.system(size: 22, weight: .bold, design: .monospaced))
-                        .foregroundStyle(stats.fps >= 50 ? Color.green
+                        .foregroundColor(stats.fps >= 50 ? Color.green
                                          : stats.fps >= 28 ? Color.yellow : Color.orange)
                     Text("FPS")
                         .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundColor(.white.opacity(0.6))
                 }
                 metric("hitches", "\(stats.hitches)")
 
@@ -87,7 +87,7 @@ struct PerfOverlay: View {
             }
             // Two graphs side by side where they fit (landscape), stacked
             // where they don't (portrait). Without ViewThatFits (iOS 15,
-            // macOS 12) always stack: two 220pt graphs never fit a 320pt or
+            // macOS 11) always stack: two 220pt graphs never fit a 320pt or
             // 375pt phone, and stacking costs nothing on a Mac window.
             if #available(iOS 16, macOS 13, *) {
                 ViewThatFits(in: .horizontal) {
@@ -100,7 +100,7 @@ struct PerfOverlay: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 9)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.black.opacity(0.55)))
         .padding(.horizontal, 8)
     }
 
@@ -118,10 +118,10 @@ struct PerfOverlay: View {
         VStack(spacing: 1) {
             Text(value)
                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white)
+                .foregroundColor(.white)
             Text(label)
                 .font(.system(size: 8, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundColor(.white.opacity(0.5))
         }
     }
 
@@ -130,7 +130,7 @@ struct PerfOverlay: View {
             content.frame(width: 220, height: 38)
             Text(label)
                 .font(.system(size: 8, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundColor(.white.opacity(0.5))
         }
     }
 }
@@ -204,27 +204,61 @@ struct BarGraph: View {
     let warn: Double
     let reference: Double?
 
+    // Shapes rather than Canvas: Canvas is macOS 12 / iOS 15, and the Mac
+    // receiver also runs on macOS 11.
     var body: some View {
-        Canvas { context, size in
-            guard !samples.isEmpty else { return }
-            let barWidth = size.width / CGFloat(max(samples.count, 1))
-            for (i, ms) in samples.enumerated() {
-                let h = min(ms / ceiling, 1.0) * size.height
-                let rect = CGRect(x: CGFloat(i) * barWidth,
-                                  y: size.height - h,
-                                  width: max(barWidth - 0.5, 0.5),
-                                  height: h)
-                let color: Color = ms <= good ? .green : ms <= warn ? .yellow : .red
-                context.fill(Path(rect), with: .color(color.opacity(0.85)))
-            }
+        ZStack {
+            Bars(samples: samples, ceiling: ceiling, upper: good)
+                .fill(Color.green.opacity(0.85))
+            Bars(samples: samples, ceiling: ceiling, lower: good, upper: warn)
+                .fill(Color.yellow.opacity(0.85))
+            Bars(samples: samples, ceiling: ceiling, lower: warn)
+                .fill(Color.red.opacity(0.85))
             if let reference {
-                let y = size.height - (reference / ceiling) * size.height
-                context.stroke(Path { p in
-                    p.move(to: CGPoint(x: 0, y: y))
-                    p.addLine(to: CGPoint(x: size.width, y: y))
-                }, with: .color(.white.opacity(0.35)), lineWidth: 0.5)
+                ReferenceLine(fraction: reference / ceiling)
+                    .stroke(Color.white.opacity(0.35), lineWidth: 0.5)
             }
         }
+    }
+}
+
+/// One colour's bars: samples in the (lower, upper] range, drawn at their
+/// own slots. Plain value properties (no closure) keep the Shape Sendable.
+private struct Bars: Shape {
+    let samples: [Double]
+    let ceiling: Double
+    var lower: Double? = nil
+    var upper: Double? = nil
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard !samples.isEmpty, ceiling > 0, rect.height > 0 else { return path }
+        let barWidth = rect.width / CGFloat(max(samples.count, 1))
+        for (i, ms) in samples.enumerated() where accepted(ms) {
+            let h = min(max(ms / ceiling, 0), 1) * rect.height
+            path.addRect(CGRect(x: rect.minX + CGFloat(i) * barWidth,
+                                y: rect.maxY - h,
+                                width: max(barWidth - 0.5, 0.5),
+                                height: h))
+        }
+        return path
+    }
+
+    private func accepted(_ ms: Double) -> Bool {
+        (lower.map { ms > $0 } ?? true) && (upper.map { ms <= $0 } ?? true)
+    }
+}
+
+/// The horizontal reference line (e.g. 60 fps), at `fraction` of the height.
+private struct ReferenceLine: Shape {
+    let fraction: Double
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let y = rect.maxY - min(max(fraction, 0), 1) * rect.height
+        path.move(to: CGPoint(x: rect.minX, y: y))
+        path.addLine(to: CGPoint(x: rect.maxX, y: y))
+        return path
     }
 }
 

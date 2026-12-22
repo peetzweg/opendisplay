@@ -284,7 +284,8 @@ supported peer only when continuing would be incorrect or unsafe.
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
   ```
 
-- [ ] Build the macOS receiver at its macOS 12 deployment floor.
+- [ ] Build the macOS receiver at its macOS 11 deployment floor (needs Xcode 26,
+      like CI's `macos-26` runner; Xcode 27 cannot target macOS 11).
 - [ ] Build the generic iOS/iPadOS target. This is required when `Shared/`,
       `iOS/`, protocol code, assets, or project settings changed.
 - [ ] Run the Android checks when `Android/` or the wire protocol changed:

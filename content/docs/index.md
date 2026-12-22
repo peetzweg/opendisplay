@@ -29,7 +29,7 @@ any receiver works with any sender.
 
 | | Sender | Receiver |
 |---|---|---|
-| **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 12+ |
+| **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 11+ |
 | **iPhone and iPad** | | [App Store](https://apps.apple.com/app/id6780264891), iOS / iPadOS 15+ |
 | **Android** | | [APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) (5.0+), [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) (7.0+) or [Obtainium](/docs/android/#install-with-obtainium) (8.0+) |
 | **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |

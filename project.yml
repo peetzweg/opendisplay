@@ -8,9 +8,11 @@ options:
 packages:
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
-    # 2.x is the current major (latest 2.9.x) and the first Sparkle line to
-    # support SPM. `from:` allows compatible 2.x updates.
-    from: "2.6.0"
+    # Sparkle 2.10 raised its minimum to macOS 12 (Xcode 27 cannot deploy to
+    # macOS 11), so 2.9.x is the last line that runs on the receiver's macOS 11
+    # floor. `minorVersion` allows 2.9.x fixes but not 2.10+; move back to
+    # `from:` once the receiver's floor is macOS 12 or newer.
+    minorVersion: "2.9.6"
 schemes:
   OpenSidecarMac:
     build:
@@ -98,13 +100,16 @@ targets:
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon-Dev
   # The standalone receiver app (issues #82/#17/#241): a spare Mac as a
   # display. Deliberately its own bundle with a much lower deployment target
-  # than the sender, which is pinned to 14 by its capture stack. Everything
-  # under Shared/ and the files listed from Mac/ must therefore compile at
-  # this floor; keep this the oldest macOS the receiver path supports.
+  # than the sender, which is pinned to 14 by its capture stack. It runs on
+  # macOS 11 Big Sur, where libswift_Concurrency is not part of the OS yet:
+  # Xcode embeds it for deployment targets below 12. Xcode 26 can build that
+  # floor; Xcode 27's lowest deployment target is 12.0. Everything under
+  # Shared/ and the files listed from Mac/ must therefore compile at this
+  # floor; keep this the oldest macOS the receiver path supports.
   OpenSidecarMacReceiver:
     type: application
     platform: macOS
-    deploymentTarget: "12.0"
+    deploymentTarget: "11.0"
     sources:
       - MacReceiver
       - Shared
@@ -122,6 +127,9 @@ targets:
         CFBundleDisplayName: $(BUNDLE_DISPLAY_NAME)
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        # Below this floor LaunchServices refuses to launch the app with a
+        # clear message instead of dyld failing on a missing concurrency lib.
+        LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSLocalNetworkUsageDescription: OpenDisplay Receiver advertises itself on the local network so another Mac can connect and use this Mac as a display.
         NSBonjourServices: ["_opensidecar._tcp"]
         NSAppleEventsUsageDescription: OpenDisplay Receiver shuts this Mac down when the connected Mac asks it to.
@@ -138,9 +146,13 @@ targets:
         BUNDLE_DISPLAY_NAME: OpenDisplay Receiver
         # Log.swift's file locking helpers live in the C bridging header.
         SWIFT_OBJC_BRIDGING_HEADER: Mac/OpenSidecarMac-Bridging-Header.h
-        ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS: MacReceiver/OpenSidecarMacReceiver.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Local builds with no team are ad hoc signed; under the hardened
+        # runtime macOS 11's library validation then rejects the embedded
+        # libswift_Concurrency.dylib. The fastlane release lane enables the
+        # hardened runtime (xcargs) for the Developer ID, notarized build.
+        ENABLE_HARDENED_RUNTIME: NO
       configs:
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: com.peetzweg.opensidecar.mac.receiver.debug

@@ -63,7 +63,7 @@ pipeline, USB transport, input injection) are already working.
   real-time mode, no B-frames), TCP_NODELAY, frame-drop backpressure with
   keyframe recovery, decode-and-render via `AVSampleBufferDisplayLayer`.
 - 💻 **A spare Mac as a display** — install the small *OpenDisplay
-  Receiver* app (macOS 12+) on an old Mac and any other Mac extends onto it
+  Receiver* app (macOS 11+) on an old Mac and any other Mac extends onto it
   over WiFi or a Thunderbolt/Ethernet cable, at native Retina resolution.
   Over a cable, one mouse and keyboard work on both: push the pointer out of
   the OpenDisplay window to use the spare Mac itself.
@@ -94,7 +94,7 @@ use case, mostly a 5K iMac next to an Apple silicon laptop.
 | | OpenDisplay | [AirPlay to Mac](https://support.apple.com/guide/mac-help/use-airplay-to-stream-to-a-mac-mchl15c9e4b5/mac) | [Luna Display](https://astropad.com/product/lunadisplay/) | [Duet Air](https://www.duetdisplay.com/) | [TargetBridge](https://github.com/swellweb/targetBridge) | [Sharp](https://github.com/amineross/sharp) | [RetinaRelay](https://www.retinarelay.com/) |
 |---|---|---|---|---|---|---|---|
 | Price | **Free, open source** (GPLv3) | Free | $89.99 + dongle | Subscription | Free, open source (MIT) | Free, open source (GPLv3) | $49 one-time |
-| Receiving Mac | macOS 12+ | iMac 2019+, MacBook 2018+ | macOS 10.13+ | macOS 10.14.6+ | macOS 11+ | macOS 10.15+ | iMac 2012+, macOS 10.15+ |
+| Receiving Mac | macOS 11+ | iMac 2019+, MacBook 2018+ | macOS 10.13+ | macOS 10.14.6+ | macOS 11+ | macOS 10.15+ | iMac 2012+, macOS 10.15+ |
 | Intel Mac as sender | ✅ | 2018+ | ✅ | ✅ | ❌ (Apple silicon only) | ✅ | ✅ |
 | Wi-Fi | ✅ | ✅ | ✅ | ✅ | Experimental | ❌ | Fallback |
 | Cable | ✅ Thunderbolt, USB-C, Ethernet | ✅ USB | ✅ | ? | ✅ Thunderbolt | ✅ Ethernet only | ✅ Thunderbolt, USB 3, Ethernet |
@@ -154,7 +154,7 @@ roadmap.
 
 **Can another Mac be the display?** Yes. Install **OpenDisplay Receiver**
 (a separate, small app from the same release) on the spare Mac. It only needs
-**macOS 12 Monterey** or newer, so Macs from around 2015 onward qualify even
+**macOS 11 Big Sur** or newer, so Macs from around 2013 onward qualify even
 though the sending Mac needs macOS 14. The receiver shows up on the sending Mac
 like a phone does and becomes a real extended Retina display. Over WiFi it works out of the box. For a cable, connect the two
 Macs with a **Thunderbolt or USB4 cable** (macOS creates a *Thunderbolt Bridge*
@@ -461,7 +461,7 @@ opens with a plain double-click on macOS 14+ — no Gatekeeper warning. Open the
 `.dmg` and drag the app to Applications.
 
 For a Mac that should *be* the display, grab `OpenDisplayReceiver.dmg` from
-the same release instead. It runs on macOS 12+ and is signed and notarized
+the same release instead. It runs on macOS 11+ and is signed and notarized
 the same way; both apps update themselves via Sparkle.
 
 ### iPhone app

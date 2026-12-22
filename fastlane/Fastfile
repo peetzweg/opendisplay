@@ -67,6 +67,10 @@ platform :mac do
       profile_name:          "match Direct #{bundle_id} macos",
       targets:               [scheme]
     )
+    # The receiver target leaves the hardened runtime off in project.yml:
+    # local ad hoc builds cannot load the embedded libswift_Concurrency.dylib
+    # on macOS 11 under its library validation. The notarized release turns it
+    # back on here; the sender's target enables it already, which is harmless.
     build_mac_app(
       project:          "OpenSidecar.xcodeproj",
       scheme:           scheme,
@@ -74,7 +78,8 @@ platform :mac do
       export_method:    "developer-id",
       output_directory: "build/export",
       output_name:      name,
-      xcargs:           version_xcargs
+      xcargs:           [version_xcargs, "ENABLE_HARDENED_RUNTIME=YES"]
+                          .reject(&:empty?).join(" ")
     )
     # gym/notarize resolve relative paths against the repo root, but during a
     # lane fastlane chdir's the process into fastlane/, so a shell `sh` block
