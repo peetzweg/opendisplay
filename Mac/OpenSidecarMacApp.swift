@@ -407,14 +407,27 @@ final class SenderController: ObservableObject {
         return nil
     }
 
+    /// Install ids known for a service: its TXT record, which browse results
+    /// routinely lack, and the hello of the session started from it.
+    private func installIDs(of result: NWBrowser.Result) -> [String] {
+        let live = session(for: ConnectionTarget.wifi(result).sessionID)
+        return [txtID(of: result), live?.deviceID].compactMap { $0 }
+    }
+
     /// Same hardware? Strong match: the service's install id equals the id
     /// this USB device announced in a (past or present) hello. Fallback for
-    /// old receivers: lockdown device name equals the service name.
+    /// old receivers: lockdown device name equals the service name, unless
+    /// the id is known to be another device's.
     private func sameDevice(_ result: NWBrowser.Result, _ device: UsbmuxDevice) -> Bool {
-        if let id = txtID(of: result), installIDByUDID[device.udid] == id { return true }
-        if let name = serviceName(of: result), let usbName = device.name,
-           usbName == name { return true }
-        return false
+        DeviceIdentity.matches(serviceIDs: installIDs(of: result), serviceName: serviceName(of: result),
+                               udid: device.udid, usbName: device.name, installIDs: installIDByUDID)
+    }
+
+    /// The service is known to be other hardware than the USB device `udid`.
+    private func belongsToAnotherDevice(_ result: NWBrowser.Result, than udid: String?) -> Bool {
+        guard let udid else { return false }
+        return DeviceIdentity.belongsToAnotherDevice(serviceIDs: installIDs(of: result), udid: udid,
+                                                     installIDs: installIDByUDID)
     }
 
     /// The session (over either transport) already serving this USB device.
@@ -424,9 +437,9 @@ final class SenderController: ObservableObject {
         if let direct = session(for: "usb:\(device.udid)"), !direct.failed { return direct }
         return sessions.first { s in
             guard !s.failed, case .wifi(let result) = s.target else { return false }
-            if let id = installIDByUDID[device.udid],
-               s.deviceID == id || txtID(of: result) == id { return true }
-            return serviceName(of: result) != nil && device.name == serviceName(of: result)
+            // Already on a cable: it serves the device on that cable only.
+            if s.onUSB, let udid = s.usbUDID { return udid == device.udid }
+            return sameDevice(result, device)
         }
     }
 
@@ -442,6 +455,7 @@ final class SenderController: ObservableObject {
             if let id = txtID(of: result), s.deviceID == id { return true }
             if let udid, let device = usbDevices.first(where: { $0.udid == udid }),
                sameDevice(result, device) { return true }
+            if belongsToAnotherDevice(result, than: udid) { return false }
             // Browse results routinely lack their TXT record and the USB
             // device is gone after a failover — the service name is then
             // the only remaining link to the session.
@@ -611,6 +625,7 @@ final class SenderController: ObservableObject {
             if let id = txtID(of: result), let deviceID = session.deviceID {
                 return id == deviceID
             }
+            if belongsToAnotherDevice(result, than: session.usbUDID) { return false }
             let name = serviceName(of: result)
             return name != nil && (name == session.wifiServiceName || name == session.name)
         }
@@ -627,15 +642,16 @@ final class SenderController: ObservableObject {
             if case .usb = s.target, !s.failed { return s.deviceID }
             return nil
         })
-        let cabledNames = Set(usbDevices.compactMap { device -> String? in
-            guard let s = session(for: "usb:\(device.udid)"), !s.failed else { return nil }
-            return device.name
-        })
+        let cabledDevices = usbDevices.filter { device in
+            session(for: "usb:\(device.udid)").map { !$0.failed } ?? false
+        }
         for s in sessions {
             guard case .wifi(let result) = s.target else { continue }
             let duplicate = (s.deviceID.map { usbSessionIDs.contains($0) } ?? false)
                 || (txtID(of: result).map { usbSessionIDs.contains($0) } ?? false)
-                || (serviceName(of: result).map { cabledNames.contains($0) } ?? false)
+                || cabledDevices.contains {
+                    $0.name != nil && $0.name == serviceName(of: result) && sameDevice(result, $0)
+                }
             if duplicate {
                 Log.info("two sessions for one device — keeping the cable, dropping \(s.id)")
                 end(s)
