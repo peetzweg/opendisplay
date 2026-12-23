@@ -25,6 +25,24 @@ struct ReceiverSections: View {
             SectionFooter("How this Mac appears in the other Mac's Devices list.")
         }
 
+        if controller.screens.count > 1 {
+            Section {
+                Picker("Screen", selection: Binding(
+                    get: { controller.chosenScreen },
+                    set: { controller.chooseScreen($0) })) {
+                        Text("Main screen").tag(String?.none)
+                        ForEach(controller.screens) { Text($0.name).tag(String?.some($0.id)) }
+                        // A picker needs a row for its selection.
+                        if let chosen = controller.chosenScreen,
+                           !controller.screens.contains(where: { $0.id == chosen }) {
+                            Text("Disconnected screen").tag(String?.some(chosen))
+                        }
+                    }
+            } footer: {
+                SectionFooter("Which of this Mac's screens shows the other Mac's desktop. While the chosen one is disconnected, the main screen does.")
+            }
+        }
+
         Section {
             Toggle("Shared mouse and keyboard", isOn: Binding(
                 get: { sharedInput },
