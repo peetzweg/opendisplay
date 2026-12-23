@@ -779,7 +779,8 @@ export default function App() {
               <p>Yes. Install <em>OpenDisplay Receiver</em>, a separate small app from the same release, on
               the spare Mac. It needs only macOS 12 Monterey or newer (the sending Mac needs 14), so Macs
               from around 2015 onward qualify. It appears on the sending Mac like a phone would and
-              becomes a real extended Retina display. WiFi works out of the box. For a cable, use a{" "}
+              becomes a real extended Retina display. If the spare Mac has several screens, pick the one to
+              use in the receiver. WiFi works out of the box. For a cable, use a{" "}
               <em>Thunderbolt or USB4</em> cable (macOS sets up a Thunderbolt Bridge network between
               the two), Ethernet, or — on recent macOS on both Macs — a plain USB-C data cable (approve
               the "allow accessory" prompt on each Mac). The sender moves the session onto the cable

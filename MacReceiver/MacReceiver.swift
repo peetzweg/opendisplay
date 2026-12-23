@@ -16,6 +16,24 @@ import Combine
 import IOKit.pwr_mgt
 import SwiftUI
 
+/// One of this Mac's screens, identified across replugs and restarts.
+struct ReceiverScreen: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let displayID: CGDirectDisplayID
+    let screen: NSScreen
+
+    init?(_ screen: NSScreen) {
+        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+            as? CGDirectDisplayID else { return nil }
+        self.displayID = displayID
+        self.screen = screen
+        name = screen.localizedName
+        id = CGDisplayCreateUUIDFromDisplayID(displayID)
+            .map { CFUUIDCreateString(nil, $0.takeRetainedValue()) as String } ?? "\(displayID)"
+    }
+}
+
 @MainActor
 final class ReceiverController: ObservableObject {
     static let shared = ReceiverController()
@@ -30,6 +48,10 @@ final class ReceiverController: ObservableObject {
     @Published private(set) var streaming = false
     /// "Shared mouse and keyboard" is on but this app lacks Accessibility.
     @Published private(set) var sharedInputNeedsPermission = false
+    /// This Mac's screens, the main one first, and the user's choice among
+    /// them (nil: the main screen).
+    @Published private(set) var screens: [ReceiverScreen] = []
+    @Published private(set) var chosenScreen = ScreenPreference().screenID
 
     var active: Bool { receiver != nil }
 
@@ -39,6 +61,17 @@ final class ReceiverController: ObservableObject {
     private var screenObserver: NSObjectProtocol?
     private var screenSleepObservers: [NSObjectProtocol] = []
     private let fullscreenPreference = FullscreenPreference()
+    private let screenPreference = ScreenPreference()
+    /// The screen last announced to the sender, and the one the video window
+    /// was built for. The user may drag the window elsewhere; only a change of
+    /// the offered screen moves it.
+    private var offeredScreen: ReceiverScreen?
+    private var windowScreenID: String?
+    /// Entering or leaving full screen: closing or toggling the window now
+    /// would be ignored or leave it behind on screen.
+    private var inFullScreenTransition = false
+    /// This exit from full screen is ours, not the user's choice of a window.
+    private var leavingFullScreenToMove = false
     private var windowObservers: [NSObjectProtocol] = []
     private var windowCloseTimer: DispatchWorkItem?
     private var portal: PortalInjector?
@@ -108,6 +141,14 @@ final class ReceiverController: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // Another screen, or another display size on the sender, changes the
+        // stream's shape while the window is up.
+        receiver.$videoSize
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] size in self?.reshapeWindow(to: size) }
+            .store(in: &cancellables)
+
         // The receiving Mac's own panel went dark (idle sleep, lid) — nobody
         // can see the stream, so tell the sender exactly like a locked
         // iPhone does; it drops its display and arms a reconnect. On wake
@@ -134,8 +175,7 @@ final class ReceiverController: ObservableObject {
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                guard let self, let receiver = self.receiver else { return }
-                self.announcePanel(to: receiver)
+                self?.offerScreen()
             }
         }
         Log.info("receiver mode started (advertising \"\(receiver.serviceName)\")")
@@ -215,7 +255,24 @@ final class ReceiverController: ObservableObject {
         receiver?.setServiceName(name)
     }
 
-    /// The panel this Mac offers as a display: the primary screen's current
+    /// The user picked another screen in the panel; nil follows the main one.
+    func chooseScreen(_ id: String?) {
+        guard id != chosenScreen else { return }
+        chosenScreen = id
+        screenPreference.screenID = id
+        offerScreen()
+    }
+
+    /// Announce the offered screen again and take the video window along. The
+    /// desktop has the announced screen's size, so a window left on another
+    /// screen shows it rescaled.
+    private func offerScreen() {
+        guard let receiver else { return }
+        announcePanel(to: receiver)
+        moveWindowToOfferedScreen()
+    }
+
+    /// The panel this Mac offers as a display: the chosen screen's current
     /// framebuffer. A Retina panel announces its @2x pixels, which maps 1:1
     /// onto the sender's @2x HiDPI virtual display.
     ///
@@ -235,20 +292,20 @@ final class ReceiverController: ObservableObject {
     /// scale, and the current "looks like" size, from which the sender
     /// decides the desktop (1x for a non-Retina panel, #344).
     private func announcePanel(to receiver: StreamReceiver) {
-        guard let screen = NSScreen.screens.first else { return }
+        let connected = NSScreen.screens.compactMap(ReceiverScreen.init)
+        if connected != screens { screens = connected }
+        guard let index = screenPreference.index(in: connected.map(\.id)) else { return }
+        let screen = connected[index].screen
+        offeredScreen = connected[index]
         let legacyScale = max(screen.backingScaleFactor, 2)
         let inset = screen.safeAreaInsets.top
         let height = screen.frame.height - inset
-        let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-            as? CGDirectDisplayID
-        if let displayID, let mode = CGDisplayCopyDisplayMode(displayID), mode.refreshRate > 0 {
-            receiver.setDisplayMaxFrameRate(Int(mode.refreshRate.rounded()))
-        } else {
-            receiver.setDisplayMaxFrameRate(60)
-        }
+        let displayID = connected[index].displayID
+        // 0 is what a built-in panel without a fixed rate reports.
+        let refreshRate = CGDisplayCopyDisplayMode(displayID)?.refreshRate ?? 0
 
         let portrait = screen.frame.height > screen.frame.width
-        let native = displayID.flatMap(Self.nativePixels(of:))
+        let native = Self.nativePixels(of: displayID)
             ?? PanelSize(width: Int(screen.frame.width * screen.backingScaleFactor),
                          height: Int(screen.frame.height * screen.backingScaleFactor))
         // A rotated display reports a rotated frame; orient the native mode
@@ -276,7 +333,9 @@ final class ReceiverController: ObservableObject {
         receiver.setPanel(pixelsWide: Int(screen.frame.width * legacyScale),
                           pixelsHigh: Int(height * legacyScale),
                           scale: Double(legacyScale),
-                          panel: panel, limitsChanged: limitsChanged)
+                          panel: panel,
+                          displayMaxFrameRate: refreshRate > 0 ? Int(refreshRate.rounded()) : 60,
+                          limitsChanged: limitsChanged)
     }
 
     /// Landscape decode limits; see `start`.
@@ -322,8 +381,16 @@ final class ReceiverController: ObservableObject {
             w.contentView = ReceiverVideoView(receiver: receiver)
             w.isReleasedWhenClosed = false
             w.collectionBehavior.insert(.fullScreenPrimary)
-            w.center()
+            // Not center(): that is the main screen. Full screen opens on
+            // whichever screen the window is on.
+            if let area = offeredScreen?.screen.visibleFrame {
+                w.setFrameOrigin(NSPoint(x: area.midX - w.frame.width / 2,
+                                         y: area.midY - w.frame.height / 2))
+            }
             window = w
+            windowScreenID = offeredScreen?.id
+            inFullScreenTransition = false
+            leavingFullScreenToMove = false
             observeFullscreenChoice(of: w)
             created = true
         }
@@ -338,6 +405,34 @@ final class ReceiverController: ObservableObject {
         if created, fullscreenPreference.wantsFullscreen, let window {
             window.toggleFullScreen(nil)
         }
+    }
+
+    /// Give a window the stream's new shape, inside the size it has now.
+    private func reshapeWindow(to video: CGSize) {
+        guard let window, video != .zero else { return }
+        window.contentAspectRatio = video
+        guard !window.styleMask.contains(.fullScreen), !inFullScreenTransition,
+              let content = window.contentView?.frame.size else { return }
+        let scale = min(content.width / video.width, content.height / video.height)
+        window.setContentSize(CGSize(width: video.width * scale, height: video.height * scale))
+    }
+
+    /// Rebuild the video window on the offered screen. A fullscreen window
+    /// leaves full screen first and comes back here from didExit.
+    private func moveWindowToOfferedScreen() {
+        guard let window, windowScreenID != offeredScreen?.id, !inFullScreenTransition else { return }
+        if window.styleMask.contains(.fullScreen) {
+            leavingFullScreenToMove = true
+            window.toggleFullScreen(nil)
+            return
+        }
+        rebuildWindow()
+    }
+
+    private func rebuildWindow() {
+        Log.info("moving the video window to \(offeredScreen?.name ?? "another screen")")
+        closeWindow()
+        showWindow()
     }
 
     /// The stream stopped. A sender moving the session to a better transport
@@ -375,8 +470,24 @@ final class ReceiverController: ObservableObject {
             }
         }
         windowObservers = [
-            observe(NSWindow.didEnterFullScreenNotification) { $0.fullscreenPreference.wantsFullscreen = true },
-            observe(NSWindow.didExitFullScreenNotification) { $0.fullscreenPreference.wantsFullscreen = false },
+            observe(NSWindow.willEnterFullScreenNotification) { $0.inFullScreenTransition = true },
+            observe(NSWindow.willExitFullScreenNotification) { $0.inFullScreenTransition = true },
+            observe(NSWindow.didEnterFullScreenNotification) {
+                $0.inFullScreenTransition = false
+                $0.fullscreenPreference.wantsFullscreen = true
+                // A toggle from inside this notification is ignored.
+                let controller = $0
+                DispatchQueue.main.async { controller.moveWindowToOfferedScreen() }
+            },
+            observe(NSWindow.didExitFullScreenNotification) {
+                $0.inFullScreenTransition = false
+                if $0.leavingFullScreenToMove {
+                    $0.rebuildWindow()
+                } else {
+                    $0.fullscreenPreference.wantsFullscreen = false
+                    $0.moveWindowToOfferedScreen()
+                }
+            },
             observe(NSWindow.willCloseNotification) {
                 $0.stopObservingWindow()
                 $0.window = nil
@@ -392,7 +503,7 @@ final class ReceiverController: ObservableObject {
     /// Windowed at ~70% of the screen; fullscreen returns here when the user
     /// leaves it.
     private func initialContentRect(video: CGSize) -> NSRect {
-        let visible = NSScreen.screens.first?.visibleFrame.size
+        let visible = offeredScreen?.screen.visibleFrame.size
             ?? CGSize(width: 1440, height: 900)
         let size = video == .zero ? CGSize(width: 960, height: 600) : video
         let scale = min(0.7 * visible.width / size.width,

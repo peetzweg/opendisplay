@@ -62,6 +62,11 @@ the receiver remembers your choice for the next time. Full screen shows the
 display at its real size; a window scales the picture and looks a little
 softer.
 
+With several screens on the spare Mac, pick the one to use under **Screen** in
+the receiver's panel. The picture moves there and the desktop takes that
+screen's size, also in the middle of a session. The choice is remembered; while
+that screen is unplugged, the main screen takes over.
+
 Closed the window while the picture still streams? **Show Window** in the
 receiver's panel brings it back.
 
@@ -71,6 +76,7 @@ receiver's panel brings it back.
 |---|---|
 | **This Mac as a display** | *Waiting for a computer…* while it listens, *Connected* while a Mac streams to it, and the stream's size and frame rate. |
 | **Name** | How this Mac appears in the other Mac's Devices list. Empty uses the computer's name. |
+| **Screen** | Which of this Mac's screens shows the other Mac's desktop. Only there with more than one screen connected. *Main screen* follows the main display set in *System Settings > Displays*. |
 | **Shared mouse and keyboard** | Use this Mac itself with the sending Mac's mouse and keyboard, over a direct cable. See [Mac to Mac](/docs/mac/mac-to-mac/). |
 | **Performance overlay** | Frame rate, bitrate, frame timing and latency graphs at the bottom of the video window while streaming. |
 

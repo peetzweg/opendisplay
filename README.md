@@ -156,7 +156,8 @@ roadmap.
 (a separate, small app from the same release) on the spare Mac. It only needs
 **macOS 12 Monterey** or newer, so Macs from around 2015 onward qualify even
 though the sending Mac needs macOS 14. The receiver shows up on the sending Mac
-like a phone does and becomes a real extended Retina display. Over WiFi it works out of the box. For a cable, connect the two
+like a phone does and becomes a real extended Retina display. If the spare Mac
+has several screens, pick the one to use in the receiver. Over WiFi it works out of the box. For a cable, connect the two
 Macs with a **Thunderbolt or USB4 cable** (macOS creates a *Thunderbolt Bridge*
 network between them), with an **Ethernet** cable or adapters, or — on recent
 macOS on both Macs — a plain **USB-C data cable** (macOS runs a small network
