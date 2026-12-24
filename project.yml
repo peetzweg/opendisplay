@@ -177,6 +177,7 @@ targets:
       - Mac/PortalPushLip.swift
       - Mac/BackgroundCursor.swift
       - Mac/CursorSpriteKey.swift
+      - Mac/ConnectionSummary.swift
       - MacReceiver/PortalVisit.swift
       - Shared/AppStore.swift
       - Shared/Protocol.swift

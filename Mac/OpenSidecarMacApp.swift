@@ -211,7 +211,12 @@ final class SenderController: ObservableObject {
         }
     }
 
-    @Published var sessions: [DeviceSession] = []
+    @Published var sessions: [DeviceSession] = [] {
+        didSet { refreshSummary() }
+    }
+    /// What the footer shows. Published here because a view that observes
+    /// the controller is not told when a session's status changes.
+    @Published private(set) var summary = ConnectionSummary.idle
     @Published var discovered: [NWBrowser.Result] = []
     // Every cabled device: usbmuxd's iPhones and iPads plus Android devices
     // in accessory mode (udid `aoa:<serial>`). The connection policy treats
@@ -230,6 +235,11 @@ final class SenderController: ObservableObject {
     }
 
     var running: Bool { !sessions.isEmpty }
+
+    private func refreshSummary() {
+        let latest = ConnectionSummary(statuses: sessions.filter { !$0.failed }.map(\.status))
+        if latest != summary { summary = latest }
+    }
 
     private var browser: NWBrowser?
     /// Local Network access is off for this app. macOS has no API to ask,
@@ -745,11 +755,12 @@ final class SenderController: ObservableObject {
         if case .wifi(let result) = target {
             session.wifiServiceName = serviceName(of: result)
         }
-        sender.onStatus = { [weak session] text in
+        sender.onStatus = { [weak self, weak session] text in
             // Retry loops re-announce the same status every second (e.g. the
             // asleep wait) — only a change is worth the UI churn and the log line.
             guard let session, session.status != text else { return }
             session.status = text
+            self?.refreshSummary()
             Log.info("status[\(id)]: \(text)")
         }
         sender.onHello = { [weak self, weak session] info in
@@ -838,6 +849,7 @@ final class SenderController: ObservableObject {
                 // would keep holding this device's serial, and a parked
                 // live-looking session would swallow every future connect.
                 session.failed = true
+                refreshSummary()
                 sender.stop()
             }
         }
@@ -1172,11 +1184,9 @@ struct ContentView: View {
             // Status bar
             HStack(spacing: 8) {
                 Circle()
-                    .fill(controller.running ? .green : .secondary.opacity(0.5))
+                    .fill(summaryColor)
                     .frame(width: 9, height: 9)
-                Text(controller.running
-                     ? "\(controller.sessions.count) device\(controller.sessions.count == 1 ? "" : "s") connected"
-                     : "Idle")
+                Text(controller.summary.text)
                     .font(.callout)
                     .lineLimit(1)
                 Spacer()
@@ -1196,6 +1206,14 @@ struct ContentView: View {
             .padding(.vertical, 10)
         }
         .frame(width: 440, height: 540)
+    }
+
+    private var summaryColor: Color {
+        switch controller.summary {
+        case .idle: return .secondary.opacity(0.5)
+        case .waiting: return .orange
+        case .connected: return .green
+        }
     }
 
     @ViewBuilder
@@ -1240,10 +1258,7 @@ struct SessionRow: View {
     @State private var choosingDisplaySize = false
 
     private var statusColor: Color {
-        if session.status.hasPrefix("Extending") || session.status.hasPrefix("Mirroring")
-            || session.status.hasPrefix("Connected") {
-            return .green
-        }
+        if ConnectionSummary.isConnected(session.status) { return .green }
         if session.status.hasPrefix("Failed") || session.status.contains("stopped") {
             return .red
         }
