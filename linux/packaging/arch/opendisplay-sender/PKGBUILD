@@ -12,7 +12,7 @@
 # file, so the AUR repository only needs PKGBUILD and .SRCINFO.
 
 pkgname=opendisplay-sender
-pkgver=1.30.3
+pkgver=1.37.1
 # GitHub names the tarball's top directory opendisplay-${pkgver}: it drops the
 # tag's leading v.
 _tag="v${pkgver}"
@@ -27,6 +27,7 @@ depends=(
   'gcc-libs'
   'glibc'
 )
+optdepends=('usbmuxd: iPhone/iPad over a USB cable')
 makedepends=('cargo' 'pkgconf' 'clang')  # clang: bindgen for ffmpeg-sys-next
 makedepends_x86_64=('nasm')              # OpenH264's x86 assembly (fallback encoder)
 # No provides=(): it names packages, and nothing depends on one called
@@ -34,7 +35,7 @@ makedepends_x86_64=('nasm')              # OpenH264's x86 assembly (fallback enc
 options=('!lto')  # cargo profile handles LTO
 
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/${_tag}.tar.gz")
-sha256sums=('ba824da2f534315b3ab2ca6ec936a231a020573e6cdfd8f6b8352afeb9eb977f')
+sha256sums=('84b5270317afc99adf424960f82245eaa848b4beb1e2401578435f3be508072f')
 
 prepare() {
   cd "opendisplay-${pkgver}/linux"
@@ -64,6 +65,7 @@ package() {
   local _pkg=linux/packaging/arch/opendisplay-sender
   install -Dm755 linux/target/release/od-sender "${pkgdir}/usr/bin/od-sender"
   install -Dm644 "${_pkg}/od-sender.desktop" "${pkgdir}/usr/share/applications/od-sender.desktop"
+  install -Dm644 public/icon-256.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/od-sender.png"
   install -Dm644 "${_pkg}/od-sender@.service" "${pkgdir}/usr/lib/systemd/user/od-sender@.service"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 PROTOCOL.md "${pkgdir}/usr/share/doc/${pkgname}/PROTOCOL.md"

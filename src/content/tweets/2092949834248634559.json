@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-08-27T12:18:20.000Z",
+  "display_text_range": [
+    0,
+    80
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/wRZVWrEPR3",
+        "expanded_url": "https://x.com/dyss1992/status/2092949834248634559/photo/1",
+        "indices": [
+          80,
+          103
+        ],
+        "url": "https://t.co/wRZVWrEPR3"
+      }
+    ]
+  },
+  "id_str": "2092949834248634559",
+  "text": "OpenDisplay 搭配（几乎）随便一台旧设备作为一块（甚至几块）副屏还不错，每个小屏幕显示一个独立的 Session 或者一个 Terminal 窗口👀 https://t.co/wRZVWrEPR3",
+  "user": {
+    "id_str": "543381196",
+    "name": "张扬",
+    "screen_name": "dyss1992",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/652770485889953792/BbnTr6F8_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2092949834248634559"
+    ],
+    "editable_until_msecs": "1787836700000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/wRZVWrEPR3",
+      "expanded_url": "https://x.com/dyss1992/status/2092949834248634559/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        80,
+        103
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HQumx41bAAATfgV.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1147,
+            "w": 2048,
+            "x": 0,
+            "y": 92
+          },
+          {
+            "h": 1536,
+            "w": 1536,
+            "x": 512,
+            "y": 0
+          },
+          {
+            "h": 1536,
+            "w": 1347,
+            "x": 701,
+            "y": 0
+          },
+          {
+            "h": 1536,
+            "w": 768,
+            "x": 1203,
+            "y": 0
+          },
+          {
+            "h": 1536,
+            "w": 2048,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1536,
+        "width": 2048
+      },
+      "sizes": {
+        "large": {
+          "h": 1536,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 900,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 510,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/wRZVWrEPR3"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1147,
+          "w": 2048,
+          "x": 0,
+          "y": 92
+        },
+        {
+          "h": 1536,
+          "w": 1536,
+          "x": 512,
+          "y": 0
+        },
+        {
+          "h": 1536,
+          "w": 1347,
+          "x": 701,
+          "y": 0
+        },
+        {
+          "h": 1536,
+          "w": 768,
+          "x": 1203,
+          "y": 0
+        },
+        {
+          "h": 1536,
+          "w": 2048,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/dyss1992/status/2092949834248634559/photo/1",
+      "url": "https://pbs.twimg.com/media/HQumx41bAAATfgV.jpg",
+      "width": 2048,
+      "height": 1536
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

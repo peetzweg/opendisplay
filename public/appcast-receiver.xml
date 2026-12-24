@@ -3,12 +3,12 @@
     <channel>
         <title>OpenDisplay Receiver</title>
         <item>
-            <title>1.30.3</title>
-            <pubDate>Sat, 14 Nov 2026 23:29:08 +0000</pubDate>
-            <sparkle:version>237</sparkle:version>
-            <sparkle:shortVersionString>1.30.3</sparkle:shortVersionString>
+            <title>1.37.1</title>
+            <pubDate>Wed, 16 Dec 2026 13:59:14 +0000</pubDate>
+            <sparkle:version>282</sparkle:version>
+            <sparkle:shortVersionString>1.37.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>12.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/peetzweg/opendisplay/releases/download/v1.30.3/OpenDisplayReceiver.dmg" length="1896578" type="application/octet-stream" sparkle:edSignature="DReZgeIF4rIVRDeXzWf0ZDRI3RUnU41lSQcMMfJg6SkQmlj0WyI0T1CeRMtZQyPKfAKsgNSiaa3nWlYEUSZcAA=="/>
+            <enclosure url="https://github.com/peetzweg/opendisplay/releases/download/v1.37.1/OpenDisplayReceiver.dmg" length="1805126" type="application/octet-stream" sparkle:edSignature="WSLDK+X3gpp9l/0F1PcitCEi0NnVf32CsyROpf74Z/VdWYNm1ud7152SX599Zr6CtDGK49vQozJJSQY5hajECQ=="/>
         </item>
     </channel>
 </rss>

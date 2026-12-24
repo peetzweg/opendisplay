@@ -286,6 +286,7 @@ impl VirtualDisplay for KdeDisplay {
             node: stream.node.id,
             serial: stream.node.serial,
             remote_fd: None,
+            exact: None,
         };
         self.capture = Some(PwCapture::spawn(src, size, sink)?);
         Ok(())

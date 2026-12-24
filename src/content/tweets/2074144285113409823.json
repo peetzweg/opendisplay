@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 31,
+  "lang": "ar",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-06T14:51:47.000Z",
+  "display_text_range": [
+    0,
+    165
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/x15gn5fnWN",
+        "expanded_url": "https://x.com/TechBit_M/status/2074144285113409823/photo/1",
+        "indices": [
+          166,
+          189
+        ],
+        "url": "https://t.co/x15gn5fnWN"
+      }
+    ]
+  },
+  "id_str": "2074144285113409823",
+  "text": "اذا عندك آيفون أو آيباد قديم \n\nمشروع OpenDisplay يحوله إلى شاشة إضافية للماك مجاناً بالكامل \n\nبديل مفتوح المصدر لـ Sidecar و Duet Display ويعمل عن طريق USB أو Wi-Fi. https://t.co/x15gn5fnWN",
+  "user": {
+    "id_str": "1809254410578776064",
+    "name": "محيا",
+    "screen_name": "TechBit_M",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2116793684817489920/Pe9JMFIo_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074144285113409823"
+    ],
+    "editable_until_msecs": "1783353107000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/x15gn5fnWN",
+      "expanded_url": "https://x.com/TechBit_M/status/2074144285113409823/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        166,
+        189
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMjXO9nW0AAcaIV.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 181,
+            "w": 324,
+            "x": 0,
+            "y": 96
+          },
+          {
+            "h": 324,
+            "w": 324,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 324,
+            "w": 284,
+            "x": 40,
+            "y": 0
+          },
+          {
+            "h": 324,
+            "w": 162,
+            "x": 153,
+            "y": 0
+          },
+          {
+            "h": 324,
+            "w": 324,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 324,
+        "width": 324
+      },
+      "sizes": {
+        "large": {
+          "h": 324,
+          "resize": "fit",
+          "w": 324
+        },
+        "medium": {
+          "h": 324,
+          "resize": "fit",
+          "w": 324
+        },
+        "small": {
+          "h": 324,
+          "resize": "fit",
+          "w": 324
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/x15gn5fnWN"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 181,
+          "w": 324,
+          "x": 0,
+          "y": 96
+        },
+        {
+          "h": 324,
+          "w": 324,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 324,
+          "w": 284,
+          "x": 40,
+          "y": 0
+        },
+        {
+          "h": 324,
+          "w": 162,
+          "x": 153,
+          "y": 0
+        },
+        {
+          "h": 324,
+          "w": 324,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/TechBit_M/status/2074144285113409823/photo/1",
+      "url": "https://pbs.twimg.com/media/HMjXO9nW0AAcaIV.jpg",
+      "width": 324,
+      "height": 324
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

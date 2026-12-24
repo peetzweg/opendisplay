@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 7,
+  "lang": "tr",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-31T16:37:14.000Z",
+  "display_text_range": [
+    0,
+    275
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/KA3NUdJ8eI",
+        "expanded_url": "https://x.com/aladagberk/status/2083230517537718553/photo/1",
+        "indices": [
+          276,
+          299
+        ],
+        "url": "https://t.co/KA3NUdJ8eI"
+      }
+    ]
+  },
+  "id_str": "2083230517537718553",
+  "text": "Eski iPhone veya iPad'in çekmecede duruyorsa, onu Mac'in için gerçek bir ikinci monitöre dönüştürebilirsin.\n\nOpenDisplay; Apple Sidecar ve Duet Display'e ücretsiz, açık kaynaklı bir alternatif.\n\n- USB veya Wi-Fi üzerinden çalışıyor\n- Gerçek genişletilmiş ekran sunuyor (ekran https://t.co/KA3NUdJ8eI",
+  "user": {
+    "id_str": "2020615425462067204",
+    "name": "Berk Aladag",
+    "screen_name": "aladagberk",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2116985556148125697/aGMYL6n-_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2083230517537718553"
+    ],
+    "editable_until_msecs": "1785519434000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/KA3NUdJ8eI",
+      "expanded_url": "https://x.com/aladagberk/status/2083230517537718553/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        276,
+        299
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HOkfHKMXwAEzGx5.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 785,
+            "w": 1402,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1122,
+            "w": 1122,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1122,
+            "w": 984,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1122,
+            "w": 561,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1122,
+            "w": 1402,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1122,
+        "width": 1402
+      },
+      "sizes": {
+        "large": {
+          "h": 1122,
+          "resize": "fit",
+          "w": 1402
+        },
+        "medium": {
+          "h": 960,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 544,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/KA3NUdJ8eI"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 785,
+          "w": 1402,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1122,
+          "w": 1122,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1122,
+          "w": 984,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1122,
+          "w": 561,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1122,
+          "w": 1402,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/aladagberk/status/2083230517537718553/photo/1",
+      "url": "https://pbs.twimg.com/media/HOkfHKMXwAEzGx5.jpg",
+      "width": 1402,
+      "height": 1122
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDgzMjMwNTE3NDI4NzM2MDAw"
+  }
+}

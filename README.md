@@ -1,14 +1,3 @@
-> [!NOTE]
-> **🌴 Away until November 17**
->
-> Thank you for all the issues and pull requests. They're what make OpenDisplay
-> better. I'm offline for three weeks, so replies, reviews, and releases will be
-> slow. Since the app has access to your screen and input, I only merge changes
-> I've tested myself, so pull requests will wait too.
->
-> Nothing is abandoned. Please keep the reports coming and go easy on the
-> project while it's quiet. I'll be back to keep making it better.
-
 <div align="center">
 
 <img src="public/logo.png" width="128" alt="OpenDisplay app icon" />
@@ -17,7 +6,7 @@
 
 **Turn your spare devices into second monitors for your Mac — free, open source, no subscription.**
 
-iPhone, iPad, spare Macs, and Android (beta); a Linux sender and receiver are in beta too. A self-hosted
+iPhone, iPad, spare Macs, and Android; there's a Linux sender and receiver too. A self-hosted
 alternative to Apple Sidecar, Duet Display, and Luna Display: true extended
 display (not just mirroring), Retina-sharp, over USB or WiFi, with touch and
 scroll input.
@@ -76,6 +65,8 @@ pipeline, USB transport, input injection) are already working.
 - 💻 **A spare Mac as a display** — install the small *OpenDisplay
   Receiver* app (macOS 12+) on an old Mac and any other Mac extends onto it
   over WiFi or a Thunderbolt/Ethernet cable, at native Retina resolution.
+  Over a cable, one mouse and keyboard work on both: push the pointer out of
+  the OpenDisplay window to use the spare Mac itself.
 - 🔒 **Self-hosted & private** — your screen never touches anyone's server.
   Two small apps, one TCP connection, that's it.
 
@@ -113,6 +104,7 @@ use case, mostly a 5K iMac next to an Apple silicon laptop.
 | Keyboard and mouse at the receiving Mac | ❌ ([planned](https://github.com/peetzweg/opendisplay/issues/16)) | ❌ | ✅ | ✅ | ✅ | ? | ? |
 | Audio | ❌ | ✅ | ? | ? | ✅ | ✅ | ✅ |
 | Shut down the receiving Mac from the sender | ✅ over a cable | ? | ? | ? | ? | ? | ? |
+| Use the receiving Mac itself with the sender's mouse and keyboard | ✅ over a cable | ? | ? | ? | ? | ? | ? |
 | iPhone and iPad as displays too | ✅ | ❌ | iPad only | ✅ | ❌ | ❌ | ❌ |
 
 ? means the project does not document it. Figures come from each project's own site or README
@@ -176,6 +168,28 @@ Thunderbolt 1 or 2 port work with a Thunderbolt 3 to 2 adapter and a
 Thunderbolt 2 cable.
 Input from the receiving Mac's keyboard and mouse is a follow-up
 ([#147](https://github.com/peetzweg/opendisplay/issues/147)).
+
+**Can I use the spare Mac itself with the same mouse and keyboard?** Yes,
+over a direct cable between the two Macs. In OpenDisplay Receiver, turn on
+**Shared mouse and keyboard** and allow it under *Privacy & Security >
+Accessibility*; OpenDisplay on the sending Mac needs the same permission. Then
+push the pointer against an edge of the OpenDisplay window for a moment: the
+spare Mac's own cursor carries on from there, and your mouse and keyboard work
+on that Mac until you move back into the window. In full screen, push against
+the top edge and its menu bar slides in. The push is short at the sides and
+a little longer at the top and bottom, where your own menu bar and Dock are,
+so the pointer does not slip over when you only aim at the edge.
+**Control-Option-Command-Escape** takes the mouse and keyboard back at any
+time. No Apple ID is involved.
+
+It is off by default and does not work over WiFi yet: forwarded keystrokes are
+full control of the other Mac and sessions are not authenticated until pairing
+([#16](https://github.com/peetzweg/opendisplay/issues/16)) exists. "Direct
+cable" is judged by the link having no router on it, so leave the switch off
+on a Mac that is plugged into a network you do not control. While a password
+field (or Terminal's *Secure Keyboard Entry*) has the keyboard on your Mac, the
+pointer stays on your Mac. Media keys and trackpad gestures always act on your
+Mac.
 
 **Which settings give the best picture?** Out of the box OpenDisplay already
 picks the sharpest setup it can, so you rarely need to change anything. The
@@ -293,14 +307,17 @@ The capture/streaming pipeline itself uses only public APIs.
 
 **Audio?** Out of scope for now.
 
-## Linux sender (beta)
+## Linux sender
 
 The OpenDisplay Linux sender (`od-sender`) extends a Linux desktop onto any
 OpenDisplay receiver (iPhone, iPad, Android, or a spare Mac) by creating a
-virtual display sized for it. The beta is tested on **Omarchy / Hyprland 0.56
+virtual display sized for it. It is tested on **Omarchy / Hyprland 0.56
 on Apple silicon (Asahi)**; x86_64 is expected to work. **Sway 1.10+, KDE
-Plasma 6.8+ and GNOME 50+** are experimental. Video is CPU-encoded for now
-(VA-API planned), and the stream is not encrypted, so use a network you trust.
+Plasma 6.8+ and GNOME 48+** should work but are less tested (experimental),
+and so are **X11 desktops** (Linux Mint, Kubuntu, Xfce, Plasma 5 and others on
+Xorg, through a free HDMI or DisplayPort socket) and a **USB cable** to an
+iPhone or iPad (through usbmuxd). Video is CPU-encoded for now (VA-API
+planned), and the stream is not encrypted, so use a network you trust.
 
 Install it from the
 [latest release](https://github.com/peetzweg/opendisplay/releases/latest) (Linux ships in every OpenDisplay release, same version as the Mac and iOS apps):
@@ -313,28 +330,63 @@ OpenDisplay app open on the receiver:
 ```sh
 od-sender doctor              # what it will use on this desktop
 od-sender run --to iPhone     # or just `od-sender run` with one receiver on the network
+od-sender run --usb           # an iPhone or iPad on a USB cable
 ```
 
 Setup, the supported matrix, desktop notes, troubleshooting and how to report
 a problem are in [linux/README.md](linux/README.md).
 
-### Linux receiver (beta)
+### Linux receiver
 
 `od-receiver` turns a Linux machine's screen into the display, for a Mac or
 a Linux desktop. It is tested windowed on Asahi Linux / Hyprland (aarch64),
-at 24 ms end to end; other desktops are expected to work. Install it from
+at 24 ms end to end; other desktops are expected to work, Wayland or X11
+(Linux Mint Xfce or Cinnamon, for example). Install it from
 the same release as a Flatpak bundle (any distribution) or, on Arch /
 Omarchy, build its package from this repository with `makepkg -si`; see
-[linux/README.md#linux-receiver-beta](linux/README.md#linux-receiver-beta).
+[linux/README.md#linux-receiver](linux/README.md#linux-receiver).
 Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
+
+## Windows sender (beta)
+
+The OpenDisplay Windows sender extends a Windows 10 or 11 PC's desktop onto
+any OpenDisplay receiver (iPhone, iPad, Android, or a Mac, Linux or Windows
+computer) over Wi-Fi, or a USB cable to an iPhone, iPad or Android device.
+A signed virtual display driver, included, gives Windows the extra monitor.
+It is a **beta**: it builds on the community sender testers already ran, and
+the current code has had little use on real PCs yet. Download
+`od-sender-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows on Arm)
+from the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
+(Windows ships in every release, same version as the other apps), unzip it,
+run `OpenDisplay.exe` and install the driver from its tray menu. The exes are
+not signed yet: SmartScreen needs **More info > Run anyway**, and Smart App
+Control blocks them. USB to an iPhone or iPad needs Apple Devices; USB to
+Android needs Google's platform-tools (adb, not included). The stream is not
+encrypted, so use a network you trust. Install, usage and troubleshooting:
+[opendisplay.app/docs/windows/sender](https://opendisplay.app/docs/windows/sender/);
+build and architecture: [windows/sender/README.md](windows/sender/README.md).
+The sender started as [vhdlmike's opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win).
+
+### Windows receiver (beta)
+
+`od-receiver.exe` turns a Windows 10 or 11 PC's screen into the display, for
+a Mac, a Linux desktop or another Windows PC. It is a **beta**: testers ran an
+earlier version, and the current code has had little use on real PCs yet.
+Download `od-receiver-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows
+on Arm) from the same release, unzip it and run `od-receiver.exe`. The exe is
+not signed yet, so the same SmartScreen and Smart App Control notes apply.
+Allow it through Windows Firewall on private networks (TCP 9000, UDP 9001).
+Install, configuration, limits and troubleshooting:
+[opendisplay.app/docs/windows/receiver](https://opendisplay.app/docs/windows/receiver/);
+build and architecture: [windows/receiver/README.md](windows/receiver/README.md).
 
 ## Third-party projects
 
-OpenDisplay's own apps cover the Mac and Linux senders and receivers for
-iPhone, iPad, Mac, Android and Linux. Fans have also built their own clients
+OpenDisplay's own apps cover the Mac, Linux and Windows senders and receivers for
+iPhone, iPad, Mac, Android, Linux and Windows. Fans have also built their own clients
 against the same protocol ([PROTOCOL.md](PROTOCOL.md)), for example for
-de-Googled Android phones, iPads too old for the official app, or Linux X11
-desktops. Requirements, install steps and comparisons are in the docs:
+de-Googled Android phones, iPads too old for the official app, or other
+Linux senders. Requirements, install steps and comparisons are in the docs:
 [opendisplay.app/docs/third-party](https://opendisplay.app/docs/third-party/).
 
 **Older iOS receivers** ([docs](https://opendisplay.app/docs/third-party/older-ios/))
@@ -381,14 +433,15 @@ protocol evolves across releases is covered in
 [COMPATIBILITY.md](COMPATIBILITY.md).
 
 `CGVirtualDisplay` is a **private CoreGraphics API** (the same one used by
-BetterDisplay and DeskPad) — which is precisely why this project can't ship
-on the App Store and lives on GitHub instead.
+BetterDisplay and DeskPad) — which is why the Mac sender ships as a direct
+download instead of through the Mac App Store. The iPhone/iPad and Android
+receivers are available in their respective app stores.
 
 ## Install
 
-You need **two apps**: a Mac app (captures and sends) and an iOS app
-(receives and displays). To use a **second Mac** as the display, install
-`OpenDisplay Receiver` on it instead of the iOS app.
+You need **two apps**: the Mac sender (captures and sends) and a receiver on
+your iPhone, iPad or Android device (receives and displays). To use a
+**second Mac** as the display, install `OpenDisplay Receiver` on it instead.
 
 ### Homebrew (Mac)
 
@@ -422,10 +475,28 @@ hover needs iPadOS 16.4 and a hover-capable iPad and Pencil pairing (see
 [Apple's list](https://support.apple.com/guide/ipad/ipadc55b6c7a/ipados));
 everything else works the same on every supported version.
 
-- **TestFlight** (recommended): join the public beta at
+- **App Store** (recommended): install the released app from the
+  [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891).
+- **TestFlight** (early builds): join the public beta at
   [testflight.apple.com/join/3NYaY11c](https://testflight.apple.com/join/3NYaY11c).
 - **Build from source**: open the project in Xcode, select your free Apple ID
   under Signing, hit Run. Takes ~2 minutes.
+
+### Android app
+
+Install the receiver on your phone or tablet, then open OpenDisplay on your computer.
+
+- [Download the APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) for Android 5.0 and later.
+- [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) supports Android 7.0 and later. [Beta enrollment](Android/README.md#install) is optional.
+- On Android 8.0 and later, use [Obtainium](https://github.com/ImranR98/Obtainium) to check GitHub for updates. Tap the badge on our [Android download card](https://opendisplay.app/#dl-android) or add `https://github.com/peetzweg/opendisplay` in Obtainium.
+
+<a href="https://opendisplay.app/#dl-android"><img src="public/obtainium-badge.png" width="187" height="72" alt="Get it on Obtainium" /></a>
+
+GitHub and Obtainium use the same signed APK. Google Play uses a different signing key.
+Switching between Play and the GitHub APK requires uninstalling first, which clears local settings.
+
+The [signing certificate](Android/README.md#verification-and-update-channels) for the GitHub APK has SHA-256
+`194831ed7736f36d8b4b2655435956e6e0f246ed75648077ace7c7f64f97e9dd`.
 
 ## Quick start (from source)
 
@@ -581,6 +652,11 @@ secret. To switch it on:
 ## Contributing
 
 Issues and PRs are very welcome — especially for the roadmap items above.
+
+OpenDisplay is a production app that people rely on every day, so please read
+[CONTRIBUTING.md](CONTRIBUTING.md) first: it explains the bar every change is
+held to (no regressions for existing setups, mixed versions, every platform a
+change touches, tests and hardware numbers).
 The codebase is intentionally small: ~4 Swift files per platform, with
 [Sparkle](https://sparkle-project.org) (SPM) as the macOS app's only
 runtime dependency, for auto-update. The [How it works](#how-it-works)
@@ -603,6 +679,9 @@ must remain open source under the same license, with the original
 attribution intact — improvements flow back to everyone instead of into
 closed forks. (Versions up to v0.4.x were MIT-licensed; those releases
 remain available under MIT.)
+
+The "Get it on Obtainium" badge (`public/obtainium-badge.png`) is from
+[Obtainium](https://github.com/ImranR98/Obtainium) (GPL-3.0).
 
 ---
 

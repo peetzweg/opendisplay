@@ -1,0 +1,167 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 51,
+  "lang": "es",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-20T16:50:12.000Z",
+  "display_text_range": [
+    0,
+    276
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/0nyTDg3vRS",
+        "expanded_url": "https://x.com/midudev/status/2099877708498944408/video/1",
+        "indices": [
+          278,
+          301
+        ],
+        "url": "https://t.co/0nyTDg3vRS"
+      }
+    ]
+  },
+  "id_str": "2101715559775883537",
+  "text": "Antes de comprar otro monitor, mira los dispositivos que ya tienes.\n\nUn iPad guardado. Un iPhone. Incluso otro Mac.\n\nOpenDisplay los convierte en una segunda pantalla para tu Mac, por cable o WiFi.\n\nGratis. Open source. Sin suscripción.\n\nEl segundo monitor quizá ya lo tenías.",
+  "user": {
+    "id_str": "1641808756798373889",
+    "name": "CopyRebeldia",
+    "screen_name": "CopyRebeldia",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2034089342205833216/_D4TRnCt_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2101715559775883537"
+    ],
+    "editable_until_msecs": "1789926612000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/0nyTDg3vRS",
+      "expanded_url": "https://x.com/midudev/status/2099877708498944408/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        278,
+        301
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2099877604874399744/img/u9SP6cjY2z0p4rPF.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 2160,
+        "width": 3840
+      },
+      "sizes": {
+        "large": {
+          "h": 1152,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/0nyTDg3vRS",
+      "video_info": {
+        "aspect_ratio": [
+          16,
+          9
+        ],
+        "duration_millis": 47168,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2099877604874399744/pl/3dJ3DyHD8KMdsVzN.m3u8?tag=16&v=cfc"
+          },
+          {
+            "bitrate": 288000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/480x270/jLcVqij4_FMDaGXo.mp4?tag=16"
+          },
+          {
+            "bitrate": 832000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/640x360/Jgy6KKY76mdGYCVe.mp4?tag=16"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/1280x720/uv2o9MJMxG_v0lSa.mp4?tag=16"
+          },
+          {
+            "bitrate": 10368000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/1920x1080/ddyoeo04hHm8GfcC.mp4?tag=16"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      16,
+      9
+    ],
+    "contentType": "media_entity",
+    "durationMs": 47168,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2099877604874399744/img/u9SP6cjY2z0p4rPF.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2099877604874399744/pl/3dJ3DyHD8KMdsVzN.m3u8?tag=16&v=cfc"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/480x270/jLcVqij4_FMDaGXo.mp4?tag=16"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/640x360/Jgy6KKY76mdGYCVe.mp4?tag=16"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/1280x720/uv2o9MJMxG_v0lSa.mp4?tag=16"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2099877604874399744/vid/avc1/1920x1080/ddyoeo04hHm8GfcC.mp4?tag=16"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2101715559775883537"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 3,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTAxNzE1NTU5NjU4NDc5NjE2"
+  }
+}

@@ -1,0 +1,347 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 41,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-29T17:37:43.000Z",
+  "display_text_range": [
+    0,
+    94
+  ],
+  "entities": {
+    "urls": [
+      {
+        "display_url": "macotakara.jp/iphone_app_sto…",
+        "expanded_url": "https://www.macotakara.jp/iphone_app_store/entry-52470.html",
+        "indices": [
+          71,
+          94
+        ],
+        "url": "https://t.co/l7YHdOs6mN"
+      }
+    ]
+  },
+  "id_str": "2127094670824280072",
+  "text": "iPhone/iPadをMacのセカンドディスプレイとして利用できるアプリ「OpenDisplay」がiPhone Duoに対応（完全無料）\nhttps://t.co/l7YHdOs6mN",
+  "user": {
+    "id_str": "4411941",
+    "name": "Mac OTAKARA",
+    "screen_name": "idanbo",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2119607853707350016/EIh3QmPd_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2127094670824280072"
+    ],
+    "editable_until_msecs": "1795977463000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 2,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/l7YHdOs6mN",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "height": 335,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=800x419",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "height": 150,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=280x150",
+          "width": 200
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "Philip Poloczekが、iPhone/iPad用セカンドディスプレイアプリ「OpenDisplay 1.30.0」を、App Storeにて無料配信を開始しています。 このバージョンから、iPhone Duoに対応しています。 iPhoneを回転させると、仮...",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "www.macotakara.jp",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "height": 300,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=400x400",
+          "width": 400
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=orig",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "height": 335,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=800x419",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "height": 75,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=100x100",
+          "width": 100
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=png&name=2048x2048_2_exp",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=orig",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "macotakara.jp",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 47.79,
+              "rgb": {
+                "blue": 168,
+                "green": 190,
+                "red": 181
+              }
+            },
+            {
+              "percentage": 19.6,
+              "rgb": {
+                "blue": 62,
+                "green": 67,
+                "red": 71
+              }
+            },
+            {
+              "percentage": 7.86,
+              "rgb": {
+                "blue": 118,
+                "green": 122,
+                "red": 138
+              }
+            },
+            {
+              "percentage": 1.94,
+              "rgb": {
+                "blue": 138,
+                "green": 187,
+                "red": 240
+              }
+            },
+            {
+              "percentage": 1.67,
+              "rgb": {
+                "blue": 230,
+                "green": 104,
+                "red": 107
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "iPhone/iPadをMacのセカンドディスプレイとして利用できるアプリ「OpenDisplay」がiPhone Duoに対応 | iPhone App Store | Mac OTAKARA",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 47.79,
+              "rgb": {
+                "blue": 168,
+                "green": 190,
+                "red": 181
+              }
+            },
+            {
+              "percentage": 19.6,
+              "rgb": {
+                "blue": 62,
+                "green": 67,
+                "red": 71
+              }
+            },
+            {
+              "percentage": 7.86,
+              "rgb": {
+                "blue": 118,
+                "green": 122,
+                "red": 138
+              }
+            },
+            {
+              "percentage": 1.94,
+              "rgb": {
+                "blue": 138,
+                "green": 187,
+                "red": 240
+              }
+            },
+            {
+              "percentage": 1.67,
+              "rgb": {
+                "blue": 230,
+                "green": 104,
+                "red": 107
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=png&name=2048x2048_2_exp",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 47.79,
+              "rgb": {
+                "blue": 168,
+                "green": 190,
+                "red": 181
+              }
+            },
+            {
+              "percentage": 19.6,
+              "rgb": {
+                "blue": 62,
+                "green": 67,
+                "red": 71
+              }
+            },
+            {
+              "percentage": 7.86,
+              "rgb": {
+                "blue": 118,
+                "green": 122,
+                "red": 138
+              }
+            },
+            {
+              "percentage": 1.94,
+              "rgb": {
+                "blue": 138,
+                "green": 187,
+                "red": 240
+              }
+            },
+            {
+              "percentage": 1.67,
+              "rgb": {
+                "blue": 230,
+                "green": 104,
+                "red": 107
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=png&name=2048x2048_2_exp",
+          "width": 640
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/l7YHdOs6mN",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "height": 480,
+          "url": "https://pbs.twimg.com/card_img/2127094671042281472/ze_JOqb7?format=jpg&name=orig",
+          "width": 640
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

@@ -1,0 +1,343 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 19,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-23T23:59:00.000Z",
+  "display_text_range": [
+    0,
+    205
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/GB10PXTWhz",
+        "expanded_url": "https://x.com/SimonRAnderson/status/2125016294739353696/video/1",
+        "indices": [
+          206,
+          229
+        ],
+        "url": "https://t.co/GB10PXTWhz"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "opendisplay.app",
+        "expanded_url": "https://opendisplay.app/",
+        "indices": [
+          182,
+          205
+        ],
+        "url": "https://t.co/DkuDMfJM4L"
+      }
+    ]
+  },
+  "id_str": "2125016294739353696",
+  "text": "This is very cool. Open Display allows you to recycle an old Android tablet into a secondary display for your workstation.\n\nHere it is installed on mine. Fedora 45, Wayland, Gnome.\n\nhttps://t.co/DkuDMfJM4L https://t.co/GB10PXTWhz",
+  "user": {
+    "id_str": "1309108424588877824",
+    "name": "Simon Anderson",
+    "screen_name": "SimonRAnderson",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1309108643762233356/myupTcrT_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2125016294739353696"
+    ],
+    "editable_until_msecs": "1795481940000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/GB10PXTWhz",
+      "expanded_url": "https://x.com/SimonRAnderson/status/2125016294739353696/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        206,
+        229
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2125015643586252800/img/pA2fhyX5Z41qQVTT.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 1920,
+        "width": 1080
+      },
+      "sizes": {
+        "large": {
+          "h": 1920,
+          "resize": "fit",
+          "w": 1080
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 675
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 383
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/GB10PXTWhz",
+      "video_info": {
+        "aspect_ratio": [
+          9,
+          16
+        ],
+        "duration_millis": 46186,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2125015643586252800/pl/NcQzgv44PnRj1MS0.m3u8"
+          },
+          {
+            "bitrate": 632000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/320x568/chV-dVHDT6DqDtH0.mp4"
+          },
+          {
+            "bitrate": 950000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/480x852/EN0fRJqLXtMSghZV.mp4"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/720x1280/Mus-0P94UO74Mv66.mp4"
+          },
+          {
+            "bitrate": 10368000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/1080x1920/OgXH-YJ12p4nZyhm.mp4"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      9,
+      16
+    ],
+    "contentType": "media_entity",
+    "durationMs": 46186,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2125015643586252800/img/pA2fhyX5Z41qQVTT.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2125015643586252800/pl/NcQzgv44PnRj1MS0.m3u8"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/320x568/chV-dVHDT6DqDtH0.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/480x852/EN0fRJqLXtMSghZV.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/720x1280/Mus-0P94UO74Mv66.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2125015643586252800/vid/avc1/1080x1920/OgXH-YJ12p4nZyhm.mp4"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2125016294739353696"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 6,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 2831,
+    "lang": "en",
+    "possibly_sensitive": false,
+    "reply_count": 49,
+    "retweet_count": 177,
+    "created_at": "2026-11-21T16:37:04.000Z",
+    "display_text_range": [
+      0,
+      188
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/SLQaGD7j2i",
+          "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+          "indices": [
+            188,
+            211
+          ],
+          "url": "https://t.co/SLQaGD7j2i"
+        }
+      ]
+    },
+    "id_str": "2124180305997369624",
+    "text": "OpenDisplay for Android got approved and is now in the Google Play Store! 🎉\n\nSo you can now easily use all your Android devices as an additional Monitor for your Mac &amp; Linux machines. https://t.co/SLQaGD7j2i",
+    "user": {
+      "id_str": "1370705514271797250",
+      "name": "peetzweg/",
+      "screen_name": "peetzweg",
+      "is_blue_verified": false,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2124180305997369624"
+      ],
+      "editable_until_msecs": "1795282624000",
+      "edits_remaining": "5",
+      "is_edit_eligible": false
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/SLQaGD7j2i",
+        "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          188,
+          211
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 717,
+              "w": 1280,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 800,
+              "x": 208,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 702,
+              "x": 257,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 400,
+              "x": 408,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 1280,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 800,
+          "width": 1280
+        },
+        "sizes": {
+          "large": {
+            "h": 800,
+            "resize": "fit",
+            "w": 1280
+          },
+          "medium": {
+            "h": 750,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 425,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/SLQaGD7j2i"
+      }
+    ],
+    "photos": [
+      {
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 717,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 800,
+            "x": 208,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 702,
+            "x": 257,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 400,
+            "x": 408,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+        "url": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTI1MDE2Mjk0NjA5MjY4NzM3"
+  }
+}

@@ -1,7 +1,7 @@
 ---
 title: Linux desktop notes
 nav: Desktops
-description: How the OpenDisplay Linux sender works on Hyprland, Sway, KDE Plasma and GNOME, what each desktop needs, and how to stream an existing output on other compositors.
+description: How the OpenDisplay Linux sender works on Hyprland, Sway, KDE Plasma, GNOME and X11, what each desktop needs, and how to stream an existing output on other compositors.
 order: 4
 updated: 2026-10-22
 ---
@@ -15,10 +15,9 @@ shows what it detected and which protocols it found.
 | Hyprland 0.55+ | Tested on 0.56 (Omarchy, Asahi) | Created and removed by the sender |
 | Sway 1.10+ | Experimental, verified headless only | Created and removed by the sender |
 | KDE Plasma 6.8+ | Experimental, verified headless only | Created by the sender, removed by KWin |
-| GNOME 50+ | Experimental, verified headless only | Created by the sender, removed by Mutter |
+| GNOME 48+ | Experimental, verified headless only | Created by the sender, removed by Mutter |
+| X11 (any desktop on Xorg) | Experimental, tried on KDE Plasma 5.27 | A free video connector turned on by the sender |
 | niri, COSMIC, river, labwc, Wayfire… | Existing outputs only | You create it, `--output <name>` |
-
-X11 sessions are not supported.
 
 ## Hyprland
 
@@ -103,9 +102,12 @@ Untested. The root filesystem is read-only, so use the tarball's
 
 ## GNOME
 
-GNOME 50 or newer (Mutter 50), **experimental**: verified on a headless Mutter
-in CI, so please report whether it holds on your desktop. Older GNOME may
-work, untested.
+GNOME 48 or newer (Mutter 48), **experimental**: verified in CI on a headless
+Mutter 48 (Debian 13) and the current Mutter (Arch). An earlier build was
+reported working on a Debian 13 desktop with GNOME 48, but sized the virtual
+display 1280x720 there; the fix for that is only verified headless so far, so
+please report whether it holds on yours.
+Older GNOME is untested.
 
 `od-sender` uses Mutter's own screen-cast and remote-desktop interfaces, so
 there is no sharing dialog. To set the scale and position it applies a
@@ -115,6 +117,57 @@ GNOME rounds the scale to one it supports (an iPhone's 3 becomes 2).
 
 `--workspace` is ignored on GNOME, with a warning. Not available from a
 Flatpak.
+
+## X11
+
+Any desktop running on Xorg (KDE Plasma 5, Cinnamon, Xfce, MATE, GNOME on
+Xorg, i3, …). `od-sender` picks the X11 backend when `XDG_SESSION_TYPE=x11`, or when
+there is a local X display and no sign of a Wayland session (`startx`);
+`--backend x11` forces it. A `WAYLAND_DISPLAY` whose socket exists means Wayland, and a
+forwarded display (`ssh -X`, `DISPLAY=localhost:10.0`) is never picked on its
+own: capture needs MIT-SHM on a local X server, so even forced it is refused
+there.
+
+X11 cannot create a monitor out of nothing, so `od-sender` borrows an unused
+video connector: an HDMI or DisplayPort socket with nothing plugged in, and a
+display controller (CRTC) that no monitor is using. It gives that connector a
+mode named after the receiver (`od-xxxxxx`) and turns it on with RandR, so it
+behaves like a real monitor for your window manager and panels. `od-sender
+doctor` lists the connectors it can use. It has been tried on Intel Iris Xe
+(modesetting driver); other Intel and AMD GPUs on the modesetting or amdgpu
+driver are expected to work but untested. The proprietary NVIDIA driver
+usually does not allow it, and a machine with every connector in use has none
+to spare.
+
+- **Size**: X11 has no per-display scale, so the display is made in logical
+  pixels (an iPhone at 3x gets 390x844) and the receiver scales it up. Use
+  `--scale 2` or `--scale 1.5` for more room at a smaller size.
+- **Display settings**: KDE's display settings do not list the virtual
+  display (other desktops' may not either), because the connector still
+  reports nothing plugged in. It works as a monitor all the same; `xrandr`
+  shows it, and moving it there (`xrandr --output <name> --pos x,y`) is
+  followed while streaming.
+- **Position**: an X11 screen starts at 0,0, so the display goes right of or
+  below the desktop (`auto-right`, `auto-down`, or `x,y` with both >= 0);
+  `auto-left` and `auto-up` are refused.
+- **The borrowed socket**: if a real monitor is plugged into it while
+  streaming, `od-sender` moves the virtual display to another free connector
+  (or ends the session when there is none). This is untested on real
+  hardware; stopping `od-sender` first is safer.
+- **Capture** reads the display's part of the screen with MIT-SHM, only when
+  something in it changed (XDamage), so an idle display costs almost nothing.
+  The cursor goes over the side channel, or is drawn into the video with
+  `--cursor video`.
+- **Scrolling** is sent as mouse-wheel clicks, since X11 has no smooth
+  scrolling for injected input.
+- `--output <name>` streams an output that is already on (a second monitor,
+  or one you set up with `xrandr`) instead of creating one.
+- After a crash the connector stays on; `od-sender clean` turns it off, and
+  the next `run` for the same receiver reuses it.
+- **Headless Xorg with the dummy driver** (`xf86-video-dummy`, as in CI): a
+  DUMMY connector reports itself connected once it has been lit, and stays
+  so, so `od-sender` will not take it again. Each placement uses up one of
+  DUMMY1..15: about 15 per Xorg start.
 
 ## Other compositors: stream an existing output
 

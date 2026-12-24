@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 3,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-19T04:38:00.000Z",
+  "display_text_range": [
+    0,
+    177
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/HS5yYvlkUL",
+        "expanded_url": "https://x.com/guangGitHub/status/2078700860939641026/photo/1",
+        "indices": [
+          178,
+          201
+        ],
+        "url": "https://t.co/HS5yYvlkUL"
+      }
+    ]
+  },
+  "id_str": "2078700860939641026",
+  "text": "把 iPhone 和 iPad 变成 Mac 第二块屏幕\n\n如果你手边有闲置 iPad，或者一台不常用的 iPhone，可以拿来当副屏。\n\n问题是市面上的方案多少都有点门槛。\n\nOpenDisplay 免费、开源、无账号、无硬件，把 iPhone 或 iPad 变成 Mac 的真实扩展屏。目前项目有 900+ Star。\n\n它支持真实扩展屏。macOS https://t.co/HS5yYvlkUL",
+  "user": {
+    "id_str": "1982471831102865409",
+    "name": "逛逛GitHub",
+    "screen_name": "guangGitHub",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1982476705701797888/ESHmuqin_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2078700860939641026"
+    ],
+    "editable_until_msecs": "1784439480000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/HS5yYvlkUL",
+      "expanded_url": "https://x.com/guangGitHub/status/2078700860939641026/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        178,
+        201
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HM2ajSeaUAApOhE.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 504,
+            "w": 900,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 900,
+            "w": 900,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1026,
+            "w": 900,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1200,
+            "w": 600,
+            "x": 300,
+            "y": 0
+          },
+          {
+            "h": 1200,
+            "w": 900,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1200,
+        "width": 900
+      },
+      "sizes": {
+        "large": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "medium": {
+          "h": 1200,
+          "resize": "fit",
+          "w": 900
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 510
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/HS5yYvlkUL"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 504,
+          "w": 900,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 900,
+          "w": 900,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1026,
+          "w": 900,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1200,
+          "w": 600,
+          "x": 300,
+          "y": 0
+        },
+        {
+          "h": 1200,
+          "w": 900,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/guangGitHub/status/2078700860939641026/photo/1",
+      "url": "https://pbs.twimg.com/media/HM2ajSeaUAApOhE.jpg",
+      "width": 900,
+      "height": 1200
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDc4NzAwODYwNTI0MzM1MTA0"
+  }
+}

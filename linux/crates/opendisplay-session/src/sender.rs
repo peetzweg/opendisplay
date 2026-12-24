@@ -1,6 +1,5 @@
 //! The sender's half of a session (§1, §5, §6, §8, Appendix A).
 
-use std::collections::HashSet;
 use std::time::Duration;
 
 use opendisplay_proto::control::{
@@ -10,7 +9,7 @@ use opendisplay_proto::control::{
 use opendisplay_proto::video::{Telemetry, encode_video_frame};
 use opendisplay_proto::{Deframer, encode_frame, version};
 
-use crate::{CloseReason, LIVENESS_TIMEOUT, Now, PING_INTERVAL};
+use crate::{CloseReason, LIVENESS_TIMEOUT, Now, PING_INTERVAL, Warned};
 
 #[derive(Debug, Clone)]
 pub struct SenderConfig {
@@ -98,7 +97,7 @@ pub struct SenderSession {
     udp_port: Option<u16>,
     udp_started: Option<Duration>,
     udp_acked: bool,
-    warned: HashSet<String>,
+    warned: Warned,
     pub counters: SenderCounters,
 }
 
@@ -118,7 +117,7 @@ impl SenderSession {
             udp_port: None,
             udp_started: None,
             udp_acked: false,
-            warned: HashSet::new(),
+            warned: Warned::default(),
             counters: SenderCounters::default(),
         }
     }
@@ -288,15 +287,18 @@ impl SenderSession {
         match msg {
             ControlMessage::Hello(h) => {
                 self.receiver_pv = version::effective_pv(h.pv);
-                self.udp_port = if self.cfg.use_cursor_udp {
+                let port = if self.cfg.use_cursor_udp {
                     h.cursor_port.and_then(|p| u16::try_from(p).ok())
                 } else {
                     None
                 };
-                if self.udp_port.is_none() {
+                // An ack was for the old port: datagrams to a new one start
+                // over (TCP mirror, ack timer). The same port keeps its ack.
+                if port != self.udp_port {
                     self.udp_started = None;
                     self.udp_acked = false;
                 }
+                self.udp_port = port;
                 // No cursor_seq reset here: the sequence is per TCP session
                 // (§6.3) and receivers keep their `s > last` floor across a
                 // re-sent hello (rotation, `addrs` change); restarting at 1
@@ -378,7 +380,7 @@ impl SenderSession {
     }
 
     fn warn_once(&mut self, msg: String, out: &mut Vec<SenderAction>) {
-        if self.warned.insert(msg.clone()) {
+        if let Some(msg) = self.warned.first(msg) {
             out.push(SenderAction::Warn(msg));
         }
     }

@@ -1,9 +1,9 @@
 ---
 title: OpenDisplay documentation
 nav: Docs
-description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device or Linux machine into a second monitor.
+description: How to set up and use OpenDisplay, the free, open-source way to turn a spare iPhone, iPad, Mac, Android device, Linux machine or Windows PC into a second monitor.
 order: 0
-updated: 2026-10-23
+updated: 2026-12-18
 ---
 
 ## What OpenDisplay is
@@ -29,24 +29,39 @@ any receiver works with any sender.
 
 | | Sender | Receiver |
 |---|---|---|
-| **macOS** | macOS 14+, download or Homebrew | OpenDisplay Receiver, macOS 12+ |
-| **iPhone and iPad** | | App Store, iOS / iPadOS 15+ |
-| **Android** | | Public beta on Google Play, Android 7.0+, over Wi-Fi |
-| **Linux** | Beta: [Linux sender](/docs/linux/) | Beta: [Linux receiver](/docs/linux/receiver/) |
+| **macOS** | [Mac app](/docs/mac/install/), macOS 14+ | [OpenDisplay Receiver](/docs/mac/receiver/), macOS 12+ |
+| **iPhone and iPad** | | [App Store](https://apps.apple.com/app/id6780264891), iOS / iPadOS 15+ |
+| **Android** | | [APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) (5.0+), [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) (7.0+) or [Obtainium](/docs/android/#install-with-obtainium) (8.0+) |
+| **Linux** | [Linux sender](/docs/linux/) | [Linux receiver](/docs/linux/receiver/) |
+| **Windows** | [Windows sender](/docs/windows/sender/) (beta), Windows 10+ | [Windows receiver](/docs/windows/receiver/) (beta), Windows 10+ |
 
-The Mac apps and the iPhone, iPad and Android apps are covered on the
-[home page](/), with download links and the FAQ. The Mac apps are also
-on the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
-and in Homebrew:
+Install the sender on the computer and a receiver on every device that
+should show its display. Each sender works with each receiver in the table,
+over WiFi and, where both ends support it, a cable. One feature needs a
+particular pair: [one mouse and keyboard for two Macs](/docs/mac/mac-to-mac/)
+works only between the Mac app and OpenDisplay Receiver.
 
-```sh
-brew install --cask opendisplay           # the sender
-brew install --cask opendisplay-receiver  # a Mac that should be the display
-```
+For Android, see [how to install and update the receiver](/docs/android/).
+The [home page](/) has download links and the FAQ for iPhone and iPad.
+
+## Mac
+
+For the Mac app and OpenDisplay Receiver, start with the
+[Mac overview](/docs/mac/), then:
+
+- [Install the Mac app](/docs/mac/install/), from the download or Homebrew,
+  and grant its permissions
+- [Connect a device](/docs/mac/connect/) over a cable or WiFi, extend or
+  mirror, arrange and stop
+- [Change the resolution and display size](/docs/mac/display-size/) per
+  device, and the quality
+- [Use a spare Mac as the display](/docs/mac/receiver/)
+- [One mouse and keyboard for two Macs](/docs/mac/mac-to-mac/)
+- [Troubleshooting](/docs/mac/troubleshooting/)
 
 ## Linux
 
-The Linux sender and receiver are in beta. Start with the
+For the Linux sender and receiver, start with the
 [Linux overview](/docs/linux/), which lists the tested and experimental
 desktops, then:
 
@@ -58,14 +73,24 @@ desktops, then:
 - [Use a Linux machine as the display](/docs/linux/receiver/)
 - [Troubleshooting](/docs/linux/troubleshooting/)
 
+## Windows
+
+The Windows apps (beta) run on Windows 10 and 11. The sender extends a PC's
+desktop onto an iPhone, iPad, Android device or another computer; the
+receiver makes a PC the display for the Mac app or a Linux or Windows sender:
+
+- [What the Windows beta means and what it needs](/docs/windows/)
+- [Install and use the sender](/docs/windows/sender/), with its virtual
+  display driver
+- [Install, configure and troubleshoot the receiver](/docs/windows/receiver/)
+
 ## Third-party apps
 
-Community projects speak the same protocol and cover devices the official
-apps do not, such as iPads and iPhones stuck on iOS 12, Linux X11 desktops
-and de-Googled Android. See [Third-party apps](/docs/third-party/):
+Community projects use the same protocol. The [third-party apps guide](/docs/third-party/)
+compares clients for older iOS devices and alternative Linux and Android setups.
 
 - [Older iPhones and iPads (iOS 12)](/docs/third-party/older-ios/)
-- [Linux senders](/docs/third-party/linux/), including X11
+- [Linux senders](/docs/third-party/linux/), including a packaged X11 app
 - [Android receivers](/docs/third-party/android/), including GrapheneOS
 
 ## Help and feedback

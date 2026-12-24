@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2831,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-21T16:37:04.000Z",
+  "display_text_range": [
+    0,
+    188
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/SLQaGD7j2i",
+        "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+        "indices": [
+          188,
+          211
+        ],
+        "url": "https://t.co/SLQaGD7j2i"
+      }
+    ]
+  },
+  "id_str": "2124180305997369624",
+  "text": "OpenDisplay for Android got approved and is now in the Google Play Store! 🎉\n\nSo you can now easily use all your Android devices as an additional Monitor for your Mac &amp; Linux machines. https://t.co/SLQaGD7j2i",
+  "user": {
+    "id_str": "1370705514271797250",
+    "name": "peetzweg/",
+    "screen_name": "peetzweg",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2124180305997369624"
+    ],
+    "editable_until_msecs": "1795282624000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/SLQaGD7j2i",
+      "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        188,
+        211
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 717,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 800,
+            "x": 208,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 702,
+            "x": 257,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 400,
+            "x": 408,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 800,
+        "width": 1280
+      },
+      "sizes": {
+        "large": {
+          "h": 800,
+          "resize": "fit",
+          "w": 1280
+        },
+        "medium": {
+          "h": 750,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 425,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/SLQaGD7j2i"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 717,
+          "w": 1280,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 800,
+          "w": 800,
+          "x": 208,
+          "y": 0
+        },
+        {
+          "h": 800,
+          "w": 702,
+          "x": 257,
+          "y": 0
+        },
+        {
+          "h": 800,
+          "w": 400,
+          "x": 408,
+          "y": 0
+        },
+        {
+          "h": 800,
+          "w": 1280,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+      "url": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+      "width": 1280,
+      "height": 800
+    }
+  ],
+  "conversation_count": 49,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

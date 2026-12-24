@@ -13,7 +13,7 @@
 # file, so the AUR repository only needs PKGBUILD and .SRCINFO.
 
 pkgname=opendisplay-receiver
-pkgver=1.30.3
+pkgver=1.37.1
 pkgrel=1
 pkgdesc="OpenDisplay receiver for Linux: use this screen as an extra display for a Mac or Linux desktop"
 arch=('x86_64' 'aarch64')
@@ -43,7 +43,7 @@ options=('!lto')  # cargo profile handles LTO
 # tag's leading v.
 _tag="v${pkgver}"
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/peetzweg/opendisplay/archive/refs/tags/${_tag}.tar.gz")
-sha256sums=('ba824da2f534315b3ab2ca6ec936a231a020573e6cdfd8f6b8352afeb9eb977f')
+sha256sums=('84b5270317afc99adf424960f82245eaa848b4beb1e2401578435f3be508072f')
 
 prepare() {
   cd "opendisplay-${pkgver}/linux"
@@ -74,6 +74,8 @@ package() {
   install -Dm755 linux/target/release/od-receiver "${pkgdir}/usr/bin/od-receiver"
   install -Dm644 "${_pkg}/app.opendisplay.Receiver.desktop" \
     "${pkgdir}/usr/share/applications/app.opendisplay.Receiver.desktop"
+  install -Dm644 public/icon-256.png \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/app.opendisplay.Receiver.png"
   install -Dm644 "${_pkg}/od-receiver.service" "${pkgdir}/usr/lib/systemd/user/od-receiver.service"
   install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
   install -Dm644 PROTOCOL.md "${pkgdir}/usr/share/doc/${pkgname}/PROTOCOL.md"
