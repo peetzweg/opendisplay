@@ -71,7 +71,8 @@ reconnects, and red when it failed. The buttons on the right:
 | **Retry** | Starts a connection over that failed to start. |
 
 **Disconnect All** at the top ends every session. The line at the bottom of
-the panel says how many devices are connected, or *Idle*.
+the panel says how many devices are connected, *Waiting for a device* while
+OpenDisplay is still trying to reach one, or *Idle*.
 
 ## Several devices
 
