@@ -429,6 +429,7 @@ section 4.
 | `updateRequired` | pv 2 | `target`, `store`, `message` | Peer must update to continue |
 | `streamConfig` | pv 3 (additive) | `codec`, `width`, `height`, `framesPerSecond` | Selected video operating point |
 | `power` | pv 3 (additive) | `action` | Ask the receiver to power off (6.6) |
+| `brightness` | pv 3 (additive) | `delta` | Adjust receiver screen brightness (`-1.0...1.0` step) |
 | `portalLeave` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `x`, `y`, `edge` | The pointer left the video over an edge (6.8) |
 | `portalMove` | pv 3 (additive) | `s`, `cx`, `cy`, `f` | Pointer travel on the receiver's desktop (6.8) |
 | `portalButton` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `b`, `down`, `clicks` | Mouse button (6.8) |
