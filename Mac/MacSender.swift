@@ -390,7 +390,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     #endif
     /// Bitrate the encoder was configured with; refinement restores it.
     private var baseBitrate = 0
-
+    /// Tracks cursor shake gestures to compute the dynamic scale factor
+    private let scaleTracker = CursorScaleTracker()
+    
     init(transport: SenderTransport, name: String, mode: CaptureMode,
          quality: StreamQuality = .best, displaySerial: UInt32 = 0x0001,
          identityOffset: UInt32 = 0, awaitingWake: Bool = false) {
@@ -2506,7 +2508,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let spriteKey = CursorSpriteKey.make(for: image)
         let unkeyedTIFF = spriteKey == nil ? image.tiffRepresentation : nil
         guard let contentHash = spriteKey ?? unkeyedTIFF?.hashValue else { return }
-        let hash = contentHash ^ Int(displaySize.width) &* 31
+        let scale = scaleTracker.update()
+        // Quantize scale to whole steps (1..4) to avoid flooding frames; the client handles smooth animation
+        let scaleBucket = Int(scale.rounded())
+        let hash = contentHash ^ Int(displaySize.width) &* 31 ^ scaleBucket &* 17
         guard hash != lastCursorPNGHash else { return }
         guard let tiff = unkeyedTIFF ?? image.tiffRepresentation,
               let rep = NSBitmapImageRep(data: tiff),
@@ -2519,8 +2524,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // sprite without knowing capture scale or HiDPI factor.
         let msg = String(format:
             "{\"type\":\"cursorImg\",\"nw\":%.5f,\"nh\":%.5f,\"ax\":%.3f,\"ay\":%.3f,\"png\":\"%@\"}",
-            size.width / displaySize.width,
-            size.height / displaySize.height,
+            size.width * scale / displaySize.width,
+            size.height * scale / displaySize.height,
             size.width > 0 ? hot.x / size.width : 0,
             size.height > 0 ? hot.y / size.height : 0,
             png.base64EncodedString())
