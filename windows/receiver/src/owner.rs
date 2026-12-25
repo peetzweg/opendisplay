@@ -44,9 +44,14 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{MissedTickBehavior, timeout};
 
 /// Frames that may wait for the decoder. Every P-frame is a reference, so a frame cannot be
-/// skipped without losing the picture until the next IDR. A small queue absorbs a one-off decode
-/// stall; overflowing it means we are really behind: drop up to the next IDR and ask for one.
-pub const QUEUE: usize = 3;
+/// skipped without losing the picture until the next IDR. Overflowing it means we are really
+/// behind: drop up to the next IDR and ask for one.
+///
+/// A hardware decoder can take 50-170 ms on its first frame after being created or reset
+/// (#629). At 60 fps three frames cover only ~50 ms, so one slow first frame used to overflow
+/// the queue, request an IDR, and send the rebuilt decoder into the same stall again. Sixteen
+/// frames cover ~267 ms at 60 fps and still bound the hand-off.
+pub const QUEUE: usize = 16;
 const TICK: Duration = Duration::from_millis(100);
 /// A sender that takes none of what is queued for it this long stopped reading: drop it.
 const WRITE_WITHIN: Duration = Duration::from_secs(2);

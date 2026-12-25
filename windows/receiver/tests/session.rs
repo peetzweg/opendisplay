@@ -575,9 +575,9 @@ fn a_full_decoder_queue_waits_for_the_next_idr() {
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
     assert!(matches!(rx.next(), Work::Session { peer: Some(_), .. }));
-    // Nobody takes frames meanwhile: IDR, P0, P1 fit, P2..P4 do not.
+    // Nobody takes frames meanwhile: IDR and the first QUEUE - 1 P-frames fit, the next does not.
     let mut wire = encode_frame(idr());
-    for i in 0..5 {
+    for i in 0..owner::QUEUE {
         wire.extend(encode_frame(p_frame(i)));
     }
     c.s.write_all(&wire).unwrap();
@@ -644,9 +644,9 @@ fn a_dropped_keyframe_is_asked_for_again_while_the_sender_is_quiet() {
     assert_eq!(first.len(), 1);
     rx.presented(&first[0]);
     thread::sleep(Duration::from_millis(50));
-    // The decoder stalls: P0..P2 fit, P3 does not.
+    // The decoder stalls: the first QUEUE P-frames fit, the next does not.
     let mut wire = Vec::new();
-    for i in 0..4 {
+    for i in 0..=owner::QUEUE {
         wire.extend(encode_frame(p_frame(i)));
     }
     c.s.write_all(&wire).unwrap();
@@ -655,7 +655,7 @@ fn a_dropped_keyframe_is_asked_for_again_while_the_sender_is_quiet() {
     c.video(idr());
     wait_for(|| rx.shared.link().drops >= 2);
     let got = rx.frames(Duration::from_millis(200));
-    assert_eq!(got.len(), 3);
+    assert_eq!(got.len(), owner::QUEUE);
     assert!(got.iter().all(|f| !f.is_idr));
     let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
     let quiet = c.types_for(Duration::from_millis(2500));
@@ -679,9 +679,10 @@ fn an_older_picture_does_not_end_the_recovery() {
     let rx = start(false);
     let mut c = Client::connect(rx.port);
     c.recv().unwrap();
-    // IDR, P0 and P1 fill the queue; P2 is dropped, and so is the IDR sent for it.
+    // IDR and the first QUEUE - 1 P-frames fill the queue; the next is dropped, and so is the
+    // IDR sent for it.
     let mut wire = encode_frame(idr());
-    for i in 0..3 {
+    for i in 0..=owner::QUEUE {
         wire.extend(encode_frame(p_frame(i)));
     }
     c.s.write_all(&wire).unwrap();
@@ -689,7 +690,7 @@ fn an_older_picture_does_not_end_the_recovery() {
     c.video(idr());
     wait_for(|| rx.shared.link().drops >= 2);
     let frames = rx.frames(Duration::from_millis(25));
-    assert_eq!(frames.len(), 3);
+    assert_eq!(frames.len(), owner::QUEUE);
     assert!(frames[0].is_idr);
     rx.presented(&frames[0]);
     let kf = |got: &[(String, Duration)]| got.iter().filter(|(t, _)| t == "kf").count();
@@ -1453,11 +1454,12 @@ fn a_drop_before_a_halt_asks_for_no_keyframe() {
     c.recv().unwrap();
     assert!(matches!(rx.next(), Work::Session { .. }));
     let mut wire = encode_frame(idr());
-    wire.extend(encode_frame(p_frame(0)));
-    wire.extend(encode_frame(p_frame(1)));
+    for i in 0..owner::QUEUE - 1 {
+        wire.extend(encode_frame(p_frame(i)));
+    }
     c.s.write_all(&wire).unwrap();
     wait_for(|| rx.shared.queued.load(Ordering::Acquire) == owner::QUEUE);
-    let mut wire = encode_frame(p_frame(2));
+    let mut wire = encode_frame(p_frame(owner::QUEUE - 1));
     wire.extend(encode_frame(
         json!({"type": "updateRequired", "target": "ios", "message": "update", "store": ""})
             .to_string()
