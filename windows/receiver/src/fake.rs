@@ -759,8 +759,10 @@ fn a_picture_from_before_a_full_queue_does_not_end_the_recovery() {
     let clip = clip();
     let (idr, p) = (&clip[0].annexb[..], |i: usize| &clip[1 + i].annexb[..]);
     assert!(clip[0].is_idr);
-    // The decoder takes the IDR and is slow: three P-frames wait and the next does not fit.
-    l.send(&[idr, p(0), p(1), p(2), p(3)]);
+    // The decoder takes the IDR and is slow: the queue fills and the next frame does not fit.
+    let mut slow = vec![idr];
+    slow.extend((0..=owner::QUEUE).map(p));
+    l.send(&slow);
     let t = Instant::now();
     while l.shared.link().drops == 0 {
         assert!(t.elapsed() < SOON, "nothing dropped");
@@ -788,6 +790,44 @@ fn a_picture_from_before_a_full_queue_does_not_end_the_recovery() {
     }
 }
 
+/// A slow first frame after decoder creation is a one-off stall, not a reason to drop a 60 fps
+/// stream, ask for a keyframe, and rebuild the decoder into the same stall again (#629).
+#[test]
+fn a_slow_first_frame_fits_in_the_queue() {
+    let mut l = live(Script {
+        decode_ms: AtomicU32::new(150),
+        ..Script::default()
+    });
+    let clip = clip();
+    let (idr, p) = (&clip[0].annexb[..], |i: usize| &clip[1 + i].annexb[..]);
+    l.send(&[idr]);
+    // 60 fps frames arrive every 16 ms while the first decode takes 150 ms; with the old
+    // three-frame queue the fourth P-frame would be dropped.
+    for i in 0..4 {
+        std::thread::sleep(Duration::from_millis(16));
+        l.send(&[p(i)]);
+    }
+    let t = Instant::now();
+    while l.shared.link().drops == 0 && l.script.fed.load(Ordering::Acquire) < 1 {
+        assert!(t.elapsed() < SOON, "first frame did not decode");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    l.script.decode_ms.store(0, Ordering::Release);
+    let t = Instant::now();
+    while l.script.fed.load(Ordering::Acquire) < 5 && l.shared.link().drops == 0 {
+        assert!(t.elapsed() < SOON, "queued frames did not decode");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(
+        l.shared.link().drops,
+        0,
+        "slow first frame overflowed the queue"
+    );
+    assert_eq!(l.script.fed.load(Ordering::Acquire), 5);
+    let quiet = l.types(Duration::from_millis(200));
+    assert!(!quiet.contains(&"kf".into()), "rebuild asked: {quiet:?}");
+}
+
 /// A frame dropped and the IDR after it in one read, with room for the IDR by then: no request
 /// went out for the drop, and a decoder that holds the IDR's picture back shows nothing of the
 /// new epoch. The receiver still asks again while the sender is quiet.
@@ -812,18 +852,20 @@ fn an_idr_that_fits_after_a_drop_in_the_same_read_is_still_followed_up() {
         !l.script.pictures.lock().unwrap().is_empty()
     });
     std::thread::sleep(Duration::from_millis(50));
-    // One P-frame in the slow decoder, three waiting: the queue is full.
+    // One P-frame in the slow decoder, then a full queue waiting behind it.
     l.script.decode_ms.store(300, Ordering::Release);
     l.send(&[p(1)]);
     std::thread::sleep(Duration::from_millis(50));
-    l.send(&[p(2), p(3), p(4)]);
+    let waiting: Vec<&[u8]> = (2..2 + owner::QUEUE).map(p).collect();
+    l.send(&waiting);
     wait("queue full", &|| {
         l.shared.queued.load(Ordering::Acquire) == owner::QUEUE
     });
-    // The owner drops P5, then stops at the cursor image until the decoder took the next frame.
+    // The owner drops the next P-frame, then stops at the cursor image until the decoder took the
+    // next frame.
     let held = l.shared.sprite.lock().unwrap();
     let img = br#"{"type":"cursorImg","nw":0.1,"nh":0.1,"ax":0.0,"ay":0.0,"png":"iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAYElEQVR42u3XMQrAQAwDQf3/0wopDw5CEuzVgRfcD+osSRZcBMADIBGmERmAOwqRA6AQC4BA5AG6EVtAJyIX0IXIBnQgHgHViDMAlYgvACOAqhVeASoQ/nE4AP8ppun8LqWZ+xMAOnehAAAAAElFTkSuQmCC"}"#;
-    let mut burst = opendisplay_proto::encode_frame(p(5));
+    let mut burst = opendisplay_proto::encode_frame(p(2 + owner::QUEUE));
     burst.extend(opendisplay_proto::encode_frame(img));
     burst.extend(opendisplay_proto::encode_frame(idr));
     std::io::Write::write_all(&mut l.sender, &burst).unwrap();
