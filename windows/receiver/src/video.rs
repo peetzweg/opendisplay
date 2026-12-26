@@ -431,6 +431,31 @@ pub struct Decoded {
     pub epoch: u64,
 }
 
+/// How long the swap chain has refused the frames it was offered, from the first busy present
+/// after it last took one. Wall time, so decode time between attempts does not stretch it.
+#[derive(Default)]
+struct Stall {
+    since: Option<Instant>,
+}
+
+impl Stall {
+    /// The swap chain took a frame.
+    fn took(&mut self) {
+        self.since = None;
+    }
+
+    /// A present found the swap chain busy at `now`. `resize` is a resize still waiting for a
+    /// window size (minimized), which pauses the clock. Returns how long it has been busy.
+    fn busy(&mut self, now: Instant, resize: bool) -> Duration {
+        if resize {
+            self.since = None;
+            return Duration::ZERO;
+        }
+        let since = *self.since.get_or_insert(now);
+        now.saturating_duration_since(since)
+    }
+}
+
 /// What a decoder path is, for the log and the F2 overlay.
 fn describe(path: Path, adapters: &[Adapter]) -> String {
     match path {
@@ -569,9 +594,9 @@ fn run(
     let mut dirty = true;
     // A present failed: try again then, with whatever is newest by then.
     let mut retry: Option<Instant> = None;
-    // Since when the swap chain has taken nothing we had to draw, from the first busy present
-    // and moved on by the time spent decoding in between: only waiting for it counts.
-    let mut busy_since: Option<Instant> = None;
+    // Since when the swap chain has taken nothing we had to draw, paused while a resize waits
+    // for a window size.
+    let mut stall = Stall::default();
     // The window changed size and the swap chain has not followed yet.
     let mut resize = false;
     let (mut present_failures, mut resize_failures) = (0, 0);
@@ -607,7 +632,7 @@ fn run(
             reported = None;
             (pending, shown, dirty) = (None, None, true);
             last_report = now;
-            busy_since = None;
+            stall = Stall::default();
         }
         match work {
             Ok(Work::Session {
@@ -741,9 +766,6 @@ fn run(
             && retry.is_none_or(|t| Instant::now() >= t)
         {
             let t0 = Instant::now();
-            if let Some(s) = &mut busy_since {
-                *s += t0 - now;
-            }
             let overlay = overlay_on.then(|| {
                 let link = shared.link();
                 pl.overlay(
@@ -763,7 +785,8 @@ fn run(
             let size = frame.map(Frame::size);
             match presenter.present(frame, crate::cursor::Cursor::unpack(c), overlay) {
                 Ok(true) => {
-                    (dirty, drawn_cursor, retry, busy_since) = (false, c, None, None);
+                    (dirty, drawn_cursor, retry) = (false, c, None);
+                    stall.took();
                     present_failures = 0;
                     // Input is taken against this picture, for this generation only.
                     ui.set_video(presenter.video_rect, size, generation);
@@ -779,10 +802,8 @@ fn run(
                 // frame once free. Not counted without a sender, or while the window has no size
                 // to resize to (minimized): the swap chain may rest then.
                 Ok(false) => {
-                    let since = *busy_since.get_or_insert(t0);
-                    if resize {
-                        busy_since = None;
-                    } else if peer.is_some() && t0 - since >= STUCK_AFTER {
+                    let stalled = stall.busy(t0, resize);
+                    if peer.is_some() && stalled >= STUCK_AFTER {
                         return Err(format!(
                             "the swap chain took no frame for {} s",
                             STUCK_AFTER.as_secs()
@@ -856,5 +877,27 @@ mod tests {
         assert_eq!(percentile(&mut v, 0.5), Some(3));
         assert_eq!(percentile(&mut v, 1.0), Some(5));
         assert_eq!(percentile::<u32>(&mut [], 0.5), None);
+    }
+
+    #[test]
+    fn stall_counts_wall_time_while_frames_decode_between_presents() {
+        let mut stall = Stall::default();
+        let t0 = Instant::now();
+        assert_eq!(stall.busy(t0, false), Duration::ZERO);
+        // Frames keep decoding between busy presents; the stall is still measured in wall time.
+        assert_eq!(stall.busy(t0 + STUCK_AFTER / 2, false), STUCK_AFTER / 2);
+        assert!(stall.busy(t0 + STUCK_AFTER, false) >= STUCK_AFTER);
+        // A present that takes a frame starts over.
+        stall.took();
+        assert_eq!(stall.busy(t0 + STUCK_AFTER * 2, false), Duration::ZERO);
+    }
+
+    #[test]
+    fn stall_pauses_while_a_resize_waits_for_a_window_size() {
+        let mut stall = Stall::default();
+        let t0 = Instant::now();
+        stall.busy(t0, false);
+        assert_eq!(stall.busy(t0 + STUCK_AFTER, true), Duration::ZERO);
+        assert_eq!(stall.busy(t0 + STUCK_AFTER * 2, false), Duration::ZERO);
     }
 }
