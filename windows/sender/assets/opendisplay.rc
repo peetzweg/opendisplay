@@ -12,6 +12,8 @@
 4 ICON "tray-waiting-dark.ico"
 5 ICON "tray-active-light.ico"
 6 ICON "tray-waiting-light.ico"
+// The brightness button of a device's row in the window.
+7 ICON "sun.ico"
 
 // RT_MANIFEST (24), id 1: Common Controls v6, PerMonitorV2 DPI awareness.
 1 24 "opendisplay.manifest"

@@ -729,7 +729,13 @@ mod tests {
             r#"{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2,"brightness":{"level":0.62}}"#,
         );
         assert_eq!(h.brightness, Some(Brightness { level: 0.62 }));
-        for bad in [r#"{"level":1.5}"#, r#"{"level":"0.5"}"#, r#"{}"#, "0.5", "null"] {
+        for bad in [
+            r#"{"level":1.5}"#,
+            r#"{"level":"0.5"}"#,
+            r#"{}"#,
+            "0.5",
+            "null",
+        ] {
             let h = hello(&format!(
                 r#"{{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2,"brightness":{bad}}}"#
             ));

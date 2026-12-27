@@ -14,7 +14,7 @@ use od_windows_sender::app::{self, RunConfig, SingleInstance};
 use od_windows_sender::desktop::OutputMode;
 use od_windows_sender::session::Status;
 use od_windows_sender::size::{self, DisplaySize, Sizing};
-use od_windows_sender::{adb, discover, display, driver, monitor, usbmux};
+use od_windows_sender::{adb, brightness, discover, display, driver, monitor, usbmux};
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::HFONT;
@@ -37,6 +37,8 @@ const WM_STATUS: u32 = WM_APP + 2;
 const WM_MENU_AT_ICON: u32 = WM_APP + 3;
 /// A scan found other devices than the one before.
 const WM_DEVICES: u32 = WM_APP + 4;
+/// A device's backlight level, or its offer of it, changed (`brightness`).
+const WM_BRIGHTNESS: u32 = WM_APP + 5;
 
 const ID_STATUS: usize = 1;
 const ID_DEVICES: usize = 2;
@@ -236,6 +238,9 @@ pub(crate) struct Settings {
     sizes: BTreeMap<String, DisplaySize>,
     /// Virtual screens at the size they look like (`size`).
     real_size: bool,
+    /// The backlight level picked here for a receiver, by its id: sent
+    /// again each time it connects (`brightness`).
+    brightness: BTreeMap<String, f64>,
     /// Sizes the driver was asked to add (`devices::missing_sizes`): a
     /// declined administrator prompt is not repeated on its own.
     modes_asked: Vec<(u32, u32)>,
@@ -517,6 +522,7 @@ pub(crate) struct Ui {
     pub(crate) font_title: HFONT,
     pub(crate) font_small: HFONT,
     pub(crate) icon_large: HICON,
+    pub(crate) icon_sun: HICON,
     /// A device waits for a virtual screen and there are as many as can be
     /// (`refresh_driver`).
     pub(crate) screens_full: bool,
@@ -525,6 +531,8 @@ pub(crate) struct Ui {
     pub(crate) driver_missing: bool,
     /// The sizes found missing, until they have stayed the same for a while.
     modes_pending: Vec<(u32, u32)>,
+    /// The receiver the open brightness slider belongs to.
+    slider_of: Option<String>,
     /// The sizes the window offers to add (`check_sizes`).
     pub(crate) modes_missing: Vec<(u32, u32)>,
     /// When the user last chose a display size or real size: the one time
@@ -582,6 +590,43 @@ impl Ui {
     /// Whether a device waits for a virtual screen of its own.
     pub(crate) fn wants_screen(&self) -> bool {
         driver::EXTEND && self.runs.iter().any(|(_, s)| wants_screen(s))
+    }
+
+    /// What the brightness slider of row `i` shows; `None`: the device
+    /// does not offer its backlight now, and the row has no sun button.
+    pub(crate) fn brightness_of(&self, i: usize) -> Option<f64> {
+        brightness::desk().shown(self.rows.get(i)?.id.as_deref()?)
+    }
+
+    /// The sun button of row `i` was pressed: the slider is that device's
+    /// from now on. Its level, to open the slider at.
+    pub(crate) fn open_brightness(&mut self, i: usize) -> Option<f64> {
+        let level = self.brightness_of(i)?;
+        self.slider_of = self.rows[i].id.clone();
+        Some(level)
+    }
+
+    /// The level of the device the open slider belongs to.
+    pub(crate) fn open_level(&self) -> Option<f64> {
+        brightness::desk().shown(self.slider_of.as_deref()?)
+    }
+
+    /// The slider was moved.
+    pub(crate) fn pick_brightness(&mut self, level: f64) {
+        let Some(id) = self.slider_of.clone() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        if let Some(level) = brightness::desk().pick(&id, level, now) {
+            self.settings.brightness.insert(id, level);
+        }
+    }
+
+    /// The slider closed: keep the level for the next connection.
+    pub(crate) fn close_brightness(&mut self) {
+        if self.slider_of.take().is_some() {
+            self.settings.save();
+        }
     }
 
     /// What the window and the menu say about the driver, asked of Windows
@@ -1579,6 +1624,10 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             }
             Some(LRESULT(0))
         }
+        WM_BRIGHTNESS => {
+            window::sync_slider();
+            Some(LRESULT(0))
+        }
         WM_DEVICES => {
             with_ui(|ui| ui.on_devices());
             Some(LRESULT(0))
@@ -1715,6 +1764,12 @@ pub fn main() {
     init_logging();
     let settings = Settings::load();
     LOG_ON.store(settings.log_file, Ordering::Relaxed);
+    // The levels picked here before, for each receiver's next connection,
+    // and word of every change a session sees.
+    for (id, level) in &settings.brightness {
+        brightness::desk().remember(id, *level);
+    }
+    brightness::desk().watch(|| post(WM_BRIGHTNESS));
     tracing::info!("{NAME_VERSION} starting");
 
     unsafe {
@@ -1778,9 +1833,11 @@ pub fn main() {
                 font_title: HFONT::default(),
                 font_small: HFONT::default(),
                 icon_large: HICON::default(),
+                icon_sun: HICON::default(),
                 screens_full: false,
                 driver_missing: false,
                 modes_pending: Vec::new(),
+                slider_of: None,
                 modes_missing: Vec::new(),
                 size_chosen: None,
             })

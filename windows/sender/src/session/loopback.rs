@@ -1094,3 +1094,57 @@ fn a_closed_receiver_stays_closed_while_the_display_comes_and_goes() {
     assert!(matches!(last, Some(Status::AppClosed)), "{last:?}");
     sender.finish().unwrap();
 }
+
+/// The sender wrote a `brightness` message: the stand-in receiver does not
+/// know the type, and says so once.
+fn got_brightness(rx: &Rx) -> bool {
+    rx.actions
+        .iter()
+        .any(|a| matches!(a, ReceiverAction::Warn(w) if w.contains("brightness")))
+}
+
+#[test]
+fn the_backlight_is_touched_only_where_it_is_offered() {
+    use crate::brightness::desk;
+    use opendisplay_proto::control::Brightness;
+    use opendisplay_proto::encode_frame;
+
+    // No offer in the hello: no slider, and nothing about it is sent.
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, hello("BACKLIGHT-NONE"), Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.welcomed() && !got_brightness(&rx));
+    assert_eq!(desk().shown("BACKLIGHT-NONE"), None);
+    sender.finish().unwrap();
+
+    // Offered, and a level was picked for this receiver in an earlier run.
+    let id = "BACKLIGHT-DESK";
+    desk().remember(id, 0.3);
+    let offering = Hello {
+        brightness: Some(Brightness { level: 0.62 }),
+        ..hello(id)
+    };
+    let (l, addr) = listen();
+    let sender = Sender::start(at(addr));
+    let mut rx = Rx::accept(&l, offering, Duration::from_secs(3)).expect("a dial");
+    rx.pump(400);
+    assert!(rx.welcomed() && got_brightness(&rx));
+    // The slider shows the receiver's own level until it reports another.
+    assert_eq!(desk().shown(id), Some(0.62));
+    rx.stream
+        .write_all(&encode_frame(br#"{"type":"brightness","level":0.3}"#))
+        .unwrap();
+    rx.pump(300);
+    assert_eq!(desk().shown(id), Some(0.3));
+    // A report never becomes the desk level.
+    rx.stream
+        .write_all(&encode_frame(br#"{"type":"brightness","level":0.9}"#))
+        .unwrap();
+    rx.pump(300);
+    assert_eq!(desk().shown(id), Some(0.9));
+    assert_eq!(desk().desk_level(id), Some((0.3, 0)));
+    // The session ends: no slider for a receiver that is not there.
+    sender.finish().unwrap();
+    assert_eq!(desk().shown(id), None);
+}

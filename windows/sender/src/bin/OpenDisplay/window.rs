@@ -10,6 +10,10 @@ use od_windows_sender::session::Status;
 use od_windows_sender::size::{self, DisplaySize, Sizing};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::Controls::{
+    ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TBM_SETPAGESIZE, TBM_SETPOS,
+    TBM_SETRANGE, TBS_HORZ, TBS_NOTICKS,
+};
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi,
 };
@@ -34,6 +38,8 @@ const IDC_QUIT: usize = 1006;
 const IDC_ADD_SCREEN: usize = 1007;
 const IDC_ADD_SIZE: usize = 1008;
 const IDC_INSTALL_DRIVER: usize = 1009;
+/// Brightness of row n: IDC_SUN + n.
+const IDC_SUN: usize = 1300;
 /// Connect / Disconnect of row n: IDC_ROW + n.
 const IDC_ROW: usize = 1100;
 /// Display size of row n: IDC_SIZE + n.
@@ -57,6 +63,13 @@ const BODY_H: i32 = 90;
 const FOOTER_H: i32 = 44;
 const BUTTON_W: i32 = 96;
 const SIZE_W: i32 = 52;
+const SUN_W: i32 = 34;
+/// The brightness slider's own little window.
+const SLIDER_W: i32 = 232;
+const SLIDER_H: i32 = 44;
+const SLIDER_CLASS: PCWSTR = w!("OpenDisplayBrightness");
+/// The trackbar message that reads its position (commctrl.h: WM_USER).
+const TBM_GETPOS: u32 = WM_USER;
 
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
@@ -78,6 +91,12 @@ pub(crate) struct Window {
     row_buttons: [HWND; MAX_ROWS],
     /// Display size of each device streamed to on a virtual screen.
     size_buttons: [HWND; MAX_ROWS],
+    /// Opens the brightness slider of each device that offers its backlight.
+    sun_buttons: [HWND; MAX_ROWS],
+    /// The slider's window (hidden until a sun button opens it) and the
+    /// slider in it.
+    slider: HWND,
+    track: HWND,
     add_screen: HWND,
     add_size: HWND,
     install_driver: HWND,
@@ -233,6 +252,15 @@ impl Ui {
                 w.size_buttons[i],
                 i < self.shown_rows() && self.size_of(i).is_some(),
             );
+            if i < self.shown_rows() {
+                let x = right - BUTTON_W - 8 - SIZE_W - 8 - SUN_W;
+                let y = ROWS_TOP + i as i32 * ROW_H + 10;
+                place(w.sun_buttons[i], x, y, SUN_W, 28);
+            }
+            show(
+                w.sun_buttons[i],
+                i < self.shown_rows() && self.brightness_of(i).is_some(),
+            );
         }
         let any = (0..self.rows.len()).any(|i| self.connected(i));
         place(w.disconnect_all, right - 116, 24, 116, 28);
@@ -347,6 +375,7 @@ impl Ui {
                 w.quit,
             ];
             let rows = w.row_buttons.iter().chain(w.size_buttons.iter());
+            let rows = rows.chain(w.sun_buttons.iter());
             for c in buttons.iter().chain(rows) {
                 let font = Some(WPARAM(self.font.0 as usize));
                 SendMessageW(*c, WM_SETFONT, font, Some(LPARAM(1)));
@@ -365,6 +394,27 @@ impl Ui {
                     let _ = DestroyIcon(self.icon_large);
                 }
                 self.icon_large = HICON(icon.0);
+            }
+        }
+        // The sun on the brightness buttons, at this scaling.
+        unsafe {
+            let side = self.scaled(16);
+            if let Ok(sun) = LoadImageW(
+                Some(self.hinst),
+                resource(7),
+                IMAGE_ICON,
+                side,
+                side,
+                LR_DEFAULTCOLOR,
+            ) {
+                for b in w.sun_buttons {
+                    let image = Some(LPARAM(sun.0 as isize));
+                    SendMessageW(b, BM_SETIMAGE, Some(WPARAM(IMAGE_ICON.0 as usize)), image);
+                }
+                if !self.icon_sun.is_invalid() {
+                    let _ = DestroyIcon(self.icon_sun);
+                }
+                self.icon_sun = HICON(sun.0);
             }
         }
         self.update_window();
@@ -452,7 +502,7 @@ impl Ui {
             (PAD, HEADER_H + 11, 200, HEADER_H + 31),
             false,
         );
-        let text_right = right - BUTTON_W - 8 - SIZE_W - 10;
+        let text_right = right - BUTTON_W - 8 - SIZE_W - 8 - SUN_W - 10;
         for i in 0..self.shown_rows() {
             let y = ROWS_TOP + i as i32 * ROW_H;
             let (color, caption, _) = self.row_view(i);
@@ -644,12 +694,16 @@ pub(crate) fn create(hinst: HINSTANCE) -> Window {
             )
             .unwrap_or_default()
         };
+        let (slider, track) = create_slider(hinst, hwnd);
         let visible = WS_VISIBLE.0;
         // A segmented control: two push-like radio buttons.
         let segment = visible | (BS_AUTORADIOBUTTON | BS_PUSHLIKE) as u32;
         let mut row_buttons = [HWND::default(); MAX_ROWS];
         let mut size_buttons = [HWND::default(); MAX_ROWS];
+        let mut sun_buttons = [HWND::default(); MAX_ROWS];
         for i in 0..MAX_ROWS {
+            // A sun, as on the Mac app's button for it (`layout` sets it).
+            sun_buttons[i] = button(w!("Brightness"), BS_ICON as u32, IDC_SUN + i);
             size_buttons[i] = button(w!("Size"), 0, IDC_SIZE + i);
             row_buttons[i] = button(w!("Connect"), 0, IDC_ROW + i);
         }
@@ -658,6 +712,9 @@ pub(crate) fn create(hinst: HINSTANCE) -> Window {
             disconnect_all: button(w!("Disconnect All"), 0, IDC_DISCONNECT_ALL),
             row_buttons,
             size_buttons,
+            sun_buttons,
+            slider,
+            track,
             add_screen: button(w!("Add Screen..."), 0, IDC_ADD_SCREEN),
             add_size: button(w!("Add Size..."), 0, IDC_ADD_SIZE),
             install_driver: button(w!("Install Driver..."), 0, IDC_INSTALL_DRIVER),
@@ -789,6 +846,167 @@ fn choose_size(window: HWND, i: usize) {
     }
 }
 
+/// The brightness slider: a small window of its own under the sun button,
+/// like the Mac app's, that goes when the user clicks elsewhere.
+fn create_slider(hinst: HINSTANCE, owner: HWND) -> (HWND, HWND) {
+    unsafe {
+        let _ = InitCommonControlsEx(&INITCOMMONCONTROLSEX {
+            dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32,
+            dwICC: ICC_BAR_CLASSES,
+        });
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(slider_wndproc),
+            hInstance: hinst,
+            lpszClassName: SLIDER_CLASS,
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            hbrBackground: white_brush(),
+            ..Default::default()
+        };
+        RegisterClassW(&wc);
+        let Ok(slider) = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            SLIDER_CLASS,
+            w!("Brightness"),
+            WS_POPUP | WS_BORDER,
+            0,
+            0,
+            SLIDER_W,
+            SLIDER_H,
+            Some(owner),
+            None,
+            Some(hinst),
+            None,
+        ) else {
+            return Default::default();
+        };
+        let style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | TBS_HORZ | TBS_NOTICKS;
+        let track = CreateWindowExW(
+            WINDOW_EX_STYLE(0),
+            w!("msctls_trackbar32"),
+            w!("Brightness"),
+            WINDOW_STYLE(style),
+            0,
+            0,
+            SLIDER_W,
+            SLIDER_H,
+            Some(slider),
+            None,
+            Some(hinst),
+            None,
+        )
+        .unwrap_or_default();
+        // 0 to 100: (min, max) in the two halves of the parameter.
+        SendMessageW(
+            track,
+            TBM_SETRANGE,
+            Some(WPARAM(1)),
+            Some(LPARAM(100 << 16)),
+        );
+        SendMessageW(track, TBM_SETPAGESIZE, None, Some(LPARAM(10)));
+        // No dotted focus frame around the slider: UIS_SET, UISF_HIDEFOCUS.
+        SendMessageW(track, WM_UPDATEUISTATE, Some(WPARAM(1 | (1 << 16))), None);
+        (slider, track)
+    }
+}
+
+fn set_track(track: HWND, level: f64) {
+    let pos = (level * 100.0).round() as isize;
+    unsafe {
+        SendMessageW(track, TBM_SETPOS, Some(WPARAM(1)), Some(LPARAM(pos)));
+    }
+}
+
+/// The sun button of row `i`: show the slider under it, at the device's
+/// level.
+fn open_slider(i: usize) {
+    let Some(Some((level, w, dpi))) = with_ui(|ui| {
+        let level = ui.open_brightness(i)?;
+        Some((level, ui.window, ui.dpi))
+    }) else {
+        return;
+    };
+    if w.slider.is_invalid() {
+        return;
+    }
+    let s = |v: i32| v * dpi as i32 / 96;
+    set_track(w.track, level);
+    unsafe {
+        let mut r = RECT::default();
+        let _ = GetWindowRect(w.sun_buttons[i], &mut r);
+        let (cx, cy) = (s(SLIDER_W), s(SLIDER_H));
+        let _ = SetWindowPos(
+            w.track,
+            None,
+            s(6),
+            s(6),
+            cx - s(12),
+            cy - s(12),
+            SWP_NOZORDER,
+        );
+        let x = (r.left + r.right) / 2 - cx / 2;
+        let _ = SetWindowPos(w.slider, None, x, r.bottom + s(4), cx, cy, SWP_NOZORDER);
+        let _ = ShowWindow(w.slider, SW_SHOWNORMAL);
+        let _ = SetForegroundWindow(w.slider);
+        let _ = windows::Win32::UI::Input::KeyboardAndMouse::SetFocus(Some(w.track));
+    }
+}
+
+/// The level the device has changed, or it left: move the slider with it,
+/// unless the user is holding it.
+pub(crate) fn sync_slider() {
+    let Some((level, w)) = with_ui(|ui| {
+        ui.update_window();
+        (ui.open_level(), ui.window)
+    }) else {
+        return;
+    };
+    unsafe {
+        if w.slider.is_invalid() || !IsWindowVisible(w.slider).as_bool() {
+            return;
+        }
+        let held = windows::Win32::UI::Input::KeyboardAndMouse::GetCapture() == w.track;
+        match level {
+            Some(level) if !held => set_track(w.track, level),
+            Some(_) => {}
+            None => hide(w.slider),
+        }
+    }
+}
+
+fn slider_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    match msg {
+        // Every step of a drag, a click on the track, the arrow keys.
+        WM_HSCROLL => {
+            let track = HWND(lparam.0 as _);
+            let pos = unsafe { SendMessageW(track, TBM_GETPOS, None, None) }.0;
+            with_ui(|ui| ui.pick_brightness(pos as f64 / 100.0));
+            Some(LRESULT(0))
+        }
+        // A click elsewhere: the slider goes, and the level is kept for
+        // the next time this device connects.
+        WM_ACTIVATE if (wparam.0 & 0xffff) == WA_INACTIVE as usize => {
+            hide(hwnd);
+            with_ui(|ui| ui.close_brightness());
+            Some(LRESULT(0))
+        }
+        WM_CTLCOLORSTATIC => Some(LRESULT(white_brush().0 as isize)),
+        _ => None,
+    }
+}
+
+unsafe extern "system" fn slider_wndproc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match std::panic::catch_unwind(|| slider_handle(hwnd, msg, wparam, lparam)) {
+        Ok(Some(r)) => r,
+        Ok(None) => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        Err(_) => LRESULT(0),
+    }
+}
+
 fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
     match msg {
         WM_COMMAND => {
@@ -847,6 +1065,7 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
                 id if (IDC_SIZE..IDC_SIZE + MAX_ROWS).contains(&id) => {
                     choose_size(hwnd, id - IDC_SIZE)
                 }
+                id if (IDC_SUN..IDC_SUN + MAX_ROWS).contains(&id) => open_slider(id - IDC_SUN),
                 id if (IDC_ROW..IDC_ROW + MAX_ROWS).contains(&id) => {
                     with_ui(|ui| ui.toggle_row(id - IDC_ROW));
                 }

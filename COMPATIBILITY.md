@@ -189,8 +189,10 @@ message it does not know.
 | Sender | Receiver | Result |
 |---|---|---|
 | new Mac sender | released iOS, any Mac, Linux or Android receiver | no offer in `hello`: no slider, nothing sent |
-| released Mac, Windows or Linux sender | new iOS | the offer is ignored and nothing is asked: the backlight is never touched |
+| released Mac or Windows sender, any Linux sender | new iOS | the offer is ignored and nothing is asked: the backlight is never touched |
 | new Mac sender | new iOS | a brightness slider per device; the level chosen on the Mac returns on each new connection |
+| new Windows sender | new iOS | the same, in the sender's window; the level chosen on the PC returns on each new connection |
+| new Windows sender | released iOS, any Mac, Linux, Windows or Android receiver | no offer in `hello`: no slider, nothing sent |
 
 **Not supported / hazards:**
 

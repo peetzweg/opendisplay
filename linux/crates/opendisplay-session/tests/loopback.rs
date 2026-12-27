@@ -678,3 +678,61 @@ fn old_receiver_gets_update_required_and_old_sender_is_flagged() {
         required: 3
     }));
 }
+
+/// What the sender wrote, as JSON control payloads.
+fn sent(actions: &[SenderAction]) -> Vec<serde_json::Value> {
+    let mut d = Deframer::for_receiver();
+    for a in actions {
+        if let SenderAction::Send(b) = a {
+            d.push(b);
+        }
+    }
+    let mut out = Vec::new();
+    while let Some(p) = d.next_frame().unwrap() {
+        out.push(serde_json::from_slice(&p).unwrap());
+    }
+    out
+}
+
+#[test]
+fn brightness_goes_only_to_a_receiver_that_offers_it() {
+    // No offer in the hello: nothing is sent, and a stray report is dropped.
+    let mut h = Harness::new(hello());
+    h.connect();
+    assert!(!h.tx.offers_brightness());
+    assert_eq!(h.tx.brightness(Some(0.4)), None);
+    assert_eq!(h.tx.brightness(None), None);
+    let now = h.tx_now();
+    let stray = encode_frame(br#"{"type":"brightness","level":0.5}"#);
+    assert!(h.tx.handle(now, SenderEvent::Bytes(&stray)).is_empty());
+
+    // Offered: a level (clamped, four decimals), or the question alone.
+    let offering = Hello {
+        brightness: Some(opendisplay_proto::control::Brightness { level: 0.62 }),
+        ..hello()
+    };
+    let mut h = Harness::new(offering);
+    assert_eq!(h.tx.brightness(Some(0.4)), None, "not before the hello");
+    h.connect();
+    assert!(h.tx.offers_brightness());
+    let set = sent(&[h.tx.brightness(Some(0.123_456)).unwrap()]);
+    assert_eq!(
+        set,
+        [serde_json::json!({"type": "brightness", "level": 0.1235})]
+    );
+    let high = sent(&[h.tx.brightness(Some(7.0)).unwrap()]);
+    assert_eq!(high[0]["level"], 1.0);
+    let ask = sent(&[h.tx.brightness(None).unwrap()]);
+    assert_eq!(ask, [serde_json::json!({"type": "brightness"})]);
+    assert_eq!(h.tx.brightness(Some(f64::NAN)), None);
+
+    // Its reports reach the sender; a level that is none is dropped, and
+    // neither is warned about as an unknown type.
+    let mut bytes = encode_frame(br#"{"type":"brightness","level":0.55}"#);
+    bytes.extend(encode_frame(br#"{"type":"brightness","level":"high"}"#));
+    bytes.extend(encode_frame(br#"{"type":"brightness","level":1.5}"#));
+    bytes.extend(encode_frame(br#"{"type":"brightness"}"#));
+    let now = h.tx_now();
+    let got = h.tx.handle(now, SenderEvent::Bytes(&bytes));
+    assert_eq!(got, [SenderAction::Brightness(0.55)]);
+}
