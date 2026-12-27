@@ -104,6 +104,9 @@ like the Mac app:
 - **Arrange Displays...** opens Windows' display settings. Where you put a
   device's screen is remembered for the next time it connects.
 
+The window is light or dark with Windows (Settings > Personalization >
+Colors > Choose your mode), and changes with it.
+
 Closing the window leaves OpenDisplay running next to the clock.
 
 ## The menu

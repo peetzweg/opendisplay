@@ -9,10 +9,11 @@ use od_windows_sender::driver;
 use od_windows_sender::session::Status;
 use od_windows_sender::size::{self, DisplaySize, Sizing};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::Controls::{
-    ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, TBM_SETPAGESIZE, TBM_SETPOS,
-    TBM_SETRANGE, TBS_HORZ, TBS_NOTICKS,
+    ICC_BAR_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, SetWindowTheme, TBM_SETPAGESIZE,
+    TBM_SETPOS, TBM_SETRANGE, TBS_HORZ, TBS_NOTICKS,
 };
 use windows::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, GetDpiForWindow, SystemParametersInfoForDpi,
@@ -22,8 +23,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use crate::tray::{
-    DisplayMode, HWND_TRAY, LOG_ON, TrayStatus, Ui, icon_anchor, install_driver, log_path,
-    open_path, quit, wide, with_ui,
+    DisplayMode, HWND_TRAY, LOG_ON, TrayStatus, Ui, dark_apps, icon_anchor, install_driver,
+    log_path, open_path, quit, wide, with_ui,
 };
 
 /// Device rows the window has room for.
@@ -74,9 +75,40 @@ const TBM_GETPOS: u32 = WM_USER;
 const fn rgb(r: u8, g: u8, b: u8) -> COLORREF {
     COLORREF(r as u32 | (g as u32) << 8 | (b as u32) << 16)
 }
-const TEXT: COLORREF = rgb(28, 28, 30);
-const SECONDARY: COLORREF = rgb(110, 110, 115);
-const DIVIDER: COLORREF = rgb(229, 229, 234);
+/// The window's colours: Windows' light or dark mode for apps
+/// (Settings > Personalization > Colors), followed when it changes.
+#[derive(Clone, Copy)]
+struct Theme {
+    background: COLORREF,
+    text: COLORREF,
+    secondary: COLORREF,
+    divider: COLORREF,
+}
+
+const LIGHT: Theme = Theme {
+    background: rgb(255, 255, 255),
+    text: rgb(28, 28, 30),
+    secondary: rgb(110, 110, 115),
+    divider: rgb(229, 229, 234),
+};
+
+/// The dark colours of Windows 11's own windows.
+const DARK: Theme = Theme {
+    background: rgb(32, 32, 32),
+    text: rgb(255, 255, 255),
+    secondary: rgb(170, 170, 175),
+    divider: rgb(58, 58, 60),
+};
+
+static IS_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn theme() -> Theme {
+    if IS_DARK.load(Ordering::Relaxed) {
+        DARK
+    } else {
+        LIGHT
+    }
+}
 const DOT_ON: COLORREF = rgb(52, 199, 89);
 const DOT_WAIT: COLORREF = rgb(255, 159, 10);
 const DOT_FAILED: COLORREF = rgb(255, 69, 58);
@@ -396,12 +428,19 @@ impl Ui {
                 self.icon_large = HICON(icon.0);
             }
         }
-        // The sun on the brightness buttons, at this scaling.
+        follow_system_theme(&w);
+        // The sun on the brightness buttons, at this scaling: dark on a
+        // light window (7), white on a dark one (8).
         unsafe {
             let side = self.scaled(16);
+            let which = resource(if IS_DARK.load(Ordering::Relaxed) {
+                8
+            } else {
+                7
+            });
             if let Ok(sun) = LoadImageW(
                 Some(self.hinst),
-                resource(7),
+                which,
                 IMAGE_ICON,
                 side,
                 side,
@@ -442,7 +481,7 @@ impl Ui {
             DrawTextW(hdc, &mut t, &mut rect, format | DT_NOPREFIX);
         };
         let line = |y: i32, from: i32| unsafe {
-            let brush = CreateSolidBrush(DIVIDER);
+            let brush = CreateSolidBrush(theme().divider);
             let rect = RECT {
                 left: s(from),
                 top: s(y),
@@ -479,7 +518,7 @@ impl Ui {
         // Header.
         text(
             self.font_title,
-            TEXT,
+            theme().text,
             "OpenDisplay",
             (72, 15, right - 124, 43),
             false,
@@ -487,7 +526,7 @@ impl Ui {
         let about = "Your devices as extra displays";
         text(
             self.font_small,
-            SECONDARY,
+            theme().secondary,
             about,
             (72, 44, right - 124, 62),
             false,
@@ -497,7 +536,7 @@ impl Ui {
         // Devices.
         text(
             self.font,
-            SECONDARY,
+            theme().secondary,
             "Devices",
             (PAD, HEADER_H + 11, 200, HEADER_H + 31),
             false,
@@ -509,14 +548,14 @@ impl Ui {
             dot(color, PAD + 2, y + 9);
             text(
                 self.font,
-                TEXT,
+                theme().text,
                 &self.rows[i].name,
                 (38, y + 3, text_right, y + 24),
                 false,
             );
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 &caption,
                 (38, y + 25, text_right, y + 44),
                 false,
@@ -530,7 +569,7 @@ impl Ui {
                         device on this Wi-Fi network.";
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 hint,
                 (PAD, ROWS_TOP + 6, right, ROWS_TOP + ROW_H),
                 true,
@@ -542,7 +581,7 @@ impl Ui {
             let note = "Extend needs the virtual display driver.";
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 note,
                 (PAD, y + 9, right - 120, y + NOTE_H),
                 false,
@@ -554,7 +593,7 @@ impl Ui {
                 "USB to an iPhone or iPad needs the Apple Devices app from the Microsoft Store.";
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 note,
                 (PAD, y + 9, right, y + NOTE_H),
                 false,
@@ -574,7 +613,7 @@ impl Ui {
             };
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 &note,
                 (PAD, y + 9, end, y + NOTE_H),
                 false,
@@ -585,7 +624,7 @@ impl Ui {
             let note = self.size_note();
             text(
                 self.font_small,
-                SECONDARY,
+                theme().secondary,
                 &note,
                 (PAD, y + 9, right - 120, y + NOTE_H),
                 false,
@@ -597,14 +636,14 @@ impl Ui {
         line(top, 0);
         text(
             self.font,
-            TEXT,
+            theme().text,
             "Mode",
             (PAD, top + 15, 200, top + 37),
             false,
         );
         text(
             self.font,
-            TEXT,
+            theme().text,
             "Display layout",
             (PAD, top + 53, 200, top + 75),
             false,
@@ -617,7 +656,7 @@ impl Ui {
         let end = right - 64 - 8 - 64 - 10;
         text(
             self.font,
-            TEXT,
+            theme().text,
             &status,
             (38, top + BODY_H + 12, end, top + BODY_H + 34),
             false,
@@ -643,8 +682,74 @@ impl Notes {
     }
 }
 
-fn white_brush() -> HBRUSH {
-    HBRUSH(unsafe { GetStockObject(WHITE_BRUSH) }.0)
+/// The brush of the window's background in the current theme. Made once
+/// for each theme and kept for the life of the app.
+fn background() -> HBRUSH {
+    static BRUSHES: [std::sync::atomic::AtomicIsize; 2] = [
+        std::sync::atomic::AtomicIsize::new(0),
+        std::sync::atomic::AtomicIsize::new(0),
+    ];
+    let dark = IS_DARK.load(Ordering::Relaxed);
+    let slot = &BRUSHES[dark as usize];
+    let mut brush = slot.load(Ordering::Relaxed);
+    if brush == 0 {
+        brush = unsafe { CreateSolidBrush(theme().background) }.0 as isize;
+        slot.store(brush, Ordering::Relaxed);
+    }
+    HBRUSH(brush as _)
+}
+
+/// Follow Windows' light or dark mode: the title bar, the buttons and the
+/// slider take it from Windows, everything painted here from `theme`.
+/// True if the mode changed.
+fn follow_system_theme(w: &Window) -> bool {
+    let dark = dark_apps();
+    let changed = IS_DARK.swap(dark, Ordering::Relaxed) != dark;
+    let name = if dark {
+        w!("DarkMode_Explorer")
+    } else {
+        w!("Explorer")
+    };
+    unsafe {
+        // DWMWA_USE_IMMERSIVE_DARK_MODE: a dark title bar. Windows 10
+        // before 20H1 does not know it and keeps its light one.
+        let on = windows::core::BOOL::from(dark);
+        for top in [w.hwnd, w.slider] {
+            let _ = DwmSetWindowAttribute(
+                top,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &on as *const _ as _,
+                size_of::<windows::core::BOOL>() as u32,
+            );
+        }
+        let buttons = [
+            w.disconnect_all,
+            w.add_screen,
+            w.add_size,
+            w.install_driver,
+            w.extend,
+            w.mirror,
+            w.arrange,
+            w.logs,
+            w.quit,
+            w.track,
+        ];
+        let rows = w
+            .row_buttons
+            .iter()
+            .chain(&w.size_buttons)
+            .chain(&w.sun_buttons);
+        for c in buttons.iter().chain(rows) {
+            let _ = SetWindowTheme(*c, name, PCWSTR::null());
+        }
+        if changed {
+            for top in [w.hwnd, w.slider] {
+                let flags = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME;
+                let _ = RedrawWindow(Some(top), None, None, flags);
+            }
+        }
+    }
+    changed
 }
 
 /// Create the (hidden) window with its buttons.
@@ -656,7 +761,7 @@ pub(crate) fn create(hinst: HINSTANCE) -> Window {
             lpszClassName: CLASS,
             hIcon: LoadIconW(Some(hinst), resource(1)).unwrap_or_default(),
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: white_brush(),
+            // Painted whole in `paint`, in the theme's colour.
             ..Default::default()
         };
         RegisterClassW(&wc);
@@ -794,7 +899,7 @@ fn paint(hwnd: HWND) {
         let mem = CreateCompatibleDC(Some(hdc));
         let bitmap = CreateCompatibleBitmap(hdc, rc.right, rc.bottom);
         let old = SelectObject(mem, bitmap.into());
-        FillRect(mem, &rc, white_brush());
+        FillRect(mem, &rc, background());
         with_ui(|ui| ui.paint(mem));
         let _ = BitBlt(hdc, 0, 0, rc.right, rc.bottom, Some(mem), 0, 0, SRCCOPY);
         SelectObject(mem, old);
@@ -859,7 +964,6 @@ fn create_slider(hinst: HINSTANCE, owner: HWND) -> (HWND, HWND) {
             hInstance: hinst,
             lpszClassName: SLIDER_CLASS,
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: white_brush(),
             ..Default::default()
         };
         RegisterClassW(&wc);
@@ -989,7 +1093,16 @@ fn slider_handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option
             with_ui(|ui| ui.close_brightness());
             Some(LRESULT(0))
         }
-        WM_CTLCOLORSTATIC => Some(LRESULT(white_brush().0 as isize)),
+        // The slider's window is its background and nothing else.
+        WM_ERASEBKGND => {
+            let mut rc = RECT::default();
+            unsafe {
+                let _ = GetClientRect(hwnd, &mut rc);
+                FillRect(HDC(wparam.0 as _), &rc, background());
+            }
+            Some(LRESULT(1))
+        }
+        WM_CTLCOLORSTATIC => Some(LRESULT(background().0 as isize)),
         _ => None,
     }
 }
@@ -1079,7 +1192,16 @@ fn handle(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESUL
             Some(LRESULT(0))
         }
         // The corners around the themed buttons.
-        WM_CTLCOLORBTN => Some(LRESULT(white_brush().0 as isize)),
+        WM_CTLCOLORBTN => Some(LRESULT(background().0 as isize)),
+        // Light or dark mode was switched in Settings.
+        WM_SETTINGCHANGE => {
+            with_ui(|ui| {
+                if follow_system_theme(&ui.window) {
+                    ui.layout(ui.dpi);
+                }
+            });
+            None
+        }
         // The close button (and Alt+F4) leave the app running in the
         // notification area.
         WM_SYSCOMMAND if (wparam.0 & 0xfff0) == SC_CLOSE as usize => {

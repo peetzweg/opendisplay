@@ -6,7 +6,8 @@
 #   tray-waiting-*.ico      the menu bar symbol, outline: waiting for a device
 #   tray-active-*.ico       the same, filled: streaming
 #   tray-warning.ico        the outline in amber: mirroring instead / a problem
-#   sun.ico                 the brightness button in the window
+#   sun.ico, sun-light.ico  the brightness button in the window, for a
+#                           light and for a dark window
 #
 # "dark" is drawn white, for a dark taskbar; "light" dark, for a light one.
 # The symbol's shapes are those of OpenDisplaySymbol.svg and
@@ -127,7 +128,7 @@ foreach ($icon in $icons) {
 }
 
 # The sun on the brightness button of a device's row: a disc and eight rays.
-function New-Sun([int]$n) {
+function New-Sun([int]$n, [System.Drawing.Color]$dark) {
     $bitmap = New-Bitmap $n
     $g = [System.Drawing.Graphics]::FromImage($bitmap)
     $g.SmoothingMode = 'AntiAlias'
@@ -150,9 +151,11 @@ function New-Sun([int]$n) {
     $bitmap.Dispose()
     , $png
 }
-$pngs = @()
-foreach ($n in $tray) { $pngs += , (New-Sun $n) }
-Write-Ico (Join-Path $assets 'sun.ico') $tray $pngs
+foreach ($sun in @(@('sun', $dark), @('sun-light', $white))) {
+    $pngs = @()
+    foreach ($n in $tray) { $pngs += , (New-Sun $n $sun[1]) }
+    Write-Ico (Join-Path $assets "$($sun[0]).ico") $tray $pngs
+}
 
 # The states for the README: the symbol on a tile like a dark taskbar.
 $states = @(@('state-waiting', $false, $white), @('state-active', $true, $white), @('state-warning', $false, $amber))

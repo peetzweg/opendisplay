@@ -1481,20 +1481,31 @@ fn run_cli(args: &str) {
 /// Whether the taskbar is light (Settings > Personalization > Colors):
 /// the tray symbol is then drawn dark.
 fn light_taskbar() -> bool {
+    personalize(w!("SystemUsesLightTheme")) == Some(1)
+}
+
+/// Whether apps are in dark mode (the same page of Settings): the window
+/// then is too. Light where Windows does not say.
+pub(crate) fn dark_apps() -> bool {
+    personalize(w!("AppsUseLightTheme")) == Some(0)
+}
+
+/// A value of Windows' light and dark mode settings.
+fn personalize(name: PCWSTR) -> Option<u32> {
     let mut value = 0u32;
     let mut len = size_of::<u32>() as u32;
     let read = unsafe {
         RegGetValueW(
             HKEY_CURRENT_USER,
             w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
-            w!("SystemUsesLightTheme"),
+            name,
             RRF_RT_REG_DWORD,
             None,
             Some(&mut value as *mut u32 as _),
             Some(&mut len),
         )
     };
-    read.is_ok() && value == 1
+    read.is_ok().then_some(value)
 }
 
 fn autostart_enabled() -> bool {
