@@ -84,16 +84,20 @@ struct CursorPipeline {
         var direct = false
     }
 
-    // Connection lifetime
-    var enabled: Bool { false }
+    var trackSources = false
+
+    var enabled: Bool { trackSources || smoothMotion }
+
+    var smoothMotion = false
 
     // State is replaced on reconnect, capture restart and leaving the display.
     mutating func sample(_ actual: CGPoint, moves: [CursorEventFeed.Move],
                          now: Double, bounds: CGRect) -> Sample {
         var result = Sample(position: actual)
-        // Input ownership
+        // Source changes invalidate the previous interpolation segment.
         if result.direct { return result }
-        // Local presentation
+
+        // Presentation only affects the cursor echoed to the receiver.
         return result
     }
 }

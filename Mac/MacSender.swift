@@ -1749,9 +1749,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // not race the 120 Hz sampler. Publishing the matching generation in
         // the same block lets queued samples from the retired session be
         // rejected when they eventually reach the sender queue.
+        let options = CursorPipeline()
         let observe: Bool
         if case .usb = transport {
-            observe = localCursor && CursorPipeline().enabled
+            observe = localCursor && options.enabled
         } else {
             observe = false
         }
@@ -1759,7 +1760,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.cursorSeq = 0
             self.lastCursorSent = (-1, -1, false)
             self.cursorSessionGeneration = readyGeneration
-            self.cursorPipeline = CursorPipeline()
+            self.cursorPipeline = options
             self.eventFeed.reset()
             self.observeCursor = observe && !self.stopped
             if self.observeCursor { self.eventFeed.start() }
