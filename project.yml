@@ -155,10 +155,10 @@ targets:
       - MacTests
       - Mac/DisplayArrangement.swift
       - Mac/OriginRestore.swift
-      - Mac/MirrorSource.swift
       - Mac/StreamConfiguration.swift
       - Mac/VirtualCanvasSizing.swift
       - Mac/PhoneInfo.swift
+      - Mac/MirrorSource.swift
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
       - Mac/AndroidUSBFunction.swift
