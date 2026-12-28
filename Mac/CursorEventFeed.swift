@@ -50,7 +50,7 @@ final class CursorEventFeed {
     }
 
     private func record(_ event: CGEvent) {
-        let injected = event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+        let injected = ForwardedPointer.isForwarded(event)
         append(Move(point: event.location, forwarded: injected),
                stamp: event.timestamp, now: ProcessInfo.processInfo.systemUptime)
     }
@@ -84,7 +84,8 @@ struct CursorPipeline {
         var direct = false
     }
 
-    var trackSources = false
+    var trackSources = UserDefaults.standard.bool(forKey: "separatePointerSources")
+    private var sources = CursorSources()
 
     var enabled: Bool { trackSources || smoothMotion }
 
@@ -94,6 +95,14 @@ struct CursorPipeline {
     mutating func sample(_ actual: CGPoint, moves: [CursorEventFeed.Move],
                          now: Double, bounds: CGRect) -> Sample {
         var result = Sample(position: actual)
+        if trackSources {
+            for move in moves {
+                sources.record(move.point, forwarded: move.forwarded, at: now)
+            }
+            let source = sources.take(at: now)
+            result.restart = source.reset
+            result.direct = source.forwarded
+        }
         // Source changes invalidate the previous interpolation segment.
         if result.direct { return result }
 

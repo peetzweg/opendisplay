@@ -73,6 +73,14 @@ reconnects, and red when it failed. The buttons on the right:
 **Disconnect All** at the top ends every session. The line at the bottom of
 the panel says how many devices are connected, or *Idle*.
 
+## Switching between touch and the Mac mouse
+
+Enable **Separate local and forwarded pointer input over USB** on the
+sending Mac and reconnect. This optional setting uses the existing
+Accessibility permission to distinguish moves posted by OpenDisplay.
+The receiver sees a fresh position when control changes hands. Both
+devices still share one system cursor.
+
 ## Several devices
 
 Connect as many devices as you like. Each one gets its own display and its
