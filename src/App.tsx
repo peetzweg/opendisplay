@@ -678,7 +678,7 @@ export default function App() {
             </details>
             <details>
               <summary>Can an iPad receive 120 fps?</summary>
-              <p>On a 120 Hz iPad, enable the experimental USB option in Settings &amp; Help,
+              <p>On a 120 Hz iPad, enable the experimental USB or WiFi option in Settings &amp; Help,
               then reconnect to an updated Apple silicon Mac. The default stays at up to 60 fps.</p>
             </details>
             <details>

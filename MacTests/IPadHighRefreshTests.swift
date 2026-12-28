@@ -17,6 +17,17 @@ final class IPadHighRefreshTests: XCTestCase {
         XCTAssertEqual(offer(hardware: false), 60)
     }
 
+    func testWirelessOfferIsIndependentOfTheCable() {
+        func offer(_ usb: Bool, _ wifi: Bool, _ enabled: Bool) -> Int {
+            IPadHighRefresh.offer(enabled: false, usb: usb, device: "iPad", panel: 120,
+                                  hardwareDecode: true, wifi: wifi, wirelessEnabled: enabled)
+        }
+        XCTAssertEqual(offer(false, true, false), 60)
+        XCTAssertEqual(offer(true, true, true), 60)
+        XCTAssertEqual(offer(false, false, true), 60)
+        XCTAssertEqual(offer(false, true, true), 120)
+    }
+
     func testSwitchesCodecAtSameSizeAndHonorsLowerCeilings() throws {
         for codec in ["h264", "hevc"] {
             let base = try VideoStreamConfiguration.makeForCanvas(size, panel: size, quality: .best,

@@ -697,7 +697,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func highRefreshOffer(_ info: PhoneInfo) -> Bool {
         #if arch(arm64)
-        return info.arrivedByUSB == true && info.device == "iPad" && (info.displayMaxFrameRate ?? 0) >= 120
+        return (info.arrivedByUSB == true || info.arrivedByWiFi == true) && info.device == "iPad" && (info.displayMaxFrameRate ?? 0) >= 120
             && info.videoCaps?.contains(where: {
                 $0.codec.lowercased() == "h264" && ($0.maxFrameRate ?? 0) >= 120
             }) == true
@@ -2638,6 +2638,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if var info = try? JSONDecoder().decode(PhoneInfo.self, from: payload) {
                 if case .usb = transport { info.arrivedByUSB = true }
                 else { info.arrivedByUSB = false }
+                if case .tcp = transport {
+                    info.arrivedByWiFi = connection?.currentPath?.usesInterfaceType(.wifi) == true
+                } else { info.arrivedByWiFi = false }
                 let previous = lastHello
                 lastHello = info
                 helloSeenOnConnection = true

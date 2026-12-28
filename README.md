@@ -137,7 +137,7 @@ the iPhone, make sure both are on the same WiFi network, and keep the
 iPhone app open in the foreground. USB mode is unaffected.
 
 **Can I try 120 fps on an iPad?** On a 120 Hz iPad, enable **Up to 120 fps
-over USB** in Settings & Help and reconnect to an updated Apple silicon Mac.
+over USB** or **Up to 120 fps over WiFi** in Settings & Help and reconnect to an updated Apple silicon Mac.
 The experimental mode can use H.264 instead of HEVC at the same size.
 Motion detail, power use and delivered frame rate depend on the workload.
 

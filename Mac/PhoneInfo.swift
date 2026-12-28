@@ -19,6 +19,7 @@ struct PhoneInfo: Decodable {
     let maxEncodeHigh: Int?  //  6.5): caps the stream, and with it the desktop
     // Local transport metadata, overwritten on every decoded hello.
     var arrivedByUSB: Bool? = nil
+    var arrivedByWiFi: Bool? = nil
     let displayMaxFrameRate: Int?       // presentation ceiling; absent = legacy 60
     let videoCaps: [VideoCapability]?   // codec-specific joint decode constraints
     let power: [String]?  // power actions the receiver accepts on THIS session

@@ -70,7 +70,7 @@ normal operation** — they only light up after we deliberately raise a floor fo
 a breaking change. Day-to-day, everything is the top row: compatible, with
 newer features gated off for older peers.
 
-An experimental USB iPad stream at 120 fps uses the existing H.264
+An experimental USB or WiFi iPad stream at 120 fps uses the existing H.264
 capability and panel fields. Existing senders keep their old target.
 An absent or 60 fps offer keeps the ordinary sender policy. No protocol
 version or minimum changes.

@@ -1005,7 +1005,9 @@ final class StreamReceiver: ObservableObject {
             h264["maxFrameRate"] = IPadHighRefresh.offer(
                 enabled: UserDefaults.standard.bool(forKey: IPadHighRefresh.key),
                 usb: usb, device: deviceKind, panel: displayMaxFrameRate,
-                hardwareDecode: VTIsHardwareDecodeSupported(kCMVideoCodecType_H264))
+                hardwareDecode: VTIsHardwareDecodeSupported(kCMVideoCodecType_H264),
+                wifi: conn.currentPath?.usesInterfaceType(.wifi) == true,
+                wirelessEnabled: UserDefaults.standard.bool(forKey: IPadHighRefresh.wifiKey))
         }
         #endif
         if let maxEncodeWide, let maxEncodeHigh {

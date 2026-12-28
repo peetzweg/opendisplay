@@ -94,8 +94,8 @@ Mac has Apple silicon and the device can decode HEVC, and H.264
 otherwise.
 
 **Experimental iPad exception**. In the iPad receiver, enable **Up to
-120 fps over USB** in Settings & Help before connecting. Reconnect over
-USB to an updated Apple silicon Mac. A 120 Hz screen, hardware decoding
+120 fps over USB** or **Up to 120 fps over WiFi** in Settings & Help.
+The two switches are independent. Reconnect to an updated Apple silicon Mac. A 120 Hz screen, hardware decoding
 and a compatible H.264 stream at the selected size are required. The Mac
 keeps the existing bitrate target, so moving detail may be softer. A
 mirrored desktop is also limited by its source. Use the performance
