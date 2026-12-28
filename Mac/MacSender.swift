@@ -151,7 +151,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropsNetTotal = 0
     private var needsKeyframe = true
     private var connectionReady = false {
-        didSet { portal.setLink(connection, ready: connectionReady) }
+        didSet {
+            portal.setLink(connection, ready: connectionReady)
+            if oldValue && !connectionReady { retireVideoFlow() }
+        }
     }
     // Queue-confined. A reconnect can land on a different receiver app at the
     // same address (e.g. an H.264-only release build): until this connection's
@@ -362,6 +365,69 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // announcement.
     private var activeStreamConfiguration: VideoStreamConfiguration?
     private var frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
+
+    private var videoUplink: VideoUplink?
+    private var wirelessOffer = false
+    private var wirelessCapable = false
+    private var retry = WirelessRetry()
+    private var videoPath = WirelessFramePath()
+
+    private func retireVideoFlow() {
+        videoUplink?.stop()
+        videoUplink = nil
+        wirelessOffer = false
+        wirelessCapable = false
+        retry = WirelessRetry()
+        videoPath = WirelessFramePath()
+    }
+
+    private func fallbackVideo() {
+        guard wirelessOffer else { return }
+        Log.info("wireless video returning to TCP, sent=\(videoUplink?.sent ?? 0) repairs=\(videoUplink?.repairs ?? 0)")
+        videoUplink?.stop()
+        videoUplink = nil
+        wirelessOffer = false
+        retry.failed(at: ProcessInfo.processInfo.systemUptime)
+        sendJSONFrame(#"{"type":"wvEnd"}"#)
+        needsKeyframe = true
+        scheduleDropReplayTimer()
+    }
+
+    private func startWireless(_ obj: [String: Any]) {
+        guard case .tcp = transport, lastHello?.device == "iPad", let path = connection?.currentPath,
+              path.usesInterfaceType(.wifi), !path.usesInterfaceType(.loopback), !currentPathDirectLink,
+              obj["wv"] as? Int == 1, !wirelessCapable else { return }
+        wirelessCapable = true
+        offerWirelessVideo()
+    }
+
+    private func offerWirelessVideo() {
+        guard DatagramVideo.enabled, wirelessCapable, !wirelessOffer, connectionReady,
+              retry.allowed(at: ProcessInfo.processInfo.systemUptime) else { return }
+        wirelessOffer = true
+        let generation = connectionGeneration
+        queue.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.connectionGeneration == generation, self.wirelessOffer,
+                  self.videoUplink == nil else { return }
+            self.fallbackVideo()
+        }
+        sendJSONFrame(#"{"type":"wvStart"}"#)
+    }
+
+    private func openVideo(_ obj: [String: Any]) {
+        guard wirelessOffer, videoUplink == nil, let path = connection?.currentPath,
+              case .hostPort(let host, _)? = path.remoteEndpoint,
+              let number = obj["port"] as? Int, number > 1023, number <= 65535,
+              let port = NWEndpoint.Port(rawValue: UInt16(number)),
+              let raw = obj["secret"] as? String, let secret = VideoPackets(secret: raw) else { return }
+        let link = VideoUplink(host: host, port: port, secret: secret, peer: DatagramVideo.peer(path))
+        videoUplink = link
+        link.fallback = { [weak self, weak link] in
+            guard let self, let link, self.videoUplink === link else { return }
+            self.fallbackVideo()
+        }
+        link.start(queue)
+    }
 
     private var framesSent = 0
     private var bytesSent = 0
@@ -1449,6 +1515,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // UDP callbacks run there); tearing it down from the main actor races
         // them.
         queue.async { [weak self] in
+            self?.retireVideoFlow()
             self?.closeCursorChannel()
             self?.stopUpgradeProbing()
             self?.captureRecoveryWork?.cancel()
@@ -2551,6 +2618,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard len > 0, len < 1 << 20 else { return }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self] payload, _, _, error in
                 guard let self, error == nil, let payload, payload.count == len else { return }
+                guard self.connection === conn else { return }
                 self.handleControl(payload)
                 self.receiveControl(on: conn)
             }
@@ -2585,7 +2653,24 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 Log.info("PHONE-STATS \(line) | mac enc↓=\(dropsEncThisWindow) net↓=\(dropsNetThisWindow) pending=\(pendingSends)")
                 dropsEncThisWindow = 0
                 dropsNetThisWindow = 0
+                if !DatagramVideo.enabled {
+                    fallbackVideo()
+                } else if !wirelessOffer {
+                    offerWirelessVideo()
+                } else if (videoUplink?.sent ?? 0) > 500 {
+                    retry = WirelessRetry()
+                }
             }
+        case "wvPort": openVideo(obj)
+        case "wvReady":
+            guard let videoUplink else { return }
+            videoUplink.confirm()
+            Log.info("wireless UDP probe confirmed")
+        case "wvStop": fallbackVideo()
+        case "wvRepair":
+            guard let n = obj["seq"] as? Int, let seq = UInt32(exactly: n),
+                  let data = videoUplink?.repair(seq) else { fallbackVideo(); return }
+            sendFramedOnQueue(data, reliable: true)
         case "cursorAck":
             // The receiver saw our first datagram: the side channel delivers,
             // stop mirroring positions onto TCP (PROTOCOL.md 6.3).
@@ -2601,6 +2686,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 let previous = lastHello
                 lastHello = info
                 helloSeenOnConnection = true
+                startWireless(obj)
                 // A fresh dial classifies before the hello names the device —
                 // now that it has, decide again (see the comment on the func).
                 if let conn = connection { refreshDirectLinkClassification(for: conn) }
@@ -3021,7 +3107,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
             framed.append(frame.data)
-            self.sendFramedOnQueue(framed)
+            let header = frame.data.dropFirst(4).first ?? 0
+            let hevc = self.activeStreamConfigurationSnapshot?.codec == VideoStreamConfiguration.hevcCodec
+            let key = forceKeyframe || (hevc ? ((header >> 1) & 63) == 32 : (header & 31) == 7)
+            self.sendFramedOnQueue(framed, reliable: key)
         }
         switch submission {
         case .submitted:
@@ -3161,12 +3250,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection.send(content: frame, completion: .contentProcessed { _ in })
     }
 
-    private func sendFramedOnQueue(_ payload: Data) {
+    private func videoBody(_ payload: Data, reliable: Bool) -> Data {
+        guard !reliable, let link = videoUplink, link.ready,
+              videoPath.useDatagrams(bytes: payload.count), let seq = link.send(payload) else { return payload }
+        return Data("{\"type\":\"wvFrame\",\"seq\":\(seq)}".utf8)
+    }
+
+    private func sendFramedOnQueue(_ payload: Data, reliable: Bool) {
         guard let connection, connectionReady else { return }
         guard peerAcceptsActiveCodec else {
             needsKeyframe = true   // the frame after the confirming hello must be an IDR
             return
         }
+        let sentSize = payload.count + 4
+        let payload = videoBody(payload, reliable: reliable)
         var header = UInt32(payload.count).bigEndian
         var frame = Data(bytes: &header, count: 4)
         frame.append(payload)
@@ -3179,7 +3276,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 return
             }
             self.framesSent += 1
-            self.bytesSent += frame.count
+            self.bytesSent += sentSize
             // Report stats roughly once a second.
             let elapsed = Date().timeIntervalSince(self.statsWindowStart)
             if elapsed >= 1.0 {

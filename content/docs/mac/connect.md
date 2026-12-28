@@ -109,6 +109,10 @@ its displays itself and puts its own size back. Use
 Turn an iPhone, iPad or Android device and the display rebuilds itself in the
 new orientation, as a portrait or landscape monitor.
 
+### Can I try UDP video?
+
+Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.
+
 ## Stop
 
 - **Disconnect** in a device's row ends that device's session, and

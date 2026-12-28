@@ -735,6 +735,10 @@ export default function App() {
               Mac and Windows senders also support USB.</p>
             </details>
             <details>
+              <summary>Can I try UDP video?</summary>
+              <p>Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.</p>
+            </details>
+            <details>
               <summary>Does it work on Linux?</summary>
               <p>Yes. The OpenDisplay Linux sender (<code>od-sender</code>)
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
@@ -820,7 +824,7 @@ export default function App() {
             </details>
             <details>
               <summary>Is any of my screen data sent to a server?</summary>
-              <p>No. One direct TCP connection between your Mac and your device. No accounts, no
+              <p>No. The devices connect directly over TCP, with optional UDP video. No accounts, no
               analytics, no cloud. The full story — what the apps store locally, which permissions they
               use and why, and the one current caveat about unencrypted WiFi transport — is on the{" "}
               <a href="privacy.html">privacy page</a>.</p>

@@ -288,8 +288,10 @@ the same with both, because both send colour at a quarter of the resolution
 (4:2:0); fuller colour is tracked in
 [#322](https://github.com/peetzweg/opendisplay/issues/322).
 
-**Is my screen content sent anywhere?** No. One direct TCP connection
-between your Mac and your device, over your cable or your LAN. No servers,
+**Can I try UDP video?** Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.
+
+**Is my screen content sent anywhere?** The apps connect directly over
+your cable or local network. The optional hybrid mode adds UDP to TCP. No servers,
 no accounts, no analytics. Full details — including what the apps store
 locally and the current WiFi-encryption caveat — on the
 [privacy page](https://peetzweg.github.io/opendisplay/privacy.html).

@@ -221,6 +221,12 @@ sequenceDiagram
     Note over P: no welcome ever arrives means old Mac, soft update Mac hint
 ```
 
+### Optional hybrid UDP video
+
+A missing wv offer means TCP only. An old sender ignores wv and never
+requests a UDP listener. Other platforms need no change to keep TCP.
+No new minimum protocol version. The listener and key are per session.
+
 ## 8. Transition plan
 
 1. **Now:** ship, in the _same_ iOS build — `pv` on the wire, `welcome`

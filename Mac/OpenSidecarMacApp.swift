@@ -225,6 +225,10 @@ final class SenderController: ObservableObject {
     @Published var port = UserDefaults.standard.string(forKey: "port") ?? "9000"
     // `-mode mirror` / `-mode extend` launch argument also works.
     @Published var mode = CaptureMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .extend
+    @Published var useDatagrams = DatagramVideo.enabled {
+        didSet { UserDefaults.standard.set(useDatagrams, forKey: DatagramVideo.key) }
+    }
+
     @Published var quality = StreamQuality(rawValue: UserDefaults.standard.string(forKey: "quality") ?? "") ?? .best {
         didSet { UserDefaults.standard.set(quality.rawValue, forKey: "quality") }
     }
@@ -1160,6 +1164,8 @@ struct ContentView: View {
                             : "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
                         anchor: "Privacy_LocalNetwork"
                     )
+                    Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
+                        .help("Enable on both devices and reconnect. Use only on trusted networks.")
                 }
             }
             .formStyle(.grouped)
