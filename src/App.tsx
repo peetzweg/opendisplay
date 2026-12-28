@@ -800,6 +800,10 @@ export default function App() {
               setup, the limits and what to check when it does not work.</p>
             </details>
             <details>
+              <summary>Can I reduce congestion without changing the display size?</summary>
+              <p>On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.</p>
+            </details>
+            <details>
               <summary>Which settings give the best picture?</summary>
               <p>The defaults are already the sharpest setup: the sender on Best, the receiver at its Default
               display setting, and the video fullscreen. A cable gives steadier latency than WiFi, but it

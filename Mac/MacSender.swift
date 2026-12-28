@@ -389,6 +389,46 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var refineRemaining = 0
     #endif
     /// Bitrate the encoder was configured with; refinement restores it.
+    private var rate = WirelessRate()
+
+    // The capture task can install a fresh encoder while the session migrates.
+    // Keep all rate history on the video queue, bound to the encoder it owns.
+    private weak var rateEncoder: VideoEncoder?
+
+    private func restoreRate() {
+        if let encoder, encoder === rateEncoder, rate.target > 0,
+           rate.target != encoder.configuration.bitrate {
+            encoder.setBitrate(encoder.configuration.bitrate)
+        }
+        rate = WirelessRate()
+        rateEncoder = nil
+    }
+
+    private func adaptRate(_ stats: [String: Any]) {
+        guard case .tcp = transport, let path = connection?.currentPath,
+              path.usesInterfaceType(.wifi), !path.usesInterfaceType(.loopback),
+              UserDefaults.standard.bool(forKey: WirelessRate.key),
+              let encoder else { restoreRate(); return }
+        #if DEBUG
+        if UserDefaults.standard.integer(forKey: "bitrate") > 0 { restoreRate(); return }
+        #endif
+        guard let fps = stats["fps"] as? Double, let rtt = stats["rtt"] as? Double,
+              let p50 = stats["e2e50"] as? Double, let p95 = stats["e2e95"] as? Double,
+              fps >= 0, rtt > 0, p95 >= p50 else { return }
+        if encoder !== rateEncoder {
+            rate = WirelessRate()
+            rateEncoder = encoder
+        }
+        let limit = encoder.configuration.bitrate
+        let old = rate.target == 0 ? limit : rate.target
+        let target = rate.next(limit: limit, rtt: rtt, jitter: p95 - p50,
+                               drops: dropsNetThisWindow, fps: fps)
+        if target != old {
+            encoder.setBitrate(target)
+            Log.info("WiFi bitrate target \(target) bps")
+        }
+    }
+
     private var baseBitrate = 0
 
     init(transport: SenderTransport, name: String, mode: CaptureMode,
@@ -1739,6 +1779,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         Log.info("connection ready to \(endpointName)")
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
+        restoreRate()
         // Per-session; the receiver rewound its floor with the connection.
         // Keep both cursor-side resets on the cursor queue so reconnects do
         // not race the 120 Hz sampler. Publishing the matching generation in
@@ -2578,6 +2619,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 sendJSONFrame("{\"type\":\"pong\",\"t\":\(t),\"mt\":\(mt)}")
             }
         case "stats":
+            adaptRate(obj)
             // Aggregated pipeline health measured on the phone — logged here
             // so one file holds both ends of the story.
             if let json = try? JSONSerialization.data(withJSONObject: obj),
@@ -2941,7 +2983,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func setEncoderBitrate(_ bitrate: Int) {
-        encoder?.setBitrate(bitrate)
+        encoder?.setBitrate(rate.target > 0 && encoder === rateEncoder ? min(rate.target, bitrate) : bitrate)
     }
     #endif
 

@@ -191,6 +191,8 @@ field (or Terminal's *Secure Keyboard Entry*) has the keyboard on your Mac, the
 pointer stays on your Mac. Media keys and trackpad gestures always act on your
 Mac.
 
+**Can I reduce congestion without changing the display size?** On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.
+
 **Which settings give the best picture?** Out of the box OpenDisplay already
 picks the sharpest setup it can, so you rarely need to change anything. The
 defaults are: sender on **Best**, receiver at its **Default** display

@@ -73,6 +73,10 @@ reconnects, and red when it failed. The buttons on the right:
 **Disconnect All** at the top ends every session. The line at the bottom of
 the panel says how many devices are connected, or *Idle*.
 
+### Can I reduce congestion without changing the display size?
+
+On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.
+
 ## Several devices
 
 Connect as many devices as you like. Each one gets its own display and its

@@ -211,6 +211,10 @@ final class SenderController: ObservableObject {
         }
     }
 
+    @Published var adaptiveBitrate = UserDefaults.standard.bool(forKey: WirelessRate.key) {
+        didSet { UserDefaults.standard.set(adaptiveBitrate, forKey: WirelessRate.key) }
+    }
+
     @Published var sessions: [DeviceSession] = []
     @Published var discovered: [NWBrowser.Result] = []
     // Every cabled device: usbmuxd's iPhones and iPads plus Android devices
@@ -1090,6 +1094,9 @@ struct ContentView: View {
                         }
                     }
                 }
+
+                Toggle("Adaptive WiFi bitrate (experimental)", isOn: $controller.adaptiveBitrate)
+                    .help("Adjust the live encoder target based on receiver reports. Your quality preset stays saved.")
 
                 Picker("Mode", selection: $controller.mode) {
                     Text("Extend").tag(CaptureMode.extend)
