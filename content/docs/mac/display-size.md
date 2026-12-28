@@ -76,6 +76,7 @@ Two limits come from macOS and the video codec:
 | Quality | Pixels sent | Bitrate | What the panel says |
 |---|---|---|---|
 | **Best**, the default | All of them | 18 Mb/s | Highest safe detail for this sender and display. |
+| **Ultra detail** | All of them | 24–80 Mb/s target | More bandwidth for texture and motion, with a risk of higher latency. |
 | **Balanced** | 75% each way | 10 Mb/s | Lower capture resolution for less latency and bandwidth. |
 | **Fast** | 50% each way | 6 Mb/s | Lowest latency and bandwidth, with a softer image. Good for WiFi. |
 
@@ -95,7 +96,7 @@ otherwise.
 
 ## Which settings to use
 
-The defaults are already the sharpest setup: **Best**, **Default**, and on
+Start with the defaults, **Best**, **Default**, and on
 the device the picture fullscreen. Then:
 
 - **Reading, writing and code:** Default and Best.

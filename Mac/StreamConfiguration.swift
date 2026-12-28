@@ -5,11 +5,11 @@ import Foundation
 /// scale the captured/encoded stream, so lower presets cut encode, transmit,
 /// and decode work at the cost of sharpness.
 enum StreamQuality: String, CaseIterable {
-    case best, balanced, fast
+    case best, balanced, fast, ultra
 
     var scale: Double {
         switch self {
-        case .best: return 1.0
+        case .best, .ultra: return 1.0
         case .balanced: return 0.75
         case .fast: return 0.5
         }
@@ -17,14 +17,24 @@ enum StreamQuality: String, CaseIterable {
 
     var bitrate: Int {
         switch self {
+        case .ultra: return 24_000_000
         case .best: return 18_000_000
         case .balanced: return 10_000_000
         case .fast: return 6_000_000
         }
     }
 
+    /// The opt-in detail preset budgets the negotiated raster/rate, not a
+    /// possibly much larger requested mode. Existing quality budgets stay put.
+    func bitrate(for size: PixelSize, framesPerSecond: Int) -> Int {
+        guard self == .ultra else { return bitrate }
+        let desired = Double(size.width) * Double(size.height) * Double(framesPerSecond) * 0.20
+        return Int(min(80, max(24, (desired / 1_000_000).rounded(.up)))) * 1_000_000
+    }
+
     var label: String {
         switch self {
+        case .ultra: return "Ultra detail"
         case .best: return "Best"
         case .balanced: return "Balanced"
         case .fast: return "Fast"
@@ -33,6 +43,7 @@ enum StreamQuality: String, CaseIterable {
 
     var explanation: String {
         switch self {
+        case .ultra: return "Full size with a 24–80 Mb/s target. Uses more bandwidth and may increase latency."
         case .best: return "Highest safe detail for this sender and display."
         case .balanced: return "Lower capture resolution for less latency and bandwidth."
         case .fast: return "Lowest latency and bandwidth, with a softer image. Good for WiFi."
@@ -64,6 +75,12 @@ struct VideoStreamConfiguration: Equatable {
     let encodedSize: PixelSize
     let bitrate: Int
     let framesPerSecond: Int
+
+    func applyingDetailBudget(_ quality: StreamQuality) -> Self {
+        guard quality == .ultra else { return self }
+        let target = quality.bitrate(for: encodedSize, framesPerSecond: framesPerSecond)
+        return Self(codec: codec, encodedSize: encodedSize, bitrate: target, framesPerSecond: framesPerSecond)
+    }
 
     enum SelectionError: LocalizedError, Equatable {
         case invalidSource

@@ -1334,6 +1334,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         var selected = try select(preferredCodec(for: info, source: source))
         var pixelsWide = selected.encodedSize.width
         var pixelsHigh = selected.encodedSize.height
+        selected = selected.applyingDetailBudget(quality)
         let sourceDescription = "\(sourcePixelsWide)x\(sourcePixelsHigh)"
         Log.info("stream selected: \(selected.codec.uppercased()) \(pixelsWide)x\(pixelsHigh) @\(selected.framesPerSecond)fps from \(sourceDescription) quality=\(quality.rawValue)")
 
@@ -1369,7 +1370,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             Log.info("HEVC encoder failed (\(error.localizedDescription)); falling back to H.264")
             hevcEncoderFailed = true
             if mode == .extend { scheduleCanvasRebuild() }
-            selected = try select(VideoStreamConfiguration.h264Codec)
+            selected = try select(VideoStreamConfiguration.h264Codec).applyingDetailBudget(quality)
             pixelsWide = selected.encodedSize.width
             pixelsHigh = selected.encodedSize.height
             config.width = pixelsWide

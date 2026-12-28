@@ -17,7 +17,7 @@ every device it can reach under **Devices** in its panel.
 ## Over a cable
 
 A cable gives steadier latency than WiFi. It does not need to be fast: the
-stream uses at most 18 Mb/s.
+default target is 18 Mb/s. Ultra detail can request up to 80 Mb/s.
 
 - **iPhone or iPad:** plug it into the Mac with a USB cable that carries
   data (a charge-only cable does not work; USB 2.0 is plenty). Unlock it and

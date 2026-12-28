@@ -801,9 +801,9 @@ export default function App() {
             </details>
             <details>
               <summary>Which settings give the best picture?</summary>
-              <p>The defaults are already the sharpest setup: the sender on Best, the receiver at its Default
+              <p>Start with the sender on Best, the receiver at its Default
               display setting, and the video fullscreen. A cable gives steadier latency than WiFi, but it
-              doesn't need to be fast: the stream uses at most 18 Mb/s, so any USB data cable works for iPhone
+              doesn't need to be fast: Best targets 18 Mb/s. Ultra detail targets 24–80 Mb/s at the same dimensions, so any USB data cable works for iPhone
               and iPad. For Mac to Mac, a Thunderbolt, USB4, Ethernet or USB-C data cable all give the same picture.
               Balanced and Fast send fewer pixels: softer, but smoother, with lower latency.</p>
               <p>On WiFi, set AirDrop on the sending Mac to Contacts Only or No One. With Everyone, the Mac's
