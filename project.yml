@@ -110,6 +110,11 @@ targets:
       - Shared
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/HardwareInputInjector.swift
+      - Shared/HardwareInput.swift
+      - Shared/HardwareKeyboardMapping.swift
+      - Shared/TrackpadTuning.swift
+      - Shared/InputStrings.xcstrings
       - Mac/PortalWire.swift
       - Mac/BackgroundCursor.swift
       - Mac/CheckForUpdatesView.swift
@@ -153,11 +158,6 @@ targets:
     deploymentTarget: "14.0"
     sources:
       - MacTests
-      - Mac/HardwareInputInjector.swift
-      - Shared/HardwareInput.swift
-      - Shared/HardwareKeyboardMapping.swift
-      - Shared/TrackpadTuning.swift
-      - Shared/InputStrings.xcstrings
       - Mac/DisplayArrangement.swift
       - Mac/OriginRestore.swift
       - Mac/StreamConfiguration.swift
@@ -169,6 +169,11 @@ targets:
       - Mac/USBAccessory.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/HardwareInputInjector.swift
+      - Shared/HardwareInput.swift
+      - Shared/HardwareKeyboardMapping.swift
+      - Shared/TrackpadTuning.swift
+      - Shared/InputStrings.xcstrings
       - Mac/VideoEncoder.swift
       - Mac/MacSender.swift
       - Mac/VirtualDisplay.swift

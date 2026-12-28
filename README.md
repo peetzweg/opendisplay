@@ -57,7 +57,6 @@ pipeline, USB transport, input injection) are already working.
 - 👆 **Touch input built in** — your iPhone becomes a touchscreen for macOS:
   **tap to click**, **drag to drag**, and **two-finger scroll** that feels
   like a trackpad. (Apple Pencil support is on the roadmap.)
-- **iPad keyboard and trackpad** — opt in over USB with an updated Mac and iPad. See [input setup](HARDWARE_INPUT.md).
 - 🔄 **Portrait or landscape** — rotate the device and the virtual display
   rebuilds itself as a vertical monitor at native resolution.
 - ⚡ **Low-latency pipeline** — hardware H.264 or HEVC encode (VideoToolbox,
@@ -115,6 +114,8 @@ as of October 2026. Also in this space: [MacDisplay](https://macdisplay.it)
 which only works on non-Retina iMacs from 2009 to 2014.
 
 ## FAQ
+
+**Can I type on my iPad keyboard?** Enable [keyboard and trackpad input](HARDWARE_INPUT.md) on an updated iPad connected to an updated Mac over USB.
 
 **Why do I see the purple screen-recording indicator in the menu bar?**
 That's a macOS privacy indicator shown for *any* app that captures the

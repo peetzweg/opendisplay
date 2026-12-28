@@ -1514,6 +1514,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Declare the device gone and end the session (must be called on `queue`).
     private func reportGone(_ reason: String) {
         guard !goneReported, !stopped else { return }
+        hardwareInputInjector.releaseAll()
         goneReported = true
         Log.info(reason)
         Task { @MainActor in self.onDisconnected?() }
@@ -1742,11 +1743,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Bookkeeping shared by both transports once a connection is live.
     private func becomeReady(_ conn: NWConnection) {
-        hardwareInputInjector.releaseAll()
-        ipadInputNegotiated = false
         Log.info("connection ready to \(endpointName)")
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
+        hardwareInputInjector.releaseAll()
+        ipadInputNegotiated = false
         // Per-session; the receiver rewound its floor with the connection.
         // Keep both cursor-side resets on the cursor queue so reconnects do
         // not race the 120 Hz sampler. Publishing the matching generation in
@@ -2200,7 +2201,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func scheduleReconnect() {
         guard !stopped else { return }
-        hardwareInputInjector.releaseAll()
         if everConnected {
             if let since = disconnectedSince {
                 if Date().timeIntervalSince(since) > disconnectGraceSeconds {
@@ -2213,6 +2213,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }
         }
         connectionReady = false
+        hardwareInputInjector.releaseAll()
+        ipadInputNegotiated = false
         // Whatever this session rode is gone; deciding to redial means it is
         // an ordinary reconnecting session now. A stale direct-link flag here
         // would let the first dial hiccup end the session via linkDied.
