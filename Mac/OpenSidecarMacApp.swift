@@ -1022,8 +1022,16 @@ final class PermissionMonitor: ObservableObject {
     }
 }
 
-struct ContentView: View {
+private struct PointerHandoffToggle: View {
     @AppStorage("separatePointerSources") private var separatePointerSources = false
+
+    var body: some View {
+        Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
+            .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
+    }
+}
+
+struct ContentView: View {
     @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
     // Optional so the view still compiles/previews without an updater (e.g.
@@ -1124,9 +1132,6 @@ struct ContentView: View {
                     }
                 }
 
-                Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
-                    .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
-
                 LabeledContent("Display layout") {
                     Button("Arrange Displays…") {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
@@ -1136,6 +1141,8 @@ struct ContentView: View {
                     .controlSize(.small)
                 }
                 .help("Opens System Settings → Displays, where you can position the extended displays relative to your Mac screen (Arrange…). Each device shows up as its own display, named after the device.")
+
+                PointerHandoffToggle()
 
                 Section("Permissions") {
                     permissionRow(
