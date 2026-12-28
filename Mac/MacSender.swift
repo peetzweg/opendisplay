@@ -2842,7 +2842,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
 
-        if connectionReady && !isPipelineBackedUp() {
+        if onPeerWiFi && connectionReady && !isPipelineBackedUp() {
             preparePeerForRedraw(sampleBuffer, pixels: pixelBuffer)
         }
         lastPixelBuffer = pixelBuffer
@@ -3048,10 +3048,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
             self.noteFrameDelivered()
+            let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             if self.onPeerWiFi {
                 self.openingProbe.noteVideo(bytes: frame.data.count, at: ProcessInfo.processInfo.systemUptime)
             }
-            let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
             framed.append(frame.data)
