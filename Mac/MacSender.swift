@@ -375,6 +375,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Debounced replay after encoder/send backpressure drops a frame.
     /// At most one timer is active; each new drop resets the 30ms deadline.
     private var dropReplayTimer: DispatchSourceTimer?
+    private var replayRevision: UInt64 = 0
+    private var replayCapture: UInt64?
+    private var pendingCapture = PendingCapture()
+    private var highRateDelivery: Bool {
+        (encoder?.configuration.framesPerSecond ?? 0) > 60
+    }
     #if DEBUG
     /// Settle refinement (#322 step 2, Debug-only experiment): once capture has been
     /// quiet for `refineIdleMs`, re-encode `lastPixelBuffer` for
@@ -1459,7 +1465,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         invalidateEncoder()
         virtualDisplay = nil   // releasing it removes the display
-        cancelDropReplayTimer()
+        queue.async { [weak self] in self?.cancelDropReplayTimer() }
         #if DEBUG
         queue.async { [weak self] in self?.cancelSettleRefinement() }
         #endif
@@ -2823,10 +2829,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
         // No receiver, or a pipeline stage is backed up: skip this frame.
         guard connectionReady else { return }
-        if shouldDropFrame(reason: "pending_encode") { return }  // encoder busy
-        if shouldDropFrame(reason: "pending_sends") { return }   // TCP send queue full
-
-        encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), generation: generation)
+        let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        let blocked = shouldDropFrame(reason: "pending_encode") || shouldDropFrame(reason: "pending_sends")
+        pendingCapture.replace(blocked && highRateDelivery ? pts : nil,
+                               capture: generation, link: connectionGeneration)
+        guard !blocked else { return }
+        encode(pixelBuffer, pts: pts, generation: generation)
     }
 
     /// On `queue`: whether this stream has been delivering some other
@@ -2870,19 +2878,30 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return encoderIsBusy || pendingSends >= maxPendingSends
     }
 
-    /// Schedule (or reset) a one-shot replay of `lastPixelBuffer` after drops.
+    /// Keep the first pending deadline while newer captures replace the surface.
     private func scheduleDropReplayTimer() {
+        let high = highRateDelivery
+        if high && dropReplayTimer != nil && replayCapture == captureGenerationNow { return }
         dropReplayTimer?.cancel()
+        replayRevision &+= 1
+        let revision = replayRevision
+        let link = connectionGeneration
+        let capture = captureGenerationNow
+        replayCapture = capture
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        // A pacing drop may be the final changed capture frame. Retry after
-        // one selected frame interval so it is admitted without adding a
-        // fixed delay that is too short for slower receiver envelopes.
-        let framesPerSecond = activeStreamConfigurationSnapshot?.framesPerSecond ?? 60
-        let delay = max(1, Int(ceil(1_000 / Double(framesPerSecond))))
-        timer.schedule(deadline: .now() + .milliseconds(delay))
+        let now = CMTimeGetSeconds(CMClockGetTime(CMClockGetHostTimeClock()))
+        pipelineLock.lock()
+        let delay = high ? frameRateLimiter.retryDelay(at: now)
+                         : ceil(1000 / Double(frameRateLimiter.framesPerSecond)) / 1000
+        pipelineLock.unlock()
+        // A live capture has priority over the stale-surface replay at
+        // the same deadline. Give SCK a small grace period to publish it.
+        let grace = high ? 0.001 : 0
+        timer.schedule(deadline: .now() + delay + grace, leeway: .microseconds(100))
         timer.setEventHandler { [weak self] in
-            guard let self else { return }
+            guard let self, revision == self.replayRevision else { return }
             self.dropReplayTimer = nil
+            guard self.connectionGeneration == link, self.captureGenerationNow == capture else { return }
             self.replayLastFrameAfterDrop()
         }
         timer.resume()
@@ -2890,6 +2909,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func cancelDropReplayTimer() {
+        replayRevision &+= 1
+        pendingCapture = PendingCapture()
+        replayCapture = nil
         dropReplayTimer?.cancel()
         dropReplayTimer = nil
     }
@@ -2944,6 +2966,18 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         encoder?.setBitrate(bitrate)
     }
     #endif
+
+    /// Fill an idle hardware slot immediately, using the original capture
+    /// time so that a delayed completion cannot steal the next frame's slot.
+    /// Never bypass the normal limiter or submit an older generation.
+    private func submitPendingCapture() {
+        guard !stopped, connectionReady, highRateDelivery, dropReplayTimer != nil,
+              !isPipelineBackedUp(), let pixelBuffer = lastPixelBuffer else { return }
+        let generation = captureGenerationNow
+        guard let pts = pendingCapture.take(capture: generation, link: connectionGeneration) else { return }
+        cancelDropReplayTimer()
+        encode(pixelBuffer, pts: pts, generation: generation)
+    }
 
     /// Re-encode the most recent pixel buffer once backpressure clears.
     private func replayLastFrameAfterDrop() {
@@ -3016,6 +3050,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard case .success(let frame) = result,
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
+            defer { self.submitPendingCapture() }
             self.noteFrameDelivered()
             let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
@@ -3174,6 +3209,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
             self.pendingSends -= 1
+            if error == nil, self.connection === connection, self.highRateDelivery {
+                self.submitPendingCapture()
+            }
             if let error {
                 Log.info("send error: \(error)")
                 return
