@@ -55,20 +55,20 @@
         }
       }
     },
-    "Keyboard and trackpad forwarding needs an updated Mac app. Touch input remains available with older Mac apps.": {
+    "Connect to an updated Mac over USB to use the keyboard and trackpad. Touch remains available.": {
       "comment": "Compatibility help when the connected sender lacks the optional hardware-input capability.",
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Keyboard and trackpad forwarding needs an updated Mac app. Touch input remains available with older Mac apps."
+            "value": "Connect to an updated Mac over USB to use the keyboard and trackpad. Touch remains available."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "键盘和触控板转发需要更新 Mac 端应用。旧版 Mac 应用仍可接收触摸输入。"
+            "value": "请通过 USB 连接新版 Mac 端以使用键盘和触控板。触摸仍可用。"
           }
         }
       }

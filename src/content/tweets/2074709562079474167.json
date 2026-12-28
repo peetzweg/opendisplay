@@ -1,0 +1,353 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 3,
+  "lang": "zh",
+  "created_at": "2026-07-08T04:18:00.000Z",
+  "display_text_range": [
+    0,
+    188
+  ],
+  "entities": {},
+  "id_str": "2074709562079474167",
+  "text": "当你需要一块真正的第二屏幕，却不想买硬件或付订阅。\n\nOpenDisplay 把 iPhone 或 iPad 变成 Mac 的扩展显示器。\n\n免费，开源，USB 或 WiFi 连接。\n\n核心：私有 API CGVirtualDisplay 创建虚拟屏，VideoToolbox 实时 H.264 编码。\n\nTCP 直接传输，usbmuxd 实现零配置有线连接。\n\n触摸输入通过",
+  "user": {
+    "id_str": "1990034028322570240",
+    "name": "恒星sun",
+    "screen_name": "vintcessun",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2054828909582225408/r6AimQV5_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074709562079474167"
+    ],
+    "editable_until_msecs": "1783487880000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/0YDkpDMyIT",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "height": 200,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=400x400",
+          "width": 400
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "Use an iPhone, iPad, or spare Mac as a true second display for your Mac without restrictions. - peetzweg/opendisplay",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "github.com",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "height": 300,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=600x600",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "site": {
+        "scribe_key": "publisher_id",
+        "type": "USER",
+        "user_value": {
+          "id_str": "13334762",
+          "path": []
+        }
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "height": 72,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=144x144",
+          "width": 144
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_alt_text": {
+        "string_value": "Use an iPhone, iPad, or spare Mac as a true second display for your Mac without restrictions. - peetzweg/opendisplay",
+        "type": "STRING"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "github.com",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_alt_text": {
+        "string_value": "Use an iPhone, iPad, or spare Mac as a true second display for your Mac without restrictions. - peetzweg/opendisplay",
+        "type": "STRING"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 88.2,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 6.64,
+              "rgb": {
+                "blue": 100,
+                "green": 167,
+                "red": 206
+              }
+            },
+            {
+              "percentage": 2.31,
+              "rgb": {
+                "blue": 119,
+                "green": 114,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 1.17,
+              "rgb": {
+                "blue": 57,
+                "green": 81,
+                "red": 241
+              }
+            },
+            {
+              "percentage": 0.59,
+              "rgb": {
+                "blue": 138,
+                "green": 152,
+                "red": 247
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "GitHub - peetzweg/opendisplay: Use an iPhone, iPad, or spare Mac as a true second display for your...",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 88.2,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 6.64,
+              "rgb": {
+                "blue": 100,
+                "green": 167,
+                "red": 206
+              }
+            },
+            {
+              "percentage": 2.31,
+              "rgb": {
+                "blue": 119,
+                "green": 114,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 1.17,
+              "rgb": {
+                "blue": 57,
+                "green": 81,
+                "red": 241
+              }
+            },
+            {
+              "percentage": 0.59,
+              "rgb": {
+                "blue": 138,
+                "green": 152,
+                "red": 247
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 88.2,
+              "rgb": {
+                "blue": 255,
+                "green": 255,
+                "red": 255
+              }
+            },
+            {
+              "percentage": 6.64,
+              "rgb": {
+                "blue": 100,
+                "green": 167,
+                "red": 206
+              }
+            },
+            {
+              "percentage": 2.31,
+              "rgb": {
+                "blue": 119,
+                "green": 114,
+                "red": 109
+              }
+            },
+            {
+              "percentage": 1.17,
+              "rgb": {
+                "blue": 57,
+                "green": 81,
+                "red": 241
+              }
+            },
+            {
+              "percentage": 0.59,
+              "rgb": {
+                "blue": 138,
+                "green": 152,
+                "red": 247
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=png&name=2048x2048_2_exp",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/0YDkpDMyIT",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "height": 600,
+          "url": "https://pbs.twimg.com/card_img/2127077710996570112/ETk8pq0T?format=jpg&name=orig",
+          "width": 1200
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDc0NzA5NTYxODY5Nzc0ODQ4"
+  }
+}

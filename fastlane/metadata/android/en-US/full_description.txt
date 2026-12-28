@@ -1,0 +1,15 @@
+Turn a spare phone or tablet into a second screen. Drag a window onto it to keep your notes, chat or system monitor in view while you work on your main display.
+
+This app is the Android receiver. You also need the OpenDisplay sender on a Mac, Windows PC or Linux computer. Download it from https://opendisplay.app.
+
+To connect over Wi-Fi, put both devices on the same local network. Open the receiver, then select your phone or tablet in OpenDisplay on your computer. Keep the receiver open while you work.
+
+You can also use a USB cable. On a Mac, allow OpenDisplay to open the USB accessory when Android asks. On Windows, install Android SDK Platform-Tools on the PC and enable USB debugging on the Android device. The Linux sender connects to Android over Wi-Fi.
+
+• Rotate the device to switch between portrait and landscape.
+• Tap to click, hold and drag to move a window, or scroll with two fingers.
+• Shake the device or tap Settings & Help to see connection details and turn on the performance overlay.
+
+This build runs on Android 5.0 and later. OpenDisplay is open source under GPL-3.0. It has no ads, tracking, accounts or Google services.
+
+The receiver connects directly to your sender over the local network or a USB cable. Your screen stays off third-party servers. Wi-Fi streams are unencrypted, so use a network you trust.

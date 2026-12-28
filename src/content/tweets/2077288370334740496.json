@@ -1,0 +1,349 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 43,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-15T07:05:16.000Z",
+  "display_text_range": [
+    0,
+    170
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/E6JSIPhoag",
+        "expanded_url": "https://x.com/RocM301/status/2077288370334740496/video/1",
+        "indices": [
+          171,
+          194
+        ],
+        "url": "https://t.co/E6JSIPhoag"
+      }
+    ]
+  },
+  "id_str": "2077288370334740496",
+  "text": "OpenDisplay还是蛮好玩的，使用的usb-c连接，Wi-Fi的话，由于Mac上本地网络那里有bug授权不了，没成。iPadmini作为副屏延迟很好，保留了触摸体验。它其实是Mac 捕获屏幕，再实时硬件编码，通过视频传输的方式给iPad mini。正是这样，它不需要和Apple系统内置的Sidecar那样要求同一个Apple ID。 https://t.co/E6JSIPhoag",
+  "user": {
+    "id_str": "2607668312",
+    "name": "小鹏Digital",
+    "screen_name": "RocM301",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2005193849535361024/PxufCG8Y_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2077288370334740496"
+    ],
+    "editable_until_msecs": "1784102716000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/E6JSIPhoag",
+      "expanded_url": "https://x.com/RocM301/status/2077288370334740496/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        171,
+        194
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2077286820430364672/img/4r4vMJnIhI54pf-1.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 2160,
+        "width": 3840
+      },
+      "sizes": {
+        "large": {
+          "h": 1152,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/E6JSIPhoag",
+      "video_info": {
+        "aspect_ratio": [
+          16,
+          9
+        ],
+        "duration_millis": 19800,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/pl/Gg0tLSp6I1OtE1Rh.m3u8?v=cfc"
+          },
+          {
+            "bitrate": 256000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/480x270/JyPfQ3HYaAp2nccZ.mp4"
+          },
+          {
+            "bitrate": 832000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/640x360/da0wOKSOBuouTO5M.mp4"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/1280x720/ywZ8B6Yh6FmRCQGF.mp4"
+          },
+          {
+            "bitrate": 10368000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/1920x1080/IPAUDXmin05TGrl3.mp4"
+          },
+          {
+            "bitrate": 25128000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/3840x2160/4ywqBXHARfbJb9Ba.mp4"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      16,
+      9
+    ],
+    "contentType": "media_entity",
+    "durationMs": 19800,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2077286820430364672/img/4r4vMJnIhI54pf-1.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/pl/Gg0tLSp6I1OtE1Rh.m3u8?v=cfc"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/480x270/JyPfQ3HYaAp2nccZ.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/640x360/da0wOKSOBuouTO5M.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/1280x720/ywZ8B6Yh6FmRCQGF.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/1920x1080/IPAUDXmin05TGrl3.mp4"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2077286820430364672/vid/avc1/3840x2160/4ywqBXHARfbJb9Ba.mp4"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2077288370334740496"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 6,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 29,
+    "lang": "zh",
+    "possibly_sensitive": false,
+    "reply_count": 5,
+    "retweet_count": 7,
+    "created_at": "2026-07-14T05:06:39.000Z",
+    "display_text_range": [
+      0,
+      154
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/SNAFPjqWBf",
+          "expanded_url": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+          "indices": [
+            155,
+            178
+          ],
+          "url": "https://t.co/SNAFPjqWBf"
+        }
+      ],
+      "urls": [
+        {
+          "display_url": "github.com/peetzweg/opend…",
+          "expanded_url": "https://github.com/peetzweg/opendisplay",
+          "indices": [
+            131,
+            154
+          ],
+          "url": "https://t.co/iSbE1hEJ8K"
+        }
+      ]
+    },
+    "id_str": "2076896134455566495",
+    "text": "闲置iPhone/iPad变Mac第二屏？OpenDisplay免费开源版来了！不用Sidecar限制、不用Duet订阅，直接USB或WiFi连，低延迟Retina画质还能触屏操作！\n\n真·扩展显示，不是镜像！插上线就能拖窗口过去用，锐利清晰、支持横竖屏切换\n\nhttps://t.co/iSbE1hEJ8K https://t.co/SNAFPjqWBf",
+    "user": {
+      "id_str": "2607668312",
+      "name": "小鹏Digital",
+      "screen_name": "RocM301",
+      "is_blue_verified": true,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/2005193849535361024/PxufCG8Y_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2076896134455566495"
+      ],
+      "editable_until_msecs": "1784009199000",
+      "edits_remaining": "5",
+      "is_edit_eligible": true
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/SNAFPjqWBf",
+        "expanded_url": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          155,
+          178
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HNKeBi7bMAA_nHL.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 1075,
+              "w": 1920,
+              "x": 0,
+              "y": 279
+            },
+            {
+              "h": 1440,
+              "w": 1440,
+              "x": 480,
+              "y": 0
+            },
+            {
+              "h": 1440,
+              "w": 1263,
+              "x": 569,
+              "y": 0
+            },
+            {
+              "h": 1440,
+              "w": 720,
+              "x": 840,
+              "y": 0
+            },
+            {
+              "h": 1440,
+              "w": 1920,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 1440,
+          "width": 1920
+        },
+        "sizes": {
+          "large": {
+            "h": 1440,
+            "resize": "fit",
+            "w": 1920
+          },
+          "medium": {
+            "h": 900,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 510,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/SNAFPjqWBf"
+      }
+    ],
+    "photos": [
+      {
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 1075,
+            "w": 1920,
+            "x": 0,
+            "y": 279
+          },
+          {
+            "h": 1440,
+            "w": 1440,
+            "x": 480,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 1263,
+            "x": 569,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 720,
+            "x": 840,
+            "y": 0
+          },
+          {
+            "h": 1440,
+            "w": 1920,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/RocM301/status/2076896134455566495/photo/1",
+        "url": "https://pbs.twimg.com/media/HNKeBi7bMAA_nHL.jpg",
+        "width": 1920,
+        "height": 1440
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

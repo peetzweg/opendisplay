@@ -19,9 +19,9 @@ ours. Coordinate with those PRs before proposing another upstream PR.
   Keyboard/Keypad usages are consumed; other press events remain local.
 - macOS maps physical HID usages to virtual keycodes. Its selected layout and
   input method determine text. iPad-composed Unicode is not injected.
-- macOS owns key repeat, using its configured repeat delay and interval.
+- macOS owns key repeat, with an extra 250 ms before repeating.
 - Trackpad motion uses public GCMouse raw deltas and UIViewController pointer lock
-  on pv 5 peers, so the Mac cursor can cross monitors. GCMouse owns motion/buttons
+  on negotiated USB sessions, so the Mac cursor can cross monitors. GCMouse owns motion/buttons
   while UIKit exclusively owns scrolling. Finger and Pencil paths stay intact.
 - The iPad settings offer a keyboard/trackpad toggle. Input is enabled only
   while the video view is visible, the app is active, and no settings,
@@ -33,10 +33,9 @@ ours. Coordinate with those PRs before proposing another upstream PR.
 
 ## Compatibility
 
-The optional input extension uses proposed wire protocols 4 (keys/absolute pointer), 5 (relative pointer) and 6 (desktop-point scrolling). The minimum peer
-version remains 1. A new iPad waits for a sender advertising protocol 4 before
-sending new input types. Legacy video, touch, scroll and Pencil behavior is
-preserved; no update gate or minimum version is raised.
+Enable Keyboard & trackpad input in iPad settings (off by default).
+Use USB with a trusted Mac. Only an explicit ipadHID1 exchange enables the
+new messages. WiFi and legacy peers retain touch input. The version stays at 3.
 
 Both ends must contain the new implementation to enable keyboard and full
 trackpad forwarding. Changing only the Mac app cannot add capture code to the
@@ -107,5 +106,3 @@ An opt-in setting swaps left/right Command and Option usages and modifier snapsh
 ## Foreground and reconnect readiness
 
 The UIKit view directly observes connection, negotiated protocol and video readiness, including a welcome that arrives after view construction. Scene changes preserve the receiver's root identity. Activation/key-window transitions retry focus and pointer lock briefly; mouse rebinding happens at the first eligible attempt. Background/modal/key-window guards prevent focus stealing and stale attempts are cancelled on input release.
-
-The combined local preview passed two real-device switch-away/back cycles without termination or window resizing; both restored first responder, raw mouse and pointer lock. The user subsequently confirmed the other input/localization issues were resolved. Platform-reserved physical shortcuts are still explicitly excluded.

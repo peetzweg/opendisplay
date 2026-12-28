@@ -3,6 +3,21 @@ import Foundation
 /// Optional hardware-input messages. Raw modifier bits match UIKeyModifierFlags
 /// and CGEventFlags, but are validated before reaching platform APIs.
 enum HardwareInput {
+    static let feature = "ipadHID1"
+    static let offer = "ipadInputReady"
+    static let hardwareKey = "ipadHIDKey"
+    static let hardwarePointer = "ipadPointer"
+    static let relativePointer = "ipadPointerRelative"
+    static let preciseScroll = "ipadTrackpadScroll"
+    static let hardwareScroll = "ipadPointerScroll"
+    static let hardwareReset = "ipadInputReset"
+
+    // A peer's version alone never enables input. The Mac's transport
+    // classification is authoritative even when a receiver claims USB.
+    static func supported(_ hello: [String: Any], usb: Bool) -> Bool {
+        usb && hello["device"] as? String == "iPad" && hello["ipadInput"] as? String == feature
+    }
+
     static let modifierMask: UInt = 0x3f0000
     static func validModifiers(_ value: UInt) -> Bool { value & ~modifierMask == 0 }
     static func supportedKey(_ code: Int) -> Bool {

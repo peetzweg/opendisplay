@@ -51,11 +51,39 @@ enum Log {
     }()
 
     static func info(_ message: String) {
+        #if DEBUG
+        if let capture = capturedForTesting.current {
+            capture(message)
+            return
+        }
+        #endif
         let line = "[\(formatter.string(from: Date()))] \(message)\n"
         print(line, terminator: "")
         guard let data = line.data(using: .utf8) else { return }
         queue.async { writer.append(data) }
     }
+
+    #if DEBUG
+    /// Test seam: while a capture is set, every line goes to it and nowhere
+    /// else. A test of code that logs through `Log` can then read the lines,
+    /// and a test run leaves the log file of the installed app alone (the
+    /// test runner is not an OpenDisplay app, so it would write there).
+    static func captureForTesting(_ capture: ((String) -> Void)?) {
+        capturedForTesting.current = capture
+    }
+
+    private final class Capture {
+        private let lock = NSLock()
+        private var capture: ((String) -> Void)?
+
+        var current: ((String) -> Void)? {
+            get { lock.lock(); defer { lock.unlock() }; return capture }
+            set { lock.lock(); capture = newValue; lock.unlock() }
+        }
+    }
+
+    private static let capturedForTesting = Capture()
+    #endif
 
     /// Shows the log files in Finder, for "send me your logs" support requests.
     /// Hops through `queue` first so anything already logged is on disk before

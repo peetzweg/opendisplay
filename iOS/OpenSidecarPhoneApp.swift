@@ -1,4 +1,5 @@
 import SwiftUI
+import VideoToolbox
 import AVFoundation
 import UIKit
 import Combine
@@ -7,7 +8,7 @@ import Combine
 let deviceKind = UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
 
 /// Landing page — hosts the Mac app download and explains the two-app setup.
-let macAppURL = URL(string: "https://peetzweg.github.io/opendisplay/")!
+let macAppURL = URL(string: "https://opendisplay.app/")!
 
 /// A public UIKit hosting controller supplies iPad pointer lock. The receiver
 /// screen remains SwiftUI; the scene delegate keeps its scenePhase environment.
@@ -117,7 +118,7 @@ struct ReceiverScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage("metalRenderer") private var metalRenderer = false
-    @AppStorage("hardwareInputEnabled") private var hardwareInputEnabled = true
+    @AppStorage("hardwareInputEnabled") private var hardwareInputEnabled = false
     // First-run onboarding (issue #49): explain the Mac app is required.
     // Shown until either the user dismisses it or the device connects once.
     @AppStorage("hasConnectedBefore") private var hasConnectedBefore = false
@@ -142,7 +143,9 @@ struct ReceiverScreen: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
+        // Kept for its layout (fill the window, top-leading); the panel size
+        // comes from WindowObserver below, not from the proxy.
+        GeometryReader { _ in
             ZStack {
                 if isStreaming {
                     Color.black.ignoresSafeArea()
@@ -166,10 +169,9 @@ struct ReceiverScreen: View {
                     IdleView(receiver: model.receiver, showSettings: $showSettings)
                 }
             }
-            .onAppear { model.receiver.setOrientation(portrait: geo.size.height > geo.size.width) }
-            .onChange(of: geo.size) { size in
-                model.receiver.setOrientation(portrait: size.height > size.width)
-            }
+            // The window, not this view: a sheet, the keyboard or the
+            // hidden status bar change the view's frame but not the panel.
+            .background(WindowObserver { model.updatePanel(window: $0) })
             .sheet(isPresented: $showOnboarding) {
                 OnboardingView { onboardingDismissed = true }
             }
@@ -280,16 +282,16 @@ struct IdleView: View {
             }
 
             VStack(alignment: .leading, spacing: 14) {
-                Label("Plug in the USB cable and start the Mac app",
-                      systemImage: "cable.connector")
-                Label("Or choose this \(deviceKind) under WiFi in the Mac app",
-                      systemImage: "wifi")
-                Label("Keep this app open — streaming starts automatically",
-                      systemImage: "play.circle")
+                HintRow("Plug in the USB cable and open OpenDisplay on your computer",
+                        systemImage: "cable.connector")
+                HintRow("Or pick this \(deviceKind) under WiFi in OpenDisplay on your computer",
+                        systemImage: "wifi")
+                HintRow("Keep this app open. Streaming starts automatically.",
+                        systemImage: "play.circle")
             }
             .font(.subheadline)
             .padding(20)
-            .frame(maxWidth: 420)
+            .frame(maxWidth: 420, alignment: .leading)
             .background(Color(.secondarySystemBackground),
                         in: RoundedRectangle(cornerRadius: 16))
 
@@ -310,6 +312,30 @@ struct IdleView: View {
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
+    }
+}
+
+/// One hint line: the symbol centered in a fixed-width column, so every
+/// row's text starts at the same edge whatever the symbol's width, and the
+/// text wraps instead of truncating.
+struct HintRow: View {
+    let text: String
+    let systemImage: String
+    @ScaledMetric(relativeTo: .subheadline) private var iconWidth: CGFloat = 24
+
+    init(_ text: String, systemImage: String) {
+        self.text = text
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: systemImage)
+                .frame(width: iconWidth)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -334,7 +360,7 @@ struct OnboardingView: View {
                         Text("One more app to go")
                             .font(.title2.bold())
                             .multilineTextAlignment(.center)
-                        Text("OpenDisplay turns this \(deviceKind) into a second screen for your Mac — but it needs the **OpenDisplay Mac app** running on a Mac connected by the same USB cable or on the same WiFi network.")
+                        Text("OpenDisplay turns this \(deviceKind) into a second screen for your Mac. It needs the **OpenDisplay Mac app** running on a Mac connected by the same USB cable or on the same WiFi network.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -342,9 +368,9 @@ struct OnboardingView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 14) {
-                        Label("Install the OpenDisplay Mac app on your Mac", systemImage: "1.circle.fill")
-                        Label("Connect the \(deviceKind) by USB, or join the same WiFi", systemImage: "2.circle.fill")
-                        Label("Keep this app open — streaming starts on its own", systemImage: "3.circle.fill")
+                        HintRow("Install the OpenDisplay Mac app on your Mac", systemImage: "1.circle.fill")
+                        HintRow("Connect the \(deviceKind) by USB, or join the same WiFi", systemImage: "2.circle.fill")
+                        HintRow("Keep this app open. Streaming starts automatically.", systemImage: "3.circle.fill")
                     }
                     .font(.subheadline)
                     .padding(20)
@@ -384,11 +410,15 @@ struct OnboardingView: View {
 // MARK: - Settings / help sheet
 
 struct SettingsView: View {
-    @AppStorage("hardwareInputEnabled") private var hardwareInputEnabled = true
+    @AppStorage("hardwareInputEnabled") private var hardwareInputEnabled = false
     @ObservedObject var receiver: StreamReceiver
     @Environment(\.dismiss) private var dismiss
     @AppStorage("showAnalytics") private var showAnalytics = false
     @AppStorage("metalRenderer") private var metalRenderer = false
+    // Set once the user tapped "Rate on the App Store": the row is an
+    // invitation, not a permanent fixture.
+    @AppStorage("rateAppTapped") private var rateAppTapped = false
+    @Environment(\.openURL) private var openURL
 
     private var version: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -397,10 +427,24 @@ struct SettingsView: View {
     var body: some View {
         AdaptiveNavigation {
             Form {
+                if !rateAppTapped {
+                    Section {
+                        Button {
+                            // Hide only once the App Store actually opened
+                            // (it can be restricted by Screen Time).
+                            openURL(AppStore.reviewURL) { accepted in
+                                if accepted { rateAppTapped = true }
+                            }
+                        } label: {
+                            Label("Rate OpenDisplay on the App Store", systemImage: "star")
+                        }
+                    }
+                }
+
                 Section("Status") {
                     LabeledRow("Listening", value: "Port 9000")
                     LabeledRow("Connection",
-                               value: receiver.connected ? "Connected" : "Waiting for Mac")
+                               value: receiver.connected ? "Connected" : "Waiting for a computer")
                     if receiver.videoSize != .zero {
                         LabeledRow("Stream",
                                    value: "\(Int(receiver.videoSize.width))×\(Int(receiver.videoSize.height)) @ \(receiver.fps) fps")
@@ -417,7 +461,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Name")
                 } footer: {
-                    Text("Shown in the Mac app's WiFi connection menu. iOS hides this \(deviceKind)'s real name from apps, so set it here once.")
+                    Text("Shown in the WiFi list of OpenDisplay on your computer. iOS hides this \(deviceKind)'s real name from apps, so set it here once.")
                 }
 
                 Section {
@@ -429,7 +473,7 @@ struct SettingsView: View {
                 } footer: {
                     Text(receiver.macSupportsHardwareInput
                          ? String(localized: "Input goes to your Mac only while this app is streaming in the foreground. Use the keyboard layout and input method selected on your Mac. Some iPadOS system shortcuts stay on the iPad.", table: "InputStrings")
-                         : String(localized: "Keyboard and trackpad forwarding needs an updated Mac app. Touch input remains available with older Mac apps.", table: "InputStrings"))
+                         : String(localized: "Connect to an updated Mac over USB to use the keyboard and trackpad. Touch remains available.", table: "InputStrings"))
                 }
 
                 Section {
@@ -450,7 +494,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Permissions")
                 } footer: {
-                    Text("WiFi mode needs Local Network access. If your Mac can't find this \(deviceKind), enable it under Settings → Privacy & Security → Local Network → OpenDisplay. USB mode works without it.")
+                    Text("WiFi mode needs Local Network access. If your computer can't find this \(deviceKind), enable it under Settings → Privacy & Security → Local Network → OpenDisplay. USB mode works without it.")
                 }
 
                 Section {
@@ -466,12 +510,12 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Label("USB: plug in the cable, run the Mac app — it connects automatically through the wire (lowest latency).",
+                    Label("USB: plug in the cable and open OpenDisplay on your computer. It connects through the wire on its own (lowest latency).",
                           systemImage: "cable.connector")
-                    Label("WiFi: both devices on the same network, then pick this \(deviceKind) in the Mac app's Connection menu.",
+                    Label("WiFi: both devices on the same network, then pick this \(deviceKind) in OpenDisplay on your computer.",
                           systemImage: "wifi")
                     Label("Rotate the \(deviceKind) for a vertical second monitor.",
-                          systemImage: "rectangle.portrait.rotate")
+                          systemImage: "rotate.right")
                     Label("Touch: tap to click, drag to drag, two-finger pan to scroll.",
                           systemImage: "hand.tap")
                 } header: {
@@ -488,11 +532,18 @@ struct SettingsView: View {
 
                 Section("About") {
                     LabeledRow("Version", value: version)
-                    Link(destination: URL(string: "https://github.com/peetzweg/opendisplay")!) {
-                        Label("GitHub — peetzweg/opendisplay", systemImage: "link")
+                    Link(destination: URL(string: "https://opendisplay.app")!) {
+                        Label("OpenDisplay.app", systemImage: "globe")
                     }
-                    Link(destination: macAppURL) {
-                        Label("Website", systemImage: "globe")
+                    Link(destination: URL(string: "https://github.com/peetzweg/opendisplay")!) {
+                        Label("GitHub: peetzweg/opendisplay", systemImage: "link")
+                    }
+                    Link(destination: URL(string: "https://ko-fi.com/peetzweg")!) {
+                        Label("Support OpenDisplay on Ko-fi", systemImage: "cup.and.saucer")
+                    }
+                    // Permanent counterpart of the one-time row at the top.
+                    Link(destination: AppStore.reviewURL) {
+                        Label("Rate on the App Store", systemImage: "star")
                     }
                 }
             }
@@ -616,19 +667,31 @@ struct TrackpadSettingsView: View {
 @MainActor
 final class ReceiverModel: ObservableObject {
     let receiver: StreamReceiver
+    private let decodesHEVC: Bool
     private var started = false
     private var cancellables = Set<AnyCancellable>()
 
     init() {
+        // Offer HEVC wherever the hardware decodes it (A9 and later; the A8/A8X
+        // iPads stay on H.264). Panels here fit H.264's raster anyway, so HEVC
+        // buys quality per bit, which matters most over WiFi.
+        var decodesHEVC = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        #if DEBUG
+        // The simulator has no hardware decoder; -forceHEVCOffer YES exercises
+        // the HEVC receive path there with software decode.
+        if UserDefaults.standard.bool(forKey: "forceHEVCOffer") { decodesHEVC = true }
+        #endif
+        self.decodesHEVC = decodesHEVC
         receiver = StreamReceiver(displayLayer: AVSampleBufferDisplayLayer(),
                                   deviceKind: deviceKind,
                                   fallbackServiceName: UIDevice.current.name)
-        // Announce the native panel size to the Mac.
+        // Seed with the whole screen in landscape; the view replaces it with
+        // its window size on first layout, before any Mac connects.
         let native = UIScreen.main.nativeBounds.size   // portrait pixels
-        receiver.setNativePanel(long: Int(max(native.width, native.height)),
-                                short: Int(min(native.width, native.height)),
-                                scale: Double(UIScreen.main.nativeScale))
-        receiver.setDisplayMaxFrameRate(UIScreen.main.maximumFramesPerSecond)
+        applyPanel(pixelsWide: Int(max(native.width, native.height)),
+                   pixelsHigh: Int(min(native.width, native.height)),
+                   scale: Double(UIScreen.main.nativeScale),
+                   displayMaxFrameRate: UIScreen.main.maximumFramesPerSecond)
         if let budget = DecodeBudget.maxPixelsPerSecond(model: DecodeBudget.currentModel) {
             receiver.setDecodeBudget(maxPixelsPerSecond: budget)
         }
@@ -638,6 +701,51 @@ final class ReceiverModel: ObservableObject {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+    }
+
+    /// The window this app renders into, kept to re-read on activation.
+    private weak var panelWindow: UIWindow?
+
+    /// Announce the window this app renders into. A rotation, a fold or
+    /// unfold (iPhone Duo) and a multitasking resize all land here, so the
+    /// Mac always builds its virtual display for what is on screen.
+    func updatePanel(window: UIWindow) {
+        panelWindow = window
+        // The window's own screen: an iPhone Duo's outer and inner screens
+        // differ in size, and may in refresh rate. nativeScale, not scale:
+        // the Plus phones render at 3x and downsample, and the Mac should
+        // size for the pixels the panel actually has.
+        // A background scene is laid out for the app switcher's snapshot,
+        // possibly in another orientation; nobody sees it, so the Mac keeps
+        // its desktop. sceneDidActivate re-reads the window on return.
+        guard let scene = window.windowScene,
+              scene.activationState != .background,
+              scene.activationState != .unattached else { return }
+        let screen = scene.screen
+        guard let panel = ReceiverPanelGeometry(window: window.bounds.size,
+                                                screen: screen.bounds.size,
+                                                nativePixels: screen.nativeBounds.size,
+                                                nativeScale: screen.nativeScale)
+        else { return }
+        applyPanel(pixelsWide: panel.pixelsWide, pixelsHigh: panel.pixelsHigh,
+                   scale: panel.scale, displayMaxFrameRate: screen.maximumFramesPerSecond)
+    }
+
+    private func applyPanel(pixelsWide w: Int, pixelsHigh h: Int, scale: Double,
+                            displayMaxFrameRate: Int) {
+        // HEVC is bounded by the window in either orientation, so a large
+        // mirrored Mac display is scaled to what this window can show
+        // instead of sent in full.
+        let longSide = max(w, h)
+        let limitsChanged = receiver.setDecodeLimits(
+            maxEncodeWide: nil, maxEncodeHigh: nil,
+            hevc: decodesHEVC
+                ? VideoCapability(codec: "hevc", maxWidth: longSide, maxHeight: longSide,
+                                  maxFrameRate: 60)
+                : nil)
+        receiver.setPanel(pixelsWide: w, pixelsHigh: h, scale: scale,
+                          displayMaxFrameRate: displayMaxFrameRate,
+                          limitsChanged: limitsChanged)
     }
 
     func start() {
@@ -679,6 +787,9 @@ final class ReceiverModel: ObservableObject {
     func sceneDidActivate() {
         endBackgroundAssertion()
         receiver.setRenderingPaused(false)
+        // A fold while the app was in the background: announce the screen it
+        // came back on before a redialing Mac rebuilds for the old one.
+        if let panelWindow { updatePanel(window: panelWindow) }
         receiver.ensureListening()
     }
 
@@ -746,6 +857,41 @@ extension UIEvent {
     }
 }
 
+// MARK: - Window size
+
+/// Reports the window it sits in when attached and on every layout. It
+/// fills the root view, so a rotation, a fold or a multitasking resize lays
+/// it out; reports of an unchanged window cost nothing (setPanel ignores
+/// them).
+private struct WindowObserver: UIViewRepresentable {
+    let onLayout: (UIWindow) -> Void
+
+    func makeUIView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.isUserInteractionEnabled = false
+        view.onLayout = onLayout
+        return view
+    }
+
+    func updateUIView(_ view: ObserverView, context: Context) {
+        view.onLayout = onLayout
+    }
+
+    final class ObserverView: UIView {
+        var onLayout: ((UIWindow) -> Void)?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if let window { onLayout?(window) }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if let window { onLayout?(window) }
+        }
+    }
+}
+
 // MARK: - Video layer host view
 
 /// UIView whose backing layer is the AVSampleBufferDisplayLayer.
@@ -759,6 +905,7 @@ struct VideoLayerView: UIViewRepresentable {
     func makeUIView(context: Context) -> VideoView {
         let view = VideoView(frame: .zero)
         view.backgroundColor = .black
+        view.clipsToBounds = true   // a held frame can be larger than a folded screen
         view.isMultipleTouchEnabled = true
         view.receiver = receiver
         view.normalizeHardwarePoint = { [weak view] point in view?.normalized(point) }
@@ -779,6 +926,9 @@ struct VideoLayerView: UIViewRepresentable {
             receiver.onDecodedFrame = nil   // route frames back to AVSBDL
             displayLayer.frame = view.bounds
             view.layer.addSublayer(displayLayer)
+            let hold = PanelRateHold.forVideoView()
+            view.panelRateHold = hold
+            receiver.setOnFrameEnqueued { [weak hold] in hold?.noteFrame() }
         }
 
         view.inputEngine.normalize = { [weak view] point in view?.normalized(point) }
@@ -824,12 +974,15 @@ struct VideoLayerView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: VideoView, coordinator: ()) {
-        uiView.releaseHardwareInput()
+        uiView.dismantleHardwareInput()
     }
 
     final class VideoView: HardwareInputCaptureView {
         weak var receiver: StreamReceiver?
         var metalRenderer: MetalVideoRenderer?
+        /// AVSampleBufferDisplayLayer path, iPhone only: keeps a ProMotion
+        /// panel at 120 Hz while this view shows a moving picture.
+        var panelRateHold: PanelRateHold?
         let inputEngine = InputCaptureEngine()
 
         private let cursorLayer: CALayer = {
@@ -848,18 +1001,107 @@ struct VideoLayerView: UIViewRepresentable {
 
         private var lastLoggedLayout = ""
 
+        // Between a resize (rotation, fold, Split View) and the first frame of
+        // the desktop the Mac rebuilds for it, the last frame is scaled to
+        // cover the new shape and blurred; once the new desktop arrives it
+        // swaps in under the blur, which then clears to reveal it.
+        private var lastVideoSize = CGSize.zero
+        private var settledBounds = CGRect.zero   // the bounds the current video was sized for
+        private var holdingStaleFrame = false
+        private var holdRelease: DispatchWorkItem?
+        private var holdArmedFor = CGRect.zero   // the bounds the fallback reveal was armed for
+        private let blurView: UIVisualEffectView = {
+            let view = UIVisualEffectView(effect: nil)
+            view.isUserInteractionEnabled = false
+            view.layer.zPosition = 20   // above the video and the cursor
+            return view
+        }()
+
+        /// Returns whether a hold just began, so the caller animates into it.
+        private func updateHold() -> Bool {
+            let video = receiver?.videoSize ?? .zero
+            if video != lastVideoSize || video == .zero || settledBounds == .zero
+                || bounds == settledBounds {
+                lastVideoSize = video
+                settledBounds = bounds
+                releaseHold()
+                return false
+            }
+            let began = !holdingStaleFrame
+            holdingStaleFrame = true
+            // A Mac that never sends a new desktop (an older sender, mirror
+            // mode, a fixed Display size, or the size settled back on one it
+            // already streams) must not leave the picture blurred: reveal
+            // what there is. Armed per window shape, not per layout pass:
+            // every receiver publish relayouts, and re-arming there would
+            // push the reveal out forever.
+            if began || bounds != holdArmedFor {
+                holdArmedFor = bounds
+                holdRelease?.cancel()
+                let release = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.settledBounds = self.bounds
+                    self.releaseHold()
+                    self.setNeedsLayout()
+                }
+                holdRelease = release
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: release)
+            }
+            if began {
+                UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState]) {
+                    self.blurView.effect = UIBlurEffect(style: .dark)
+                }
+            }
+            return began
+        }
+
+        private func releaseHold() {
+            holdRelease?.cancel()
+            holdRelease = nil
+            guard holdingStaleFrame else { return }
+            holdingStaleFrame = false
+            // A beat for the first new frame to decode under the blur.
+            UIView.animate(withDuration: 0.4, delay: 0.08,
+                           options: [.beginFromCurrentState, .curveEaseOut]) {
+                self.blurView.effect = nil
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updatePanelRate()
+        }
+
+        /// The screen under a living window can change without a window
+        /// change (an iPhone Duo's fold, an external display), and that
+        /// relayouts, so layoutSubviews reports it too.
+        private func updatePanelRate() {
+            panelRateHold?.panelRate = window?.windowScene?.screen.maximumFramesPerSecond ?? 0
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
+            updatePanelRate()
+            let holdBegan = updateHold()
+            if blurView.superview == nil { addSubview(blurView) }
+            blurView.frame = bounds
             CATransaction.begin()
-            CATransaction.setDisableActions(true)
+            if holdBegan {
+                CATransaction.setAnimationDuration(0.25)
+                CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+            } else {
+                CATransaction.setDisableActions(true)
+            }
+            // Both renderers draw into the video rect; the metal layer scales
+            // its drawable to fill its frame, AVSBDL aspect-fits.
             if let renderer = metalRenderer {
-                // The metal layer scales its drawable to fill its frame, so
-                // the frame itself must be the aspect-fit rect.
                 renderer.metalLayer.frame = videoRect() ?? bounds
             } else {
-                // AVSBDL aspect-fits internally (videoGravity) — full bounds.
-                layer.sublayers?.first?.frame = bounds
+                layer.sublayers?.first?.frame = videoRect() ?? bounds
             }
+            CATransaction.commit()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             if cursorLayer.superlayer == nil { layer.addSublayer(cursorLayer) }
             updateCursorLayout()
             CATransaction.commit()
@@ -874,11 +1116,14 @@ struct VideoLayerView: UIViewRepresentable {
             }
         }
 
-        /// Aspect-fit rect of the video inside the view (inverse of normalized()).
+        /// Aspect-fit rect of the video inside the view (inverse of normalized()),
+        /// or, while a stale frame is held, the rect that covers the view.
         private func videoRect() -> CGRect? {
             guard let video = receiver?.videoSize, video != .zero,
                   bounds.width > 0, bounds.height > 0 else { return nil }
-            let scale = min(bounds.width / video.width, bounds.height / video.height)
+            let fit = min(bounds.width / video.width, bounds.height / video.height)
+            let cover = max(bounds.width / video.width, bounds.height / video.height)
+            let scale = holdingStaleFrame ? cover : fit
             let size = CGSize(width: video.width * scale, height: video.height * scale)
             return CGRect(x: (bounds.width - size.width) / 2,
                           y: (bounds.height - size.height) / 2,
@@ -918,14 +1163,9 @@ struct VideoLayerView: UIViewRepresentable {
         // The video is aspect-fit inside the view; map view coords into the
         // displayed video rect and normalize to [0,1].
         fileprivate func normalized(_ point: CGPoint) -> (x: Double, y: Double)? {
-            guard let video = receiver?.videoSize, video != .zero,
-                  bounds.width > 0, bounds.height > 0 else { return nil }
-            let scale = min(bounds.width / video.width, bounds.height / video.height)
-            let size = CGSize(width: video.width * scale, height: video.height * scale)
-            let origin = CGPoint(x: (bounds.width - size.width) / 2,
-                                 y: (bounds.height - size.height) / 2)
-            let x = (point.x - origin.x) / size.width
-            let y = (point.y - origin.y) / size.height
+            guard let rect = videoRect() else { return nil }
+            let x = (point.x - rect.minX) / rect.width
+            let y = (point.y - rect.minY) / rect.height
             return (min(max(x, 0), 1), min(max(y, 0), 1))
         }
 
@@ -962,7 +1202,7 @@ struct VideoLayerView: UIViewRepresentable {
                 }
             case .changed:
                 let t = recognizer.translation(in: self)
-                let scale = min(bounds.width / video.width, bounds.height / video.height)
+                let scale = (videoRect()?.width ?? bounds.width) / video.width
                 // Deltas in video pixels, natural-scrolling direction.
                 receiver?.sendScroll(dx: (t.x - lastPan.x) / scale,
                                      dy: (t.y - lastPan.y) / scale)

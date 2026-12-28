@@ -11,12 +11,7 @@ import Foundation
 /// protocol 1 — that's every install in the field that predates the handshake.
 enum WireProtocol {
     /// The protocol version this build speaks.
-    static let version = 6
-
-    /// Optional hardware keyboard and pointer input, without raising the floor.
-    static let hardwareInputWireVersion = 4
-    static let relativePointerWireVersion = 5
-    static let preciseScrollWireVersion = 6
+    static let version = 3
 
     /// Protocol version that introduced Apple Pencil / proximity wire messages.
     /// Peers below this get pencil input as legacy `touch` events.
@@ -35,17 +30,31 @@ enum WireProtocol {
 /// existing types (`hello`, `ping`, `pong`, `touch`, …) stay inline for now to
 /// keep this change additive and low-risk; unify later if we do a wider pass.
 enum WireMessage {
-    static let hardwareKey = "key"
-    static let hardwarePointer = "pointer"
-    static let hardwareScroll = "pointerScroll"
-    static let preciseScroll = "trackpadScroll"
-    static let relativePointer = "pointerRelative"
-    static let hardwareReset = "inputReset"
     static let welcome = "welcome"                  // Mac -> phone: Mac's pv + min supported
     static let updateRequired = "updateRequired"    // Mac -> phone: peer is below the Mac's floor
     static let sleeping = "sleeping"                // phone -> Mac: device locked, reconnect on wake
     static let closing = "closing"                  // phone -> Mac: app quit, end the session for good
     static let streamConfig = "streamConfig"        // Mac -> receiver: selected video operating point
+    static let power = "power"                      // Mac -> receiver: shut down (PROTOCOL.md 6.6)
+
+    // Input portal (PROTOCOL.md 6.8): the sender's mouse and keyboard on
+    // the receiving computer's own desktop.
+    static let portal = "portal"                    // receiver -> Mac: edges with desktop beyond
+    static let portalEnter = "portalEnter"          // receiver -> Mac: pointer back in the video
+    static let portalAlive = "portalAlive"          // receiver -> Mac: heartbeat while driven
+    static let portalLeave = "portalLeave"          // Mac -> receiver: pointer left the video
+    static let portalMove = "portalMove"            // Mac -> receiver: pointer travel
+    static let portalButton = "portalButton"        // Mac -> receiver: mouse button
+    static let portalScroll = "portalScroll"        // Mac -> receiver: scroll wheel
+    static let portalKey = "portalKey"              // Mac -> receiver: key or modifier
+    static let portalGesture = "portalGesture"      // Mac -> receiver: trackpad gesture
+    static let portalCancel = "portalCancel"        // Mac -> receiver: sender took its input back
+}
+
+/// What a `power` message asks the receiver to do (PROTOCOL.md 6.6). The
+/// wire says what, each receiver platform decides how.
+enum PowerAction: String, CaseIterable {
+    case shutdown
 }
 
 /// One receiver-supported operating envelope. Every non-nil limit in an

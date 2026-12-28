@@ -1,5 +1,242 @@
 # Changelog
 
+## [1.37.1](https://github.com/peetzweg/opendisplay/compare/v1.37.0...v1.37.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **mac:** stop encoding the cursor to TIFF on every sprite poll tick ([#604](https://github.com/peetzweg/opendisplay/issues/604)) ([647bb3a](https://github.com/peetzweg/opendisplay/commit/647bb3affd6b685a359b174415f581ee99d6a9c8))
+* **site:** say Donate instead of Support on the donation buttons ([#607](https://github.com/peetzweg/opendisplay/issues/607)) ([77034a8](https://github.com/peetzweg/opendisplay/commit/77034a823d847504aa2aba8b201c2b25ac3d9572))
+
+## [1.37.0](https://github.com/peetzweg/opendisplay/compare/v1.36.0...v1.37.0) (2026-12-16)
+
+
+### Features
+
+* **windows:** native Windows sender ([#592](https://github.com/peetzweg/opendisplay/issues/592)) ([2815153](https://github.com/peetzweg/opendisplay/commit/28151533a542d8b585d459c92cec879ca6537372))
+
+## [1.36.0](https://github.com/peetzweg/opendisplay/compare/v1.35.0...v1.36.0) (2026-12-15)
+
+
+### Features
+
+* **mac:** show the push through the portal edge as a drop of glass, and use the short push everywhere ([#593](https://github.com/peetzweg/opendisplay/issues/593)) ([d60c13f](https://github.com/peetzweg/opendisplay/commit/d60c13f15470e18df070106396b6d90c04af3637))
+* **site:** direct Windows downloads and a Mac docs section ([#598](https://github.com/peetzweg/opendisplay/issues/598)) ([544e857](https://github.com/peetzweg/opendisplay/commit/544e857dca24a3f85387a16e512492f8c8c899db))
+
+## [1.35.0](https://github.com/peetzweg/opendisplay/compare/v1.34.0...v1.35.0) (2026-12-14)
+
+
+### Features
+
+* **mac:** illustrated drag-to-Applications window in the DMGs ([#517](https://github.com/peetzweg/opendisplay/issues/517)) ([3c59a7a](https://github.com/peetzweg/opendisplay/commit/3c59a7a1e3c16305f0ec3a73016179ffecdb4e70))
+* new app icon everywhere ([#599](https://github.com/peetzweg/opendisplay/issues/599)) ([be3db11](https://github.com/peetzweg/opendisplay/commit/be3db11587cd4534c9053eefa267283bb65be81d))
+
+## [1.34.0](https://github.com/peetzweg/opendisplay/compare/v1.33.0...v1.34.0) (2026-12-14)
+
+
+### Features
+
+* **windows:** native Windows receiver ([#416](https://github.com/peetzweg/opendisplay/issues/416)) ([4cb7344](https://github.com/peetzweg/opendisplay/commit/4cb73443f8469816ed3bd0e8eb975b2a3fd5fc3e))
+
+## [1.33.0](https://github.com/peetzweg/opendisplay/compare/v1.32.0...v1.33.0) (2026-12-11)
+
+
+### Features
+
+* **mac:** share the sender's mouse and keyboard with a Mac receiver over the cable ([#565](https://github.com/peetzweg/opendisplay/issues/565)) ([f907a3f](https://github.com/peetzweg/opendisplay/commit/f907a3f6722eccda276a72e36e84b58e3da09c4c))
+
+
+### Bug Fixes
+
+* **mac:** the receiver's menu bar slides in as soon as the shared pointer arrives ([#574](https://github.com/peetzweg/opendisplay/issues/574)) ([028979b](https://github.com/peetzweg/opendisplay/commit/028979b2611d6550fb0b32cf87e83aba6e1840e4))
+
+## [1.32.0](https://github.com/peetzweg/opendisplay/compare/v1.31.1...v1.32.0) (2026-12-09)
+
+
+### Features
+
+* **web:** redesign the landing page ([#549](https://github.com/peetzweg/opendisplay/issues/549)) ([29500ca](https://github.com/peetzweg/opendisplay/commit/29500ca693556b81befa4a397a9745620dfddcea))
+
+
+### Bug Fixes
+
+* **android:** show a 60 fps stream evenly on 120 Hz screens ([#532](https://github.com/peetzweg/opendisplay/issues/532)) ([cc382f6](https://github.com/peetzweg/opendisplay/commit/cc382f6836eeef9b1b411e00ce21baa18e55d19e))
+* **ios:** keep ProMotion panels at 120 Hz while a stream is shown ([#531](https://github.com/peetzweg/opendisplay/issues/531)) ([7fab456](https://github.com/peetzweg/opendisplay/commit/7fab4561acfca264823bcb698a262d7d1d009cf1))
+* **mac:** rebuild the encoder when a session rejects every frame ([#536](https://github.com/peetzweg/opendisplay/issues/536)) ([8b8f1f6](https://github.com/peetzweg/opendisplay/commit/8b8f1f664d233439753f288983b5797c69e9f087))
+* **web:** describe the demo videos for search ([#560](https://github.com/peetzweg/opendisplay/issues/560)) ([4318afb](https://github.com/peetzweg/opendisplay/commit/4318afb73e1f1e2b37953d4537fb02394d77c66f))
+* **web:** landing page accessibility to 100 ([#556](https://github.com/peetzweg/opendisplay/issues/556)) ([405df64](https://github.com/peetzweg/opendisplay/commit/405df646e8275ff5a6537d3b70af9eaa31af8f51))
+
+## [1.31.1](https://github.com/peetzweg/opendisplay/compare/v1.31.0...v1.31.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **linux:** stop a frozen receiver from hanging the sender ([#543](https://github.com/peetzweg/opendisplay/issues/543)) ([b85e5f6](https://github.com/peetzweg/opendisplay/commit/b85e5f65e2886ae7877aee1627a27878b642b4fa))
+
+## [1.31.0](https://github.com/peetzweg/opendisplay/compare/v1.30.3...v1.31.0) (2026-12-02)
+
+
+### Features
+
+* **linux:** connect to an iPhone or iPad over a USB cable (usbmuxd) ([#451](https://github.com/peetzweg/opendisplay/issues/451)) ([d08f33f](https://github.com/peetzweg/opendisplay/commit/d08f33f779dae61d94e65ac2e795ff93978ba690))
+* **linux:** X11 backend for od-sender ([#461](https://github.com/peetzweg/opendisplay/issues/461)) ([88d7f02](https://github.com/peetzweg/opendisplay/commit/88d7f022a9c8a6ab0e866e202d0ee1c291c0f920))
+* **web:** replace the demo section with a wall of love ([#537](https://github.com/peetzweg/opendisplay/issues/537)) ([df65202](https://github.com/peetzweg/opendisplay/commit/df65202ead1009e6d65ebebbf1f2f54abb95c808))
+
+
+### Bug Fixes
+
+* **linux:** connect the PipeWire consumer before waiting for GNOME 48's monitor ([#472](https://github.com/peetzweg/opendisplay/issues/472)) ([bda9803](https://github.com/peetzweg/opendisplay/commit/bda9803f0a11ae1224d31b6dbbade42e9757c709))
+* **linux:** show the stream in X11 sessions on the receiver ([#538](https://github.com/peetzweg/opendisplay/issues/538)) ([528d018](https://github.com/peetzweg/opendisplay/commit/528d01876caca244e588c9a402a20d2dad033ec1))
+* **linux:** update FFmpeg bindings for FFmpeg 9.1 ([#510](https://github.com/peetzweg/opendisplay/issues/510)) ([fd5076e](https://github.com/peetzweg/opendisplay/commit/fd5076e3d0d20b08a1798c6b2d364400e3f056f7))
+* **mac:** declare a portrait size macOS honours for the virtual display ([#500](https://github.com/peetzweg/opendisplay/issues/500)) ([8568e18](https://github.com/peetzweg/opendisplay/commit/8568e1810e798532622b1e56dd9e17148f401eee))
+* **mac:** stop leaking an encoder session on every capture recovery ([#522](https://github.com/peetzweg/opendisplay/issues/522)) ([3897251](https://github.com/peetzweg/opendisplay/commit/389725117f2ebc71ae5141fcb87a928ac4cd8a30))
+* restore analytics on new service domain ([#511](https://github.com/peetzweg/opendisplay/issues/511)) ([7f61aeb](https://github.com/peetzweg/opendisplay/commit/7f61aeb619a93c3a5b310107cdd7029c8708e433))
+
+## [1.30.3](https://github.com/peetzweg/opendisplay/compare/v1.30.2...v1.30.3) (2026-11-14)
+
+
+### Bug Fixes
+
+* **mac:** declare a physical size macOS 26.1 accepts for the virtual display ([#480](https://github.com/peetzweg/opendisplay/issues/480)) ([91b8783](https://github.com/peetzweg/opendisplay/commit/91b87838a8a10309b9378595a6deb31dddaff711))
+* **mac:** dial receivers without the system proxy ([#483](https://github.com/peetzweg/opendisplay/issues/483)) ([ac3b3cb](https://github.com/peetzweg/opendisplay/commit/ac3b3cbfee848807a1a2219b30003b2f612aafb6))
+
+## [1.30.2](https://github.com/peetzweg/opendisplay/compare/v1.30.1...v1.30.2) (2026-11-06)
+
+
+### Bug Fixes
+
+* **linux:** convert captured frames in their own byte order ([#457](https://github.com/peetzweg/opendisplay/issues/457)) ([245e78b](https://github.com/peetzweg/opendisplay/commit/245e78b22702846ffa198de9a91feee28e71e723))
+* **mac:** keep asking an Android phone that adb holds, instead of giving up ([#466](https://github.com/peetzweg/opendisplay/issues/466)) ([710c45c](https://github.com/peetzweg/opendisplay/commit/710c45c8fdd99cf972b39d4f6ff8311366394ff4))
+* **mac:** say why WiFi discovery finds no devices ([#465](https://github.com/peetzweg/opendisplay/issues/465)) ([5e4ff50](https://github.com/peetzweg/opendisplay/commit/5e4ff50000decb66cfc764bc26b82a557fedcd1d))
+
+## [1.30.1](https://github.com/peetzweg/opendisplay/compare/v1.30.0...v1.30.1) (2026-10-29)
+
+
+### Bug Fixes
+
+* **ios:** build the App Store app with Xcode 27.1 so iPhone Duo runs full screen ([#449](https://github.com/peetzweg/opendisplay/issues/449)) ([b590431](https://github.com/peetzweg/opendisplay/commit/b5904315e81ad1baf01e93d337920f65f2c372d0))
+
+## [1.30.0](https://github.com/peetzweg/opendisplay/compare/v1.29.0...v1.30.0) (2026-10-27)
+
+
+### Features
+
+* follow iPhone Duo folds and Split View, and switch the Mac desktop in half a second ([#357](https://github.com/peetzweg/opendisplay/issues/357)) ([97a0d30](https://github.com/peetzweg/opendisplay/commit/97a0d3072463f9909ea2015611f72ce69597b0b2))
+
+## [1.29.0](https://github.com/peetzweg/opendisplay/compare/v1.28.2...v1.29.0) (2026-10-27)
+
+
+### Features
+
+* **linux:** find receivers over Tailscale when Bonjour finds none ([#435](https://github.com/peetzweg/opendisplay/issues/435)) ([608f6e9](https://github.com/peetzweg/opendisplay/commit/608f6e9d9872e1c57175e7f0f49b8af3cce88322))
+
+
+### Bug Fixes
+
+* **linux:** back off check_frozen rebuilds while nothing is shown ([#430](https://github.com/peetzweg/opendisplay/issues/430)) ([dff403d](https://github.com/peetzweg/opendisplay/commit/dff403d3f2815ad31d6748a380b7b17c71595531))
+* **linux:** park receiver newcomers until they send bytes ([#436](https://github.com/peetzweg/opendisplay/issues/436)) ([d839c36](https://github.com/peetzweg/opendisplay/commit/d839c36696dbc25ddcf0e373b46e037946c1d3b8))
+* **linux:** report a missing V4L2 encoder as not present, not as an error ([#434](https://github.com/peetzweg/opendisplay/issues/434)) ([17da93e](https://github.com/peetzweg/opendisplay/commit/17da93e4340fc9520c88c589a151a9f3aadf63ff))
+
+## [1.28.2](https://github.com/peetzweg/opendisplay/compare/v1.28.1...v1.28.2) (2026-10-27)
+
+
+### Bug Fixes
+
+* **linux:** hang up gracefully after sleeping and closing ([#426](https://github.com/peetzweg/opendisplay/issues/426)) ([dd5fb8f](https://github.com/peetzweg/opendisplay/commit/dd5fb8fbcac799bc6db6ae8d6c2f41d2aeaaac2c))
+* **linux:** keep presenting after a decoder reset on GL/GTK sinks ([#427](https://github.com/peetzweg/opendisplay/issues/427)) ([3252837](https://github.com/peetzweg/opendisplay/commit/325283711f63a6ae3ec458542f9e8143c23eba8c))
+* **linux:** send GNOME touch in layout units, not physical pixels ([#428](https://github.com/peetzweg/opendisplay/issues/428)) ([682559e](https://github.com/peetzweg/opendisplay/commit/682559ef9047f9c2964c652736773e3cd6067fd8))
+
+## [1.28.1](https://github.com/peetzweg/opendisplay/compare/v1.28.0...v1.28.1) (2026-10-27)
+
+
+### Bug Fixes
+
+* **mac:** only ask Android-looking USB devices for accessory mode ([#424](https://github.com/peetzweg/opendisplay/issues/424)) ([bcf8e2b](https://github.com/peetzweg/opendisplay/commit/bcf8e2b3706029783d81cd2b4367350203677329))
+
+## [1.28.0](https://github.com/peetzweg/opendisplay/compare/v1.27.0...v1.28.0) (2026-10-24)
+
+
+### Features
+
+* connect Android over USB without adb ([#225](https://github.com/peetzweg/opendisplay/issues/225)) ([e8a7f0f](https://github.com/peetzweg/opendisplay/commit/e8a7f0fee2b260f3ac18462f1e788ab9dc7b7072))
+
+
+### Bug Fixes
+
+* **linux:** give the receiver's cursor sprite a transparent background ([#386](https://github.com/peetzweg/opendisplay/issues/386)) ([b9c5aca](https://github.com/peetzweg/opendisplay/commit/b9c5aca08eb8782e564fd02e9bc1e18bfef2a710))
+
+## [1.27.0](https://github.com/peetzweg/opendisplay/compare/v1.26.0...v1.27.0) (2026-10-24)
+
+
+### Features
+
+* **android:** Android receiver app ([#405](https://github.com/peetzweg/opendisplay/issues/405)) ([b664802](https://github.com/peetzweg/opendisplay/commit/b664802f519463f6dd113e689ace1af8a152b609))
+* **mac:** connect cabled Android devices through adb ([#404](https://github.com/peetzweg/opendisplay/issues/404)) ([df1872a](https://github.com/peetzweg/opendisplay/commit/df1872ae1ed0a4980be42ecb5e74c7d27afe4e63))
+* **site:** "On this page" outline on docs pages ([113aacd](https://github.com/peetzweg/opendisplay/commit/113aacdf3e80e7f029875337e4ee84eb132347a1))
+* **site:** Linux beta and a prerendered /docs section ([#396](https://github.com/peetzweg/opendisplay/issues/396)) ([f12f6fa](https://github.com/peetzweg/opendisplay/commit/f12f6fa2d515eeaa149ad54f922156193b08ef5b))
+* **site:** Third-party link in the docs header ([7ca036c](https://github.com/peetzweg/opendisplay/commit/7ca036c13753c9149068ad252c030abbc9308bfe))
+
+
+### Bug Fixes
+
+* **mac:** re-attach a capture that delivers another display ([#393](https://github.com/peetzweg/opendisplay/issues/393)) ([cde4fc8](https://github.com/peetzweg/opendisplay/commit/cde4fc81bbb184baccaef5687ec249be662311b1)), closes [#391](https://github.com/peetzweg/opendisplay/issues/391)
+* **mac:** renumber virtual displays in creation order on a unit clash ([#399](https://github.com/peetzweg/opendisplay/issues/399)) ([5de4252](https://github.com/peetzweg/opendisplay/commit/5de42527b8abc08b93ea688798d4efa34dc5db23)), closes [#391](https://github.com/peetzweg/opendisplay/issues/391)
+* **mac:** start the arrangement restore window on the first tick ([#392](https://github.com/peetzweg/opendisplay/issues/392)) ([1522cd2](https://github.com/peetzweg/opendisplay/commit/1522cd22699b21932d69c718b4afc18bee45d546)), closes [#390](https://github.com/peetzweg/opendisplay/issues/390)
+* **site:** short Linux cards; receivers two per row ([#400](https://github.com/peetzweg/opendisplay/issues/400)) ([6f4b474](https://github.com/peetzweg/opendisplay/commit/6f4b474bee767ca377a76a03a59c57153b310b2f))
+
+## [1.26.0](https://github.com/peetzweg/opendisplay/compare/v1.25.0...v1.26.0) (2026-10-22)
+
+
+### Features
+
+* **linux:** Linux sender and receiver (beta) ([#298](https://github.com/peetzweg/opendisplay/issues/298)) ([195d823](https://github.com/peetzweg/opendisplay/commit/195d8233ab06f034ba7ce63db3479e591e465335))
+* **site:** Android receiver public beta ([#379](https://github.com/peetzweg/opendisplay/issues/379)) ([839c3ce](https://github.com/peetzweg/opendisplay/commit/839c3ce5b695e874d3aff3c9fc66239fa69b746b))
+* **site:** animated og:video splash ([#385](https://github.com/peetzweg/opendisplay/issues/385)) ([e2cc20d](https://github.com/peetzweg/opendisplay/commit/e2cc20d920e9ba4634d2168745e67611c7d79e66))
+* **site:** QR code for the Android beta ([#381](https://github.com/peetzweg/opendisplay/issues/381)) ([819e95d](https://github.com/peetzweg/opendisplay/commit/819e95dfcbb9ce6be7629fc3e8b396f1f37afb63))
+
+## [1.25.0](https://github.com/peetzweg/opendisplay/compare/v1.24.0...v1.25.0) (2026-10-01)
+
+
+### Features
+
+* **ios:** tidy idle screen, rate prompt and About links ([#350](https://github.com/peetzweg/opendisplay/issues/350)) ([472e785](https://github.com/peetzweg/opendisplay/commit/472e785a619e71373d4dfd9205ee13d100ac0da4))
+* **mac:** per-device Display size on the sender ([#347](https://github.com/peetzweg/opendisplay/issues/347)) ([a930071](https://github.com/peetzweg/opendisplay/commit/a9300712e97185608b21b7e8a12bf5e7f35fdbbd))
+* **mac:** sender decides the desktop from hello.panel ([#345](https://github.com/peetzweg/opendisplay/issues/345)) ([f0d211a](https://github.com/peetzweg/opendisplay/commit/f0d211a0615c4adef31d57fb88a836c18c4af891))
+
+
+### Bug Fixes
+
+* **mac:** Display size popover hugs its content, captions show only the size ([#352](https://github.com/peetzweg/opendisplay/issues/352)) ([b3c909a](https://github.com/peetzweg/opendisplay/commit/b3c909adbf2e13710718cbec7f371d068e5d5be4))
+* **mac:** keep small iPhones at 2x with the macOS minimum ([#346](https://github.com/peetzweg/opendisplay/issues/346)) ([d24afad](https://github.com/peetzweg/opendisplay/commit/d24afad70333cd83b14412305522b8ee62c30db0))
+
+## [1.24.0](https://github.com/peetzweg/opendisplay/compare/v1.23.0...v1.24.0) (2026-09-30)
+
+
+### Features
+
+* **mac:** auto-connect a Mac receiver when the cable is plugged in ([#338](https://github.com/peetzweg/opendisplay/issues/338)) ([42ad6fb](https://github.com/peetzweg/opendisplay/commit/42ad6fbdb4b9f9f1da29d11afd60b44cf7628cd4))
+* **receiver:** shut down a cabled Mac receiver from the sender ([#332](https://github.com/peetzweg/opendisplay/issues/332)) ([d2dfb3f](https://github.com/peetzweg/opendisplay/commit/d2dfb3f744d020f66f60956c52ed4f4dc7c4a3b2))
+
+
+### Bug Fixes
+
+* **mac:** show Retry only on a failed session ([#335](https://github.com/peetzweg/opendisplay/issues/335)) ([c27e538](https://github.com/peetzweg/opendisplay/commit/c27e538c0cb86b075e7129a176a163654627efe4))
+
+## [1.23.0](https://github.com/peetzweg/opendisplay/compare/v1.22.1...v1.23.0) (2026-09-30)
+
+
+### Features
+
+* **video:** use HEVC automatically when both sides support it in hardware ([#325](https://github.com/peetzweg/opendisplay/issues/325)) ([91ca272](https://github.com/peetzweg/opendisplay/commit/91ca272debd4615d134f18a5bc98f0ef8a236544))
+
+## [1.22.1](https://github.com/peetzweg/opendisplay/compare/v1.22.0...v1.22.1) (2026-09-29)
+
+
+### Bug Fixes
+
+* **mac:** capture the virtual display 1:1 when the stream is smaller than the panel ([#323](https://github.com/peetzweg/opendisplay/issues/323)) ([f244d63](https://github.com/peetzweg/opendisplay/commit/f244d63025d66fd8dcfbddffc2beceab0eb43ee2)), closes [#322](https://github.com/peetzweg/opendisplay/issues/322)
+* **mac:** keep the session through display sleep and screen lock ([#320](https://github.com/peetzweg/opendisplay/issues/320)) ([09e717e](https://github.com/peetzweg/opendisplay/commit/09e717edf3ed795869fc8c5a5b094dabb95701d6))
+
 ## [1.22.0](https://github.com/peetzweg/opendisplay/compare/v1.21.0...v1.22.0) (2026-09-23)
 
 

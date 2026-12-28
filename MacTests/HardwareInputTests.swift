@@ -66,10 +66,12 @@ final class HardwareInputTests: XCTestCase {
     }
 
     func testOptionalNewInputDoesNotRaiseLegacyProtocolFloor() {
-        XCTAssertEqual(WireProtocol.version, 6)
-        XCTAssertEqual(WireProtocol.preciseScrollWireVersion, 6)
-        XCTAssertEqual(WireProtocol.relativePointerWireVersion, 5)
-        XCTAssertEqual(WireProtocol.hardwareInputWireVersion, 4)
+        let hello: [String: Any] = ["device": "iPad", "ipadInput": HardwareInput.feature]
+        XCTAssertTrue(HardwareInput.supported(hello, usb: true))
+        XCTAssertFalse(HardwareInput.supported(hello, usb: false))
+        XCTAssertFalse(HardwareInput.supported(["device": "iPad", "pv": 6], usb: true))
+        XCTAssertFalse(HardwareInput.supported(["device": "Mac", "ipadInput": HardwareInput.feature], usb: true))
+        XCTAssertFalse(HardwareInput.supported(["device": "iPad", "ipadInput": true], usb: true))
         XCTAssertEqual(WireProtocol.pencilWireVersion, 3)
         XCTAssertEqual(WireProtocol.minSupportedPeer, 1)
     }

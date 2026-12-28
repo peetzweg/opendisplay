@@ -4,9 +4,9 @@
 
 # OpenDisplay
 
-**Turn your spare Apple devices into second monitors for your Mac — free, open source, no subscription.**
+**Turn your spare devices into second monitors for your Mac — free, open source, no subscription.**
 
-iPhone, iPad, and spare Macs. A self-hosted
+iPhone, iPad, spare Macs, and Android; there's a Linux sender and receiver too. A self-hosted
 alternative to Apple Sidecar, Duet Display, and Luna Display: true extended
 display (not just mirroring), Retina-sharp, over USB or WiFi, with touch and
 scroll input.
@@ -57,28 +57,62 @@ pipeline, USB transport, input injection) are already working.
 - 👆 **Touch input built in** — your iPhone becomes a touchscreen for macOS:
   **tap to click**, **drag to drag**, and **two-finger scroll** that feels
   like a trackpad. (Apple Pencil support is on the roadmap.)
+- **iPad keyboard and trackpad** — opt in over USB with an updated Mac and iPad. See [input setup](HARDWARE_INPUT.md).
 - 🔄 **Portrait or landscape** — rotate the device and the virtual display
   rebuilds itself as a vertical monitor at native resolution.
-- ⚡ **Low-latency pipeline** — hardware H.264 encode (VideoToolbox,
+- ⚡ **Low-latency pipeline** — hardware H.264 or HEVC encode (VideoToolbox,
   real-time mode, no B-frames), TCP_NODELAY, frame-drop backpressure with
   keyframe recovery, decode-and-render via `AVSampleBufferDisplayLayer`.
 - 💻 **A spare Mac as a display** — install the small *OpenDisplay
   Receiver* app (macOS 12+) on an old Mac and any other Mac extends onto it
   over WiFi or a Thunderbolt/Ethernet cable, at native Retina resolution.
+  Over a cable, one mouse and keyboard work on both: push the pointer out of
+  the OpenDisplay window to use the spare Mac itself.
 - 🔒 **Self-hosted & private** — your screen never touches anyone's server.
   Two small apps, one TCP connection, that's it.
 
 ## Comparison
 
+OpenDisplay is open source, so you can audit exactly what runs on your Mac
+and build it yourself.
+
 | | OpenDisplay | Apple Sidecar | Duet Display | Luna Display |
 |---|---|---|---|---|
 | Price | **Free, open source** | Free | Subscription | $$$ + dongle |
-| iPhone as display | ✅ | ❌ (iPad only) | ✅ | ✅ |
+| iPhone as display | ✅ | ❌ (iPad only) | ✅ | ❌ (iPad only) |
+| Mac as display | ✅ | ❌ | ✅ | ✅ |
 | Different Apple IDs | ✅ | ❌ | ✅ | ✅ |
-| Wired (USB) | ✅ | ✅ | ✅ | ❌ |
-| True extension | ✅ | ✅ | ✅ | ✅ |
-| Touch input | ✅ | ✅ | ✅ | ✅ |
-| Self-hosted / auditable | ✅ | — | ❌ | ❌ |
+| No account / sign-up | ✅ | Apple ID | ❌ | ? |
+| Wired (USB) | ✅ | ✅ | ✅ | ✅ |
+| Open source | ✅ | ❌ | ❌ | ❌ |
+
+### A spare Mac as the display
+
+For a Mac receiver, the closest Apple feature is AirPlay to Mac, not Sidecar.
+Luna and Duet both have Mac-to-Mac modes. A few newer apps target only this
+use case, mostly a 5K iMac next to an Apple silicon laptop.
+
+| | OpenDisplay | [AirPlay to Mac](https://support.apple.com/guide/mac-help/use-airplay-to-stream-to-a-mac-mchl15c9e4b5/mac) | [Luna Display](https://astropad.com/product/lunadisplay/) | [Duet Air](https://www.duetdisplay.com/) | [TargetBridge](https://github.com/swellweb/targetBridge) | [Sharp](https://github.com/amineross/sharp) | [RetinaRelay](https://www.retinarelay.com/) |
+|---|---|---|---|---|---|---|---|
+| Price | **Free, open source** (GPLv3) | Free | $89.99 + dongle | Subscription | Free, open source (MIT) | Free, open source (GPLv3) | $49 one-time |
+| Receiving Mac | macOS 12+ | iMac 2019+, MacBook 2018+ | macOS 10.13+ | macOS 10.14.6+ | macOS 11+ | macOS 10.15+ | iMac 2012+, macOS 10.15+ |
+| Intel Mac as sender | ✅ | 2018+ | ✅ | ✅ | ❌ (Apple silicon only) | ✅ | ✅ |
+| Wi-Fi | ✅ | ✅ | ✅ | ✅ | Experimental | ❌ | Fallback |
+| Cable | ✅ Thunderbolt, USB-C, Ethernet | ✅ USB | ✅ | ? | ✅ Thunderbolt | ✅ Ethernet only | ✅ Thunderbolt, USB 3, Ethernet |
+| Native 5K on a 5K iMac | ✅ ~30 fps | ? | ✅ | ? | ✅ 48 fps (60 experimental) | Experimental (1440p default) | ✅ 60 fps |
+| Different Apple IDs, no account | ✅ | Same Apple ID for full quality | ✅ | ❌ (account) | ✅ | ✅ | ✅ |
+| Several receiving Macs | ✅ | ? | ? | ✅ | ✅ | ? | ? |
+| Keyboard and mouse at the receiving Mac | ❌ ([planned](https://github.com/peetzweg/opendisplay/issues/16)) | ❌ | ✅ | ✅ | ✅ | ? | ? |
+| Audio | ❌ | ✅ | ? | ? | ✅ | ✅ | ✅ |
+| Shut down the receiving Mac from the sender | ✅ over a cable | ? | ? | ? | ? | ? | ? |
+| Use the receiving Mac itself with the sender's mouse and keyboard | ✅ over a cable | ? | ? | ? | ? | ? | ? |
+| iPhone and iPad as displays too | ✅ | ❌ | iPad only | ✅ | ❌ | ❌ | ❌ |
+
+? means the project does not document it. Figures come from each project's own site or README
+as of October 2026. Also in this space: [MacDisplay](https://macdisplay.it)
+(paid), [Phoenix Display](https://fablab503-collab.github.io/PhoenixDisplay/)
+(new; the App Store version mirrors only), and Apple's Target Display Mode,
+which only works on non-Retina iMacs from 2009 to 2014.
 
 ## FAQ
 
@@ -88,6 +122,14 @@ screen — Duet, Luna, OBS, and Zoom trigger it too. Apple Sidecar doesn't,
 only because it's implemented inside the OS rather than on public capture
 APIs. It cannot (and shouldn't) be hidden by an app; it's how macOS tells
 you a capture is running.
+
+**Why don't I get notifications while a device is connected?**
+For the same reason: macOS treats any app that captures the screen as
+*sharing* it, and by default hides notifications while the screen is shared.
+Luna Display and DisplayLink run into the same thing, and no app can opt
+out. To keep notifications, turn on System Settings → Notifications →
+**Allow notifications when mirroring or sharing the display**. That setting
+covers real screen sharing too, such as in a video call.
 
 **The Mac app doesn't show my iPhone in the Connection menu (WiFi).**
 Both sides need **Local Network** permission, and both fail *silently*
@@ -99,7 +141,7 @@ iPhone app open in the foreground. USB mode is unaffected.
 charge-only USB cable will **not** work. Look for a cable described as a
 *data*, *sync*, or *charging and data-transfer* cable. A data-capable USB 2.0
 cable is enough; USB 3, Thunderbolt, and video Alt Mode are not required.
-OpenDisplay streams H.264 over a TCP connection through macOS's built-in
+OpenDisplay streams video over a TCP connection through macOS's built-in
 `usbmuxd`, not as a USB video device. Its highest-quality preset uses 18 Mb/s,
 well below USB 2.0's 480 Mb/s high-speed link rate, so USB 2.0 has ample
 bandwidth for the stream. USB 1.x is not supported or tested. For best
@@ -128,35 +170,124 @@ Thunderbolt 2 cable.
 Input from the receiving Mac's keyboard and mouse is a follow-up
 ([#147](https://github.com/peetzweg/opendisplay/issues/147)).
 
-**Do the Larger Text / More Space display settings affect Mac receiver performance?**
-Yes, in Extend mode. On a Mac receiver, this setting changes the logical size
-of the desktop, not only the apparent text size. OpenDisplay advertises that
-desktop at Retina scale, and the sender creates, renders, captures, and encodes
-a virtual display with the same working area. **More Space** therefore gives
-you room for more windows, but starts with a larger source surface and puts
-more pressure on rendering, capture, scaling, encoding, and the network. At a
-fixed bitrate it also gives each pixel less data. Moving toward **Larger Text**
-reduces that work and can be noticeably smoother, especially over WiFi.
+**Can I use the spare Mac itself with the same mouse and keyboard?** Yes,
+over a direct cable between the two Macs. In OpenDisplay Receiver, turn on
+**Shared mouse and keyboard** and allow it under *Privacy & Security >
+Accessibility*; OpenDisplay on the sending Mac needs the same permission. Then
+push the pointer against an edge of the OpenDisplay window for a moment: the
+spare Mac's own cursor carries on from there, and your mouse and keyboard work
+on that Mac until you move back into the window. In full screen, push against
+the top edge and its menu bar slides in. The push is short at the sides and
+a little longer at the top and bottom, where your own menu bar and Dock are,
+so the pointer does not slip over when you only aim at the edge.
+**Control-Option-Command-Escape** takes the mouse and keyboard back at any
+time. No Apple ID is involved.
 
-For example, on the 5K iMac used for testing, the less-spacious setting offers
-a 1600×900-point desktop and a 3200×1800 stream at up to 60 fps. More Space
-offers a 3200×1800-point desktop, which is rendered at 6400×3600; the current
-H.264 path safely scales that to 4096×2304 at up to 55 fps. That is about 50%
-more encoded pixels per second, in addition to the four-times-larger source
-surface. Exact sizes vary by Mac.
+It is off by default and does not work over WiFi yet: forwarded keystrokes are
+full control of the other Mac and sessions are not authenticated until pairing
+([#16](https://github.com/peetzweg/opendisplay/issues/16)) exists. "Direct
+cable" is judged by the link having no router on it, so leave the switch off
+on a Mac that is plugged into a network you do not control. While a password
+field (or Terminal's *Secure Keyboard Entry*) has the keyboard on your Mac, the
+pointer stays on your Mac. Media keys and trackpad gestures always act on your
+Mac.
 
-Start with the receiver's **Default** setting. Move one or more steps toward
-**Larger Text** when smoothness and latency matter most, or toward **More
-Space** when desktop area matters and you have a fast wired connection. The
-sender's Best/Balanced/Fast setting can reduce the transmitted image further
-without changing the desktop's working area. Fullscreen changes presentation
-and compositor load, but not the negotiated stream resolution. In Mirror mode,
-the sending Mac's display determines the capture resolution, so the receiver's
-display setting has much less effect.
+**Which settings give the best picture?** Out of the box OpenDisplay already
+picks the sharpest setup it can, so you rarely need to change anything. The
+defaults are: sender on **Best**, receiver at its **Default** display
+setting, and video filling the receiver's screen (fullscreen). If you want to
+tune it, four things matter.
 
-**Why H.264 and not HEVC/AV1?** Hardware H.264 encode/decode is universally
-fast and the latency is excellent. HEVC is a planned option for better
-quality-per-bit.
+*1. The connection.* A cable gives steadier latency than WiFi, but it does not
+need to be fast: the stream uses at most 18 Mb/s.
+
+- iPhone or iPad: any USB data cable (see the USB question above).
+- Mac receiver: a Thunderbolt or USB4 cable, Ethernet, or a USB-C data cable
+  (see *Can another Mac be the display?*). The picture is the same over any of
+  them; a Thunderbolt cable is not sharper than a USB-C data cable.
+- WiFi works well for documents and slower motion. Expect a little more
+  latency and the occasional hitch when the network is busy. 5 GHz or 6 GHz
+  and a nearby access point help. If motion stutters, try **Fast**.
+- On WiFi, set AirDrop on the sending Mac to **Contacts Only** or **No One**
+  (Control Center, AirDrop). With **Everyone**, the Mac's WiFi pauses for about
+  75 ms twice a second to look for nearby devices, and the picture hitches each
+  time. In our measurements this one setting removed almost all WiFi hitches.
+
+*2. The sender's quality setting.* **Best** sends the full resolution.
+**Balanced** and **Fast** send fewer pixels: the image is softer, but encoding
+is faster, so motion is smoother and latency lower. The desktop's size stays
+the same.
+
+*3. Display size,* per device, in the sender's device list (the arrows
+button next to Disconnect): **Larger Text**, **Default**, **More Space** or
+**Native (1x)**. Each choice shows the exact desktop size it gives, like
+macOS's own Displays settings. More Space and Native look a little softer
+when the receiver cannot show that many pixels 1:1. The choice is remembered
+per device across reconnects, cable or WiFi, and rotation. Changing the
+virtual display's resolution in System Settings does not stick (OpenDisplay
+puts its own size back); use Display size instead.
+
+*4. The receiving Mac's display setting* (Larger Text … More Space). In
+Extend mode this sets the default size of the extended desktop, which OpenDisplay
+renders at Retina scale and sends 1:1, up to the largest stream the codec
+allows:
+
+- **HEVC**: up to 5120×2880. It is used when the sending Mac has Apple
+  silicon and the receiving Mac decodes HEVC in hardware (Apple silicon, and
+  most Intel Macs from 2017 on).
+- **H.264**: up to 4096×2304, used otherwise. On a 5K iMac that means a
+  2048×1152-point desktop even at Default.
+- **Non-Retina panels** (a 2013 iMac at 2560×1440, a 1080p display): the
+  desktop is the panel's own size at 1x and goes out 1:1 at 60 fps with
+  either codec, exactly like that Mac's own desktop.
+
+**More Space** gives the extended desktop that much room too, but beyond
+those caps the picture is no longer 1:1: it is scaled once on the sender, so
+text is a little softer. Settings toward **Larger Text** send fewer pixels
+and are smoother.
+
+Measured with an M5 Pro MacBook Pro sending to a 2017 5K iMac over a cable
+(HEVC, moving content; latency is capture to display):
+
+| iMac display setting | Sender | Desktop | Video sent | Motion | Latency |
+| --- | --- | --- | --- | ---: | ---: |
+| Default | Best | 2560×1440 | 5120×2880, 1:1 | ~30 fps | ~30 ms |
+| Default | Balanced | 2560×1440 | 3840×2160 | ~32 fps | ~20 ms |
+| Default | Fast | 2560×1440 | 2560×1440 | ~58 fps | ~12 ms |
+| 2048×1152 | Best | 2048×1152 | 4096×2304, 1:1 | ~31 fps | ~20 ms |
+| 1600×900 | Best | 1600×900 | 3200×1800, 1:1 | ~55 fps | ~15 ms |
+| 3200×1800 | Best | 3200×1800 | 5120×2880, scaled | ~29 fps | ~33 ms |
+
+So on that pair:
+
+- **Reading, writing and code**: Default + Best. It is the sharpest and gives
+  the full desktop. Motion is limited to about 30 fps by the sender's encoder.
+- **Sharp and smooth**: one or two steps toward Larger Text (1600×900 on a 5K
+  iMac) + Best. Text stays crisp and larger, at close to 60 fps.
+- **Video and fast animation**: Default + Fast, which is softer but smooth.
+- **2048×1152 no longer helps with HEVC**: it runs at the same rate as
+  Default with less room.
+
+Other pairs behave the same way with different numbers. A newer or larger
+Apple silicon chip encodes faster; an M1 Pro manages about 23 fps at 5K.
+Receivers with a 4K-or-smaller panel get their full resolution 1:1 with
+either codec and run faster. If the receiver shows the video in a window
+instead of fullscreen, the picture is scaled once more and looks softer. In
+Mirror mode, the sending Mac's display sets the resolution, so the receiver's
+display setting has little effect. Measurements and the tools behind them:
+[research/hevc-m5-2026-09-29](research/hevc-m5-2026-09-29/README.md),
+[tools/quality](tools/quality/README.md).
+
+**Why H.264 and HEVC, and not AV1?** Both have fast hardware encode and
+decode, and the latency is excellent. At the same resolution they run at the
+same frame rate on Apple silicon, but HEVC is sharper right after a window
+change and holds detail much better on a slow link. It is also the only way to
+send a 5K panel 1:1. So OpenDisplay uses HEVC whenever both Macs support it in
+hardware and falls back to H.264 everywhere else, with nothing to configure.
+iPhones and iPads with an A9 chip or later decode HEVC too. Colour detail is
+the same with both, because both send colour at a quarter of the resolution
+(4:2:0); fuller colour is tracked in
+[#322](https://github.com/peetzweg/opendisplay/issues/322).
 
 **Is my screen content sent anywhere?** No. One direct TCP connection
 between your Mac and your device, over your cable or your LAN. No servers,
@@ -177,25 +308,99 @@ The capture/streaming pipeline itself uses only public APIs.
 
 **Audio?** Out of scope for now.
 
-## Compatible apps
+## Linux sender
 
-The official apps cover a Mac sender and an iPhone/iPad receiver on iOS 15+.
-Other people have built their own clients that speak the same protocol, so
-you can also use an Android device or an older iPad as a display, or drive
-one from Linux. The wire protocol is specified in
-[PROTOCOL.md](PROTOCOL.md), so a new client can be written against the spec
-instead of reverse-engineered from the Swift sources. If your hardware is
-not covered yet, start here:
+The OpenDisplay Linux sender (`od-sender`) extends a Linux desktop onto any
+OpenDisplay receiver (iPhone, iPad, Android, or a spare Mac) by creating a
+virtual display sized for it. It is tested on **Omarchy / Hyprland 0.56
+on Apple silicon (Asahi)**; x86_64 is expected to work. **Sway 1.10+, KDE
+Plasma 6.8+ and GNOME 48+** should work but are less tested (experimental),
+and so are **X11 desktops** (Linux Mint, Kubuntu, Xfce, Plasma 5 and others on
+Xorg, through a free HDMI or DisplayPort socket) and a **USB cable** to an
+iPhone or iPad (through usbmuxd). Video is CPU-encoded for now (VA-API
+planned), and the stream is not encrypted, so use a network you trust.
 
-**Android receivers**
+Install it from the
+[latest release](https://github.com/peetzweg/opendisplay/releases/latest) (Linux ships in every OpenDisplay release, same version as the Mac and iOS apps):
+the x86_64/aarch64 tarball with its `install.sh` works on any distribution,
+and on Arch / Omarchy you can instead build the package from this repository
+with `makepkg -si`
+([linux/README.md#install](linux/README.md#install)). Then, with the
+OpenDisplay app open on the receiver:
+
+```sh
+od-sender doctor              # what it will use on this desktop
+od-sender run --to iPhone     # or just `od-sender run` with one receiver on the network
+od-sender run --usb           # an iPhone or iPad on a USB cable
+```
+
+Setup, the supported matrix, desktop notes, troubleshooting and how to report
+a problem are in [linux/README.md](linux/README.md).
+
+### Linux receiver
+
+`od-receiver` turns a Linux machine's screen into the display, for a Mac or
+a Linux desktop. It is tested windowed on Asahi Linux / Hyprland (aarch64),
+at 24 ms end to end; other desktops are expected to work, Wayland or X11
+(Linux Mint Xfce or Cinnamon, for example). Install it from
+the same release as a Flatpak bundle (any distribution) or, on Arch /
+Omarchy, build its package from this repository with `makepkg -si`; see
+[linux/README.md#linux-receiver](linux/README.md#linux-receiver).
+Reports go to [#284](https://github.com/peetzweg/opendisplay/issues/284).
+
+## Windows sender (beta)
+
+The OpenDisplay Windows sender extends a Windows 10 or 11 PC's desktop onto
+any OpenDisplay receiver (iPhone, iPad, Android, or a Mac, Linux or Windows
+computer) over Wi-Fi, or a USB cable to an iPhone, iPad or Android device.
+A signed virtual display driver, included, gives Windows the extra monitor.
+It is a **beta**: it builds on the community sender testers already ran, and
+the current code has had little use on real PCs yet. Download
+`od-sender-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows on Arm)
+from the [latest release](https://github.com/peetzweg/opendisplay/releases/latest)
+(Windows ships in every release, same version as the other apps), unzip it,
+run `OpenDisplay.exe` and install the driver from its tray menu. The exes are
+not signed yet: SmartScreen needs **More info > Run anyway**, and Smart App
+Control blocks them. USB to an iPhone or iPad needs Apple Devices; USB to
+Android needs Google's platform-tools (adb, not included). The stream is not
+encrypted, so use a network you trust. Install, usage and troubleshooting:
+[opendisplay.app/docs/windows/sender](https://opendisplay.app/docs/windows/sender/);
+build and architecture: [windows/sender/README.md](windows/sender/README.md).
+The sender started as [vhdlmike's opendisplay-win](https://github.com/vhdlmike-labs/opendisplay-win).
+
+### Windows receiver (beta)
+
+`od-receiver.exe` turns a Windows 10 or 11 PC's screen into the display, for
+a Mac, a Linux desktop or another Windows PC. It is a **beta**: testers ran an
+earlier version, and the current code has had little use on real PCs yet.
+Download `od-receiver-x86_64-pc-windows-msvc.zip` (or `-aarch64-` for Windows
+on Arm) from the same release, unzip it and run `od-receiver.exe`. The exe is
+not signed yet, so the same SmartScreen and Smart App Control notes apply.
+Allow it through Windows Firewall on private networks (TCP 9000, UDP 9001).
+Install, configuration, limits and troubleshooting:
+[opendisplay.app/docs/windows/receiver](https://opendisplay.app/docs/windows/receiver/);
+build and architecture: [windows/receiver/README.md](windows/receiver/README.md).
+
+## Third-party projects
+
+OpenDisplay's own apps cover the Mac, Linux and Windows senders and receivers for
+iPhone, iPad, Mac, Android, Linux and Windows. Fans have also built their own clients
+against the same protocol ([PROTOCOL.md](PROTOCOL.md)), for example for
+de-Googled Android phones, iPads too old for the official app, or other
+Linux senders. Requirements, install steps and comparisons are in the docs:
+[opendisplay.app/docs/third-party](https://opendisplay.app/docs/third-party/).
+
+**Older iOS receivers** ([docs](https://opendisplay.app/docs/third-party/older-ios/))
+* [Francesco149/opendisplay (iOSLegacy)](https://github.com/Francesco149/opendisplay/tree/ios12-legacy-receiver/iOSLegacy) - the official receiver's code in a UIKit shell for iOS 12.2+ (iPad Air, iPad mini 2/3, iPhone 5s/6), built and installed yourself
+* [cuongpham1/ipad-iphone-second-monitor-ios12-free](https://github.com/cuongpham1/ipad-iphone-second-monitor-ios12-free) - iOS 12 client for iPads and iPhones that cannot run the official app, prebuilt `.ipa`
+
+**Linux senders** ([docs](https://opendisplay.app/docs/third-party/linux/))
+* [cray2015/opendisplay-x11](https://github.com/cray2015/opendisplay-x11) - extend an X11 desktop onto an iPad over a USB cable; needs a free HDMI or DP++ port
+* [tixwho/opendisplay-linux](https://github.com/tixwho/opendisplay-linux) - drive an iPhone or iPad from a Wayland desktop (KDE Plasma, Hyprland)
+
+**Android receivers** ([docs](https://opendisplay.app/docs/third-party/android/))
 * [gprot42/android-opendisplay](https://github.com/gprot42/android-opendisplay) - GrapheneOS receiver for de-Googled Pixel phones and tablets, Android 8.0+
 * [josepacelli/opendisplay-android](https://github.com/josepacelli/opendisplay-android) - Android receiver, Android 8.0+, works with an unmodified Mac app
-
-**Older iOS receivers**
-* [cuongpham1/ipad-iphone-second-monitor-ios12-free](https://github.com/cuongpham1/ipad-iphone-second-monitor-ios12-free) - iOS 12 client for iPads and iPhones that cannot run the official app
-
-**Linux senders**
-* [tixwho/opendisplay-linux](https://github.com/tixwho/opendisplay-linux) - drive an iPhone or iPad from a Wayland desktop (KDE Plasma, Hyprland)
 
 These are fan-made projects, not official builds. They are not affiliated
 with OpenDisplay and are not maintained, reviewed, or supported by us, so
@@ -209,7 +414,7 @@ ship for any of these platforms later.
 MAC (sender)                                      iPHONE / iPAD (receiver)
 CGVirtualDisplay  ← macOS believes a monitor is attached
    → ScreenCaptureKit (capture the virtual display)
-   → VideoToolbox H.264 (hardware, real-time)
+   → VideoToolbox H.264 or HEVC (hardware, real-time)
    → TCP  [4-byte length][Annex B frame]  ═══════→  NWListener :9000
                                                       → AVSampleBufferDisplayLayer
    ← JSON control messages (hello, touch, scroll) ═══
@@ -229,14 +434,24 @@ protocol evolves across releases is covered in
 [COMPATIBILITY.md](COMPATIBILITY.md).
 
 `CGVirtualDisplay` is a **private CoreGraphics API** (the same one used by
-BetterDisplay and DeskPad) — which is precisely why this project can't ship
-on the App Store and lives on GitHub instead.
+BetterDisplay and DeskPad) — which is why the Mac sender ships as a direct
+download instead of through the Mac App Store. The iPhone/iPad and Android
+receivers are available in their respective app stores.
 
 ## Install
 
-You need **two apps**: a Mac app (captures and sends) and an iOS app
-(receives and displays). To use a **second Mac** as the display, install
-`OpenDisplay Receiver` on it instead of the iOS app.
+You need **two apps**: the Mac sender (captures and sends) and a receiver on
+your iPhone, iPad or Android device (receives and displays). To use a
+**second Mac** as the display, install `OpenDisplay Receiver` on it instead.
+
+### Homebrew (Mac)
+
+```sh
+brew install --cask opendisplay           # the sender
+brew install --cask opendisplay-receiver  # a Mac that should be the display
+```
+
+Both apps keep updating themselves via Sparkle after a Homebrew install.
 
 ### Prebuilt downloads (Mac)
 
@@ -261,10 +476,28 @@ hover needs iPadOS 16.4 and a hover-capable iPad and Pencil pairing (see
 [Apple's list](https://support.apple.com/guide/ipad/ipadc55b6c7a/ipados));
 everything else works the same on every supported version.
 
-- **TestFlight** (recommended): join the public beta at
+- **App Store** (recommended): install the released app from the
+  [App Store](https://apps.apple.com/us/app/opendisplay/id6780264891).
+- **TestFlight** (early builds): join the public beta at
   [testflight.apple.com/join/3NYaY11c](https://testflight.apple.com/join/3NYaY11c).
 - **Build from source**: open the project in Xcode, select your free Apple ID
   under Signing, hit Run. Takes ~2 minutes.
+
+### Android app
+
+Install the receiver on your phone or tablet, then open OpenDisplay on your computer.
+
+- [Download the APK](https://github.com/peetzweg/opendisplay/releases/latest/download/OpenDisplay-Android.apk) for Android 5.0 and later.
+- [Google Play](https://play.google.com/store/apps/details?id=com.peetzweg.opendisplay) supports Android 7.0 and later. [Beta enrollment](Android/README.md#install) is optional.
+- On Android 8.0 and later, use [Obtainium](https://github.com/ImranR98/Obtainium) to check GitHub for updates. Tap the badge on our [Android download card](https://opendisplay.app/#dl-android) or add `https://github.com/peetzweg/opendisplay` in Obtainium.
+
+<a href="https://opendisplay.app/#dl-android"><img src="public/obtainium-badge.png" width="187" height="72" alt="Get it on Obtainium" /></a>
+
+GitHub and Obtainium use the same signed APK. Google Play uses a different signing key.
+Switching between Play and the GitHub APK requires uninstalling first, which clears local settings.
+
+The [signing certificate](Android/README.md#verification-and-update-channels) for the GitHub APK has SHA-256
+`194831ed7736f36d8b4b2655435956e6e0f246ed75648077ace7c7f64f97e9dd`.
 
 ## Quick start (from source)
 
@@ -420,6 +653,11 @@ secret. To switch it on:
 ## Contributing
 
 Issues and PRs are very welcome — especially for the roadmap items above.
+
+OpenDisplay is a production app that people rely on every day, so please read
+[CONTRIBUTING.md](CONTRIBUTING.md) first: it explains the bar every change is
+held to (no regressions for existing setups, mixed versions, every platform a
+change touches, tests and hardware numbers).
 The codebase is intentionally small: ~4 Swift files per platform, with
 [Sparkle](https://sparkle-project.org) (SPM) as the macOS app's only
 runtime dependency, for auto-update. The [How it works](#how-it-works)
@@ -442,6 +680,9 @@ must remain open source under the same license, with the original
 attribution intact — improvements flow back to everyone instead of into
 closed forks. (Versions up to v0.4.x were MIT-licensed; those releases
 remain available under MIT.)
+
+The "Get it on Obtainium" badge (`public/obtainium-badge.png`) is from
+[Obtainium](https://github.com/ImranR98/Obtainium) (GPL-3.0).
 
 ---
 

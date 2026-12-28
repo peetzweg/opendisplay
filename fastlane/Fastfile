@@ -87,19 +87,16 @@ platform :mac do
       api_key:   key
     )
 
-    # Wrap the notarized app in a DMG for a friendlier download. Use hdiutil
-    # (built-in) rather than create-dmg to avoid the AppleScript window-styling
-    # step that is flaky in headless CI. Sign the DMG with the Developer ID
-    # identity match installed, then notarize + staple it too — so the
-    # downloaded disk image itself passes Gatekeeper without a prompt.
+    # Wrap the notarized app in the drag-to-Applications DMG (background art
+    # and icon layout in tools/dmg). dmgbuild writes the Finder layout
+    # straight into .DS_Store rather than scripting Finder with AppleScript
+    # like create-dmg, which is flaky in headless CI. Sign the DMG with the
+    # Developer ID identity match installed, then notarize + staple it too —
+    # so the downloaded disk image itself passes Gatekeeper without a prompt.
     sh(<<~BASH)
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
-      rm -rf build/dmg-src
-      mkdir -p build/dmg-src
-      cp -R "#{app}" build/dmg-src/
-      ln -s /Applications build/dmg-src/Applications
-      hdiutil create -volname "#{name}" -srcfolder build/dmg-src -ov -format UDZO "#{dmg}"
+      tools/dmg/build.sh "#{app}" "#{dmg}" "#{name}"
       codesign --force --sign "Developer ID Application" --timestamp "#{dmg}"
     BASH
     notarize(
@@ -137,10 +134,41 @@ platform :ios do
       output_name:      "OpenSidecariOS",
       xcargs:           version_xcargs
     )
+    # 1.30.0 shipped built with the iOS 26 SDK because the runner's default
+    # Xcode was 26.6, and iPhone Duo letterboxed it (issues #446, #448).
+    # Refuse to upload anything built with an older SDK than the one Duo needs.
+    plist = File.join(lane_context[SharedValues::XCODEBUILD_ARCHIVE],
+                      "Products/Applications/OpenSidecariOS.app/Info.plist")
+    sdk = sh("/usr/libexec/PlistBuddy", "-c", "Print :DTPlatformVersion", plist).strip
+    if Gem::Version.new(sdk) < Gem::Version.new("27.1")
+      UI.user_error!("Built with the iOS #{sdk} SDK; iPhone Duo needs 27.1 or later")
+    end
     upload_to_testflight(
       api_key:                           key,
       app_identifier:                    "com.peetzweg.opensidecar.ios",
       skip_waiting_for_build_processing: true
+    )
+  end
+end
+
+platform :android do
+  # The release workflow builds the Play bundle (minSdk 24) and signs it with
+  # the upload key; this lane only hands it to Google Play. Play re-signs it
+  # with its own app signing key, so Play installs and the GitHub APK carry
+  # different signatures (RELEASING.md).
+  desc "Upload the signed Play bundle to a Google Play testing track"
+  lane :play_beta do
+    upload_to_play_store(
+      package_name:            "com.peetzweg.opendisplay",
+      json_key_data:           ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
+      aab:                     ENV.fetch("PLAY_AAB_PATH"),
+      track:                   ENV.fetch("PLAY_TRACK", "alpha"),
+      release_status:          "completed",
+      skip_upload_apk:         true,
+      skip_upload_metadata:    true,
+      skip_upload_changelogs:  true,
+      skip_upload_images:      true,
+      skip_upload_screenshots: true
     )
   end
 end

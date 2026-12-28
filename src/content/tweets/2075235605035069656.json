@@ -1,0 +1,177 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4,
+  "lang": "de",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-09T15:08:18.000Z",
+  "display_text_range": [
+    0,
+    83
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/n2qrnFUHi9",
+        "expanded_url": "https://x.com/ifun_news/status/2075235605035069656/photo/1",
+        "indices": [
+          84,
+          107
+        ],
+        "url": "https://t.co/n2qrnFUHi9"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "dlvr.it/TTR8K1",
+        "expanded_url": "http://dlvr.it/TTR8K1",
+        "indices": [
+          60,
+          83
+        ],
+        "url": "https://t.co/P9SY0Jvzvv"
+      }
+    ]
+  },
+  "id_str": "2075235605035069656",
+  "text": "OpenDisplay: Kostenlose Sidecar-Alternative aus Deutschland https://t.co/P9SY0Jvzvv https://t.co/n2qrnFUHi9",
+  "user": {
+    "id_str": "217378688",
+    "name": "ifun.de Schlagzeilen",
+    "screen_name": "ifun_news",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/795970127539871744/IwgTFNOx_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2075235605035069656"
+    ],
+    "editable_until_msecs": "1783613298000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/n2qrnFUHi9",
+      "expanded_url": "https://x.com/ifun_news/status/2075235605035069656/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        84,
+        107
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HMy3yEQbsAAsDWO.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 378,
+            "w": 675,
+            "x": 167,
+            "y": 0
+          },
+          {
+            "h": 378,
+            "w": 378,
+            "x": 315,
+            "y": 0
+          },
+          {
+            "h": 378,
+            "w": 332,
+            "x": 338,
+            "y": 0
+          },
+          {
+            "h": 378,
+            "w": 189,
+            "x": 410,
+            "y": 0
+          },
+          {
+            "h": 378,
+            "w": 960,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 378,
+        "width": 960
+      },
+      "sizes": {
+        "large": {
+          "h": 378,
+          "resize": "fit",
+          "w": 960
+        },
+        "medium": {
+          "h": 378,
+          "resize": "fit",
+          "w": 960
+        },
+        "small": {
+          "h": 268,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/n2qrnFUHi9"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 378,
+          "w": 675,
+          "x": 167,
+          "y": 0
+        },
+        {
+          "h": 378,
+          "w": 378,
+          "x": 315,
+          "y": 0
+        },
+        {
+          "h": 378,
+          "w": 332,
+          "x": 338,
+          "y": 0
+        },
+        {
+          "h": 378,
+          "w": 189,
+          "x": 410,
+          "y": 0
+        },
+        {
+          "h": 378,
+          "w": 960,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/ifun_news/status/2075235605035069656/photo/1",
+      "url": "https://pbs.twimg.com/media/HMy3yEQbsAAsDWO.jpg",
+      "width": 960,
+      "height": 378
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

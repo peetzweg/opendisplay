@@ -14,7 +14,6 @@
 //   e.g. {"type":"hello","pixelsWide":2556,"pixelsHigh":1179,"scale":3}
 
 import ScreenCaptureKit
-import VideoToolbox
 import Network
 import CoreMedia
 import AppKit
@@ -24,34 +23,12 @@ enum CaptureMode: String {
     case extend   // virtual display (Milestone 2)
 }
 
-struct PhoneInfo: Decodable {
-    let pixelsWide: Int   // landscape-oriented (long edge)
-    let pixelsHigh: Int
-    let scale: Double
-    let device: String?   // "iPad" / "iPhone" (older receivers omit it)
-    let id: String?       // per-install identity (older receivers omit it) —
-                          // lets the controller match the same physical device
-                          // across USB and WiFi
-    let pv: Int?          // receiver protocol version (issue #132); absent on
-                          // every pre-handshake install → treat as protocol 1
-    let cursorPort: Int?  // UDP port for the cursor side channel (PROTOCOL.md
-                          // 6.3); absent = cursor stays on TCP
-    let addrs: [String]?  // every address the receiver is reachable on
-                          // (PROTOCOL.md 6.4); probed for a cable upgrade
-    let maxEncodeWide: Int?  // receiver's decode ceiling in pixels (PROTOCOL.md
-    let maxEncodeHigh: Int?  //  6.5): cap the stream, keep the desktop size
-    let displayMaxFrameRate: Int?       // presentation ceiling; absent = legacy 60
-    let videoCaps: [VideoCapability]?   // codec-specific joint decode constraints
-
-    var kind: String { device ?? "device" }
-    var protocolVersion: Int { pv ?? WireProtocol.assumedWhenAbsent }
-}
-
 /// How the sender reaches the receiver. Reconnects re-dial from scratch, so
 /// a USB device that was replugged (new usbmuxd DeviceID) is found again.
 enum SenderTransport {
     case tcp(NWEndpoint)                   // WiFi (Bonjour) or -host/-port override
     case usb(udid: String?, port: UInt16)  // native usbmuxd dial; nil = first device
+    case accessory(serial: String)         // Android over USB in accessory mode (AOA)
 }
 
 @available(macOS 14.0, *)
@@ -93,11 +70,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     @MainActor var onDisplayIdentityBumped: ((UInt32) -> Void)?
 
     private var stream: SCStream?
-    private var encoder: VTCompressionSession?
-    private var connection: NWConnection?
+    // Never reconfigured, only replaced: capture and the timers read it on
+    // `queue` while setup, reconfigure and stop() swap it from other threads.
+    // It may be read with `pipelineLock` held, never the other way around.
+    private let encoderReference = VideoEncoder.Reference()
+    private var encoder: VideoEncoder? { encoderReference.current }
+    private var connection: NWConnection? {
+        didSet { portal.setLink(connection, ready: connectionReady) }
+    }
     private var virtualDisplay: VirtualDisplay?
     private let queue = DispatchQueue(label: "sender.video")
-    private let startCode: [UInt8] = [0, 0, 0, 1]
 
     // The dial target. Written on `queue` only (after init): the controller
     // can migrate a live session between transports via switchTransport.
@@ -115,20 +97,38 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // poisoned one.
     private var baseIdentityOffset: UInt32
 
-    // ── Encoder parallelism limiter (maxPendingEncodes = 1) ─────────────────
+    // ── Encoder parallelism limiter ─────────────────────────────────────────
     //
     // VTCompressionSessionEncodeFrame returns immediately; the hardware H.264
     // encoder runs asynchronously. If ScreenCaptureKit delivers the next frame
     // before the previous encode callback fires, VideoToolbox will run multiple
     // encodes in parallel inside the same session.
     //
-    // Capping pendingEncodes at 1 enforces “latest frame wins” on the encoder:
+    // Capping the encodes in flight at 1 enforces "latest frame wins" on the encoder:
     // skip captures while an encode is in flight (enc drops), then feed the next
-    // fresh buffer when the callback clears the slot. The H.264 reference chain
-    // stays valid (pre-encode skip → normal P-frame n→n+2); we do NOT force
-    // keyframes on enc drops.
-    private var pendingEncodes = 0
-    private let maxPendingEncodes = 1
+    // fresh buffer when the callback clears the slot. The reference chain stays
+    // valid (pre-encode skip → normal P-frame n→n+2); we do NOT force keyframes
+    // on enc drops. Same for both codecs: measured on an M5 Pro, a second slot
+    // buys frames only below 5K and roughly doubles p95 latency, at 5K it buys
+    // none (research/hevc-m5-2026-09-29).
+    //
+    // The encoder keeps the count and enforces the limit it was created with.
+    // Backpressure reads that limit (`VideoEncoder.maxInFlight`), never
+    // `maxPendingEncodes` again, so the two cannot diverge once the limit is
+    // chosen per stream. A frame stays in flight until `queue` has handed it
+    // to the socket.
+    private var encoderIsBusy: Bool {
+        guard let encoder else { return false }
+        return encoder.inFlight >= encoder.maxInFlight
+    }
+    /// The limit the next encoder is created with.
+    private var maxPendingEncodes: Int {
+        #if DEBUG
+        let override = UserDefaults.standard.integer(forKey: "maxPendingEncodes")
+        if override > 0 { return override }   // A/B knob: -maxPendingEncodes N
+        #endif
+        return 1
+    }
 
     // ── Outstanding send backpressure (maxPendingSends = 3) ──────────────────
     //
@@ -150,7 +150,19 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropsEncTotal = 0
     private var dropsNetTotal = 0
     private var needsKeyframe = true
-    private var connectionReady = false
+    private var connectionReady = false {
+        didSet { portal.setLink(connection, ready: connectionReady) }
+    }
+    // Queue-confined. A reconnect can land on a different receiver app at the
+    // same address (e.g. an H.264-only release build): until this connection's
+    // hello offers HEVC, an HEVC stream is neither announced nor sent to it.
+    private var helloSeenOnConnection = false
+    private var peerAcceptsActiveCodec: Bool {
+        guard activeStreamConfigurationSnapshot?.codec == VideoStreamConfiguration.hevcCodec
+        else { return true }
+        return helloSeenOnConnection && lastHello?.videoCaps?.contains(where: {
+            $0.codec.lowercased() == VideoStreamConfiguration.hevcCodec }) == true
+    }
     private var stopped = false
     // The liveness monitors are self-rescheduling chains guarded only by
     // `stopped`; arm them at most once per instance so a double start() can't
@@ -163,11 +175,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // stays gone past the grace ends the session via onDisconnected.
     private var everConnected = false
     private var disconnectedSince: Date?
-    private let disconnectGraceSeconds: TimeInterval = 10
+    // A redial over accessory mode resets the device, waits for it twice and
+    // relaunches the app: 5-7 s on a Pixel, so it gets more room.
+    private var disconnectGraceSeconds: TimeInterval {
+        if case .accessory = transport { 20 } else { 10 }
+    }
 
     private var lastHello: PhoneInfo?
     private var helloContinuation: CheckedContinuation<PhoneInfo, Error>?
     private var inputInjector: InputInjector?
+    private var ipadInputNegotiated = false
     private let hardwareInputInjector = HardwareInputInjector(displayID: 0)
 
     // Liveness: both sides ping every 2s; if nothing arrives for 5s the link
@@ -188,6 +205,31 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // `queue`.
     private var captureRecoveryFailures = 0
     private let maxCaptureRecoveryFailures = 5
+    // H.264 has nothing below it to switch to, so an encoder that rejects every
+    // frame is rebuilt instead. Bounded: after this many rebuilds the user is
+    // told rather than VideoToolbox hammered. The count starts again only
+    // after `healthyFramesAfterRebuild` frames went out in a row: a session
+    // that gets a few frames out between its failures (H.264 at 4096x2304
+    // under noise: 46 rebuilds in 75 s before this rule) is not healthy. On
+    // `queue`.
+    private var encoderRebuildAttempts = 0
+    private let maxEncoderRebuilds = 3
+    private var encoderUnavailableReported = false
+    private var framesDeliveredInARow = 0
+    /// Two seconds of a 60 fps stream.
+    static let healthyFramesAfterRebuild = 120
+    // Display sleep and screen lock make every recovery attempt fail until
+    // the user is back, so rounds are deferred instead of spent on them —
+    // otherwise any sleep longer than the budget ends the session. Set while
+    // deferring so the wait logs once. On `queue`.
+    private var waitingForConsole = false
+    // The one pending recovery tick, cancelled and replaced on every arm so
+    // a stream dying while a round is in flight can't leave two chains
+    // running (both would fire on unlock and race `startCapture`, orphaning
+    // an SCStream). A tick that finds a round in flight leaves re-arming to
+    // that round. On `queue`.
+    private var captureRecoveryWork: DispatchWorkItem?
+    private var captureRecoveryInFlight = false
 
     // Consecutive actively-refused dials on a previously connected session.
     // Refusal is unambiguous: the device is reachable but nothing listens,
@@ -222,6 +264,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var upgradeProbes: [NWConnection] = []
     private var probeRoundGeneration = 0
     private var lastLoggedCandidates: [String] = []
+    private var probeOutcomes: [String] = []
+    private var lastLoggedProbeOutcomes: [String] = []
     private var peerAddrs: [String] = []
     // The Mac-to-Mac USB link takes ~25-30s to negotiate, and either side
     // can finish last. Peer-side lateness arrives as a re-hello; this
@@ -272,13 +316,25 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // reconnect cannot adopt the fresh socket with its old, high sequence.
     // Only touched on `cursorQueue`.
     private var cursorSessionGeneration: UInt64 = 0
-    private var captureDisplayID: CGDirectDisplayID = 0
+    private var captureDisplayID: CGDirectDisplayID = 0 {
+        didSet { portal.setDisplay(mode == .extend ? captureDisplayID : 0) }
+    }
+    /// The receiving Mac's desktop, reached by pushing the pointer out of
+    /// the virtual display (PROTOCOL.md 6.8). Idle until a receiver offers it.
+    private let portal = PortalCapture()
+    /// Only touched on `queue` (the SCK sample queue).
+    private var captureSourceCheck = CaptureSourceCheck()
+    /// #391 re-attaches this session. If a fresh stream is misbound too,
+    /// restarting forever is worse than a wrong picture: stop checking.
+    private var wrongDisplayReattaches = 0
+    private let maxWrongDisplayReattaches = 3
     // ScreenCaptureKit and VideoToolbox finish work asynchronously. During a
     // rotation, an old capture callback or a late encoder completion must not
     // put a frame from the retired display onto this device's new socket.
-    // Bumped on `queue` but read from the SCK sample queue and the VideoToolbox
-    // callback queue, so it lives under `pipelineLock` like the other counters
-    // those callbacks touch — read it via `captureGenerationNow`.
+    // Bumped by whichever thread retires a capture and read on `queue` (the SCK
+    // sample queue, where encoder completions run too), so it lives under
+    // `pipelineLock` like the other pipeline state: read it via
+    // `captureGenerationNow`.
     private var captureGeneration: UInt64 = 0
     private var captureGenerationNow: UInt64 {
         pipelineLock.lock()
@@ -292,14 +348,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // These policies bound noisy paths while retaining an explicit record when
     // details were suppressed. Unknown types and unparseable messages live on
     // `queue` with the rest of the control-connection state; encoder failures
-    // are guarded by `pipelineLock` with the other pipeline counters.
+    // are throttled the same way inside `VideoEncoder`.
     private var unknownTypeLogPolicy = UnknownControlTypeLogPolicy()
-    // Encode failures repeat every frame once the session goes bad; throttle
-    // the log to one line a second and carry the count.
-    private var encodeFailureLogPolicy = ThrottledLogPolicy<OSStatus>()
-    // Same for the encoder output callback rejecting a frame; separate policy
-    // so "submit failed" and "output rejected" stay distinguishable.
-    private var encodeOutputFailureLogPolicy = ThrottledLogPolicy<OSStatus>()
     // A framing desync feeds this garbage at the peer's message rate until the
     // watchdog redials, so it needs the same treatment. Detail is the byte
     // count of the last message that would not parse.
@@ -308,10 +358,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // tell "Mac rendered 45fps" from "frames got lost" — count deliveries here.
     private var capFrames = 0
     private var capWindowStart = Date()
-    // Selection and pacing cross the async capture setup task, the serial SCK
-    // queue and VideoToolbox callbacks. Keep both under pipelineLock so a
-    // reconfiguration cannot race a frame admission or announcement.
-    private var activeStreamConfiguration: H264StreamConfiguration?
+    // Selection and pacing cross the async capture setup task and the serial
+    // SCK queue, where encoder completions run too. Keep both under
+    // pipelineLock so a reconfiguration cannot race a frame admission or
+    // announcement.
+    private var activeStreamConfiguration: VideoStreamConfiguration?
     private var frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
 
     private var framesSent = 0
@@ -326,6 +377,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Debounced replay after encoder/send backpressure drops a frame.
     /// At most one timer is active; each new drop resets the 30ms deadline.
     private var dropReplayTimer: DispatchSourceTimer?
+    #if DEBUG
+    /// Settle refinement (#322 step 2, Debug-only experiment): once capture has been
+    /// quiet for `refineIdleMs`, re-encode `lastPixelBuffer` for
+    /// `refineFrames` frames at `refineBoost` x the base bitrate. One timer,
+    /// cancelled and replaced by every changed capture frame.
+    private let refineFrames = UserDefaults.standard.integer(forKey: "refineFrames")
+    private let refineBoost = UserDefaults.standard.object(forKey: "refineBoost") == nil
+        ? 4.0 : UserDefaults.standard.double(forKey: "refineBoost")
+    private let refineIdleMs = UserDefaults.standard.object(forKey: "refineIdleMs") == nil
+        ? 150 : UserDefaults.standard.integer(forKey: "refineIdleMs")
+    private var refineTimer: DispatchSourceTimer?
+    private var refineRemaining = 0
+    #endif
+    /// Bitrate the encoder was configured with; refinement restores it.
+    private var baseBitrate = 0
 
     init(transport: SenderTransport, name: String, mode: CaptureMode,
          quality: StreamQuality = .best, displaySerial: UInt32 = 0x0001,
@@ -397,6 +463,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             let info = try await waitForHello()
             try await setupExtend(info)
+            // A hello during setup (a rotation inside the identity retry or
+            // promotion window) found no stream to reconfigure; apply it now.
+            // Same for a canvas rebuild requested before any stream existed
+            // (a 2x refusal or an HEVC failure during setup).
+            if let latest = lastHello,
+               streamSelectionInputsChanged(from: info, to: latest) || canvasNeedsRebuild {
+                canvasNeedsRebuild = false
+                await reconfigure(latest)
+            }
 
             // Touch back-channel (Milestone 3). Needs Accessibility trust;
             // streaming works without it, so don't interrupt with a prompt —
@@ -417,14 +492,221 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Build (or rebuild) the virtual display + capture for the announced
     /// phone dimensions. Called at startup and again whenever the phone
     /// rotates (it re-sends hello with swapped dimensions).
-    private func setupExtend(_ info: PhoneInfo) async throws {
-        Log.info("phone hello: \(info.pixelsWide)x\(info.pixelsHigh) @\(info.scale)x")
+    /// The desktop the sender decides for this receiver (`DesktopPolicy`).
+    private func desktopPlan(for info: PhoneInfo) -> DesktopPlan {
+        var plan = DesktopPolicy.plan(facts: info.facts, choice: displaySize(for: info))
+        #if DEBUG
+        // `-forceDesktopPoints 374x666` asks for a 2x desktop macOS refuses,
+        // to exercise the 1x fallback (#292).
+        if let forced = UserDefaults.standard.string(forKey: "forceDesktopPoints")?
+            .split(separator: "x").compactMap({ Int($0) }), forced.count == 2 {
+            plan = DesktopPlan(desktop: VirtualCanvasSize(pointsWide: forced[0], pointsHigh: forced[1]),
+                               explicit: true, presentable: plan.presentable)
+        }
+        #endif
+        if isRefused(plan.desktop) {
+            plan = DesktopPolicy.oneXFallback(facts: info.facts)
+        }
+        return plan
+    }
 
-        // The virtual display runs @2x HiDPI. Large modes are applied only
-        // after a conservative bootstrap mode is online; some saved macOS
-        // display states reject the same mode when it is present at creation.
+    /// The virtual display for the receiver: the plan's desktop, a default
+    /// one capped at the stream size so capture is 1:1 (`DesktopPolicy.canvas`).
+    /// Debug builds: `-canvasAtStreamSize NO` keeps the uncapped desktop for A/B tests.
+    private func desktopCanvas(for info: PhoneInfo) -> VirtualCanvasSize {
+        let plan = desktopPlan(for: info)
+        #if DEBUG
+        let defaults = UserDefaults.standard
+        if defaults.object(forKey: "canvasAtStreamSize") != nil,
+           !defaults.bool(forKey: "canvasAtStreamSize") { return plan.desktop }
+        #endif
+        let canvas = DesktopPolicy.canvas(
+            for: plan,
+            codec: preferredCodec(for: info, source: plan.desktopPixels),
+            legacyCeiling: legacyEncodeCeiling(for: info),
+            videoCaps: info.videoCaps,
+            displayMaxFrameRate: info.displayMaxFrameRate)
+        if isRefused(canvas) {
+            return DesktopPolicy.oneXFallback(facts: info.facts).desktop
+        }
+        if canvas != plan.desktop {
+            Log.info("canvas capped at the stream size: \(canvas.pointsWide)x\(canvas.pointsHigh)pt "
+                + "@\(canvas.scale)x for a \(plan.desktop.pointsWide)x\(plan.desktop.pointsHigh)pt desktop")
+        }
+        return canvas
+    }
+
+    /// The user's per-device desktop size (the Display size control),
+    /// read on every hello so a reconnect, a transport switch and a rotation
+    /// all apply it.
+    private func displaySize(for info: PhoneInfo) -> DisplaySize {
+        DisplaySizeStore.load(key: displaySizeKey(for: info))
+    }
+
+    func displaySizeKey(for info: PhoneInfo) -> String {
+        DisplaySizeStore.key(installID: info.id, serial: displaySerial)
+    }
+
+    /// Store a new choice and resize this session's display in place.
+    func setDisplaySize(_ size: DisplaySize, for info: PhoneInfo) {
+        let key = displaySizeKey(for: info)
+        guard DisplaySizeStore.load(key: key) != size else { return }
+        DisplaySizeStore.save(size, key: key)
+        Log.info("display size set to \(size.rawValue) for \(key)")
+        guard mode == .extend else { return }
+        scheduleCanvasRebuild()
+    }
+
+    /// What every choice gives this receiver now (Best quality, so the
+    /// caption describes the size, not the quality setting). Empty when
+    /// mirroring: the desktop is this Mac's own display there.
+    func displaySizeOutcomes(for info: PhoneInfo) -> [DisplaySizeOutcome] {
+        guard mode == .extend else { return [] }
+        return DisplaySize.allCases.map { choice in
+            var plan = DesktopPolicy.plan(facts: info.facts, choice: choice)
+            if isRefused(plan.desktop) {
+                plan = DesktopPolicy.oneXFallback(facts: info.facts)
+            }
+            return DesktopPolicy.outcome(
+                of: plan, choice: choice,
+                codec: preferredCodec(for: info, source: plan.desktopPixels),
+                legacyCeiling: legacyEncodeCeiling(for: info),
+                videoCaps: info.videoCaps,
+                displayMaxFrameRate: info.displayMaxFrameRate)
+        }
+    }
+
+    /// 2x desktops macOS refused on this session's display (#292); the
+    /// desktop policy runs the 1x fallback instead of any of them.
+    /// Written from the display's enforcement loop, read from capture and
+    /// control paths, so it lives under `pipelineLock`.
+    private var refusedDesktopsStorage: Set<VirtualCanvasSize> = []
+
+    private func isRefused(_ desktop: VirtualCanvasSize) -> Bool {
+        pipelineLock.lock(); defer { pipelineLock.unlock() }
+        return refusedDesktopsStorage.contains(desktop)
+    }
+
+    /// Runs on `queue`, where `lastHello` lives.
+    private func modeRefused(_ refused: VirtualCanvasSize, info: PhoneInfo) {
+        pipelineLock.lock()
+        let inserted = refusedDesktopsStorage.insert(refused).inserted
+        pipelineLock.unlock()
+        guard inserted else { return }
+        let fallback = DesktopPolicy.oneXFallback(facts: info.facts).desktop
+        Log.info("macOS refused \(refused.pointsWide)x\(refused.pointsHigh) @2x, running "
+            + "\(fallback.pointsWide)x\(fallback.pointsHigh) @1x")
+        scheduleCanvasRebuild()
+    }
+
+    /// Log once per session that a receiver's `panel` failed validation.
+    private var loggedInvalidPanel = false
+
+    /// HEVC when the receiver offers it and this Mac can encode that stream
+    /// in hardware (see `VideoStreamConfiguration.preferredCodec`). The encoder
+    /// is probed at the real stream size before the canvas is sized, so a Mac
+    /// that cannot encode it gets an H.264-sized desktop from the start. A
+    /// failed HEVC encoder later switches this session to H.264.
+    private func preferredCodec(for info: PhoneInfo, source: PixelSize) -> String {
+        let codec = VideoStreamConfiguration.preferredCodec(
+            receiverCapabilities: info.videoCaps,
+            senderEncodesHEVC: Self.hardwareHEVCEncoder && !hevcEncoderFailed)
+        guard codec == VideoStreamConfiguration.hevcCodec else { return codec }
+        guard let best = try? VideoStreamConfiguration.make(
+            source: source, quality: .best, codec: codec,
+            receiverCapabilities: info.videoCaps,
+            displayMaxFrameRate: info.displayMaxFrameRate,
+            presentable: info.facts.pixels) else { return codec }
+        if Self.canEncodeHEVC(best.encodedSize) { return codec }
+        return VideoStreamConfiguration.h264Codec
+    }
+
+    /// Apple silicon only for now: Intel senders' HEVC encode speed is
+    /// unmeasured, and H.264 is the known-good path there.
+    private static let hardwareHEVCEncoder: Bool = {
+        #if arch(arm64)
+        let available = canEncodeHEVC(PixelSize(width: 1920, height: 1080))
+        Log.info("hardware HEVC encoder: \(available ? "available" : "unavailable")")
+        return available
+        #else
+        return false
+        #endif
+    }()
+    private var hevcEncoderFailed: Bool {
+        get { pipelineLock.lock(); defer { pipelineLock.unlock() }; return hevcEncoderFailedStorage }
+        set { pipelineLock.lock(); hevcEncoderFailedStorage = newValue; pipelineLock.unlock() }
+    }
+    private var hevcEncoderFailedStorage = false
+
+    /// A session can be created and then reject every frame, which leaves the
+    /// receiver black. For HEVC that is recoverable: after a run of failures
+    /// with no success, switch this sender to H.264 and rebuild the stream
+    /// (canvas included) from the latest hello. On `queue`, from the encoder
+    /// once `VideoEncoder.persistentFailureThreshold` frames in a row failed.
+    private func handlePersistentFailure(of failing: VideoEncoder) {
+        // A stream that has moved on to another encoder starts its own count.
+        guard failing === encoder else { return }
+        pipelineLock.lock()
+        let switchedToH264 = failing.configuration.codec == VideoStreamConfiguration.hevcCodec
+            && !hevcEncoderFailedStorage
+        if switchedToH264 { hevcEncoderFailedStorage = true }
+        pipelineLock.unlock()
+        if switchedToH264 {
+            Log.info("HEVC encoder failed \(VideoEncoder.persistentFailureThreshold) frames in a row; switching to H.264")
+        } else if failing.lastFailureStatus == noErr {
+            // Frames the encoder skipped without an error (rate control, the
+            // H.264 level's pixel rate). A new session would skip them too,
+            // so this stream is left as it is, as before.
+            return
+        } else if encoderRebuildAttempts >= maxEncoderRebuilds {
+            // Fresh sessions failed too. Say so once: only a relaunch (or the
+            // user reconnecting) clears an encoder VideoToolbox refuses.
+            guard !encoderUnavailableReported else { return }
+            encoderUnavailableReported = true
+            Log.info("video encoder unavailable after \(encoderRebuildAttempts) rebuilds; asking to reconnect")
+            Task { await status("Video encoder unavailable — reconnect") }
+            return
+        } else {
+            encoderRebuildAttempts += 1
+            framesDeliveredInARow = 0
+            let threshold = VideoEncoder.persistentFailureThreshold
+            let progress = "\(encoderRebuildAttempts)/\(maxEncoderRebuilds)"
+            Log.info("encoder failed \(threshold) frames in a row; rebuilding it (\(progress))")
+        }
+        guard let info = lastHello else { return }
+        Task { await self.reconfigure(info) }
+    }
+
+    /// Throwaway hardware HEVC session at this size, cached per size.
+    private static func canEncodeHEVC(_ size: PixelSize) -> Bool {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "failHEVCEncoder") { return false }
+        #endif
+        return VideoEncoder.canEncodeHEVC(size)
+    }
+
+    private func legacyEncodeCeiling(for info: PhoneInfo) -> PixelSize? {
+        guard let maxW = info.maxEncodeWide, let maxH = info.maxEncodeHigh,
+              maxW > 0, maxH > 0 else { return nil }
+        return PixelSize(width: maxW, height: maxH)
+    }
+
+    private func setupExtend(_ info: PhoneInfo) async throws {
+        let facts = info.facts
+        Log.info("phone hello: " + (info.panel?.facts != nil
+            ? "panel \(facts.pixelsWide)x\(facts.pixelsHigh) @\(facts.scale)"
+                + (facts.pointsWide.map { " points \($0)x\(facts.pointsHigh ?? 0)" } ?? "")
+            : "legacy \(info.pixelsWide)x\(info.pixelsHigh) @\(info.scale)x"))
+        noteInvalidPanel(info)
+
+        // The desktop comes from `DesktopPolicy` (2x HiDPI for Retina-like
+        // panels, 1x otherwise). Large modes are applied only after a
+        // conservative bootstrap mode is online; some saved macOS display
+        // states reject the same mode when it is present at creation.
+        let canvas = desktopCanvas(for: info)
         guard let canvasPlan = VirtualCanvasSizing.plan(
-            pixelsWide: info.pixelsWide, pixelsHigh: info.pixelsHigh) else {
+            pixelsWide: canvas.pixelsWide, pixelsHigh: canvas.pixelsHigh,
+            scale: canvas.scale) else {
             throw NSError(domain: "MacSender", code: 7,
                           userInfo: [NSLocalizedDescriptionKey: "the receiver reported an invalid display size"])
         }
@@ -432,10 +714,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let bootstrapCanvas = canvasPlan.bootstrap
         let pointsWide = bootstrapCanvas.pointsWide
         let pointsHigh = bootstrapCanvas.pointsHigh
-        // Rough physical size so macOS picks a sane default UI scale.
-        let mm = info.pixelsWide >= info.pixelsHigh
-            ? CGSize(width: 147, height: 68)
-            : CGSize(width: 68, height: 147)
+        let mm = VirtualCanvasSizing.physicalSizeInMillimeters(for: canvas)
 
         // USB sessions can start before lockdown resolves the device name —
         // fall back to the kind from the hello rather than the generic label.
@@ -490,7 +769,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 // resurrect the very zombie this retry exists to avoid. (Mirrors the
                 // `if stopped` checks in the permission-poll loops above.)
                 if stopped { return }
-                created = await MainActor.run {
+                let make: @MainActor () -> VirtualDisplay? = {
                     guard !self.stopped else { return nil }
                     let restoreOrigin = DisplayArrangement.origin(for: sizeInPoints, device: arrangementKey)
                     // The productID moves with the serial: field data in #206
@@ -499,6 +778,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     // either keying.
                     return VirtualDisplay(name: displayName,
                                           pointsWide: pointsWide, pointsHigh: pointsHigh,
+                                          scale: bootstrapCanvas.scale,
                                           descriptorMaxPixelsPerAxis: canvasPlan.descriptorMaxPixelsPerAxis,
                                           sizeInMillimeters: mm,
                                           serialNum: serial &+ totalOffset,
@@ -509,8 +789,19 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                                                                       device: arrangementKey)
                                           })
                 }
+                created = await makeAvoidingUnitClash(make)
                 if stopped { throw CancellationError() }
-                if created != nil { break }
+                if let created {
+                    await MainActor.run {
+                        created.onModeRefused = { [weak self] refused in
+                            self?.queue.async {
+                                guard let self, let info = self.lastHello else { return }
+                                self.modeRefused(refused, info: info)
+                            }
+                        }
+                    }
+                    break
+                }
                 Log.info("virtual display creation failed (identity +\(totalOffset), attempt \(attempt + 1)) — retrying")
                 await status("Preparing virtual display…")
             }
@@ -554,13 +845,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         try ensureActiveDisplay(vd)
         var captureDisplay = display
         if requestedCanvas != bootstrapCanvas {
-            let promoted = await MainActor.run {
-                guard !self.stopped, self.virtualDisplay === vd else { return false }
-                return vd.resize(pointsWide: requestedCanvas.pointsWide,
-                                 pointsHigh: requestedCanvas.pointsHigh,
-                                 movingTo: DisplayArrangement.origin(for: requestedCanvas.cgSize,
-                                                                     device: arrangementKey))
-            }
+            let promoted = await resizeInPlace(vd, pointsWide: requestedCanvas.pointsWide,
+                                               pointsHigh: requestedCanvas.pointsHigh,
+                                               arrangementKey: arrangementKey)
             try ensureActiveDisplay(vd)
             if promoted {
                 do {
@@ -575,13 +862,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     if error is CancellationError { throw error }
                     Log.info("large virtual display mode did not come online (\(error)) — "
                         + "continuing with a \(bootstrapCanvas.pixelsWide)x\(bootstrapCanvas.pixelsHigh) desktop canvas")
-                    let rolledBack = await MainActor.run {
-                        guard !self.stopped, self.virtualDisplay === vd else { return false }
-                        return vd.resize(pointsWide: bootstrapCanvas.pointsWide,
-                                         pointsHigh: bootstrapCanvas.pointsHigh,
-                                         movingTo: DisplayArrangement.origin(for: bootstrapCanvas.cgSize,
-                                                                             device: arrangementKey))
-                    }
+                    let rolledBack = await resizeInPlace(vd, pointsWide: bootstrapCanvas.pointsWide,
+                                                         pointsHigh: bootstrapCanvas.pointsHigh,
+                                                         arrangementKey: arrangementKey)
                     try ensureActiveDisplay(vd)
                     guard rolledBack else { throw error }
                     captureDisplay = try await findSCDisplay(
@@ -597,8 +880,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         try ensureActiveDisplay(vd)
         inputInjector = InputInjector(displayID: vd.displayID)
         try await startCapture(display: captureDisplay,
-                               sourcePixelsWide: vd.pointsWide * 2,
-                               sourcePixelsHigh: vd.pointsHigh * 2,
+                               sourcePixelsWide: vd.pixelsWide,
+                               sourcePixelsHigh: vd.pixelsHigh,
                                receiver: info)
         try ensureActiveDisplay(vd)
 
@@ -615,21 +898,65 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// constraints. Loops until the stream matches the latest hello, so a
     /// capability update that arrives mid-rebuild is not lost.
     private var reconfiguring = false
+    /// The rebuild waiting out a burst of hellos; replaced by each new one.
+    private var pendingReconfigure: Task<Void, Never>?
+    private var lastSelectionChange: ContinuousClock.Instant?
+    /// When the latest selection change may be built: 25 ms after a lone
+    /// change, 150 ms after the last change of a burst. Confined to `queue`,
+    /// like the two above.
+    private var selectionSettlesAt = ContinuousClock.now
+
+    /// A lone change (a fold, a single rotation) rebuilds almost at once:
+    /// every millisecond here is a stale picture on the receiver. The 25 ms
+    /// grace lets a change a receiver announces in several hellos sent back
+    /// to back (a new refresh rate, then the new size) land as one rebuild.
+    /// A burst (a quick double rotation, a live window resize) waits until
+    /// it settles. `reconfigure` itself picks up hellos that land while it
+    /// runs, under the same rule.
+    private func scheduleReconfigure() {
+        // Part of the change already waiting out its grace: that rebuild
+        // reads the latest hello when it starts.
+        guard let wait = noteSelectionChange() else { return }
+        pendingReconfigure?.cancel()
+        pendingReconfigure = Task {
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            guard let current = self.lastHello else { return }
+            // Its own task: cancelling the wait must never abort a rebuild
+            // that already tore the old stream down.
+            Task { await self.reconfigure(current) }
+        }
+    }
+
+    /// Starts the settle clock for a selection change and returns its wait,
+    /// or nil when the change is part of one still inside its grace. Hellos
+    /// that land mid-rebuild, while no stream exists, only start the clock:
+    /// `reconfigure` builds them after its pass, once they settle.
+    private func noteSelectionChange() -> Duration? {
+        let now = ContinuousClock.now
+        if let last = lastSelectionChange, now - last < .milliseconds(25) { return nil }
+        let isLoneChange = lastSelectionChange.map { now - $0 > .milliseconds(500) } ?? true
+        let wait: Duration = isLoneChange ? .milliseconds(25) : .milliseconds(150)
+        lastSelectionChange = now
+        selectionSettlesAt = now + wait
+        return wait
+    }
+
     private func reconfigure(_ info: PhoneInfo) async {
         guard !reconfiguring, !stopped else { return }
         reconfiguring = true
         defer { reconfiguring = false }
         var target = info
         while !stopped {
-            Log.info("reconfiguring stream for \(target.pixelsWide)x\(target.pixelsHigh)")
+            let facts = target.facts
+            Log.info("reconfiguring stream for a \(facts.pixelsWide)x\(facts.pixelsHigh) panel")
             // A cached frame is valid for a network reconnect to the same
             // display, but never for a rotation: it belongs to the retired
             // desktop and can otherwise be replayed onto the new one.
             invalidateCapturePipeline(discardingLastFrame: true)
             if let stream { try? await stream.stopCapture() }
             stream = nil
-            if let encoder { VTCompressionSessionInvalidate(encoder) }
-            encoder = nil
+            invalidateEncoder()
             needsKeyframe = true
             do {
                 switch mode {
@@ -662,12 +989,44 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 await status("Stream reconfiguration failed: \(error.localizedDescription)")
                 return
             }
-            if let latest = lastHello,
-               streamSelectionInputsChanged(from: target, to: latest) {
-                target = latest
-                continue
+            guard let pending = lastHello,
+                  streamSelectionInputsChanged(from: target, to: pending) || canvasNeedsRebuild else { return }
+            // A burst that outlasts a pass (a Stage Manager drag) settles
+            // first, as in scheduleReconfigure: every pass rebuilds the
+            // display and can rearrange the Mac's windows, so jumping to each
+            // newest hello would rebuild at sizes the user only passes through.
+            await waitForSelectionToSettle()
+            guard let latest = lastHello,
+                  streamSelectionInputsChanged(from: target, to: latest) || canvasNeedsRebuild else { return }
+            canvasNeedsRebuild = false
+            target = latest
+        }
+    }
+
+    private func waitForSelectionToSettle() async {
+        while !stopped {
+            let settlesAt = await withCheckedContinuation { continuation in
+                queue.async { continuation.resume(returning: self.selectionSettlesAt) }
             }
-            return
+            guard settlesAt > .now else { return }
+            do { try await Task.sleep(until: settlesAt, clock: .continuous) } catch { return }
+        }
+    }
+
+    /// Set when the HEVC encoder failed after the canvas was sized for HEVC:
+    /// the next reconfigure resizes it for H.264 so capture is 1:1 again.
+    private var canvasNeedsRebuild = false
+    private func scheduleCanvasRebuild() {
+        canvasNeedsRebuild = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let info = self.lastHello, self.canvasNeedsRebuild else { return }
+            // Still in setup: `start()` picks the flag up once setupExtend
+            // returns, so a second capture path never starts beside it.
+            guard self.stream != nil else { return }
+            // A running reconfigure picks the flag up at the end of its pass.
+            if !self.reconfiguring { self.canvasNeedsRebuild = false }
+            await self.reconfigure(info)
         }
     }
 
@@ -677,39 +1036,43 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             || old.maxEncodeHigh != new.maxEncodeHigh
             || old.displayMaxFrameRate != new.displayMaxFrameRate
             || old.videoCaps != new.videoCaps
+            || old.facts.pixels != new.facts.pixels
+        // The derived desktop, not the raw fields: a hello that changes
+        // nothing the policy reads keeps the display as it is.
         let desktopChanged = mode == .extend
-            && (old.pixelsWide != new.pixelsWide || old.pixelsHigh != new.pixelsHigh)
+            && desktopPlan(for: old) != desktopPlan(for: new)
         return receiverConstraintsChanged || desktopChanged
     }
 
     /// Apply a rotated mode when needed and restart the capture/encoder pieces.
-    /// A capability-only update leaves the virtual display mode untouched.
+    /// The canvas follows the panel and the stream cap (`canvasPixels`), so a
+    /// capability update that changes the cap also resizes the desktop.
     /// Returns false only when there is no reusable display or its previous
     /// canvas cannot be recovered, letting the caller rebuild as a last resort.
     private func resizeExistingDisplay(for info: PhoneInfo) async throws -> Bool {
         guard let vd = virtualDisplay else { return false }
         try ensureActiveDisplay(vd)
 
-        let pointsWide = (info.pixelsWide / 2) & ~1
-        let pointsHigh = (info.pixelsHigh / 2) & ~1
+        let canvas = desktopCanvas(for: info)
+        let scale = canvas.scale
+        let pointsWide = canvas.pointsWide
+        let pointsHigh = canvas.pointsHigh
         let arrangementKey = info.id ?? String(format: "serial-%08x", displaySerial)
         let size = CGSize(width: pointsWide, height: pointsHigh)
         let previous = VirtualCanvasSize(pointsWide: vd.pointsWide,
-                                         pointsHigh: vd.pointsHigh)
+                                         pointsHigh: vd.pointsHigh,
+                                         scale: vd.scale)
         let dimensionsChanged = vd.pointsWide != pointsWide || vd.pointsHigh != pointsHigh
+            || vd.scale != scale
         let didResize = if dimensionsChanged {
-            await MainActor.run {
-                guard !self.stopped, self.virtualDisplay === vd else { return false }
-                return vd.resize(pointsWide: pointsWide, pointsHigh: pointsHigh,
-                                 movingTo: DisplayArrangement.origin(for: size,
-                                                                     device: arrangementKey))
-            }
+            await resizeInPlace(vd, pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
+                                arrangementKey: arrangementKey)
         } else {
             true
         }
         try ensureActiveDisplay(vd)
         guard didResize else {
-            Log.info("virtual display mode \(info.pixelsWide)x\(info.pixelsHigh) was rejected — "
+            Log.info("virtual display mode \(canvas.pixelsWide)x\(canvas.pixelsHigh) was rejected — "
                 + "resuming the existing \(previous.pixelsWide)x\(previous.pixelsHigh) desktop canvas")
             return try await resumeExistingCanvas(vd, canvas: previous,
                                                   receiver: info)
@@ -725,15 +1088,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             let nsError = error as NSError
             guard dimensionsChanged,
                   !(nsError.domain == "MacSender" && nsError.code == 4) else { throw error }
-            Log.info("virtual display mode \(info.pixelsWide)x\(info.pixelsHigh) did not come online "
+            Log.info("virtual display mode \(canvas.pixelsWide)x\(canvas.pixelsHigh) did not come online "
                 + "(\(error)) — rolling back to \(previous.pixelsWide)x\(previous.pixelsHigh)")
-            let rolledBack = await MainActor.run {
-                guard !self.stopped, self.virtualDisplay === vd else { return false }
-                return vd.resize(pointsWide: previous.pointsWide,
-                                 pointsHigh: previous.pointsHigh,
-                                 movingTo: DisplayArrangement.origin(for: previous.cgSize,
-                                                                     device: arrangementKey))
-            }
+            let rolledBack = await resizeInPlace(vd, pointsWide: previous.pointsWide,
+                                                 pointsHigh: previous.pointsHigh,
+                                                 scale: previous.scale,
+                                                 arrangementKey: arrangementKey)
             try ensureActiveDisplay(vd)
             guard rolledBack else { return false }
             return try await resumeExistingCanvas(vd, canvas: previous,
@@ -741,8 +1101,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         try ensureActiveDisplay(vd)
         try await startCapture(display: display,
-                               sourcePixelsWide: pointsWide * 2,
-                               sourcePixelsHigh: pointsHigh * 2,
+                               sourcePixelsWide: pointsWide * scale,
+                               sourcePixelsHigh: pointsHigh * scale,
                                receiver: info)
         try ensureActiveDisplay(vd)
         if dimensionsChanged {
@@ -759,6 +1119,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Resume capture on the last known-good mode without replacing the
     /// virtual monitor. Returning false tells the caller that this identity
     /// really is unavailable and a rebuild is the remaining recovery path.
+    private func noteInvalidPanel(_ info: PhoneInfo) {
+        guard info.hasInvalidPanel, !loggedInvalidPanel else { return }
+        loggedInvalidPanel = true
+        Log.info("receiver sent an invalid hello.panel (\(String(describing: info.panel))); "
+            + "using the legacy \(info.pixelsWide)x\(info.pixelsHigh) fields")
+    }
+
     private func resumeExistingCanvas(_ vd: VirtualDisplay, canvas: VirtualCanvasSize,
                                       receiver info: PhoneInfo) async throws -> Bool {
         do {
@@ -784,9 +1151,121 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// Apply a new mode to this session's display, unless the session has
+    /// stopped or moved on to another display.
+    @MainActor
+    private func resizeInPlace(_ vd: VirtualDisplay, pointsWide: Int, pointsHigh: Int,
+                               scale: Int? = nil, arrangementKey: String) async -> Bool {
+        guard !stopped, virtualDisplay === vd else { return false }
+        let origin = DisplayArrangement.origin(for: CGSize(width: pointsWide, height: pointsHigh),
+                                               device: arrangementKey, resizing: vd.displayID)
+        return await vd.resize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
+                               movingTo: origin,
+                               stillCurrent: { !self.stopped && self.virtualDisplay === vd })
+    }
+
     private func ensureActiveDisplay(_ display: VirtualDisplay) throws {
         try Task.checkCancellation()
         guard !stopped, virtualDisplay === display else { throw CancellationError() }
+    }
+
+    /// Every live sender, so a unit clash can renumber its neighbours (#391).
+    /// Main actor only.
+    @MainActor private static let live = NSHashTable<MacSender>.weakObjects()
+
+    /// Set while this sender's display is released so a sibling can take a
+    /// clash-free unit number; capture recovery stays off until it is rebuilt.
+    private var releasedForRenumbering = false
+
+    /// Create a display with `make`, keeping unit numbers unique (#391).
+    ///
+    /// macOS numbers displays by count, so a display rebuilt while a later
+    /// one survives lands on the survivor's number, and the two get crossed.
+    /// Renumber in creation order instead: release the new display and every
+    /// sibling display at or above the clashing number, recreate this one
+    /// first, then let the siblings rebuild after it. A sibling's rebuild
+    /// also replaces the display the clash damaged. This must hold the only
+    /// reference to the display: a rebuild reuses the serial, which fails
+    /// while the old object lives.
+    @MainActor
+    private func makeAvoidingUnitClash(_ make: @MainActor () -> VirtualDisplay?) async -> VirtualDisplay? {
+        Self.live.add(self)
+        var current: VirtualDisplay? = make()
+        guard let id = current?.displayID, let clash = await DisplayUnits.clash(for: id) else { return current }
+        let held = Self.live.allObjects
+            .filter { $0 !== self && !$0.stopped && $0.mode == .extend }
+            .compactMap { sender -> (sender: MacSender, unit: UInt32, display: CGDirectDisplayID)? in
+                guard let displayID = sender.virtualDisplay?.displayID else { return nil }
+                let unit = CGDisplayUnitNumber(displayID)
+                return unit != UInt32.max && unit >= clash.unit ? (sender, unit, displayID) : nil
+            }
+            .sorted { $0.unit < $1.unit }
+        // Only our own displays can be renumbered. A clash with anything
+        // else (a real monitor, a display a stopped session left behind
+        // while asleep) would re-clash on every rebuild and ping-pong.
+        guard held.contains(where: { $0.display == clash.other }) else {
+            Log.info("virtual display \(id) came up on unit \(clash.unit), already held by display "
+                + "\(clash.other), which no live session owns — leaving it (#391)")
+            return current
+        }
+        let siblings = held.map(\.sender)
+        Log.info("virtual display \(id) came up on unit \(clash.unit), already held by display \(clash.other) — "
+            + "renumbering \(siblings.count + 1) display(s) in creation order (#391)")
+        current = nil
+        var released = [id]
+        for sibling in siblings {
+            if let displayID = await sibling.releaseDisplayForRenumbering() { released.append(displayID) }
+        }
+        await DisplayUnits.waitUntilOffline(released)
+        // The siblings are rebuilt whatever happens to this session from
+        // here: one stopped mid-renumber must not strand them displayless.
+        // One at a time, in their old order, each after this display is up.
+        defer {
+            Task { @MainActor in
+                for sibling in siblings { await sibling.rebuildDisplayAfterRenumbering() }
+            }
+        }
+        guard !stopped else { return nil }
+        current = make()
+        if let id = current?.displayID, let clash = await DisplayUnits.clash(for: id) {
+            Log.info("virtual display \(id) still shares unit \(clash.unit) with display \(clash.other) after renumbering")
+        }
+        return current
+    }
+
+    /// Release this session's display so a sibling can renumber (#391).
+    /// Returns the released display's id.
+    @MainActor
+    private func releaseDisplayForRenumbering() async -> CGDirectDisplayID? {
+        // A recovery round or reconfigure in flight holds the display and
+        // would race the rebuild with its own setupExtend: let it finish.
+        for _ in 0..<50 where captureRecoveryInFlight || reconfiguring {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        guard !stopped, !releasedForRenumbering, let displayID = virtualDisplay?.displayID else { return nil }
+        releasedForRenumbering = true
+        invalidateCapturePipeline(discardingLastFrame: true)
+        let retired = stream
+        stream = nil
+        try? await retired?.stopCapture()
+        virtualDisplay = nil
+        return displayID
+    }
+
+    @MainActor
+    private func rebuildDisplayAfterRenumbering() async {
+        guard releasedForRenumbering else { return }
+        // Cleared on entry: a second renumbering caller must not start a
+        // second setupExtend on the same session.
+        releasedForRenumbering = false
+        guard !stopped, let info = lastHello else { return }
+        Log.info("rebuilding display after renumbering (#391)")
+        do {
+            try await setupExtend(info)
+        } catch {
+            Log.info("rebuild after renumbering failed (\(error)) — falling back to capture recovery")
+            scheduleCaptureRecovery()
+        }
     }
 
     /// The virtual display takes a moment to show up in shareable content.
@@ -827,24 +1306,38 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                               receiver info: PhoneInfo) async throws {
         try Task.checkCancellation()
         guard !stopped else { throw CancellationError() }
-        hardwareInputInjector.setDisplayID(display.displayID)
-        let legacyCeiling: PixelSize?
-        if let maxW = info.maxEncodeWide, let maxH = info.maxEncodeHigh,
-           maxW > 0, maxH > 0 {
-            legacyCeiling = PixelSize(width: maxW, height: maxH)
-        } else {
-            legacyCeiling = nil
+        let legacyCeiling = legacyEncodeCeiling(for: info)
+        let source = PixelSize(width: sourcePixelsWide, height: sourcePixelsHigh)
+        // Every stream is bounded by the receiver's physical panel. Extend
+        // captures our own virtual display, whose canvas may be capped below
+        // the desktop; presets keep scaling from the desktop as the receiver
+        // presents it (#322).
+        let presentable = info.facts.pixels
+        func select(_ codec: String) throws -> VideoStreamConfiguration {
+            mode == .extend
+                ? try VideoStreamConfiguration.makeForCanvas(
+                    source,
+                    panel: desktopPlan(for: info).streamReference,
+                    quality: quality,
+                    codec: codec,
+                    legacyCeiling: legacyCeiling,
+                    receiverCapabilities: info.videoCaps,
+                    displayMaxFrameRate: info.displayMaxFrameRate,
+                    presentable: presentable)
+                : try VideoStreamConfiguration.make(
+                    source: source,
+                    quality: quality,
+                    codec: codec,
+                    legacyCeiling: legacyCeiling,
+                    receiverCapabilities: info.videoCaps,
+                    displayMaxFrameRate: info.displayMaxFrameRate,
+                    presentable: presentable)
         }
-        let selected = try H264StreamConfiguration.make(
-            source: PixelSize(width: sourcePixelsWide, height: sourcePixelsHigh),
-            quality: quality,
-            legacyCeiling: legacyCeiling,
-            receiverCapabilities: info.videoCaps,
-            displayMaxFrameRate: info.displayMaxFrameRate)
-        let pixelsWide = selected.encodedSize.width
-        let pixelsHigh = selected.encodedSize.height
+        var selected = try select(preferredCodec(for: info, source: source))
+        var pixelsWide = selected.encodedSize.width
+        var pixelsHigh = selected.encodedSize.height
         let sourceDescription = "\(sourcePixelsWide)x\(sourcePixelsHigh)"
-        Log.info("stream selected: H.264 \(pixelsWide)x\(pixelsHigh) @\(selected.framesPerSecond)fps from \(sourceDescription) quality=\(quality.rawValue)")
+        Log.info("stream selected: \(selected.codec.uppercased()) \(pixelsWide)x\(pixelsHigh) @\(selected.framesPerSecond)fps from \(sourceDescription) quality=\(quality.rawValue)")
 
         let filter = SCContentFilter(display: display, excludingWindows: [])
 
@@ -869,22 +1362,42 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard !stopped else { throw CancellationError() }
         invalidateCapturePipeline(discardingLastFrame: true)
         let generation = captureGenerationNow
-        try setupEncoder(selected)
-        setActiveStreamConfiguration(selected)
+        let ownEncoder: VideoEncoder
+        do {
+            ownEncoder = try setupEncoder(selected)
+        } catch where selected.codec == VideoStreamConfiguration.hevcCodec {
+            // Never strand a session on HEVC: fall back to H.264 now, and
+            // resize the canvas for H.264 (scheduleCanvasRebuild).
+            Log.info("HEVC encoder failed (\(error.localizedDescription)); falling back to H.264")
+            hevcEncoderFailed = true
+            if mode == .extend { scheduleCanvasRebuild() }
+            selected = try select(VideoStreamConfiguration.h264Codec)
+            pixelsWide = selected.encodedSize.width
+            pixelsHigh = selected.encodedSize.height
+            config.width = pixelsWide
+            config.height = pixelsHigh
+            Log.info("stream selected: H264 \(pixelsWide)x\(pixelsHigh) @\(selected.framesPerSecond)fps from \(sourceDescription) quality=\(quality.rawValue)")
+            ownEncoder = try setupEncoder(selected)
+        }
+        let chosen = selected
+        setActiveStreamConfiguration(chosen)
         // `queue` is also the SCK sample queue. Enqueue the selection before
         // capture starts so a new receiver sees it before the first video frame.
         queue.async { [weak self] in
-            guard self?.activeStreamConfigurationSnapshot == selected else { return }
-            self?.sendStreamConfiguration(selected)
+            guard self?.activeStreamConfigurationSnapshot == chosen else { return }
+            self?.sendStreamConfiguration(chosen)
         }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
-        try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        self.stream = stream
         do {
+            try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            self.stream = stream
             try await stream.startCapture()
         } catch {
+            // Don't hold the new encoder (and its ~170 MB) for a capture that
+            // never started, unless an overlapping start already replaced it.
             if self.stream === stream { self.stream = nil }
+            encoderReference.invalidate(ifCurrent: ownEncoder)
             throw error
         }
         do {
@@ -894,12 +1407,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             try? await stream.stopCapture()
             if self.stream === stream {
                 self.stream = nil
-                invalidateCapturePipeline(discardingLastFrame: true)
-                if let encoder { VTCompressionSessionInvalidate(encoder) }
-                encoder = nil
+                discardPipeline(ofCancelledStartWith: ownEncoder)
             }
             throw error
         }
+        hardwareInputInjector.setDisplayID(display.displayID)
         captureDisplayID = display.displayID
         lastCursorPNGHash = 0      // rotation rebuilds: re-send the sprite
         startCursorEcho()
@@ -908,15 +1420,26 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // this, a pending recovery timer that finds the stream alive exits
         // without ever resetting the counter, and the next unrelated death
         // starts with as little as one round left.
-        queue.async { self.captureRecoveryFailures = 0 }
+        queue.async {
+            self.captureRecoveryFailures = 0
+            self.waitingForConsole = false
+        }
         Log.info("capture started: \(pixelsWide)x\(pixelsHigh) display \(display.displayID) generation \(generation) mode \(mode.rawValue) localCursor=\(localCursor)")
         let kind = lastHello?.kind ?? "device"
         await status("\(mode == .extend ? "Extending to" : "Mirroring to") \(kind) (\(pixelsWide)×\(pixelsHigh))")
     }
 
+    /// What a start that was cancelled after its capture began takes down
+    /// with it: the pipeline state, and its own encoder unless an
+    /// overlapping start has put a newer one in its place since.
+    private func discardPipeline(ofCancelledStartWith ownEncoder: VideoEncoder) {
+        invalidateCapturePipeline(discardingLastFrame: true)
+        encoderReference.invalidate(ifCurrent: ownEncoder)
+    }
+
     func stop() {
         stopped = true
-        hardwareInputInjector.setDisplayID(0)
+        portal.stop()
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
         cursorImageTimer?.cancel()
@@ -931,12 +1454,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         queue.async { [weak self] in
             self?.closeCursorChannel()
             self?.stopUpgradeProbing()
+            self?.captureRecoveryWork?.cancel()
+            self?.captureRecoveryWork = nil
+            // Scheduled from hello handling, which runs on `queue` too.
+            self?.pendingReconfigure?.cancel()
+            self?.pendingReconfigure = nil
         }
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
-        encoder = nil
+        invalidateEncoder()
         virtualDisplay = nil   // releasing it removes the display
         cancelDropReplayTimer()
+        #if DEBUG
+        queue.async { [weak self] in self?.cancelSettleRefinement() }
+        #endif
         queue.async { [weak self] in
+            self?.dialTask?.cancel()
             // Unblock a start() that is still waiting for the hello.
             self?.helloContinuation?.resume(throwing: CancellationError())
             self?.helloContinuation = nil
@@ -953,8 +1484,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     func switchTransport(to newTransport: SenderTransport) {
         queue.async { [weak self] in
             guard let self, !self.stopped else { return }
-            let label = if case .usb = newTransport { "USB" } else { "WiFi" }
+            let label = if case .tcp = newTransport { "WiFi" } else { "USB" }
             Log.info("switching \(self.endpointName) to \(label)")
+            self.hardwareInputInjector.releaseAll()
+            self.ipadInputNegotiated = false
             self.transport = newTransport
             // Fresh grace window: if the new link can't come up either, the
             // session ends like any other disconnect instead of dialing
@@ -968,9 +1501,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.closeCursorChannel()
             self.stopUpgradeProbing()
             self.pendingSends = 0
-            self.pipelineLock.lock()
-            self.pendingEncodes = 0
-            self.pipelineLock.unlock()
+            self.encoder?.forgetInFlight()
             self.connect()
         }
     }
@@ -1020,24 +1551,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let wired = !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.loopback)
             && !path.usesInterfaceType(.cellular)
         currentPathDirectLink = wired
-            && Self.endpointIsLinkLocal(path.remoteEndpoint ?? conn.endpoint)
-    }
-
-    /// True when the far end of a connection is a link-local address
-    /// (fe80::/10 or 169.254/16). The USB-C/Thunderbolt host-to-host link
-    /// hands out nothing else — necessary for "riding the direct cable",
-    /// but not sufficient: see refreshDirectLinkClassification.
-    private static func endpointIsLinkLocal(_ endpoint: NWEndpoint?) -> Bool {
-        guard case .hostPort(let host, _)? = endpoint else { return false }
-        switch host {
-        case .ipv4(let addr): return addr.isLinkLocal
-        case .ipv6(let addr): return addr.isLinkLocal
-        case .name(let name, _):
-            // Literal probe targets dial as names ("fe80::1%en5").
-            let bare = name.lowercased()
-            return bare.hasPrefix("169.254.") || bare.hasPrefix("fe80:")
-        @unknown default: return false
-        }
+            && DirectCable.isLinkLocal(path.remoteEndpoint ?? conn.endpoint)
     }
 
     /// A dial was actively refused (must be called on `queue`). On a session
@@ -1062,17 +1576,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self, !self.stopped, self.everConnected,
                   !self.connectionReady else { return }
             self.reportGone("service withdrawn and connection down — receiver app is gone, ending session")
-        }
-    }
-
-    /// Drop the current connection and dial again — fresh TCP through the
-    /// tunnel, fresh accept on the phone. Bound to the UI Reconnect button.
-    func forceReconnect() {
-        queue.async { [weak self] in
-            guard let self, !self.stopped else { return }
-            Log.info("manual reconnect requested")
-            self.disconnectedSince = Date()   // fresh grace window
-            self.scheduleReconnect()
         }
     }
 
@@ -1109,41 +1612,64 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// the infinite rebuild loop. Only do a full `reconfigure` when the display
     /// is actually gone (e.g. display sleep tore it down).
     private func scheduleCaptureRecovery() {
-        queue.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            guard let self, !self.stopped, self.stream == nil,
-                  let hello = self.lastHello else { return }
-            // Does our virtual display still exist? CGDisplayBounds returns a
-            // zero rect for an unknown id, so a non-empty bounds means it's live.
-            // Test isEmpty, not isNull: isNull is only true for the special
-            // CGRect.null, so it reads as "live" for a dead display too and the
-            // rebuild fallback below would become unreachable.
-            if let vd = self.virtualDisplay,
-               !CGDisplayBounds(vd.displayID).isEmpty {
-                Log.info("capture died — display still present, re-attaching capture only (#29)")
-                Task {
-                    do {
-                        let display = try await self.findSCDisplay(id: vd.displayID)
-                        // Capture at the display's pixel resolution (points ×2 @2x),
-                        // not SCDisplay.width (logical points) — matches setupExtend.
-                        try await self.startCapture(display: display,
-                                                    sourcePixelsWide: vd.pointsWide * 2,
-                                                    sourcePixelsHigh: vd.pointsHigh * 2,
-                                                    receiver: hello)
-                        self.needsKeyframe = true
-                    } catch {
-                        Log.info("re-attach failed (\(error)) — falling back to full rebuild")
-                        await self.reconfigure(hello)
-                    }
-                    self.queue.async { self.recoveryRoundEnded() }
-                }
-                return
+        queue.async { [weak self] in
+            guard let self, !self.stopped else { return }
+            self.captureRecoveryWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.runCaptureRecoveryRound() }
+            self.captureRecoveryWork = work
+            self.queue.asyncAfter(deadline: .now() + 3.0, execute: work)
+        }
+    }
+
+    /// On `queue`: one recovery tick armed by `scheduleCaptureRecovery`.
+    private func runCaptureRecoveryRound() {
+        captureRecoveryWork = nil
+        guard !stopped, !captureRecoveryInFlight, stream == nil, !releasedForRenumbering,
+              let hello = lastHello else { return }
+        guard consoleCanCapture else {
+            if !waitingForConsole {
+                waitingForConsole = true
+                Log.info("capture down while the display sleeps or the screen is locked — waiting for the user before retrying")
             }
-            // Display genuinely gone — full rebuild (preserves old behavior).
-            Log.info("capture died — rebuilding pipeline")
+            scheduleCaptureRecovery()
+            return
+        }
+        if waitingForConsole {
+            waitingForConsole = false
+            Log.info("console is back — resuming capture recovery")
+        }
+        captureRecoveryInFlight = true
+        // Does our virtual display still exist? CGDisplayBounds returns a
+        // zero rect for an unknown id, so a non-empty bounds means it's live.
+        // Test isEmpty, not isNull: isNull is only true for the special
+        // CGRect.null, so it reads as "live" for a dead display too and the
+        // rebuild fallback below would become unreachable.
+        if let vd = self.virtualDisplay,
+           !CGDisplayBounds(vd.displayID).isEmpty {
+            Log.info("capture died — display still present, re-attaching capture only (#29)")
             Task {
-                await self.reconfigure(hello)
+                do {
+                    let display = try await self.findSCDisplay(id: vd.displayID)
+                    // Capture at the display's pixel resolution (points × its
+                    // scale), not SCDisplay.width (logical points) — matches setupExtend.
+                    try await self.startCapture(display: display,
+                                                sourcePixelsWide: vd.pixelsWide,
+                                                sourcePixelsHigh: vd.pixelsHigh,
+                                                receiver: hello)
+                    self.needsKeyframe = true
+                } catch {
+                    Log.info("re-attach failed (\(error)) — falling back to full rebuild")
+                    await self.reconfigure(hello)
+                }
                 self.queue.async { self.recoveryRoundEnded() }
             }
+            return
+        }
+        // Display genuinely gone — full rebuild (preserves old behavior).
+        Log.info("capture died — rebuilding pipeline")
+        Task {
+            await self.reconfigure(hello)
+            self.queue.async { self.recoveryRoundEnded() }
         }
     }
 
@@ -1160,12 +1686,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return onConsole && !locked
     }
 
+    /// Whether a recovery attempt can succeed right now. SCK finds no
+    /// capturable displays while the main display sleeps or the screen is
+    /// locked (display sleep drops capture seconds before the lock engages),
+    /// so attempts then are doomed and must not count against the budget.
+    private var consoleCanCapture: Bool {
+        consoleIsInteractive && CGDisplayIsAsleep(CGMainDisplayID()) == 0
+    }
+
     /// On `queue`: after a recovery round, re-arm the loop while capture is
     /// still down — up to the cap, then declare the session gone. A capture
     /// dead this many rounds is not coming back by itself, and ending the
     /// session (display torn down, reconnect is the user's call) beats
     /// hammering WindowServer with create/destroy cycles forever.
     private func recoveryRoundEnded() {
+        captureRecoveryInFlight = false
         guard stream == nil else {
             captureRecoveryFailures = 0
             return
@@ -1182,8 +1717,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // MARK: - Connection (with retry)
 
     // Guards against a stale async USB dial adopting after a newer one (or a
-    // manual reconnect) superseded it. Only touched on `queue`.
-    private var dialGeneration = 0
+    // migration) superseded it. Only touched on `queue`. Superseding also
+    // cancels the dial itself: an accessory dial opens the app on the
+    // device and holds the device for up to a minute.
+    private var dialGeneration = 0 {
+        didSet { dialTask?.cancel() }
+    }
+    private var dialTask: Task<Void, Never>?
     // Encoded output is asynchronous. Tag it with the connection that was
     // active at submission so an old WiFi frame cannot become the first video
     // payload after a live migration to cable. Only touched on `queue`.
@@ -1193,13 +1733,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard !stopped else { return }
         switch transport {
         case .tcp(let endpoint): connectTCP(endpoint)
-        case .usb(let udid, let port): connectUSB(udid: udid, port: port)
+        case .usb(let udid, let port):
+            connectWired { (try await Usbmux.dial(udid: udid, port: port, queue: self.queue), nil) }
+        case .accessory(let serial):
+            connectWired { try await AOA.dial(serial: serial, queue: self.queue) }
         }
     }
 
     /// Bookkeeping shared by both transports once a connection is live.
     private func becomeReady(_ conn: NWConnection) {
         hardwareInputInjector.releaseAll()
+        ipadInputNegotiated = false
         Log.info("connection ready to \(endpointName)")
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
@@ -1220,9 +1764,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         needsKeyframe = true   // new peer needs SPS/PPS + IDR
         resetFrameRateLimiterForReconnect()
         // Announce an already-running stream before enabling frame sends on
-        // this socket. VideoToolbox callbacks run independently of `queue`, so
-        // setting connectionReady first would allow the reconnect IDR to win.
-        if let selected = activeStreamConfigurationSnapshot {
+        // this socket, so the announcement is the first thing the new peer
+        // gets. Encoder completions run on `queue` like this does, so no
+        // frame can slip in between.
+        helloSeenOnConnection = false
+        if let selected = activeStreamConfigurationSnapshot, peerAcceptsActiveCodec {
             sendStreamConfiguration(selected, on: conn)
         }
         connectionReady = true
@@ -1257,6 +1803,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             currentPathUsesWiFi = path.usesInterfaceType(.wifi)
             let names = path.availableInterfaces.map(\.name).joined(separator: ",")
             Log.info("connection path to \(endpointName): \(names) wired=\(wired) direct=\(currentPathDirectLink)")
+            // A Bonjour dial that lands on loopback went to a proxy on this
+            // Mac, not to the device (only a receiver on this same Mac, a
+            // dev setup, also looks like this).
+            if case .tcp(let endpoint) = transport, case .service = endpoint,
+               path.usesInterfaceType(.loopback) {
+                Log.info("connection to \(endpointName) goes through a proxy on this Mac, "
+                    + "which usually can't reach the device; bypass the local network in the proxy app")
+            }
             Task { @MainActor in self.onTransportPath?(wired) }
         }
         // -forceUpgradeProbe YES: dev knob — loopback runs never look like
@@ -1275,6 +1829,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// advertised addresses, or on the USB transport, it never fires a dial.
     private func startUpgradeProbing() {
         lastLoggedCandidates = []
+        lastLoggedProbeOutcomes = []
         upgradeTimer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 2.0, repeating: 10.0)
@@ -1354,12 +1909,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         probeRoundGeneration += 1
         let round = probeRoundGeneration
+        probeOutcomes = []
 
         for host in candidates.prefix(16) {
             let tcp = NWProtocolTCP.Options()
             tcp.noDelay = true
             let params = NWParameters(tls: nil, tcp: tcp)
             params.prohibitedInterfaceTypes = [.wifi, .cellular]
+            params.preferNoProxies = true   // as in connectTCP
             let probe = NWConnection(host: host, port: 9000, using: params)
             upgradeProbes.append(probe)
             probe.stateUpdateHandler = { [weak self] state in
@@ -1369,10 +1926,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     if let path = probe.currentPath, !path.usesInterfaceType(.wifi) {
                         self.migrate(to: probe)
                     } else {
+                        self.probeOutcomes.append("\(host) ready over WiFi")
                         self.upgradeProbes.removeAll { $0 === probe }
                         probe.cancel()
                     }
                 case .failed, .waiting:
+                    let via = probe.currentPath?.availableInterfaces.first?.name ?? "-"
+                    self.probeOutcomes.append("\(host) \(state) via \(via)")
                     self.upgradeProbes.removeAll { $0 === probe }
                     probe.cancel()
                 default: break
@@ -1385,8 +1945,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // not cancel the new round's probes mid-dial.
         queue.asyncAfter(deadline: .now() + 3.0) { [weak self] in
             guard let self, self.probeRoundGeneration == round else { return }
+            for probe in self.upgradeProbes {
+                // Name it like the other outcomes: the host, without the port.
+                let host = if case .hostPort(let host, _) = probe.endpoint { "\(host)" } else { "\(probe.endpoint)" }
+                self.probeOutcomes.append("\(host) no answer in 3s")
+            }
             self.upgradeProbes.forEach { $0.cancel() }
             self.upgradeProbes.removeAll()
+            // Same rule as the candidate line: log only a changed outcome,
+            // so a cable that never answers shows why without a line every 10s.
+            let outcomes = self.probeOutcomes.sorted()
+            if !outcomes.isEmpty, outcomes != self.lastLoggedProbeOutcomes {
+                self.lastLoggedProbeOutcomes = outcomes
+                Log.info("no cable path answered: " + outcomes.joined(separator: "; "))
+            }
         }
     }
 
@@ -1473,6 +2045,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // pre-dial was tried and only ever hung until its timeout, adding 2s
         // to every connect. becomeReady reports which path won.
         let params = NWParameters(tls: nil, tcp: options)
+        // The receiver is on the local network, never behind a proxy. A
+        // system proxy (Clash, Surge and the like set one) otherwise takes
+        // the dial: it connects to the proxy on loopback, the proxy can't
+        // reach the device, and the session resets every few seconds.
+        params.preferNoProxies = true
         let conn = NWConnection(to: endpoint, using: params)
         connection = conn
         // A dial to a withdrawn Bonjour service (receiver asleep or app
@@ -1525,18 +2102,29 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         conn.start(queue: queue)
     }
 
-    /// Dial through macOS's built-in usbmuxd — no external tunnel needed.
+    /// Dial over the cable: macOS's built-in usbmuxd for iPhones and iPads,
+    /// accessory mode for Android — no external tunnel needed. The dial may
+    /// already have read the receiver's first message (accessory mode, where
+    /// only hello proves the app opened); it is handled right after adoption.
     /// The handshake is async, so adoption is gated on `dialGeneration`.
-    private func connectUSB(udid: String?, port: UInt16) {
+    private func connectWired(_ dial: @escaping () async throws -> (NWConnection, Data?)) {
         dialGeneration += 1
         let generation = dialGeneration
-        Task { [weak self] in
+        dialTask = Task { [weak self] in
             guard let self else { return }
             do {
-                let conn = try await Usbmux.dial(udid: udid, port: port, queue: queue)
+                let (conn, firstMessage) = try await dial()
                 queue.async {
                     guard generation == self.dialGeneration, !self.stopped else {
                         conn.cancel()
+                        return
+                    }
+                    // A dial deadline can fire between the dial returning
+                    // and this block; adopting the cancelled socket would
+                    // look connected until the watchdog noticed.
+                    guard conn.state == .ready else {
+                        conn.cancel()
+                        self.scheduleReconnect()
                         return
                     }
                     self.connection = conn
@@ -1554,6 +2142,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                         }
                     }
                     self.becomeReady(conn)
+                    if let firstMessage { self.handleControl(firstMessage) }
                 }
             } catch {
                 queue.async {
@@ -1561,10 +2150,39 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     // Distinct guidance per failure: cable missing vs app
                     // closed. Composed on `queue`: awaitingWake lives there.
                     let hint: String
-                    switch error as? Usbmux.Failure {
-                    case .noDevice:
+                    switch error {
+                    case Usbmux.Failure.noDevice:
                         hint = "Waiting for a USB device — plug in the iPhone or iPad…"
-                    case .refused:
+                    case AOA.Failure.noDevice:
+                        hint = "Waiting for the Android device — plug it in…"
+                    case AOA.Failure.notAccessory:
+                        // A locked device refuses accessory mode until unlocked.
+                        hint = self.awaitingWake
+                            ? "\(self.endpointName) is asleep — reconnects when it wakes…"
+                            : "Unlock the Android device to connect over USB…"
+                    case AOA.Failure.noApp:
+                        // Every accessory dial opens the app on the device,
+                        // so retrying a device that never answered would
+                        // keep popping a dialog: give up unless the session
+                        // already streamed (a dropped link) or waits for
+                        // the device to wake (it answers once unlocked).
+                        if self.awaitingWake {
+                            hint = "\(self.endpointName) is asleep — reconnects when it wakes…"
+                        } else if self.everConnected {
+                            self.dialRefused()
+                            hint = "Device found — open the OpenDisplay app on it…"
+                        } else {
+                            // Never answered: end like a receiver that quit, so
+                            // auto-connect leaves the device alone until it is
+                            // replugged or connected by hand.
+                            hint = "Install OpenDisplay on the Android device and allow it to use the USB accessory"
+                            if !self.goneReported, !self.stopped {
+                                self.goneReported = true
+                                Log.info("OpenDisplay did not open on the Android device — ending session")
+                                Task { @MainActor in self.onPeerClosed?() }
+                            }
+                        }
+                    case Usbmux.Failure.refused:
                         self.dialRefused()
                         hint = self.awaitingWake
                             ? "\(self.endpointName) is asleep — reconnects when it wakes…"
@@ -1605,9 +2223,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection = nil
         closeCursorChannel()   // rebuilt from the next hello
         pendingSends = 0
-        pipelineLock.lock()
-        pendingEncodes = 0
-        pipelineLock.unlock()
+        encoder?.forgetInFlight()
         queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             // Generation-guarded so a switchTransport (or another reconnect)
             // that landed in this 1s window supersedes this dial instead of
@@ -1892,10 +2508,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let displaySize = CGDisplayBounds(captureDisplayID).size   // points, current mode
         guard displaySize.width > 0, displaySize.height > 0 else { return }
         let image = cursor.image
-        guard let tiff = image.tiffRepresentation else { return }
-        let hash = tiff.hashValue ^ Int(displaySize.width) &* 31
+        // The change check reads the pixels in place. Serializing the image
+        // to TIFF on every tick only to hash it was most of the sender's idle
+        // CPU (#77); now that happens when there is a sprite to send, or when
+        // the image is not plain bitmaps and has no key.
+        let spriteKey = CursorSpriteKey.make(for: image)
+        let unkeyedTIFF = spriteKey == nil ? image.tiffRepresentation : nil
+        guard let contentHash = spriteKey ?? unkeyedTIFF?.hashValue else { return }
+        let hash = contentHash ^ Int(displaySize.width) &* 31
         guard hash != lastCursorPNGHash else { return }
-        guard let rep = NSBitmapImageRep(data: tiff),
+        guard let tiff = unkeyedTIFF ?? image.tiffRepresentation,
+              let rep = NSBitmapImageRep(data: tiff),
               let png = rep.representation(using: .png, properties: [:]),
               png.count < 24_000 else { return }
         lastCursorPNGHash = hash
@@ -1937,9 +2560,33 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard len > 0, len < 1 << 20 else { return }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self] payload, _, _, error in
                 guard let self, error == nil, let payload, payload.count == len else { return }
+                guard self.connection === conn else { return }
                 self.handleControl(payload)
                 self.receiveControl(on: conn)
             }
+        }
+    }
+
+    private var isIPadUSB: Bool {
+        if case .usb = transport { return true }
+        return false
+    }
+
+    private func handleIPadInput(_ type: String, data: Data) {
+        guard !stopped, connectionReady, isIPadUSB, ipadInputNegotiated, stream != nil else { return }
+        switch type {
+        case HardwareInput.hardwareKey:
+            if let key = HardwareInput.decode(HardwareInput.Key.self, from: data) { hardwareInputInjector.key(key) }
+        case HardwareInput.hardwarePointer:
+            if let pointer = HardwareInput.decode(HardwareInput.Pointer.self, from: data) { hardwareInputInjector.pointer(pointer) }
+        case HardwareInput.relativePointer:
+            if let pointer = HardwareInput.decode(HardwareInput.RelativePointer.self, from: data) { hardwareInputInjector.relativePointer(pointer) }
+        case HardwareInput.preciseScroll:
+            if let scroll = HardwareInput.decode(HardwareInput.PreciseScroll.self, from: data) { hardwareInputInjector.preciseScroll(scroll) }
+        case HardwareInput.hardwareScroll:
+            if let scroll = HardwareInput.decode(HardwareInput.Scroll.self, from: data) { hardwareInputInjector.scroll(scroll) }
+        case HardwareInput.hardwareReset: hardwareInputInjector.releaseAll()
+        default: break
         }
     }
 
@@ -1963,6 +2610,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 let mt = Date().timeIntervalSince1970 * 1000
                 sendJSONFrame("{\"type\":\"pong\",\"t\":\(t),\"mt\":\(mt)}")
             }
+        case HardwareInput.hardwareKey, HardwareInput.hardwarePointer, HardwareInput.relativePointer,
+             HardwareInput.preciseScroll, HardwareInput.hardwareScroll, HardwareInput.hardwareReset:
+            handleIPadInput(type, data: payload)
         case "stats":
             // Aggregated pipeline health measured on the phone — logged here
             // so one file holds both ends of the story.
@@ -1986,6 +2636,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let info = try? JSONDecoder().decode(PhoneInfo.self, from: payload) {
                 let previous = lastHello
                 lastHello = info
+                helloSeenOnConnection = true
                 // A fresh dial classifies before the hello names the device —
                 // now that it has, decide again (see the comment on the func).
                 if let conn = connection { refreshDirectLinkClassification(for: conn) }
@@ -2013,7 +2664,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 // message types. Sending on every hello is idempotent — the
                 // phone dedupes by content.
                 sendWelcome()
-                if let selected = activeStreamConfigurationSnapshot {
+                let allowInput = HardwareInput.supported(obj, usb: isIPadUSB)
+                if ipadInputNegotiated && !allowInput { hardwareInputInjector.releaseAll() }
+                ipadInputNegotiated = allowInput
+                if allowInput {
+                    sendJSONFrame("{\"type\":\"\(HardwareInput.offer)\",\"feature\":\"\(HardwareInput.feature)\"}")
+                }
+                if let selected = activeStreamConfigurationSnapshot, peerAcceptsActiveCodec {
                     sendStreamConfiguration(selected)
                 }
                 if info.protocolVersion < WireProtocol.minSupportedPeer {
@@ -2023,46 +2680,16 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 if let continuation = helloContinuation {
                     helloContinuation = nil
                     continuation.resume(returning: info)
-                } else if stream != nil, let previous,
-                          streamSelectionInputsChanged(from: previous, to: info) {
-                    // Rebuild after a short debounce so a flurry of rotations
-                    // or capability updates settles into one selection.
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(300))
-                        guard let current = self.lastHello,
-                              !self.streamSelectionInputsChanged(from: info,
-                                                                 to: current) else { return }
-                        await self.reconfigure(info)
-                    }
+                } else if let previous, streamSelectionInputsChanged(from: previous, to: info) {
+                    if stream != nil { scheduleReconfigure() } else { _ = noteSelectionChange() }
                 }
             }
-        case WireMessage.hardwareKey:
-            guard !stopped, stream != nil,
-                  (lastHello?.protocolVersion ?? 1) >= WireProtocol.hardwareInputWireVersion,
-                  let input = HardwareInput.decode(HardwareInput.Key.self, from: payload) else { return }
-            hardwareInputInjector.key(input)
-        case WireMessage.hardwarePointer:
-            guard !stopped, stream != nil,
-                  (lastHello?.protocolVersion ?? 1) >= WireProtocol.hardwareInputWireVersion,
-                  let input = HardwareInput.decode(HardwareInput.Pointer.self, from: payload) else { return }
-            hardwareInputInjector.pointer(input)
-        case WireMessage.relativePointer:
-            guard !stopped, stream != nil,
-                  (lastHello?.protocolVersion ?? 1) >= WireProtocol.relativePointerWireVersion,
-                  let input = HardwareInput.decode(HardwareInput.RelativePointer.self, from: payload) else { return }
-            hardwareInputInjector.relativePointer(input)
-        case WireMessage.preciseScroll:
-            guard !stopped, stream != nil,
-                  (lastHello?.protocolVersion ?? 1) >= WireProtocol.preciseScrollWireVersion,
-                  let input = HardwareInput.decode(HardwareInput.PreciseScroll.self, from: payload) else { return }
-            hardwareInputInjector.preciseScroll(input)
-        case WireMessage.hardwareScroll:
-            guard !stopped, stream != nil,
-                  (lastHello?.protocolVersion ?? 1) >= WireProtocol.hardwareInputWireVersion,
-                  let input = HardwareInput.decode(HardwareInput.Scroll.self, from: payload) else { return }
-            hardwareInputInjector.scroll(input)
-        case WireMessage.hardwareReset:
-            hardwareInputInjector.releaseAll()
+        case WireMessage.portal:
+            if let edges = PortalWire.decodeOffer(obj) { portal.setEdges(edges) }
+        case WireMessage.portalEnter:
+            if let point = PortalWire.decodeEnter(obj) { portal.enter(at: point) }
+        case WireMessage.portalAlive:
+            portal.alive()
         case "touch":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,
@@ -2153,76 +2780,62 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     // MARK: - Encoder setup
 
-    /// Create the compression session into `encoder`, optionally requiring an
-    /// encoder that supports low-latency rate control.
-    private func createCompressionSession(width: Int, height: Int, lowLatency: Bool) -> OSStatus {
-        let spec: CFDictionary? = lowLatency
-            ? [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: kCFBooleanTrue] as CFDictionary
-            : nil
-        return VTCompressionSessionCreate(
-            allocator: nil,
-            width: Int32(width), height: Int32(height),
-            codecType: kCMVideoCodecType_H264,
-            encoderSpecification: spec,
-            imageBufferAttributes: nil,
-            compressedDataAllocator: nil,
-            outputCallback: nil,
-            refcon: nil,
-            compressionSessionOut: &encoder
-        )
+    /// Tear down the encoder, if any, and with it its compression session
+    /// (#474). The stream has none until the next `setupEncoder`.
+    private func invalidateEncoder() {
+        encoderReference.replace(with: nil)
     }
 
-    private func setupEncoder(_ configuration: H264StreamConfiguration) throws {
-        let width = configuration.encodedSize.width
-        let height = configuration.encodedSize.height
-        // Low-latency rate control: the hardware encoder emits every frame
-        // immediately instead of pipelining. (`-lowlatency NO` for A/B.)
+    private func setupEncoder(_ configuration: VideoStreamConfiguration) throws -> VideoEncoder {
+        // Capture recovery (re-attach) and the rebuild after display
+        // renumbering start capture over a live session. End it before the
+        // new one is made, so the two never hold their buffers side by side.
+        invalidateEncoder()
+        #if DEBUG
+        if configuration.codec == VideoStreamConfiguration.hevcCodec,
+           UserDefaults.standard.bool(forKey: "failHEVCSession") {   // late-fallback test knob
+            throw NSError(domain: "MacSender", code: 4, userInfo: [
+                NSLocalizedDescriptionKey: "HEVC encoder disabled by -failHEVCSession"])
+        }
+        #endif
+        // Low-latency rate control, with a fallback for Macs that have none:
+        // see `VideoEncoder.specifications`. (`-lowlatency NO` for A/B.)
         let lowLatency = UserDefaults.standard.object(forKey: "lowlatency") == nil
             || UserDefaults.standard.bool(forKey: "lowlatency")
-        // The spec filters which encoder VideoToolbox is allowed to pick, so an
-        // unsupported key fails creation outright rather than being ignored the
-        // way the properties below are: this key *requires* an encoder that
-        // offers the mode, and Macs whose only encoder is AMD have none (#133).
-        // Retrying without it is close to free — the guarantees the mode makes
-        // (infinite GOP, no reordering, High profile) are all set explicitly
-        // below, and the default rate controller only pipelines when it is fed
-        // faster than real time, which the pendingEncodes backpressure already
-        // prevents. Measured on Apple silicon at a paced 60fps: 5.3ms mean
-        // submit→emit without the spec vs 6.1ms with it, 1 frame held either
-        // way. (Overfeeding it at ~320fps does queue ~8 frames, hence the cap.)
-        var status = createCompressionSession(width: width, height: height, lowLatency: lowLatency)
-        var usedFallback = false
-        if encoder == nil, lowLatency {
-            Log.info("VTCompressionSessionCreate failed with low-latency rate control (status \(status)) — retrying without an encoder specification")
-            status = createCompressionSession(width: width, height: height, lowLatency: false)
-            usedFallback = true
-        }
-        guard let encoder else {
-            // Returning here used to leave the session "connected, all green"
-            // with a dead encoder and a black receiver. Throw so the failure
-            // reaches the UI as a red "Failed:" status.
-            Log.info("FATAL: VTCompressionSessionCreate failed (status \(status))")
+        #if DEBUG
+        // -bitrate <Mbps>: dev override for the wired-bitrate A/B (#322 step 1).
+        let bitrateOverride = UserDefaults.standard.integer(forKey: "bitrate")
+        let bitrate = bitrateOverride > 0 ? bitrateOverride * 1_000_000 : configuration.bitrate
+        #else
+        let bitrate = configuration.bitrate
+        #endif
+        let created: VideoEncoder
+        do {
+            created = try VideoEncoder(
+                configuration: configuration, bitrate: bitrate,
+                lowLatencyRateControl: lowLatency, maxInFlight: maxPendingEncodes,
+                outputQueue: queue,
+                onPersistentFailure: { [weak self] failing in self?.handlePersistentFailure(of: failing) })
+        } catch {
+            // Same domain and code as before the encoder moved out: callers
+            // tell failures apart by them.
             throw NSError(domain: "MacSender", code: 4, userInfo: [
-                NSLocalizedDescriptionKey:
-                    "This Mac's video encoder could not be started (VideoToolbox error \(status))"
-            ])
+                NSLocalizedDescriptionKey: error.localizedDescription])
         }
-        // Low-latency settings: real-time, no B-frames, periodic keyframes.
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_High_AutoLevel)
-        // No periodic IDRs: each one is a bitrate spike → transmit-time hiccup.
-        // TCP never loses data, and we force a keyframe on reconnect/drop.
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: 3600 as CFNumber)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: 60 as CFNumber)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_MaxFrameDelayCount, value: 0 as CFNumber)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_AverageBitRate,
-                             value: configuration.bitrate as CFNumber)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_ExpectedFrameRate,
-                             value: configuration.framesPerSecond as CFNumber)
-        VTSessionSetProperty(encoder, key: kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality, value: kCFBooleanTrue)
-        VTCompressionSessionPrepareToEncodeFrames(encoder)
-        Log.info("encoder ready: \(width)x\(height) H.264 \(configuration.bitrate / 1_000_000)Mbps @\(configuration.framesPerSecond)fps quality=\(quality.rawValue) lowLatencyRC=\(lowLatency && !usedFallback)\(usedFallback ? " (fallback)" : "")")
+        encoderReference.replace(with: created)
+        baseBitrate = bitrate
+        Log.info(Self.encoderReadyLine(configuration, bitrate: baseBitrate, quality: quality,
+                                       rateControl: created.rateControl))
+        return created
+    }
+
+    /// The log line that says what a stream is encoded with. Support reads
+    /// it in a user's log, and an A/B of two builds compares it.
+    static func encoderReadyLine(_ configuration: VideoStreamConfiguration, bitrate: Int,
+                                 quality: StreamQuality,
+                                 rateControl: VideoEncoder.RateControl) -> String {
+        let size = configuration.encodedSize
+        return "encoder ready: \(size.width)x\(size.height) \(configuration.codec.uppercased()) \(bitrate / 1_000_000)Mbps @\(configuration.framesPerSecond)fps quality=\(quality.rawValue) lowLatencyRC=\(rateControl == .lowLatency)\(rateControl == .standardAfterFallback ? " (fallback)" : "")"
     }
 
     // MARK: - Capture callback
@@ -2238,9 +2851,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
         let generation = captureGenerationNow
 
+        if capturingAnotherDisplay(sampleBuffer) {
+            reattachCaptureToOwnDisplay()
+            return
+        }
+
         lastPixelBuffer = pixelBuffer
         lastCaptureAt = Date()
         capFrames += 1
+        #if DEBUG
+        scheduleSettleRefinement()
+        #endif
 
         // No receiver, or a pipeline stage is backed up: skip this frame.
         guard connectionReady else { return }
@@ -2250,10 +2871,45 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         encode(pixelBuffer, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer), generation: generation)
     }
 
+    /// On `queue`: whether this stream has been delivering some other
+    /// display's picture for a sustained stretch (#391).
+    private func capturingAnotherDisplay(_ sampleBuffer: CMSampleBuffer) -> Bool {
+        let displayID = captureDisplayID
+        guard mode == .extend, displayID != 0,
+              wrongDisplayReattaches < maxWrongDisplayReattaches,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+                as? [[SCStreamFrameInfo: Any]],
+              let info = attachments.first,
+              let rectDictionary = info[.screenRect] as? NSDictionary,
+              let screenRect = CGRect(dictionaryRepresentation: rectDictionary)
+        else { return false }
+        let expected = CGDisplayBounds(displayID)
+        guard captureSourceCheck.frame(screenRect: screenRect, expected: expected) else { return false }
+        wrongDisplayReattaches += 1
+        Log.info("capture of display \(displayID) is delivering \(screenRect), not its own \(expected)"
+            + " — re-attaching capture (#391, \(wrongDisplayReattaches)/\(maxWrongDisplayReattaches))")
+        if wrongDisplayReattaches == maxWrongDisplayReattaches {
+            Log.info("capture keeps landing on another display — no further checks this session (#391)")
+        }
+        return true
+    }
+
+    /// On `queue`: drop the misbound stream and let the recovery loop attach
+    /// a fresh one to our display. A new SCShareableContent lookup resolves
+    /// the display correctly; the running stream is what went wrong.
+    private func reattachCaptureToOwnDisplay() {
+        guard !stopped, mode == .extend, let stream else { return }
+        // The last frame is the other display's picture: never replay it.
+        invalidateCapturePipeline(discardingLastFrame: true)
+        self.stream = nil
+        stream.stopCapture { _ in }
+        scheduleCaptureRecovery()
+    }
+
     private func isPipelineBackedUp() -> Bool {
         pipelineLock.lock()
         defer { pipelineLock.unlock() }
-        return pendingEncodes >= maxPendingEncodes || pendingSends >= maxPendingSends
+        return encoderIsBusy || pendingSends >= maxPendingSends
     }
 
     /// Schedule (or reset) a one-shot replay of `lastPixelBuffer` after drops.
@@ -2280,6 +2936,57 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         dropReplayTimer = nil
     }
 
+    #if DEBUG
+    /// Restart the settle countdown (must be called on `queue`). A changed
+    /// frame also ends any refinement in progress and restores the base rate
+    /// before that frame is encoded.
+    private func scheduleSettleRefinement() {
+        guard refineFrames > 0 else { return }
+        cancelSettleRefinement()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        let interval = max(1, Int(ceil(1_000 / Double(activeStreamConfigurationSnapshot?.framesPerSecond ?? 60))))
+        timer.schedule(deadline: .now() + .milliseconds(refineIdleMs),
+                       repeating: .milliseconds(interval))
+        refineRemaining = refineFrames
+        timer.setEventHandler { [weak self] in self?.refineStep() }
+        timer.resume()
+        refineTimer = timer
+    }
+
+    private func cancelSettleRefinement() {
+        guard let timer = refineTimer else { return }
+        timer.cancel()
+        refineTimer = nil
+        if refineRemaining < refineFrames { setEncoderBitrate(baseBitrate) }
+        refineRemaining = 0
+    }
+
+    private func refineStep() {
+        guard !stopped, connectionReady, let pixelBuffer = lastPixelBuffer else {
+            cancelSettleRefinement()
+            return
+        }
+        // Wait out backpressure; the timer ticks again one frame later.
+        if isPipelineBackedUp() { return }
+        if refineRemaining == refineFrames {
+            setEncoderBitrate(Int(Double(baseBitrate) * refineBoost))
+            Log.info("settle refinement: \(refineFrames) frames at \(refineBoost)x")
+        }
+        refineRemaining -= 1
+        encode(pixelBuffer, pts: CMClockGetTime(CMClockGetHostTimeClock()),
+               generation: captureGenerationNow)
+        if refineRemaining <= 0 {
+            refineTimer?.cancel()
+            refineTimer = nil
+            setEncoderBitrate(baseBitrate)
+        }
+    }
+
+    private func setEncoderBitrate(_ bitrate: Int) {
+        encoder?.setBitrate(bitrate)
+    }
+    #endif
+
     /// Re-encode the most recent pixel buffer once backpressure clears.
     private func replayLastFrameAfterDrop() {
         guard !stopped, connectionReady, let pixelBuffer = lastPixelBuffer else { return }
@@ -2300,7 +3007,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let drop: Bool
         switch reason {
         case "pending_encode":
-            drop = pendingEncodes >= maxPendingEncodes
+            drop = encoderIsBusy
         case "pending_sends":
             drop = pendingSends >= maxPendingSends
         default:
@@ -2330,128 +3037,65 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             scheduleDropReplayTimer()
             return
         }
-        pipelineLock.lock()
-        pendingEncodes += 1
-        pipelineLock.unlock()
         let deliveryGeneration = connectionGeneration
-        let capturedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
-        var frameProperties: CFDictionary?
-        if needsKeyframe {
-            frameProperties = [kVTEncodeFrameOptionKey_ForceKeyFrame: kCFBooleanTrue!] as CFDictionary
-            needsKeyframe = false
-        }
-        let submitStatus = VTCompressionSessionEncodeFrame(
-            encoder,
-            imageBuffer: pixelBuffer,
-            presentationTimeStamp: pts,
-            duration: .invalid,
-            frameProperties: frameProperties,
-            infoFlagsOut: nil
-        ) { [weak self] status, _, buffer in
+        let forceKeyframe = needsKeyframe
+        if forceKeyframe { needsKeyframe = false }
+        let submission = encoder.encode(pixelBuffer, pts: pts, forceKeyframe: forceKeyframe) { [weak self] result in
+            // On `queue`, in the turn in which the encoder stops counting the
+            // frame as in flight: it becomes a pending send without an
+            // observable backpressure gap, and socket replacement,
+            // `streamConfig` and the first video payload keep a single total
+            // order. Frames encoded for a retired capture or connection are
+            // dropped; `becomeReady` forces the next admitted frame to be an IDR.
             guard let self else { return }
-            var deliveryEnqueued = false
-            defer {
-                if !deliveryEnqueued { self.finishPendingEncode() }
+            // A refused frame never reached the receiver: keep its IDR request.
+            if case .failure = result {
+                // Not once the encoder is given up: the watchdog would
+                // replay the last frame for it every two seconds, for ever.
+                if forceKeyframe, !self.encoderUnavailableReported { self.needsKeyframe = true }
+                self.framesDeliveredInARow = 0
             }
-            guard status == noErr, let buffer else {
-                // A session rejecting every frame looks healthy in all other
-                // counters — the receiver just stays black. Don't be silent.
-                self.pipelineLock.lock()
-                let logAction = self.encodeOutputFailureLogPolicy.record(
-                    status,
-                    at: ProcessInfo.processInfo.systemUptime
-                )
-                self.pipelineLock.unlock()
-                self.handleEncodeOutputFailureLogAction(logAction)
-                return
-            }
-            if let data = self.annexB(from: buffer) {
-                let sndMs = Int64(Date().timeIntervalSince1970 * 1000)
-                var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
-                framed.append(data)
-                // Transfer the pending unit to the sender queue. It remains an
-                // encode-in-flight until delivery/discard, then becomes a
-                // pending send without an observable backpressure gap.
-                deliveryEnqueued = true
-                self.enqueueFramed(framed, captureGeneration: generation,
-                                   connectionGeneration: deliveryGeneration)
-            }
+            guard case .success(let frame) = result,
+                  self.captureGenerationNow == generation,
+                  self.connectionGeneration == deliveryGeneration else { return }
+            self.noteFrameDelivered()
+            let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
+            let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
+            var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
+            framed.append(frame.data)
+            self.sendFramedOnQueue(framed)
         }
-        if submitStatus == noErr {
+        switch submission {
+        case .submitted:
             // Encode submission commits this frame to the pipeline; stale in-flight
             // encodes started before a drop won't reach here again, so cancel replay.
             cancelDropReplayTimer()
-        } else {
-            pipelineLock.lock()
-            pendingEncodes = max(0, pendingEncodes - 1)
-            // A dead encoder session keeps failing, and this runs per frame, so
-            // an unthrottled line here is ~60/sec for as long as the problem
-            // lasts. Report at most once a second and carry the count: the
-            // status code is the diagnosis, the rate is just a number.
-            let logAction = encodeFailureLogPolicy.record(
-                submitStatus,
-                at: ProcessInfo.processInfo.systemUptime
-            )
-            pipelineLock.unlock()
-            handleEncodeFailureLogAction(logAction)
+        case .busy:
+            // Only a caller that did not check backpressure first gets here
+            // (the watchdog's keyframe replay). Keep the keyframe request and
+            // let the replay path retry once the encoder is free.
+            if forceKeyframe { needsKeyframe = true }
+            scheduleDropReplayTimer()
+        case .invalidated:
+            // Replaced since the guard above: as if there had been no encoder.
+            if forceKeyframe { needsKeyframe = true }
+        case .failed:
+            // Counted and logged by the encoder; the frame never reached the
+            // receiver, so a forced IDR has to be asked for again.
+            if forceKeyframe, !encoderUnavailableReported { needsKeyframe = true }
+            framesDeliveredInARow = 0
         }
     }
 
-    private func finishPendingEncode() {
-        pipelineLock.lock()
-        pendingEncodes = max(0, pendingEncodes - 1)
-        pipelineLock.unlock()
-    }
-
-    private func handleEncodeFailureLogAction(_ action: ThrottledLogPolicy<OSStatus>.Action) {
-        switch action {
-        case .report(let report):
-            reportEncodeFailures(report)
-        case .schedule(let delay):
-            queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.flushEncodeFailureLog()
-            }
-        case .none:
-            break
-        }
-    }
-
-    private func flushEncodeFailureLog() {
-        pipelineLock.lock()
-        let report = encodeFailureLogPolicy.flush(at: ProcessInfo.processInfo.systemUptime)
-        pipelineLock.unlock()
-        if let report { reportEncodeFailures(report) }
-    }
-
-    private func reportEncodeFailures(_ report: ThrottledLogPolicy<OSStatus>.Report) {
-        Log.info("VTCompressionSessionEncodeFrame failed: \(report.detail) (\(report.count) since last report)")
-    }
-
-    private func handleEncodeOutputFailureLogAction(_ action: ThrottledLogPolicy<OSStatus>.Action) {
-        switch action {
-        case .report(let report):
-            reportEncodeOutputFailures(report)
-        case .schedule(let delay):
-            queue.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.flushEncodeOutputFailureLog()
-            }
-        case .none:
-            break
-        }
-    }
-
-    private func flushEncodeOutputFailureLog() {
-        pipelineLock.lock()
-        let report = encodeOutputFailureLogPolicy.flush(at: ProcessInfo.processInfo.systemUptime)
-        pipelineLock.unlock()
-        if let report { reportEncodeOutputFailures(report) }
-    }
-
-    private func reportEncodeOutputFailures(_ report: ThrottledLogPolicy<OSStatus>.Report) {
-        // VideoToolbox can reject a frame with noErr + a nil buffer (e.g.
-        // above the H.264 level pixel-rate ceiling) — call that case out.
-        let cause = report.detail == noErr ? "nil buffer despite noErr" : "status \(report.detail)"
-        Log.info("encoder output rejected: \(cause) (\(report.count) since last report)")
+    /// On `queue`. Gives the rebuild budget back once the encoder has proved
+    /// itself with a run of delivered frames.
+    private func noteFrameDelivered() {
+        guard encoderRebuildAttempts > 0 || encoderUnavailableReported else { return }
+        framesDeliveredInARow += 1
+        guard framesDeliveredInARow >= Self.healthyFramesAfterRebuild else { return }
+        encoderRebuildAttempts = 0
+        encoderUnavailableReported = false
+        framesDeliveredInARow = 0
     }
 
     // Runs on `queue`, where the policy and the control connection both live.
@@ -2478,59 +3122,24 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         Log.info("unparseable control message (\(report.detail) bytes, \(report.count) since last report)")
     }
 
-    // MARK: - H.264 -> Annex B
-
-    private func annexB(from sample: CMSampleBuffer) -> Data? {
-        guard let block = CMSampleBufferGetDataBuffer(sample) else { return nil }
-        var len = 0, total = 0
-        var ptr: UnsafeMutablePointer<Int8>?
-        guard CMBlockBufferGetDataPointer(block, atOffset: 0,
-                lengthAtOffsetOut: &len, totalLengthOut: &total,
-                dataPointerOut: &ptr) == noErr, let ptr else { return nil }
-
-        var out = Data(capacity: total + 128)
-        // On keyframes, prepend SPS/PPS (they live in the format description).
-        if isKeyframe(sample), let fmt = CMSampleBufferGetFormatDescription(sample) {
-            for i in 0..<2 {           // index 0 = SPS, 1 = PPS
-                var psPtr: UnsafePointer<UInt8>?
-                var psLen = 0
-                if CMVideoFormatDescriptionGetH264ParameterSetAtIndex(
-                        fmt, parameterSetIndex: i,
-                        parameterSetPointerOut: &psPtr,
-                        parameterSetSizeOut: &psLen,
-                        parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr,
-                   let psPtr {
-                    out.append(contentsOf: startCode)
-                    out.append(Data(bytes: psPtr, count: psLen))
-                }
-            }
-        }
-        // Convert AVCC (4-byte length-prefixed NALUs) to Annex B start codes.
-        let raw = UnsafeRawPointer(ptr)
-        var offset = 0
-        while offset + 4 <= total {
-            var nalLen: UInt32 = 0
-            memcpy(&nalLen, raw + offset, 4)
-            nalLen = CFSwapInt32BigToHost(nalLen)
-            offset += 4
-            guard offset + Int(nalLen) <= total else { break }
-            out.append(contentsOf: startCode)
-            out.append(Data(bytes: raw + offset, count: Int(nalLen)))
-            offset += Int(nalLen)
-        }
-        return out
-    }
-
-    private func isKeyframe(_ sample: CMSampleBuffer) -> Bool {
-        guard let arr = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false),
-              let dict = (arr as? [[CFString: Any]])?.first else { return true }
-        return !(dict[kCMSampleAttachmentKey_NotSync] as? Bool ?? false)
-    }
-
     // MARK: - Wire framing: [4-byte big-endian length][payload]
 
     /// Control messages on the video channel (pong etc.) — framed JSON without
     /// start codes; the receiver routes payloads starting with '{'.
+    // MARK: - Power actions
+
+    /// Ask the receiver to shut down (PROTOCOL.md 6.6). Only offered when
+    /// its current hello lists the action; the receiver says "closing" and
+    /// the existing handler ends the session, or the cable drop does if the
+    /// goodbye never arrives.
+    func requestPower(_ action: PowerAction) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            Log.info("asking the receiver to \(action.rawValue)")
+            self.sendJSONFrame("{\"type\":\"\(WireMessage.power)\",\"action\":\"\(action.rawValue)\"}")
+        }
+    }
+
     // MARK: - Version handshake (issue #132)
 
     /// Identify ourselves to the receiver: our protocol version and the oldest
@@ -2541,11 +3150,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Announce the operating point before video. Legacy receivers ignore the
     /// unknown control type and continue decoding the unchanged H.264 stream.
-    private func sendStreamConfiguration(_ configuration: H264StreamConfiguration,
+    private func sendStreamConfiguration(_ configuration: VideoStreamConfiguration,
                                          on readyConnection: NWConnection? = nil) {
         let selected: [String: Any] = [
             "type": WireMessage.streamConfig,
-            "codec": H264StreamConfiguration.codec,
+            "codec": configuration.codec,
             "width": configuration.encodedSize.width,
             "height": configuration.encodedSize.height,
             "framesPerSecond": configuration.framesPerSecond,
@@ -2594,23 +3203,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection.send(content: frame, completion: .contentProcessed { _ in })
     }
 
-    /// VideoToolbox calls back on its own thread. Return to the sender queue so
-    /// socket replacement, `streamConfig`, and the first video payload have a
-    /// single total order. Frames encoded for a retired connection are dropped;
-    /// `becomeReady` forces the next admitted frame to be an IDR.
-    private func enqueueFramed(_ payload: Data, captureGeneration: UInt64,
-                               connectionGeneration: UInt64) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.finishPendingEncode()
-            guard self.captureGenerationNow == captureGeneration,
-                  self.connectionGeneration == connectionGeneration else { return }
-            self.sendFramedOnQueue(payload)
-        }
-    }
-
     private func sendFramedOnQueue(_ payload: Data) {
         guard let connection, connectionReady else { return }
+        guard peerAcceptsActiveCodec else {
+            needsKeyframe = true   // the frame after the confirming hello must be an IDR
+            return
+        }
         var header = UInt32(payload.count).bigEndian
         var frame = Data(bytes: &header, count: 4)
         frame.append(payload)
@@ -2642,13 +3240,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         await MainActor.run { onStatus?(text) }
     }
 
-    private var activeStreamConfigurationSnapshot: H264StreamConfiguration? {
+    private var activeStreamConfigurationSnapshot: VideoStreamConfiguration? {
         pipelineLock.lock()
         defer { pipelineLock.unlock() }
         return activeStreamConfiguration
     }
 
-    private func setActiveStreamConfiguration(_ configuration: H264StreamConfiguration) {
+    private func setActiveStreamConfiguration(_ configuration: VideoStreamConfiguration) {
         pipelineLock.lock()
         activeStreamConfiguration = configuration
         frameRateLimiter = FrameRateLimiter(framesPerSecond: configuration.framesPerSecond)
@@ -2678,10 +3276,60 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         activeStreamConfiguration = nil
         frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
         pipelineLock.unlock()
+        hardwareInputInjector.setDisplayID(0)
         captureDisplayID = 0
+        queue.async { self.captureSourceCheck = CaptureSourceCheck() }
         if discardingLastFrame {
             lastPixelBuffer = nil
             lastCaptureAt = .distantPast
         }
     }
 }
+
+#if DEBUG
+// MARK: - Test seams
+//
+// For MacTests: what the sender does with its encoder's answers, without a
+// receiver, a display or a capture. Each seam only forwards to the private
+// member it names. Those marked "on `queue`" must be called inside
+// `onQueueForTesting`, like the capture callback and the timers call them.
+@available(macOS 14.0, *)
+extension MacSender {
+    func onQueueForTesting<T>(_ body: () throws -> T) rethrows -> T {
+        try queue.sync(execute: body)
+    }
+
+    var encoderForTesting: VideoEncoder? { encoder }
+
+    func setupEncoderForTesting(_ configuration: VideoStreamConfiguration) throws -> VideoEncoder {
+        try setupEncoder(configuration)
+    }
+
+    /// On `queue`.
+    var needsKeyframeForTesting: Bool {
+        get { needsKeyframe }
+        set { needsKeyframe = newValue }
+    }
+
+    /// On `queue`: one frame, the way the capture callback submits it.
+    func encodeForTesting(_ pixelBuffer: CVPixelBuffer, pts: CMTime) {
+        encode(pixelBuffer, pts: pts, generation: captureGenerationNow)
+    }
+
+    /// On `queue`.
+    func scheduleReconnectForTesting() {
+        scheduleReconnect()
+    }
+
+    /// On `queue`.
+    func handlePersistentFailureForTesting(of failing: VideoEncoder) {
+        handlePersistentFailure(of: failing)
+    }
+
+    var hevcEncoderFailedForTesting: Bool { hevcEncoderFailed }
+
+    func discardPipelineForTesting(ofCancelledStartWith ownEncoder: VideoEncoder) {
+        discardPipeline(ofCancelledStartWith: ownEncoder)
+    }
+}
+#endif

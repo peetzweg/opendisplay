@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 186,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-02T15:40:00.000Z",
+  "display_text_range": [
+    0,
+    181
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/XZqQgxyzOc",
+        "expanded_url": "https://x.com/0xGky/status/2106046549608345724/photo/1",
+        "indices": [
+          182,
+          205
+        ],
+        "url": "https://t.co/XZqQgxyzOc"
+      }
+    ]
+  },
+  "id_str": "2106046549608345724",
+  "text": "苹果这套生态里最恶心人的一件小事，总算有人免费给办了。\n\n想把吃灰的 iPhone、iPad 拿来当 Mac 的第二块屏，路数一直都有，可每个都让人膈应：\n\n1️⃣ Apple Sidecar 是不要钱，可两台设备得挂同一个 Apple ID，iPhone 还压根不带玩\n2️⃣ Duet Display 改走订阅了，得往里砸钱\n3️⃣ Luna Display https://t.co/XZqQgxyzOc",
+  "user": {
+    "id_str": "1746857353952292864",
+    "name": "Gk",
+    "screen_name": "0xGky",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2097808390038953984/a8VHuk5M_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2106046549608345724"
+    ],
+    "editable_until_msecs": "1790959200000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/XZqQgxyzOc",
+      "expanded_url": "https://x.com/0xGky/status/2106046549608345724/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        182,
+        205
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HTkMQ0vaEAAl28L.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 530,
+            "w": 947,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 801,
+            "w": 801,
+            "x": 73,
+            "y": 0
+          },
+          {
+            "h": 801,
+            "w": 703,
+            "x": 122,
+            "y": 0
+          },
+          {
+            "h": 801,
+            "w": 401,
+            "x": 273,
+            "y": 0
+          },
+          {
+            "h": 801,
+            "w": 947,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 801,
+        "width": 947
+      },
+      "sizes": {
+        "large": {
+          "h": 801,
+          "resize": "fit",
+          "w": 947
+        },
+        "medium": {
+          "h": 801,
+          "resize": "fit",
+          "w": 947
+        },
+        "small": {
+          "h": 575,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/XZqQgxyzOc"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 530,
+          "w": 947,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 801,
+          "w": 801,
+          "x": 73,
+          "y": 0
+        },
+        {
+          "h": 801,
+          "w": 703,
+          "x": 122,
+          "y": 0
+        },
+        {
+          "h": 801,
+          "w": 401,
+          "x": 273,
+          "y": 0
+        },
+        {
+          "h": 801,
+          "w": 947,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/0xGky/status/2106046549608345724/photo/1",
+      "url": "https://pbs.twimg.com/media/HTkMQ0vaEAAl28L.jpg",
+      "width": 947,
+      "height": 801
+    }
+  ],
+  "conversation_count": 5,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTA2MDQ2NTQ5MjkzNjg2Nzg0"
+  }
+}

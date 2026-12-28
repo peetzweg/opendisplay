@@ -1,0 +1,90 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-19T12:21:04.000Z",
+  "display_text_range": [
+    0,
+    162
+  ],
+  "entities": {
+    "urls": [
+      {
+        "display_url": "instagram.com/reels/DdZf2Z3R…",
+        "expanded_url": "https://www.instagram.com/reels/DdZf2Z3Rruq/",
+        "indices": [
+          138,
+          161
+        ],
+        "url": "https://t.co/2ivW3Ywt0V"
+      }
+    ]
+  },
+  "id_str": "2101285442649751899",
+  "text": "Just discovered the actual instagram treasure trove of reels featuring OpenDisplay. Surreal. \nSo cool to see people are hyped about it. 🚀\nhttps://t.co/2ivW3Ywt0V",
+  "user": {
+    "id_str": "1370705514271797250",
+    "name": "peetzweg/",
+    "screen_name": "peetzweg",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2101285442649751899"
+    ],
+    "editable_until_msecs": "1789824064000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/2ivW3Ywt0V",
+    "binding_values": {
+      "domain": {
+        "string_value": "www.instagram.com",
+        "type": "STRING"
+      },
+      "site": {
+        "scribe_key": "publisher_id",
+        "type": "USER",
+        "user_value": {
+          "id_str": "180505807",
+          "path": []
+        }
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "instagram.com",
+        "type": "STRING"
+      },
+      "title": {
+        "string_value": "Archie Auburn (@archieauburn) • Instagram reel",
+        "type": "STRING"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/2ivW3Ywt0V",
+        "type": "STRING"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

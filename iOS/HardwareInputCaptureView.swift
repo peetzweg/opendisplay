@@ -12,6 +12,9 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     private var pressedKeys = Set<Int>()
     private var pointerButton: Int?
     private var scrollGesture = TrackpadScrollGesture()
+    // GCMouse handlers belong to the device, not the SwiftUI view. A retired
+    // view can be deallocated after its replacement has installed handlers.
+    private static weak var mouseOwner: HardwareInputCaptureView?
     private var mice: [GCMouse] = []
     private var relativePeerBound = false
     private var lastReadyState = ""
@@ -25,6 +28,8 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     private var inactiveObserver: NSObjectProtocol?
     private var receiverState: AnyCancellable?
     private var focusGeneration = 0
+    private var mouseGeneration = 0
+    private var receivedMouseEvent = false
 
     private var canForward: Bool {
         inputEnabled && window?.isKeyWindow == true
@@ -62,9 +67,13 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
         for name in [NSNotification.Name.GCMouseDidConnect, .GCMouseDidDisconnect] {
             mouseObservers.append(NotificationCenter.default.addObserver(
                 forName: name, object: nil, queue: .main
-            ) { [weak self] _ in
-                self?.releaseHardwareInput()
-                self?.refreshHardwareFocus(rebind: true)
+            ) { [weak self] note in
+                guard let self, self.inputEnabled, self.window != nil else { return }
+                // One attachment can publish multiple device changes within a
+                // few milliseconds. Release held buttons on disconnection, but
+                // do not toggle the system lock for every new device.
+                if note.name == .GCMouseDidDisconnect { self.releaseHardwareInput() }
+                self.scheduleMouseCheck(after: 0.15, deviceChange: true)
             })
         }
         for name in [UIApplication.didBecomeActiveNotification, UIScene.didActivateNotification,
@@ -79,6 +88,12 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
             forName: UIApplication.willResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.releaseHardwareInput() }
         mouseObservers.append(NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.standard, queue: .main
+        ) { [weak self] _ in
+            guard let self, let receiver = self.hardwareReceiver else { return }
+            self.configureHardwareInput(receiver: receiver, enabled: self.inputRequested)
+        })
+        mouseObservers.append(NotificationCenter.default.addObserver(
             forName: UIScene.willDeactivateNotification, object: nil, queue: .main
         ) { [weak self] notification in
             guard let self, let scene = notification.object as? UIScene,
@@ -92,7 +107,17 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     deinit {
         if let inactiveObserver { NotificationCenter.default.removeObserver(inactiveObserver) }
         mouseObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        // Handler closures are weak. Cleanup happens on detachment, not
+        // deinit, which can run after another view has claimed the mouse.
+    }
+
+    func dismantleHardwareInput() {
+        inputRequested = false
+        inputEnabled = false
+        receiverState = nil
+        releaseHardwareInput()
         unbindMice()
+        hardwareReceiver = nil
     }
 
     func configureHardwareInput(receiver: StreamReceiver, enabled: Bool) {
@@ -112,7 +137,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
             // SwiftUI may skip updateUIView when its reference-valued receiver
             // and other arguments are unchanged. Observe readiness directly.
             receiverState = Publishers.CombineLatest3(
-                receiver.$connected, receiver.$macProtocolVersion,
+                receiver.$connected, receiver.$macSupportsHardwareInput,
                 receiver.$videoSize.map { $0 != .zero })
                 .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 }
                 .receive(on: DispatchQueue.main)
@@ -125,6 +150,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
         guard let receiver = hardwareReceiver else { return }
         let effective = inputRequested && receiver.connected && receiver.videoSize != .zero
             && receiver.macSupportsHardwareInput
+            && (UserDefaults.standard.object(forKey: "hardwareInputEnabled") as? Bool ?? false)
         let changed = effective != inputEnabled
         inputEnabled = effective
         if effective {
@@ -137,6 +163,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     }
 
     private func updatePointerLock(force: Bool = false) {
+        guard Self.mouseOwner == nil || Self.mouseOwner === self else { return }
         let controller = window?.rootViewController as? InputHostingController
         controller?.wantsPointerLock =
             canForward && hardwareReceiver?.macSupportsRelativePointer == true && !mice.isEmpty
@@ -153,8 +180,12 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { releaseHardwareInput() }
-        else { refreshInputAvailability(rebind: true) }
+        if window == nil {
+            releaseHardwareInput()
+            unbindMice()
+        } else {
+            refreshInputAvailability(rebind: true)
+        }
     }
 
     override func resignFirstResponder() -> Bool {
@@ -185,6 +216,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
                 if (rebind && !rebound)
                     || (self.hardwareReceiver?.macSupportsRelativePointer == true && self.mice.isEmpty) {
                     self.bindRelativeMice()
+                    self.scheduleMouseCheck(after: 0.45, deviceChange: false)
                     rebound = true
                 }
                 self.updatePointerLock(force: true)
@@ -203,6 +235,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     }
 
     func releaseHardwareInput() {
+        mouseGeneration &+= 1
         focusGeneration &+= 1
         lastReadyState = ""
         if let cancelled = scrollGesture.cancel(modifiers: keyboardMapping.modifiers(currentModifiers)) {
@@ -214,8 +247,10 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
         currentModifiers = 0
         clickTime.removeAll()
         clickCount.removeAll()
-        (window?.rootViewController as? InputHostingController)?.wantsPointerLock = false
-        hardwareReceiver?.resetHardwareInput()
+        if Self.mouseOwner == nil || Self.mouseOwner === self {
+            (window?.rootViewController as? InputHostingController)?.wantsPointerLock = false
+            hardwareReceiver?.resetHardwareInput()
+        }
     }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
@@ -267,7 +302,7 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
     func forwardPointerTouches(_ phase: String, _ touches: Set<UITouch>, _ event: UIEvent?) -> Bool {
         guard let touch = touches.first(where: { $0.type == .indirectPointer }) else { return false }
         guard inputRequested else { return true }
-        guard hardwareReceiver?.macSupportsHardwareInput == true else { return false }
+        guard inputEnabled, hardwareReceiver?.macSupportsHardwareInput == true else { return false }
         if hardwareReceiver?.macSupportsRelativePointer == true {
             // Raw GCMouse owns buttons when present. UIKit remains a relative
             // fallback on devices whose trackpad is not exposed through it.
@@ -353,7 +388,34 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
         (UserDefaults.standard.object(forKey: key) as? NSNumber)?.doubleValue ?? value
     }
 
-    private func unbindMice() {
+    // Lock acquisition can precede the actual mouse callbacks. Recheck
+    // after activation even when the focus retry loop already succeeded.
+    private func scheduleMouseCheck(after delay: TimeInterval, deviceChange: Bool) {
+        mouseGeneration &+= 1
+        let generation = mouseGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, generation == self.mouseGeneration, self.canForward,
+                  Self.mouseOwner == nil || Self.mouseOwner === self,
+                  self.hardwareReceiver?.macSupportsRelativePointer == true else { return }
+            let available = GCMouse.mice().filter { $0.mouseInput != nil }
+            let changed = Set(available.map(ObjectIdentifier.init)) != Set(self.mice.map(ObjectIdentifier.init))
+            if deviceChange || changed || !self.receivedMouseEvent {
+                self.bindRelativeMice()
+                if deviceChange { self.scheduleMouseCheck(after: 0.45, deviceChange: false) }
+            }
+            if !self.isFirstResponder { self.acquireKeyboardFocus() }
+            self.updatePointerLock(force: self.window?.windowScene?.pointerLockState?.isLocked != true)
+        }
+    }
+
+    private func unbindMice(keepLock: Bool = false) {
+        mouseGeneration &+= 1
+        defer {
+            mice.removeAll()
+            relativePeerBound = false
+        }
+        guard Self.mouseOwner === self else { return }
+        Self.mouseOwner = nil
         for mouse in mice {
             mouse.mouseInput?.mouseMovedHandler = nil
             mouse.mouseInput?.leftButton.pressedChangedHandler = nil
@@ -361,25 +423,36 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
             mouse.mouseInput?.middleButton?.pressedChangedHandler = nil
             mouse.mouseInput?.scroll.valueChangedHandler = nil
         }
-        mice.removeAll()
-        relativePeerBound = false
-        (window?.rootViewController as? InputHostingController)?.wantsPointerLock = false
+        if !keepLock {
+            (window?.rootViewController as? InputHostingController)?.wantsPointerLock = false
+        }
     }
 
     private func bindRelativeMice() {
-        unbindMice()
-        guard inputEnabled, hardwareReceiver?.macSupportsRelativePointer == true else { return }
+        guard canForward, hardwareReceiver?.macSupportsRelativePointer == true else {
+            unbindMice()
+            return
+        }
+        if let old = Self.mouseOwner, old !== self {
+            old.releaseHardwareInput()
+            old.unbindMice()
+        }
+        let available = GCMouse.mice().filter { $0.mouseInput != nil }
+        unbindMice(keepLock: !available.isEmpty)
+        Self.mouseOwner = self
+        receivedMouseEvent = false
         relativePeerBound = true
-        mice = GCMouse.mice()
+        mice = available
         updatePointerLock()
         Log.info("relative pointer: raw devices=\(mice.count)")
         for mouse in mice {
             mouse.handlerQueue = .main
             guard let input = mouse.mouseInput else { continue }
             input.mouseMovedHandler = { [weak self] _, x, y in
-                guard let self, self.canForward else { return }
+                guard let self, Self.mouseOwner === self, self.canForward else { return }
                 guard let delta = TrackpadTuning.pointer(x: Double(x), y: Double(y),
                     speed: self.savedSpeed("trackpadPointerSpeed", default: TrackpadTuning.defaultPointerSpeed)) else { return }
+                self.receivedMouseEvent = true
                 self.movementSinceClick += hypot(delta.dx, delta.dy)
                 self.hardwareReceiver?.sendRelativePointer(.init(
                     phase: .moved, dx: delta.dx, dy: delta.dy,
@@ -387,7 +460,8 @@ class HardwareInputCaptureView: UIView, UIPointerInteractionDelegate {
             }
             for (number, button) in [(1, input.leftButton), (2, input.rightButton), (3, input.middleButton)] {
                 button?.pressedChangedHandler = { [weak self] _, _, down in
-                    guard let self, self.canForward else { return }
+                    guard let self, Self.mouseOwner === self, self.canForward else { return }
+                    self.receivedMouseEvent = true
                     let now = ProcessInfo.processInfo.systemUptime
                     if down {
                         let repeated = now - (self.clickTime[number] ?? 0) < 0.5 && self.movementSinceClick < 4

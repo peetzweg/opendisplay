@@ -331,7 +331,9 @@ final class HardwareInputInjector {
         // Zero is a valid fastest setting, not a request to disable forwarding.
         // Bound it to 50 Hz instead of silently turning remote repeat off.
         let boundedInterval = interval == 0 ? 0.02 : max(interval, 0.01)
-        timer.schedule(deadline: .now() + max(delay, 0.1),
+        // Preserve the Mac repeat cadence, but give the remote keyboard an
+        // additional 250 ms before the first repeated event.
+        timer.schedule(deadline: .now() + max(delay, 0.1) + 0.25,
                        repeating: boundedInterval)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
