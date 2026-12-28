@@ -31,6 +31,16 @@ enum SenderTransport {
     case accessory(serial: String)         // Android over USB in accessory mode (AOA)
 }
 
+extension SenderTransport {
+    func supportsMousePacing(wifi: Bool, wirelessEnabled: Bool) -> Bool {
+        switch self {
+        case .usb: return true
+        case .tcp: return wifi && wirelessEnabled
+        case .accessory: return false
+        }
+    }
+}
+
 @available(macOS 14.0, *)
 final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
@@ -1750,12 +1760,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // the same block lets queued samples from the retired session be
         // rejected when they eventually reach the sender queue.
         let options = CursorPipeline()
-        let observe: Bool
-        if case .usb = transport {
-            observe = localCursor && options.enabled
-        } else {
-            observe = false
-        }
+        let network = conn.currentPath?.usesInterfaceType(.wifi) == true
+        let observe = localCursor && options.enabled && transport.supportsMousePacing(
+            wifi: network, wirelessEnabled: UserDefaults.standard.bool(forKey: "wirelessMousePacing"))
         cursorQueue.async {
             self.cursorSeq = 0
             self.lastCursorSent = (-1, -1, false)

@@ -693,7 +693,7 @@ export default function App() {
             </details>
             <details>
               <summary>Can I smooth Bluetooth mouse motion?</summary>
-              <p>On the sending Mac, enable Smooth mouse motion over USB and reconnect.
+              <p>On the sending Mac, enable Smooth mouse motion over USB and optionally Also use mouse pacing on WiFi and reconnect.
               The experimental option spaces out batched movements on the receiver.</p>
             </details>
             <details>
