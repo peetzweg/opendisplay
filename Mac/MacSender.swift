@@ -388,7 +388,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var refineTimer: DispatchSourceTimer?
     private var refineRemaining = 0
     #endif
-    /// Bitrate the encoder was configured with; refinement restores it.
     private var rate = WirelessRate()
 
     // The capture task can install a fresh encoder while the session migrates.
@@ -429,6 +428,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
     }
 
+    /// Bitrate the encoder was configured with; refinement restores it.
     private var baseBitrate = 0
 
     init(transport: SenderTransport, name: String, mode: CaptureMode,
