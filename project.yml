@@ -175,6 +175,7 @@ targets:
       - Mac/PortalSender.swift
       - Mac/PortalCapture.swift
       - Mac/CursorEventFeed.swift
+      - Mac/CursorBurst.swift
       - Mac/PortalPushLip.swift
       - Mac/BackgroundCursor.swift
       - Mac/CursorSpriteKey.swift

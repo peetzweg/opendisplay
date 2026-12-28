@@ -88,7 +88,8 @@ struct CursorPipeline {
 
     var enabled: Bool { trackSources || smoothMotion }
 
-    var smoothMotion = false
+    var smoothMotion = UserDefaults.standard.bool(forKey: "paceBluetoothMouse")
+    private var burst = CursorBurst()
 
     // State is replaced on reconnect, capture restart and leaving the display.
     mutating func sample(_ actual: CGPoint, moves: [CursorEventFeed.Move],
@@ -98,6 +99,16 @@ struct CursorPipeline {
         if result.direct { return result }
 
         // Presentation only affects the cursor echoed to the receiver.
+        if smoothMotion {
+            if result.restart || moves.contains(where: { $0.forwarded }) { burst = CursorBurst() }
+            guard moves.last?.forwarded != true else { return result }
+            let held = CGEventSource.buttonState(.combinedSessionState, button: .left)
+                || CGEventSource.buttonState(.combinedSessionState, button: .right)
+                || CGEventSource.buttonState(.combinedSessionState, button: .center)
+            let points = moves.reversed().prefix { !$0.forwarded }.reversed().map { $0.point }
+            result.position = burst.next(actual, points: points, at: now,
+                                         dragging: held, bounds: bounds) ?? actual
+        }
         return result
     }
 }

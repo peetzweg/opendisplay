@@ -1028,6 +1028,7 @@ struct ContentView: View {
     // Optional so the view still compiles/previews without an updater (e.g.
     // if Sparkle ever fails to start); the button just disables itself then.
     let updater: SPUStandardUpdaterController?
+    @AppStorage("paceBluetoothMouse") private var paceBluetoothMouse = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1161,6 +1162,8 @@ struct ContentView: View {
                         anchor: "Privacy_LocalNetwork"
                     )
                 }
+                Toggle("Smooth mouse motion over USB (experimental)", isOn: $paceBluetoothMouse)
+                    .help("Reconnect to apply. Uses Accessibility to smooth uneven movement on the receiver. May add up to 24 ms of cursor delay.")
             }
             .formStyle(.grouped)
             // Scrollable + fixed panel height: MenuBarExtra windows mis-measure

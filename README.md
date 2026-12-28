@@ -130,6 +130,11 @@ out. To keep notifications, turn on System Settings → Notifications →
 **Allow notifications when mirroring or sharing the display**. That setting
 covers real screen sharing too, such as in a video call.
 
+**Why does the pointer jump when I move a Bluetooth mouse quickly?**
+macOS can deliver moves together. Try **Smooth mouse motion over USB**
+on the sending Mac and reconnect. It uses Accessibility and may add a short
+delay to the pointer on the receiving device.
+
 **The Mac app doesn't show my iPhone in the Connection menu (WiFi).**
 Both sides need **Local Network** permission, and both fail *silently*
 without it: check Privacy & Security → Local Network on the Mac **and** on

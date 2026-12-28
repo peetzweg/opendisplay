@@ -692,6 +692,11 @@ export default function App() {
               the OS. It's a feature, not a bug: you always know a capture is running.</p>
             </details>
             <details>
+              <summary>Can I smooth Bluetooth mouse motion?</summary>
+              <p>On the sending Mac, enable Smooth mouse motion over USB and reconnect.
+              The experimental option spaces out batched movements on the receiver.</p>
+            </details>
+            <details>
               <summary>Why don't I get notifications while a device is connected?</summary>
               <p>For the same reason: macOS treats any app that captures the screen as sharing it, and
               by default hides notifications while the screen is shared. Luna Display and DisplayLink
