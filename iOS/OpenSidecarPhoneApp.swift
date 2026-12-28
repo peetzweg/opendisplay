@@ -337,11 +337,11 @@ struct SettingsView: View {
     @ObservedObject var receiver: StreamReceiver
     @Environment(\.dismiss) private var dismiss
     @AppStorage("showAnalytics") private var showAnalytics = false
+    @AppStorage(DatagramVideo.key) private var useDatagrams = false
     @AppStorage("metalRenderer") private var metalRenderer = false
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
     @AppStorage("rateAppTapped") private var rateAppTapped = false
-    @AppStorage(DatagramVideo.key) private var useDatagrams = false
     @Environment(\.openURL) private var openURL
 
     private var version: String {

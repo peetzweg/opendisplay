@@ -1059,9 +1059,6 @@ struct ContentView: View {
 
             // Settings
             Form {
-                Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
-                    .help("Enable on both devices and reconnect. Use only on trusted networks.")
-
                 Section("Devices") {
                     if controller.deviceEntries.isEmpty {
                         Text("No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.")
@@ -1168,6 +1165,8 @@ struct ContentView: View {
                         anchor: "Privacy_LocalNetwork"
                     )
                 }
+                Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
+                    .help("Enable on both devices and reconnect. Use only on trusted networks.")
             }
             .formStyle(.grouped)
             // Scrollable + fixed panel height: MenuBarExtra windows mis-measure
