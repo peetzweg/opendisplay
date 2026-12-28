@@ -1097,6 +1097,9 @@ struct ContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: controller.mode) { controller.restartAll() }
+                if controller.mode == .mirror {
+                    MirrorSourcePicker { controller.restartAll() }
+                }
 
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Quality", selection: $controller.quality) {
