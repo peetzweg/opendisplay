@@ -2,15 +2,15 @@
 
 English | [简体中文](HARDWARE_INPUT.zh-Hans.md)
 
-This local implementation addresses the iPad Magic Keyboard use case tracked
-by upstream [#6](https://github.com/peetzweg/opendisplay/issues/6). It is based
-on `main` at `2e74ced51924bbda14a4d897a8459b710b37a7d9`.
+This preview addresses the iPad Magic Keyboard use case tracked
+by upstream [#6](https://github.com/peetzweg/opendisplay/issues/6). The current draft uses
+the optional USB-only handshake documented in PROTOCOL.md.
 
 Existing community work includes [#247](https://github.com/peetzweg/opendisplay/pull/247)
 by kdbhalala and [#251](https://github.com/peetzweg/opendisplay/pull/251) by
 Portgas443. This preview is a separate implementation of physical keyboard and
 pointer forwarding; it is not a claim that those authors' contributions are
-ours. Coordinate with those PRs before proposing another upstream PR.
+ours. See also #582 for Mac-to-Mac input.
 
 ## Behavior
 
@@ -62,7 +62,6 @@ DEVELOPMENT_TEAM='' xcodegen generate
 xcodebuild -project OpenSidecar.xcodeproj -scheme OpenSidecarMac \
   -configuration Debug -derivedDataPath build \
   -destination 'platform=macOS,arch=arm64' \
-  MARKETING_VERSION=1.22.0 CURRENT_PROJECT_VERSION=1220014 \
   CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM='' test
 xcodebuild -project OpenSidecar.xcodeproj -scheme OpenSidecariOS \
   -configuration Debug -derivedDataPath build-ios \
@@ -71,12 +70,12 @@ xcodebuild -project OpenSidecar.xcodeproj -scheme OpenSidecariOS \
 
 The unit tests replace the CGEvent posting sink, so they inspect event types,
 keycodes, modifier flags, pointer ownership and cleanup without typing into
-the user's apps. See the separate validation receipt for the actual outcomes.
+the user's apps.
 
 ## Device acceptance
 
 1. Verify old Mac/new iPad and new Mac/old iPad still stream and accept touch.
-2. Pair two new builds. Open a Mac text editor on the captured display.
+2. Connect two new builds over USB. Confirm the default is off, then enable input and open a Mac text editor on the captured display.
 3. Type letters/numbers; test Return, Backspace, Tab and all arrow keys.
 4. Test Shift selection, Command-A/C/V/Z, Option-arrow and Control combinations.
 5. Select a Chinese input method on the Mac and verify composition/candidates.
@@ -105,4 +104,4 @@ An opt-in setting swaps left/right Command and Option usages and modifier snapsh
 
 ## Foreground and reconnect readiness
 
-The UIKit view directly observes connection, negotiated protocol and video readiness, including a welcome that arrives after view construction. Scene changes preserve the receiver's root identity. Activation/key-window transitions retry focus and pointer lock briefly; mouse rebinding happens at the first eligible attempt. Background/modal/key-window guards prevent focus stealing and stale attempts are cancelled on input release.
+The UIKit view directly observes connection, negotiated protocol and video readiness, including an input acknowledgement that arrives after view construction. Scene changes preserve the receiver's root identity. Activation/key-window transitions retry focus and pointer lock briefly; mouse rebinding happens at the first eligible attempt. Background/modal/key-window guards prevent focus stealing and stale attempts are cancelled on input release.

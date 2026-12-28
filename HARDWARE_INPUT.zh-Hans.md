@@ -2,8 +2,8 @@
 
 [English](HARDWARE_INPUT.md) | 简体中文
 
-本地实现基于 `main` 的 `2e74ced51924bbda14a4d897a8459b710b37a7d9`，围绕 [硬件键盘需求 #6](https://github.com/peetzweg/opendisplay/issues/6) 开发。
-已有社区工作包括 kdbhalala 的 [#247](https://github.com/peetzweg/opendisplay/pull/247) 和 Portgas443 的 [#251](https://github.com/peetzweg/opendisplay/pull/251)。本实现独立编写；提交上游前应与这些 PR 协调，并保留原作者署名。
+本预览版围绕 [硬件键盘需求 #6](https://github.com/peetzweg/opendisplay/issues/6) 开发。
+已有社区工作包括 kdbhalala 的 [#247](https://github.com/peetzweg/opendisplay/pull/247) 和 Portgas443 的 [#251](https://github.com/peetzweg/opendisplay/pull/251)。本实现独立编写。另见 Mac 间输入方案 #582。
 
 ## 功能
 
@@ -15,7 +15,7 @@
 
 ## 中英双语
 
-新增功能使用 `Shared/InputStrings.xcstrings`，英文为源语言，包含简体中文 `zh-Hans`，随系统/应用语言偏好选择。新增控件、提示、无障碍标签和带分辨率/目标帧率的连接状态均已纳入目录。
+新增功能使用 `Shared/InputStrings.xcstrings`，英文为源语言，包含简体中文 `zh-Hans`，随系统/应用语言偏好选择。新增控件、提示、无障碍标签均已纳入目录。
 
 这仅覆盖本分支新增功能，不代表已完成全项目的 [#269](https://github.com/peetzweg/opendisplay/issues/269)。原有产品文案、日语、西班牙语及网站仍属于后续工作。
 
@@ -36,13 +36,13 @@ Command-Tab、Globe/Home、媒体键等可能被 iPadOS 保留。新 Mac 配旧�
 
 ## 验证
 
-构建命令及真机检查步骤见 [英文说明](HARDWARE_INPUT.md#validation-commands)。单元测试替换事件投递端，只验证事件和状态，不向用户应用输入。用户已在真实 iPad 妙控键盘上确认英文、中文、长按重复、首次输入、双指滚动和更跟手的光标；其余组合不能仅以编译通过视为验收。
+构建命令及真机检查步骤见 [英文说明](HARDWARE_INPUT.md#validation-commands)。单元测试替换事件投递端，只验证事件和状态，不向用户应用输入。旧版组合预览中，用户已在真实 iPad 妙控键盘上确认英文、中文、长按重复、首次输入、双指滚动和更跟手的光标；其余组合不能仅以编译通过视为验收。
 
 本地 iOS 真机签名需要自己的开发证书、描述文件、独立开发 Bundle ID 与开发者模式。不要提交私钥、签名描述文件或个人开发配置。
 
 保留原项目 GPL-3.0 许可和署名。
 
-## 本轮追加
+## 可选快捷键与焦点恢复
 
 新增可选的 Command/Option 交换，覆盖左右键与键盘、点击、拖动、滚动修饰位。默认关闭；开启后使用 Option+Tab、Option+空格操作 Mac，原来的 Command 组合键仍归 iPadOS。
 
