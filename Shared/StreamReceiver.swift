@@ -998,6 +998,16 @@ final class StreamReceiver: ObservableObject {
         // Additive joint capability. The legacy rectangle below stays on the
         // wire while independently updated senders remain in the field.
         var h264: [String: Any] = ["codec": "h264", "maxFrameRate": 60]
+        #if os(iOS)
+        // Check this socket, since a provisional dial can overlap the live one.
+        if case let .hostPort(host, _) = conn.endpoint {
+            let usb = host == .ipv4(.loopback) || host == .ipv6(.loopback)
+            h264["maxFrameRate"] = IPadHighRefresh.offer(
+                enabled: UserDefaults.standard.bool(forKey: IPadHighRefresh.key),
+                usb: usb, device: deviceKind, panel: displayMaxFrameRate,
+                hardwareDecode: VTIsHardwareDecodeSupported(kCMVideoCodecType_H264))
+        }
+        #endif
         if let maxEncodeWide, let maxEncodeHigh {
             h264["maxWidth"] = maxEncodeWide
             h264["maxHeight"] = maxEncodeHigh

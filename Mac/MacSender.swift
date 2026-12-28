@@ -104,7 +104,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // before the previous encode callback fires, VideoToolbox will run multiple
     // encodes in parallel inside the same session.
     //
-    // Capping the encodes in flight at 1 enforces "latest frame wins" on the encoder:
+    // Only an opted-in 120 fps session gets a second slot, allowing a
+    // 12 ms encode to overlap its next 8.33 ms capture interval.
+    // Capping the usual encodes in flight at 1 enforces "latest frame wins" on the encoder:
     // skip captures while an encode is in flight (enc drops), then feed the next
     // fresh buffer when the callback clears the slot. The reference chain stays
     // valid (pre-encode skip → normal P-frame n→n+2); we do NOT force keyframes
@@ -122,12 +124,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return encoder.inFlight >= encoder.maxInFlight
     }
     /// The limit the next encoder is created with.
-    private var maxPendingEncodes: Int {
+    private func maxPendingEncodes(for configuration: VideoStreamConfiguration) -> Int {
         #if DEBUG
         let override = UserDefaults.standard.integer(forKey: "maxPendingEncodes")
         if override > 0 { return override }   // A/B knob: -maxPendingEncodes N
         #endif
-        return 1
+        return configuration.encoderSlots
     }
 
     // ── Outstanding send backpressure (maxPendingSends = 3) ──────────────────
@@ -158,6 +160,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // hello offers HEVC, an HEVC stream is neither announced nor sent to it.
     private var helloSeenOnConnection = false
     private var peerAcceptsActiveCodec: Bool {
+        if let running = activeStreamConfigurationSnapshot, running.framesPerSecond > 60 {
+            guard helloSeenOnConnection, let info = lastHello, highRefreshOffer(info) else { return false }
+            return running.supportedByHighRatePeer(info.videoCaps, legacyCeiling: legacyEncodeCeiling(for: info))
+        }
         guard activeStreamConfigurationSnapshot?.codec == VideoStreamConfiguration.hevcCodec
         else { return true }
         return helloSeenOnConnection && lastHello?.videoCaps?.contains(where: {
@@ -689,6 +695,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return PixelSize(width: maxW, height: maxH)
     }
 
+    private func highRefreshOffer(_ info: PhoneInfo) -> Bool {
+        #if arch(arm64)
+        return info.arrivedByUSB == true && info.device == "iPad" && (info.displayMaxFrameRate ?? 0) >= 120
+            && info.videoCaps?.contains(where: {
+                $0.codec.lowercased() == "h264" && ($0.maxFrameRate ?? 0) >= 120
+            }) == true
+        #else
+        return false
+        #endif
+    }
+
     private func setupExtend(_ info: PhoneInfo) async throws {
         let facts = info.facts
         Log.info("phone hello: " + (info.panel?.facts != nil
@@ -774,7 +791,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     // suggests some macOS versions key the hostile state on
                     // the product, not the serial — bumping both escapes
                     // either keying.
-                    return VirtualDisplay(name: displayName,
+                    return VirtualDisplay(name: displayName, refreshRate: self.highRefreshOffer(info) ? 120 : 60,
                                           pointsWide: pointsWide, pointsHigh: pointsHigh,
                                           scale: bootstrapCanvas.scale,
                                           descriptorMaxPixelsPerAxis: canvasPlan.descriptorMaxPixelsPerAxis,
@@ -1033,6 +1050,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let receiverConstraintsChanged = old.maxEncodeWide != new.maxEncodeWide
             || old.maxEncodeHigh != new.maxEncodeHigh
             || old.displayMaxFrameRate != new.displayMaxFrameRate
+            || highRefreshOffer(old) != highRefreshOffer(new)
             || old.videoCaps != new.videoCaps
             || old.facts.pixels != new.facts.pixels
         // The derived desktop, not the raw fields: a hello that changes
@@ -1060,11 +1078,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let previous = VirtualCanvasSize(pointsWide: vd.pointsWide,
                                          pointsHigh: vd.pointsHigh,
                                          scale: vd.scale)
+        let rate: Double = highRefreshOffer(info) ? 120 : 60
         let dimensionsChanged = vd.pointsWide != pointsWide || vd.pointsHigh != pointsHigh
-            || vd.scale != scale
+            || vd.scale != scale || vd.refreshRate != rate
         let didResize = if dimensionsChanged {
             await resizeInPlace(vd, pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
-                                arrangementKey: arrangementKey)
+                                refreshRate: rate, arrangementKey: arrangementKey)
         } else {
             true
         }
@@ -1153,12 +1172,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// stopped or moved on to another display.
     @MainActor
     private func resizeInPlace(_ vd: VirtualDisplay, pointsWide: Int, pointsHigh: Int,
-                               scale: Int? = nil, arrangementKey: String) async -> Bool {
+                               scale: Int? = nil, refreshRate: Double? = nil,
+                               arrangementKey: String) async -> Bool {
         guard !stopped, virtualDisplay === vd else { return false }
         let origin = DisplayArrangement.origin(for: CGSize(width: pointsWide, height: pointsHigh),
                                                device: arrangementKey, resizing: vd.displayID)
         return await vd.resize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
-                               movingTo: origin,
+                               refreshRate: refreshRate, movingTo: origin,
                                stillCurrent: { !self.stopped && self.virtualDisplay === vd })
     }
 
@@ -1332,6 +1352,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     presentable: presentable)
         }
         var selected = try select(preferredCodec(for: info, source: source))
+        if highRefreshOffer(info) {
+            selected = selected.highRefreshAlternative(panel: info.displayMaxFrameRate,
+                                                        capabilities: info.videoCaps,
+                                                        legacyCeiling: legacyCeiling)
+        }
         var pixelsWide = selected.encodedSize.width
         var pixelsHigh = selected.encodedSize.height
         let sourceDescription = "\(sourcePixelsWide)x\(sourcePixelsHigh)"
@@ -1345,7 +1370,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // Ask for 120 even though the virtual display is 60Hz: requesting
         // exactly 1/60 makes SCK's rate limiter skip frames that arrive a
         // hair early (beat frequency) — measured ~51fps instead of 60.
-        config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+        config.minimumFrameInterval = CMTime(value: 1, timescale: selected.framesPerSecond > 60 ? 240 : 120)
         // 420v matches the encoder's native input — skips a BGRA→YUV conversion
         // inside VideoToolbox. (`-pixfmt bgra` reverts for A/B testing.)
         config.pixelFormat = UserDefaults.standard.string(forKey: "pixfmt") == "bgra"
@@ -1383,7 +1408,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // capture starts so a new receiver sees it before the first video frame.
         queue.async { [weak self] in
             guard self?.activeStreamConfigurationSnapshot == chosen else { return }
-            self?.sendStreamConfiguration(chosen)
+            if chosen.framesPerSecond <= 60 || self?.peerAcceptsActiveCodec == true {
+                self?.sendStreamConfiguration(chosen)
+            }
         }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
@@ -2597,7 +2624,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 Log.info("cursor channel confirmed by the receiver")
             }
         case "hello":
-            if let info = try? JSONDecoder().decode(PhoneInfo.self, from: payload) {
+            if var info = try? JSONDecoder().decode(PhoneInfo.self, from: payload) {
+                if case .usb = transport { info.arrivedByUSB = true }
+                else { info.arrivedByUSB = false }
                 let previous = lastHello
                 lastHello = info
                 helloSeenOnConnection = true
@@ -2759,7 +2788,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // Low-latency rate control, with a fallback for Macs that have none:
         // see `VideoEncoder.specifications`. (`-lowlatency NO` for A/B.)
         let lowLatency = UserDefaults.standard.object(forKey: "lowlatency") == nil
-            || UserDefaults.standard.bool(forKey: "lowlatency")
+            ? configuration.framesPerSecond <= 60
+            : UserDefaults.standard.bool(forKey: "lowlatency")
         #if DEBUG
         // -bitrate <Mbps>: dev override for the wired-bitrate A/B (#322 step 1).
         let bitrateOverride = UserDefaults.standard.integer(forKey: "bitrate")
@@ -2771,7 +2801,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         do {
             created = try VideoEncoder(
                 configuration: configuration, bitrate: bitrate,
-                lowLatencyRateControl: lowLatency, maxInFlight: maxPendingEncodes,
+                lowLatencyRateControl: lowLatency, maxInFlight: maxPendingEncodes(for: configuration),
                 outputQueue: queue,
                 onPersistentFailure: { [weak self] failing in self?.handlePersistentFailure(of: failing) })
         } catch {

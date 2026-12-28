@@ -16,6 +16,7 @@ final class VirtualDisplay {
     private let display: CGVirtualDisplay
     private var settings: CGVirtualDisplaySettings
     private let maxPixelsPerAxis: Int
+    private(set) var refreshRate: Double
     private(set) var pointsWide: Int
     private(set) var pointsHigh: Int
     /// Backing scale: 2 (HiDPI) or 1. A resize may change it.
@@ -40,7 +41,7 @@ final class VirtualDisplay {
     /// `restoreOrigin` overrides that saved arrangement (see manageOrigin);
     /// `onOriginChange` reports where the display sits afterwards, so the
     /// caller can persist user drags.
-    init?(name: String, pointsWide: Int, pointsHigh: Int, scale: Int = 2,
+    init?(name: String, refreshRate: Double = 60, pointsWide: Int, pointsHigh: Int, scale: Int = 2,
           descriptorMaxPixelsPerAxis: Int, sizeInMillimeters: CGSize,
           serialNum: UInt32 = 0x0001, productID: UInt32 = 0x4F53,
           restoreOrigin: CGPoint? = nil,
@@ -48,6 +49,7 @@ final class VirtualDisplay {
         self.pointsWide = pointsWide
         self.pointsHigh = pointsHigh
         self.scale = scale < 2 ? 1 : 2
+        self.refreshRate = refreshRate
         // Reserve the longer orientation on both axes. The fixed headroom also
         // covers later receiver scaling changes (for example Larger Text to
         // More Space) without destroying and recreating the virtual display.
@@ -79,7 +81,7 @@ final class VirtualDisplay {
         settings = CGVirtualDisplaySettings()
         settings.hiDPI = self.scale == 2 ? 1 : 0
         settings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: refreshRate)
         ]
         guard display.apply(settings) else {
             Log.info("CGVirtualDisplay applySettings FAILED")
@@ -125,7 +127,7 @@ final class VirtualDisplay {
     @MainActor
     @discardableResult
     func resize(pointsWide: Int, pointsHigh: Int, scale: Int? = nil,
-                movingTo origin: CGPoint?,
+                refreshRate: Double? = nil, movingTo origin: CGPoint?,
                 stillCurrent: @MainActor () -> Bool = { true }) async -> Bool {
         let scale = scale.map { $0 < 2 ? 1 : 2 } ?? self.scale
         guard pointsWide * scale <= maxPixelsPerAxis, pointsHigh * scale <= maxPixelsPerAxis else {
@@ -133,10 +135,11 @@ final class VirtualDisplay {
             return false
         }
 
+        let rate = refreshRate ?? self.refreshRate
         let newSettings = CGVirtualDisplaySettings()
         newSettings.hiDPI = scale == 2 ? 1 : 0
         newSettings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: rate)
         ]
         // The enforcement tick must not run between the new mode and its
         // placement: it would re-apply the old origin target, or report
@@ -149,6 +152,7 @@ final class VirtualDisplay {
             return false
         }
         settings = newSettings
+        self.refreshRate = rate
         self.pointsWide = pointsWide
         self.pointsHigh = pointsHigh
         self.scale = scale

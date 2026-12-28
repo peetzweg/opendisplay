@@ -157,6 +157,7 @@ targets:
       - Mac/OriginRestore.swift
       - Mac/StreamConfiguration.swift
       - Mac/VirtualCanvasSizing.swift
+      - Shared/IPadHighRefresh.swift
       - Mac/PhoneInfo.swift
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift

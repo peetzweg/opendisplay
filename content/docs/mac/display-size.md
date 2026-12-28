@@ -93,6 +93,15 @@ There is no codec setting either. OpenDisplay sends HEVC when the sending
 Mac has Apple silicon and the device can decode HEVC, and H.264
 otherwise.
 
+**Experimental iPad exception**. In the iPad receiver, enable **Up to
+120 fps over USB** in Settings & Help before connecting. Reconnect over
+USB to an updated Apple silicon Mac. A 120 Hz screen, hardware decoding
+and a compatible H.264 stream at the selected size are required. The Mac
+keeps the existing bitrate target, so moving detail may be softer. A
+mirrored desktop is also limited by its source. Use the performance
+overlay to check reception during motion. Disable the option and reconnect
+to restore the default codec policy.
+
 ## Which settings to use
 
 The defaults are already the sharpest setup: **Best**, **Default**, and on

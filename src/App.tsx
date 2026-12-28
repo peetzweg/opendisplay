@@ -713,7 +713,8 @@ export default function App() {
               <summary>iPad support?</summary>
               <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone{" "}
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
-              (Apple Pencil, pressure) are on the roadmap.</p>
+              (Apple Pencil, pressure) are on the roadmap. On a 120 Hz iPad, Settings &amp; Help
+              offers an experimental USB mode up to 120 fps with an updated Apple silicon Mac.</p>
             </details>
             <details id="faq-android">
               <summary>How do I get the Android app?</summary>
