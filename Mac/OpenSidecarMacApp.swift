@@ -683,11 +683,11 @@ final class SenderController: ObservableObject {
 
     func connect(to target: ConnectionTarget, userInitiated: Bool = false,
                  awaitingWake: Bool = false) {
+        let id = target.sessionID
         if pendingRestart != nil {
             if userInitiated, pendingRestart?.contains(target) == false { pendingRestart?.append(target) }
             return
         }
-        let id = target.sessionID
         if let existing = session(for: id) {
             // A failed session holds no pipeline — replace the corpse
             // instead of letting it swallow the fresh attempt.
@@ -880,9 +880,8 @@ final class SenderController: ObservableObject {
     }
 
     private func end(_ session: DeviceSession) {
-        guard sessions.contains(where: { $0 === session }) else { return }
         session.sender.stop()
-        sessions.removeAll { $0 === session }
+        sessions.removeAll { $0.id == session.id }
     }
 
     // Keep the targets while captures retire. Subsequent preference changes
@@ -890,16 +889,12 @@ final class SenderController: ObservableObject {
     private var pendingRestart: [ConnectionTarget]?
 
     func restartAll() {
-        guard pendingRestart == nil, running else { return }
-        let retiring = sessions
-        pendingRestart = retiring.map(\.target)
+        guard running else { return }
+        let targets = sessions.map(\.target)
+        sessions.forEach { $0.sender.stop() }
         sessions.removeAll()
-        let barrier = DispatchGroup()
-        for session in retiring {
-            barrier.enter()
-            session.sender.stop { barrier.leave() }
-        }
-        barrier.notify(queue: .main) { [weak self] in
+        pendingRestart = targets
+        MacSender.retiringCaptures.notify(queue: .main) { [weak self] in
             guard let self, let targets = self.pendingRestart else { return }
             self.pendingRestart = nil
             guard !targets.isEmpty else { return }

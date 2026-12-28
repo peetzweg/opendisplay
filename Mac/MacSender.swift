@@ -1434,14 +1434,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         encoderReference.invalidate(ifCurrent: ownEncoder)
     }
 
-    func stop(completion: @escaping () -> Void = {}) {
+    /// Shared across devices: ScreenCaptureKit can still hold the old
+    /// virtual display identity until its stop callback is delivered.
+    static let retiringCaptures = DispatchGroup()
+
+    func stop() {
         stopped = true
         portal.stop()
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
         cursorImageTimer?.cancel()
         cursorImageTimer = nil
-        let retiring = stream
+        if let retiring = stream {
+            Self.retiringCaptures.enter()
+            retiring.stopCapture { _ in MacSender.retiringCaptures.leave() }
+        }
         stream = nil
         connection?.cancel()
         connection = nil
@@ -1468,11 +1475,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Unblock a start() that is still waiting for the hello.
             self?.helloContinuation?.resume(throwing: CancellationError())
             self?.helloContinuation = nil
-        }
-        if let retiring {
-            retiring.stopCapture { _ in completion() }
-        } else {
-            completion()
         }
     }
 
