@@ -1023,8 +1023,8 @@ final class PermissionMonitor: ObservableObject {
 }
 
 struct ContentView: View {
-    @ObservedObject var controller: SenderController
     @AppStorage("separatePointerSources") private var separatePointerSources = false
+    @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
     // Optional so the view still compiles/previews without an updater (e.g.
     // if Sparkle ever fails to start); the button just disables itself then.
@@ -1056,9 +1056,6 @@ struct ContentView: View {
 
             // Settings
             Form {
-                Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
-                    .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
-
                 Section("Devices") {
                     if controller.deviceEntries.isEmpty {
                         Text("No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.")
@@ -1126,6 +1123,9 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
+                    .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
 
                 LabeledContent("Display layout") {
                     Button("Arrange Displays…") {
