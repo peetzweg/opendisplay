@@ -158,12 +158,21 @@ final class DeviceSession: ObservableObject, Identifiable {
 
     // The Display size control (extend only): the choice for this device
     // and what each choice gives on it, from the latest hello.
+    @Published private(set) var frameLimit: DeviceFrameLimit?
+
+    func selectFrameLimit(_ limit: DeviceFrameLimit) {
+        guard let info = lastHello else { return }
+        sender.setFrameLimit(limit, for: info)
+        frameLimit = limit
+    }
+
     private var lastHello: PhoneInfo?
     @Published private(set) var displaySize: DisplaySize = .default
     @Published private(set) var displaySizeOutcomes: [DisplaySizeOutcome] = []
 
     func helloArrived(_ info: PhoneInfo) {
         lastHello = info
+        frameLimit = DeviceFrameLimit.load(sender.frameLimitKey(for: info))
         refreshDisplaySize()
     }
 
@@ -1265,6 +1274,23 @@ struct SessionRow: View {
             Spacer()
             // A live session recovers on its own (liveness watchdog, redial,
             // transport failover), so only a failed start gets a button.
+            if session.frameLimit != nil {
+                Menu {
+                    Picker("Frame limit", selection: Binding(
+                        get: { session.frameLimit ?? .automatic },
+                        set: { session.selectFrameLimit($0) })) {
+                        ForEach(DeviceFrameLimit.allCases, id: \.self) { choice in
+                            Text(choice == .automatic ? "Automatic" : "\(choice.rawValue) fps").tag(choice)
+                        }
+                    }
+                } label: {
+                    Image(systemName: "speedometer")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Frame limit for \(title)")
+                .accessibilityLabel("Frame limit for \(title)")
+            }
             if session.failed {
                 Button("Retry") { controller.retry(session) }
                     .controlSize(.small)

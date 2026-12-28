@@ -85,11 +85,12 @@ smoother and latency lower. Changing it restarts every connection.
 
 ## Frame rate and codec
 
-There is no frame rate setting. The stream runs at up to 60 frames per
-second, and lower when the device or the Mac's video encoder cannot keep up
-with a very large picture.
+In the Mac device row, use the speedometer to limit that stream to 24,
+30 or 45 fps. Automatic restores the normal ceiling of 60 fps. Slower
+receivers or large pictures can reduce the actual rate further. The limit
+applies to Extend and Mirror and does not change the desktop size.
 
-There is no codec setting either. OpenDisplay sends HEVC when the sending
+Codec selection remains automatic. OpenDisplay sends HEVC when the sending
 Mac has Apple silicon and the device can decode HEVC, and H.264
 otherwise.
 

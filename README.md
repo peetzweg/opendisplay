@@ -217,6 +217,8 @@ need to be fast: the stream uses at most 18 Mb/s.
 is faster, so motion is smoother and latency lower. The desktop's size stays
 the same.
 
+Use the speedometer on a Mac device row to cap that stream at 24, 30 or 45 fps. Automatic keeps normal negotiation.
+
 *3. Display size,* per device, in the sender's device list (the arrows
 button next to Disconnect): **Larger Text**, **Default**, **More Space** or
 **Native (1x)**. Each choice shows the exact desktop size it gives, like
