@@ -133,7 +133,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // ── Outstanding send backpressure (maxPendingSends = 3) ──────────────────
     //
     // pendingSends counts video frames whose NWConnection.send completion has
-    // not fired yet — i.e. bytes still in flight / waiting on TCP ACKs. Allow a
+    // not fired yet. A local completion is not an ACK from the peer. Allow a
     // small pipeline (3) so the link is not idle between ACKs; unlike the encoder,
     // a few outstanding sends helps throughput without piling up seconds of lag.
     //
@@ -142,8 +142,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // “encoder busy” — split counters (enc↓ vs net↓) so the HUD shows which
     // bottleneck fired. Never encode-then-discard: dropping here avoids wasting
     // VT work on frames that would only add latency.
-    private var pendingSends = 0
-    private let maxPendingSends = 3
+    private var sendWindow = VideoSendWindow()
+    private var pendingSends: Int { sendWindow.count }
+    private var sendWindowFull: Bool {
+        sendWindow.full(highRate: (encoder?.configuration.framesPerSecond ?? 0) > 60)
+    }
     private let pipelineLock = NSLock()
     private var dropsEncThisWindow = 0
     private var dropsNetThisWindow = 0
@@ -1495,7 +1498,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.connection = nil
             self.closeCursorChannel()
             self.stopUpgradeProbing()
-            self.pendingSends = 0
+            self.sendWindow = VideoSendWindow()
             self.encoder?.forgetInFlight()
             self.connect()
         }
@@ -1737,6 +1740,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Bookkeeping shared by both transports once a connection is live.
     private func becomeReady(_ conn: NWConnection) {
         Log.info("connection ready to \(endpointName)")
+        sendWindow = VideoSendWindow()
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
         // Per-session; the receiver rewound its floor with the connection.
@@ -2213,7 +2217,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection?.cancel()
         connection = nil
         closeCursorChannel()   // rebuilt from the next hello
-        pendingSends = 0
+        sendWindow = VideoSendWindow()
         encoder?.forgetInFlight()
         queue.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             // Generation-guarded so a switchTransport (or another reconnect)
@@ -2583,6 +2587,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let json = try? JSONSerialization.data(withJSONObject: obj),
                let line = String(data: json, encoding: .utf8) {
                 Log.info("PHONE-STATS \(line) | mac enc↓=\(dropsEncThisWindow) net↓=\(dropsNetThisWindow) pending=\(pendingSends)")
+                Log.info(sendWindow.report())
                 dropsEncThisWindow = 0
                 dropsNetThisWindow = 0
             }
@@ -2867,7 +2872,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func isPipelineBackedUp() -> Bool {
         pipelineLock.lock()
         defer { pipelineLock.unlock() }
-        return encoderIsBusy || pendingSends >= maxPendingSends
+        return encoderIsBusy || sendWindowFull
     }
 
     /// Schedule (or reset) a one-shot replay of `lastPixelBuffer` after drops.
@@ -2967,7 +2972,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         case "pending_encode":
             drop = encoderIsBusy
         case "pending_sends":
-            drop = pendingSends >= maxPendingSends
+            drop = sendWindowFull
         default:
             drop = false
         }
@@ -2979,6 +2984,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             dropsEncThisWindow += 1
             dropsEncTotal += 1
         case "pending_sends":
+            sendWindow.noteBlocked()
             dropsNetThisWindow += 1
             dropsNetTotal += 1
         default:
@@ -3017,6 +3023,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
             self.noteFrameDelivered()
+            self.sendWindow.noteEncode(bytes: frame.data.count, seconds: frame.encodeDuration)
             let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)
@@ -3170,10 +3177,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         var header = UInt32(payload.count).bigEndian
         var frame = Data(bytes: &header, count: 4)
         frame.append(payload)
-        pendingSends += 1
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            guard let self else { return }
-            self.pendingSends -= 1
+        let started = ProcessInfo.processInfo.systemUptime
+        let wireBytes = frame.count
+        let generation = connectionGeneration
+        sendWindow.start(bytes: wireBytes)
+        connection.send(content: frame, completion: .contentProcessed { [weak self, weak connection] error in
+            guard let self, let connection, self.connection === connection,
+                  generation == self.connectionGeneration else { return }
+            self.sendWindow.complete(bytes: wireBytes,
+                elapsed: ProcessInfo.processInfo.systemUptime - started)
             if let error {
                 Log.info("send error: \(error)")
                 return
