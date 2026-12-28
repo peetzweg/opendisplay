@@ -1740,7 +1740,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Bookkeeping shared by both transports once a connection is live.
     private func becomeReady(_ conn: NWConnection) {
         Log.info("connection ready to \(endpointName)")
-        sendWindow = VideoSendWindow()
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
         // Per-session; the receiver rewound its floor with the connection.
@@ -1755,6 +1754,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         everConnected = true
         awaitingWake = false
+        sendWindow = VideoSendWindow()
         consecutiveRefusals = 0
         disconnectedSince = nil
         needsKeyframe = true   // new peer needs SPS/PPS + IDR
