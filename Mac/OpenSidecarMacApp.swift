@@ -1164,9 +1164,9 @@ struct ContentView: View {
                             : "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
                         anchor: "Privacy_LocalNetwork"
                     )
+                    Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
+                        .help("Enable on both devices and reconnect. Use only on trusted networks.")
                 }
-                Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
-                    .help("Enable on both devices and reconnect. Use only on trusted networks.")
             }
             .formStyle(.grouped)
             // Scrollable + fixed panel height: MenuBarExtra windows mis-measure
