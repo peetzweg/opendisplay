@@ -343,11 +343,11 @@ final class VideoEncoder {
             state.pending[id] = PendingFrame(completion: completion, holdsSlot: true)
             state.inFlight += 1
             let queue = outputQueue
-            let submittedAt = Date()
-            let submittedUptime = ProcessInfo.processInfo.systemUptime
             var mediaTime = state.mediaTime
             let codingTime = mediaTime.next(pts, fps: configuration.framesPerSecond,
                                             h264: configuration.codec == VideoStreamConfiguration.h264Codec)
+            let submittedAt = Date()
+            let submittedUptime = ProcessInfo.processInfo.systemUptime
             let status = VTCompressionSessionEncodeFrame(
                 state.session,
                 imageBuffer: pixelBuffer,
@@ -526,6 +526,19 @@ final class VideoEncoder {
 
     // MARK: - What VideoToolbox is told
 
+    /// Only for negotiated high-refresh H.264. There is no high-rate
+    /// default on main. For a small target, leave enough room for an IDR.
+    static func burstLimits(_ config: VideoStreamConfiguration, bitrate: Int) -> [NSNumber]? {
+        guard config.framesPerSecond > 60, config.codec == VideoStreamConfiguration.h264Codec,
+              bitrate > 0 else { return nil }
+        return [NSNumber(value: max(750_000, bitrate / 64)), 0.1]
+    }
+
+    static func burstQP(_ config: VideoStreamConfiguration, bitrate: Int) -> Int? {
+        guard burstLimits(config, bitrate: bitrate) != nil, bitrate >= 40_000_000 else { return nil }
+        return config.framesPerSecond >= 100 && bitrate >= 60_000_000 ? 22 : 20
+    }
+
     static func codecType(for codec: String) -> CMVideoCodecType {
         codec == VideoStreamConfiguration.hevcCodec ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264
     }
@@ -559,19 +572,6 @@ final class VideoEncoder {
         var preferred = standard
         preferred[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = kCFBooleanTrue
         return [preferred, standard]
-    }
-
-    /// Only for negotiated high-refresh H.264. There is no high-rate
-    /// default on main. For a small target, leave enough room for an IDR.
-    static func burstLimits(_ config: VideoStreamConfiguration, bitrate: Int) -> [NSNumber]? {
-        guard config.framesPerSecond > 60, config.codec == VideoStreamConfiguration.h264Codec,
-              bitrate > 0 else { return nil }
-        return [NSNumber(value: max(750_000, bitrate / 64)), 0.1]
-    }
-
-    static func burstQP(_ config: VideoStreamConfiguration, bitrate: Int) -> Int? {
-        guard burstLimits(config, bitrate: bitrate) != nil, bitrate >= 40_000_000 else { return nil }
-        return config.framesPerSecond >= 100 && bitrate >= 60_000_000 ? 22 : 20
     }
 
     /// The session properties, in the order they are set. VideoToolbox
@@ -631,9 +631,6 @@ final class VideoEncoder {
             log("FATAL: VTCompressionSessionCreate failed (status \(status))")
             throw SetupError.sessionCreationFailed(status)
         }
-        for property in properties(for: configuration, bitrate: bitrate) {
-            VTSessionSetProperty(session, key: property.key, value: property.value)
-        }
         if let limits = burstLimits(configuration, bitrate: bitrate) {
             let status = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits,
                                               value: limits as CFArray)
@@ -643,6 +640,9 @@ final class VideoEncoder {
                                                     value: qp as CFNumber)
                 if qpStatus != noErr { log("Optional minimum QP unavailable (\(qpStatus))") }
             }
+        }
+        for property in properties(for: configuration, bitrate: bitrate) {
+            VTSessionSetProperty(session, key: property.key, value: property.value)
         }
         let prepareStatus = VTCompressionSessionPrepareToEncodeFrames(session)
         if prepareStatus != noErr, configuration.codec == VideoStreamConfiguration.hevcCodec {
