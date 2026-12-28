@@ -1434,14 +1434,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         encoderReference.invalidate(ifCurrent: ownEncoder)
     }
 
-    func stop() {
+    func stop(completion: @escaping () -> Void = {}) {
         stopped = true
         portal.stop()
         invalidateCapturePipeline(discardingLastFrame: true)
         stopCursorPositionEcho()
         cursorImageTimer?.cancel()
         cursorImageTimer = nil
-        stream?.stopCapture { _ in }
+        let retiring = stream
         stream = nil
         connection?.cancel()
         connection = nil
@@ -1468,6 +1468,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Unblock a start() that is still waiting for the hello.
             self?.helloContinuation?.resume(throwing: CancellationError())
             self?.helloContinuation = nil
+        }
+        if let retiring {
+            retiring.stopCapture { _ in completion() }
+        } else {
+            completion()
         }
     }
 
