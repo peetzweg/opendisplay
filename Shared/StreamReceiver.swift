@@ -130,6 +130,20 @@ final class StreamReceiver: ObservableObject {
     /// The gate's verdict for the live connection, kept for a second: it
     /// walks the interface list, and input arrives a thousand times a second.
     private var portalGate: (direct: Bool, at: TimeInterval)?
+    /// Backlight (PROTOCOL.md 6.9). The shell's current level, offered in
+    /// hello and reported to a sender that asked for it; nil offers nothing
+    /// (the Mac receiver never sets one). Receiver queue only, like the
+    /// reporting state below.
+    private var brightnessLevel: Double?
+    /// The sender on this connection sent `brightness`, so reports may flow.
+    private var brightnessReporting = false
+    private var brightnessPacer = BrightnessPacer(interval: 0.1, skipsRepeats: true)
+    private var brightnessFireScheduled = false
+    /// Called on the main thread with the level the sender asked for, or nil
+    /// when it only asked for reports.
+    var onBrightnessRequest: ((Double?) -> Void)?
+    /// Called on the main thread when another connection becomes the session.
+    var onBrightnessSessionReplaced: (() -> Void)?
     private var lastCursorSeq: UInt64 = 0
     // Cursor channel health for the HUD/stats: how many positions landed and
     // how many datagrams never did (sequence gaps + reordered drops). A
@@ -486,6 +500,9 @@ final class StreamReceiver: ObservableObject {
                 self.setStatus(status)
                 completion?()
             }
+            // The device's own level is about to come back (PROTOCOL.md
+            // 6.9): the sender must not take it for a new level.
+            self.brightnessReporting = false
             guard let conn = self.connection, conn.state == .ready else {
                 Log.info("closing session (\(type)) — no live connection")
                 finish()
@@ -731,6 +748,10 @@ final class StreamReceiver: ObservableObject {
         portalRefusalLogged = false
         portalGate = nil
         DispatchQueue.main.async { self.onPortalSessionReplaced?() }
+        // Reports are per connection: the new sender asks again, or never.
+        brightnessReporting = false
+        brightnessPacer.reset()
+        DispatchQueue.main.async { self.onBrightnessSessionReplaced?() }
         lastCursorSeq = 0   // the sender restarts its cursor sequence per session
         cursorPortAnnounced = false
         // Hide the previous sender's cursor: replayed into a fresh video view
@@ -912,6 +933,18 @@ final class StreamReceiver: ObservableObject {
             }
             Log.info("power \(action.rawValue) requested by the sender")
             DispatchQueue.main.async { self.onPowerAction?(action) }
+        case WireMessage.brightness:
+            // PROTOCOL.md 6.9. No gate: a sender already decides everything
+            // the panel shows, and the shell gives the level back at the end.
+            guard brightnessLevel != nil else { return }
+            brightnessReporting = true
+            if obj["level"] == nil {
+                DispatchQueue.main.async { self.onBrightnessRequest?(nil) }
+                reportBrightness()   // where it is now, so the sender starts right
+            } else if let level = obj["level"] as? Double {
+                let clamped = min(max(level, 0), 1)
+                DispatchQueue.main.async { self.onBrightnessRequest?(clamped) }
+            }
         case WireMessage.updateRequired:
             // The Mac refuses this pairing until we update from the App Store.
             let message = obj["message"] as? String
@@ -1034,6 +1067,7 @@ final class StreamReceiver: ObservableObject {
         // phone's radio — and then have the session classified as a cable
         // whose loss must end it instead of reconnecting.
         if acceptsPowerActions(on: conn) { hello["power"] = powerActions.map(\.rawValue) }
+        if let brightnessLevel { hello["brightness"] = ["level": brightnessLevel] }
         let addrs = advertisesAddresses ? Self.reachableAddresses() : []
         if !addrs.isEmpty { hello["addrs"] = addrs }
         lastAdvertisedAddrs = addrs
@@ -1044,6 +1078,40 @@ final class StreamReceiver: ObservableObject {
         let power = hello["power"] as? [String] ?? []
         Log.info("hello sent\(announcesCursorPort ? " (cursorPort \(cursorPort))" : "")"
                  + (power.isEmpty ? "" : " power \(power.joined(separator: ","))"))
+    }
+
+    /// The screen's backlight level now, from the shell (any thread): offered
+    /// in every hello and reported to a sender that asked (PROTOCOL.md 6.9).
+    /// Nil withdraws the offer.
+    func setBrightnessLevel(_ level: Double?) {
+        queue.async {
+            let offerChanged = (self.brightnessLevel == nil) != (level == nil)
+            self.brightnessLevel = level
+            if offerChanged, let conn = self.connection, conn.state == .ready {
+                self.sendHello(on: conn)
+            } else {
+                self.reportBrightness()
+            }
+        }
+    }
+
+    /// At most ten reports a second; the last level of a burst always goes.
+    private func reportBrightness() {
+        guard brightnessReporting, let level = brightnessLevel else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let value = brightnessPacer.offer(level, now: now) {
+            sendControl(["type": WireMessage.brightness, "level": value])
+        } else if let deadline = brightnessPacer.deadline, !brightnessFireScheduled {
+            brightnessFireScheduled = true
+            queue.asyncAfter(deadline: .now() + max(0, deadline - now)) { [weak self] in
+                guard let self else { return }
+                self.brightnessFireScheduled = false
+                guard self.brightnessReporting,
+                      let value = self.brightnessPacer.fire(now: ProcessInfo.processInfo.systemUptime)
+                else { return }
+                self.sendControl(["type": WireMessage.brightness, "level": value])
+            }
+        }
     }
 
     /// The shell's current offer (a `portal` message), sent now and again

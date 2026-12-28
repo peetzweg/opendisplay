@@ -58,4 +58,27 @@ final class PhoneInfoTests: XCTestCase {
             XCTAssertEqual(info.facts, info.legacyFacts, panel)
         }
     }
+
+    func testBrightnessOfferIsRead() throws {
+        XCTAssertNil(try hello("{\(legacy)}").brightnessLevel)
+        XCTAssertEqual(try hello("{\(legacy),\"brightness\":{\"level\":0.62}}").brightnessLevel, 0.62)
+        XCTAssertEqual(try hello("{\(legacy),\"brightness\":{\"level\":0}}").brightnessLevel, 0)
+        XCTAssertEqual(try hello("{\(legacy),\"brightness\":{\"level\":1}}").brightnessLevel, 1)
+    }
+
+    func testInvalidBrightnessIsNoOfferWithoutFailingTheHello() throws {
+        let invalid = [
+            #"{"level":1.5}"#,
+            #"{"level":-0.1}"#,
+            #"{"level":"0.5"}"#,
+            #"{}"#,
+            #"0.5"#,
+            #"null"#,
+        ]
+        for offer in invalid {
+            let info = try hello("{\(legacy),\"brightness\":\(offer)}")
+            XCTAssertNil(info.brightnessLevel, offer)
+            XCTAssertEqual(info.facts, info.legacyFacts, offer)
+        }
+    }
 }

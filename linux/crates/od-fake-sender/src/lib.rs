@@ -327,6 +327,8 @@ async fn apply(
                 summary.stats_received += 1;
                 info!("PHONE-STATS {v}");
             }
+            // Never asked for here: this sender sends no `brightness`.
+            SenderAction::Brightness(_) => {}
             SenderAction::ReceiverSleeping => {
                 summary.sleeping_received += 1;
                 info!("receiver sleeping");

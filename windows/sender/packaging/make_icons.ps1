@@ -6,6 +6,8 @@
 #   tray-waiting-*.ico      the menu bar symbol, outline: waiting for a device
 #   tray-active-*.ico       the same, filled: streaming
 #   tray-warning.ico        the outline in amber: mirroring instead / a problem
+#   sun.ico, sun-light.ico  the brightness button in the window, for a
+#                           light and for a dark window
 #
 # "dark" is drawn white, for a dark taskbar; "light" dark, for a light one.
 # The symbol's shapes are those of OpenDisplaySymbol.svg and
@@ -123,6 +125,36 @@ foreach ($icon in $icons) {
     $pngs = @()
     foreach ($n in $tray) { $pngs += , (New-Symbol $n $icon[1] $icon[2]) }
     Write-Ico (Join-Path $assets "$($icon[0]).ico") $tray $pngs
+}
+
+# The sun on the brightness button of a device's row: a disc and eight rays.
+function New-Sun([int]$n, [System.Drawing.Color]$dark) {
+    $bitmap = New-Bitmap $n
+    $g = [System.Drawing.Graphics]::FromImage($bitmap)
+    $g.SmoothingMode = 'AntiAlias'
+    $g.PixelOffsetMode = 'HighQuality'
+    $c = $n / 2.0
+    $disc = $n * 0.21
+    $brush = New-Object System.Drawing.SolidBrush $dark
+    $g.FillEllipse($brush, [single]($c - $disc), [single]($c - $disc), [single](2 * $disc), [single](2 * $disc))
+    $brush.Dispose()
+    $pen = New-Object System.Drawing.Pen $dark, ([single][Math]::Max(1.2, $n / 13.0))
+    $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+    for ($i = 0; $i -lt 8; $i++) {
+        $a = $i * [Math]::PI / 4
+        $from = $n * 0.33; $to = $n * 0.46
+        $g.DrawLine($pen, [single]($c + $from * [Math]::Cos($a)), [single]($c + $from * [Math]::Sin($a)),
+            [single]($c + $to * [Math]::Cos($a)), [single]($c + $to * [Math]::Sin($a)))
+    }
+    $pen.Dispose(); $g.Dispose()
+    $png = ConvertTo-Png $bitmap
+    $bitmap.Dispose()
+    , $png
+}
+foreach ($sun in @(@('sun', $dark), @('sun-light', $white))) {
+    $pngs = @()
+    foreach ($n in $tray) { $pngs += , (New-Sun $n $sun[1]) }
+    Write-Ico (Join-Path $assets "$($sun[0]).ico") $tray $pngs
 }
 
 # The states for the README: the symbol on a tile like a dark taskbar.

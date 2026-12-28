@@ -26,7 +26,7 @@ const POLL: Duration = Duration::from_micros(8_333);
 pub fn normalize(r: Rect, x: i32, y: i32) -> Option<(f64, f64)> {
     let (px, py) = (x - r.x, y - r.y);
     (px >= 0 && py >= 0 && px < r.w as i32 && py < r.h as i32)
-        .then(|| (px as f64 / r.w as f64, py as f64 / r.h as f64))
+        .then_some((px as f64 / r.w as f64, py as f64 / r.h as f64))
 }
 
 pub struct CursorThread {

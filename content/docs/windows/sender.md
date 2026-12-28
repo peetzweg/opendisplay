@@ -190,6 +190,7 @@ while it is not connected. A device you connected that is not around says
 | **Connect** | Connects a device that is listed but not connected. A device on Wi-Fi connects from then on whenever it is around. |
 | **Disconnect** | Ends this device's session and removes its screen. A device on the cable stays off until you click **Connect** or plug it in again. |
 | **Size** | Opens the display size choices for this device. Shown while it extends the desktop. |
+| Sun | Opens a brightness slider for an iPhone or iPad, when the app on it supports it. The level is kept for that device and set again each time it connects. The device gets its own level back when you leave the app, lock it or disconnect. |
 | **Disconnect All** | At the top: ends every session. |
 | **Install Driver...** | Shown while Extend is chosen and the virtual display driver is not installed. See [The virtual display driver](#the-virtual-display-driver). Not on Windows on Arm. |
 | **Add Screen...** | Shown while a device waits for a virtual screen of its own, unless all four are in use. |

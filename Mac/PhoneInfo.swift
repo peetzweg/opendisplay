@@ -23,6 +23,8 @@ struct PhoneInfo: Decodable {
                           // (PROTOCOL.md 6.6); absent = none offered
     let panel: PanelInfo? // the receiver's panel facts (PROTOCOL.md 6.7);
                           // absent on older receivers → legacy facts
+    let brightness: BrightnessOffer?  // the receiver's backlight (PROTOCOL.md
+                                      // 6.9); absent = not offered
 
     var kind: String { device ?? "device" }
     var protocolVersion: Int { pv ?? WireProtocol.assumedWhenAbsent }
@@ -40,6 +42,32 @@ struct PhoneInfo: Decodable {
     var legacyFacts: PanelFacts {
         PanelFacts(pixelsWide: pixelsWide, pixelsHigh: pixelsHigh, scale: 2,
                    pointsWide: nil, pointsHigh: nil)
+    }
+
+    /// The receiver's backlight level when it offers control of it, else nil.
+    var brightnessLevel: Double? { brightness?.level }
+}
+
+/// `hello.brightness` as sent. Decoding never fails the hello: anything but
+/// an object whose `level` is a number from 0 to 1 is no offer.
+struct BrightnessOffer: Decodable, Equatable {
+    let level: Double?
+
+    private enum CodingKeys: String, CodingKey { case level }
+
+    init(level: Double?) {
+        self.level = level.flatMap(Self.valid)
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        let raw = (try? c?.decodeIfPresent(Double.self, forKey: .level)) ?? nil
+        level = raw.flatMap(Self.valid)
+    }
+
+    /// A level on the wire is usable when it is a number from 0 to 1.
+    static func valid(_ level: Double) -> Double? {
+        level.isFinite && (0...1).contains(level) ? level : nil
     }
 }
 

@@ -56,6 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if presentation != .menuBar {
             MainWindow.show()
         }
+        SenderController.shared.startControl()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        SenderController.shared.stopControl()
     }
 
     // Background/Dock modes: opening the app again (Spotlight, Finder, Dock
@@ -165,7 +170,69 @@ final class DeviceSession: ObservableObject, Identifiable {
     func helloArrived(_ info: PhoneInfo) {
         lastHello = info
         refreshDisplaySize()
+        brightnessState.hello(level: info.brightnessLevel, now: Self.now)
+        publishBrightness()
     }
+
+    // The receiver's backlight (PROTOCOL.md 6.9): nil while its hello does
+    // not offer it. setBrightness is the only way to change it from here;
+    // the menu slider uses it.
+    @Published private(set) var brightness: Double?
+    private var brightnessState = SenderBrightness()
+    private var brightnessPacer = BrightnessPacer(interval: 1.0 / 15, skipsRepeats: false)
+    private var brightnessFlush: Task<Void, Never>?
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// A new connection offers brightness: send this device's desk level if
+    /// it has one, else only ask for reports, which leaves the level alone.
+    func brightnessOffered(_ info: PhoneInfo) {
+        let desk = info.id.flatMap { DeskBrightnessStore.load(key: DeskBrightnessStore.key(installID: $0)) }
+        if let desk, let level = brightnessState.localSet(desk, now: Self.now) {
+            Log.info("session \(id) brightness: back to the desk level \(level)")
+            sender.sendBrightness(level)
+        } else {
+            sender.sendBrightness(nil)
+        }
+        publishBrightness()
+    }
+
+    func brightnessReported(_ level: Double) {
+        brightnessState.report(level, now: Self.now)
+        publishBrightness()
+    }
+
+    /// A level chosen on this Mac: shown at once, kept as the desk level,
+    /// sent at most fifteen times a second with the last one always sent.
+    func setBrightness(_ level: Double) {
+        let now = Self.now
+        guard let level = brightnessState.localSet(level, now: now) else { return }
+        publishBrightness()
+        if let installID = deviceID {
+            DeskBrightnessStore.save(level, key: DeskBrightnessStore.key(installID: installID))
+        }
+        if let value = brightnessPacer.offer(level, now: now) {
+            sender.sendBrightness(value)
+        } else if brightnessFlush == nil, let deadline = brightnessPacer.deadline {
+            brightnessFlush = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, deadline - now) * 1_000_000_000))
+                guard let self else { return }
+                self.brightnessFlush = nil
+                if let value = self.brightnessPacer.fire(now: Self.now) { self.sender.sendBrightness(value) }
+            }
+        }
+    }
+
+    private func publishBrightness() {
+        guard brightness != brightnessState.shown else { return }
+        brightness = brightnessState.shown
+        onBrightnessChange?()
+    }
+
+    /// Set by the controller: the level shown changed.
+    var onBrightnessChange: (() -> Void)?
+
+    // The virtual display in extend mode, 0 while there is none.
+    var extendedDisplay: CGDirectDisplayID = 0
 
     func setDisplaySize(_ size: DisplaySize) {
         guard let info = lastHello else { return }
@@ -211,12 +278,19 @@ final class SenderController: ObservableObject {
         }
     }
 
-    @Published var sessions: [DeviceSession] = []
-    @Published var discovered: [NWBrowser.Result] = []
+    @Published var sessions: [DeviceSession] = [] {
+        didSet { control.changed() }
+    }
+    // Both lists name the menu's rows, which the control state repeats.
+    @Published var discovered: [NWBrowser.Result] = [] {
+        didSet { control.changed() }
+    }
     // Every cabled device: usbmuxd's iPhones and iPads plus Android devices
     // in accessory mode (udid `aoa:<serial>`). The connection policy treats
     // them alike.
-    @Published var usbDevices: [UsbmuxDevice] = []
+    @Published var usbDevices: [UsbmuxDevice] = [] {
+        didSet { control.changed() }
+    }
     private var usbmuxDevices: [UsbmuxDevice] = []
     private var accessoryDevices: [UsbmuxDevice] = []
     // `-host x.x.x.x` / `-port n` bypass usbmuxd with a manual TCP endpoint
@@ -230,6 +304,37 @@ final class SenderController: ObservableObject {
     }
 
     var running: Bool { !sessions.isEmpty }
+
+    // The local control interface (CONTROL.md): brightness apps and scripts
+    // list the devices and set a backlight. It is told of every change to
+    // the list, a hello, a display rebuild and a level shown.
+    private lazy var control: ControlService = {
+        let control = ControlService()
+        control.displays = { [weak self] in self?.controlDisplays() ?? [] }
+        control.onSet = { [weak self] id, level in
+            self?.sessions.first { $0.deviceID == id && $0.brightness != nil }?.setBrightness(level)
+        }
+        return control
+    }()
+
+    func startControl() { control.start() }
+    func stopControl() { control.stop() }
+
+    /// One entry per device that has said hello, named as its menu row.
+    private func controlDisplays() -> [ControlDisplay] {
+        var rowNames: [String: String] = [:]
+        for entry in deviceEntries {
+            if let session = session(for: entry), rowNames[session.id] == nil { rowNames[session.id] = entry.name }
+        }
+        var listed = Set<String>()
+        return sessions.compactMap { session in
+            guard !session.failed, let id = session.deviceID, listed.insert(id).inserted else { return nil }
+            let display = mode == .extend && session.extendedDisplay != 0 ? session.extendedDisplay : nil
+            return ControlDisplay(id: id, name: rowNames[session.id] ?? session.name,
+                                  kind: session.deviceKind ?? "device",
+                                  displayID: display, mode: mode.rawValue, brightness: session.brightness)
+        }
+    }
 
     private var browser: NWBrowser?
     /// Local Network access is off for this app. macOS has no API to ask,
@@ -770,6 +875,18 @@ final class SenderController: ObservableObject {
             // The learned identity may reveal that this WiFi session's device
             // is cabled — take the upgrade opportunity right away.
             self.autoConnect()
+            self.control.changed()
+        }
+        session.onBrightnessChange = { [weak self] in self?.control.changed() }
+        sender.onBrightnessOffered = { [weak session] info in
+            session?.brightnessOffered(info)
+        }
+        sender.onBrightness = { [weak session] level in
+            session?.brightnessReported(level)
+        }
+        sender.onExtendedDisplay = { [weak self, weak session] display in
+            session?.extendedDisplay = display
+            self?.control.changed()
         }
         sender.onStats = { [weak session] frames, _ in
             session?.framesSent = frames
@@ -1238,6 +1355,7 @@ struct SessionRow: View {
     let controller: SenderController
     @State private var confirmingShutdown = false
     @State private var choosingDisplaySize = false
+    @State private var adjustingBrightness = false
 
     private var statusColor: Color {
         if session.status.hasPrefix("Extending") || session.status.hasPrefix("Mirroring")
@@ -1284,6 +1402,18 @@ struct SessionRow: View {
                     Text("Apps on it with unsaved changes can still stop the shutdown.")
                 }
             }
+            if session.brightness != nil {
+                Button {
+                    adjustingBrightness = true
+                } label: {
+                    Image(systemName: "sun.max")
+                }
+                .controlSize(.small)
+                .help("Brightness of \(title)")
+                .popover(isPresented: $adjustingBrightness, arrowEdge: .bottom) {
+                    BrightnessSlider(session: session)
+                }
+            }
             if !session.displaySizeOutcomes.isEmpty {
                 Button {
                     choosingDisplaySize = true
@@ -1299,6 +1429,28 @@ struct SessionRow: View {
             Button("Disconnect") { controller.disconnect(session) }
                 .controlSize(.small)
         }
+    }
+}
+
+/// The device's backlight (PROTOCOL.md 6.9), shown while it offers control.
+@MainActor
+struct BrightnessSlider: View {
+    @ObservedObject var session: DeviceSession
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "sun.min")
+                .foregroundStyle(.secondary)
+            Slider(value: Binding(
+                get: { session.brightness ?? 0 },
+                set: { session.setBrightness($0) }), in: 0...1)
+                .frame(width: 180)
+                .accessibilityLabel("Brightness")
+            Image(systemName: "sun.max")
+                .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .fixedSize()
     }
 }
 

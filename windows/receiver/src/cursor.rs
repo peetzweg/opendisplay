@@ -42,12 +42,10 @@ impl Cursor {
 
     /// Normalized video position, or None while hidden.
     pub fn unpack(raw: u64) -> Option<(f32, f32)> {
-        (raw & VISIBLE != 0).then(|| {
-            (
-                (raw & MASK) as f32 / MASK as f32,
-                (raw >> 24 & MASK) as f32 / MASK as f32,
-            )
-        })
+        (raw & VISIBLE != 0).then_some((
+            (raw & MASK) as f32 / MASK as f32,
+            (raw >> 24 & MASK) as f32 / MASK as f32,
+        ))
     }
 }
 

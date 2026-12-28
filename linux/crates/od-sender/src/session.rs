@@ -1290,6 +1290,8 @@ async fn session<S: AsyncRead + AsyncWrite + Unpin>(
                     }
                     SenderAction::Proximity(_) => {}
                     SenderAction::Stats(v) => info!("PHONE-STATS {v}"),
+                    // Never asked for here: this sender sends no `brightness`.
+                    SenderAction::Brightness(_) => {}
                     SenderAction::ReceiverSleeping => info!("receiver sleeping"),
                     SenderAction::ReceiverClosing => return Ok(SessionEnd::ReceiverClosed),
                     SenderAction::Close(reason) => {

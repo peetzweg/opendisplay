@@ -37,6 +37,7 @@ pub mod adb;
 pub mod annexb;
 #[cfg(windows)]
 pub mod app;
+pub mod brightness;
 #[cfg(windows)]
 pub mod capture;
 #[cfg(windows)]

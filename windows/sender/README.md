@@ -94,8 +94,18 @@ like the Mac app:
 
 ![Display size choices](docs/images/display-size.png)
 
+- **The sun** opens a brightness slider for an iPhone or iPad, when the app
+  on it supports it. The level is kept for that device and set again each
+  time it connects. The device gets its own level back when you leave the
+  app, lock it or disconnect.
+
+![Brightness slider](docs/images/brightness.png)
+
 - **Arrange Displays...** opens Windows' display settings. Where you put a
   device's screen is remembered for the next time it connects.
+
+The window is light or dark with Windows (Settings > Personalization >
+Colors > Choose your mode), and changes with it.
 
 Closing the window leaves OpenDisplay running next to the clock.
 
@@ -180,6 +190,12 @@ virtual screens in `screens.json` next to it (`src/layout.rs`).
 of one device at about 7 frames per second (measured, RTX 3060). Windows
 puts a virtual monitor back to the driver's first mode when another one
 changes, so a run states the modes of all of them in one change.
+
+**Brightness:** `src/brightness.rs` (PROTOCOL.md 6.9), after the Mac
+sender's rules: the slider shows the receiver's level and at once a level
+picked here; only a pick here becomes the level that is sent again on each
+new connection; levels are sent at most 15 times a second, the last one
+always. Nothing is sent to a receiver whose `hello` does not offer it.
 
 **Display size:** `src/size.rs`. The virtual monitor keeps the plan's pixels
 and its Windows scaling changes; with "real size" it has the plan's points

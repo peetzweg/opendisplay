@@ -431,6 +431,9 @@ Everything that crosses the socket — framing, discovery, the video format,
 every control message — is specified in [PROTOCOL.md](PROTOCOL.md). How the
 protocol evolves across releases is covered in
 [COMPATIBILITY.md](COMPATIBILITY.md).
+Other apps and scripts on the Mac can list the connected devices and set
+their brightness through the sender's local control interface,
+[CONTROL.md](CONTROL.md).
 
 `CGVirtualDisplay` is a **private CoreGraphics API** (the same one used by
 BetterDisplay and DeskPad) — which is why the Mac sender ships as a direct

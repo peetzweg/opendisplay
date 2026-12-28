@@ -16,6 +16,7 @@ use opendisplay_session::sender::{SenderAction, SenderConfig, SenderEvent, Sende
 use opendisplay_session::{CloseReason, Now};
 use tracing::{debug, error, info, warn};
 
+use crate::brightness;
 use crate::console;
 use crate::cursor::{self, CursorPos};
 use crate::desktop::{self, DesktopOptions, DesktopPlan, HELLO_DEBOUNCE, OutputMode};
@@ -1127,10 +1128,29 @@ fn connection(
     // Reported once the first keyframe is written.
     let mut streaming: Option<Status> = None;
 
+    // The receiver's backlight (§6.9): what this connection has sent, and
+    // the receiver it is, once a hello named it.
+    let mut backlight = brightness::Sending::default();
+    let mut backlight_of: Option<String> = None;
+
     let mut pending = session.handle(clock.now(), SenderEvent::Connected);
     let outcome = 'outer: loop {
         if stop.load(Ordering::Relaxed) {
             break Outcome::Stopped;
+        }
+        // The level picked on this PC, or first the question for reports.
+        // After the welcome: the hello that offers it was answered in the
+        // round before.
+        if let Some(id) = backlight_of
+            .as_deref()
+            .filter(|_| session.offers_brightness())
+            && let Some(send) = backlight.poll(brightness::desk().desk_level(id), Instant::now())
+        {
+            let level = match send {
+                brightness::Step::Level(l) => Some(l),
+                brightness::Step::Ask => None,
+            };
+            pending.extend(session.brightness(level));
         }
         // Execute what the session asked for.
         for action in pending.drain(..) {
@@ -1175,6 +1195,14 @@ fn connection(
                     *greeted = Some(h.id.clone());
                     keeper.hold();
                     device_name = h.device.clone().unwrap_or_else(|| "device".into());
+                    if let Some(id) = &h.id {
+                        let offered = h.brightness.map(|b| b.level);
+                        if let (Some(level), None) = (offered, &backlight_of) {
+                            info!("the receiver offers its backlight, now at {level:.2}");
+                        }
+                        brightness::desk().hello(id, offered, Instant::now());
+                        backlight_of = Some(id.clone());
+                    }
                     info!(
                         "hello from {} ({}), pv {}",
                         h.device.as_deref().unwrap_or("receiver"),
@@ -1220,6 +1248,11 @@ fn connection(
                     }
                 }
                 SenderAction::Stats(v) => info!("PHONE-STATS {v}"),
+                SenderAction::Brightness(level) => {
+                    if let Some(id) = &backlight_of {
+                        brightness::desk().report(id, level, Instant::now());
+                    }
+                }
                 SenderAction::ReceiverSleeping => break 'outer Outcome::Sleeping,
                 SenderAction::ReceiverClosing => break 'outer Outcome::Closing,
                 SenderAction::Close(CloseReason::Timeout) => {
@@ -1252,8 +1285,10 @@ fn connection(
             continue;
         }
 
-        let timeout = plans
-            .deadline()
+        let timeout = [plans.deadline(), backlight.deadline()]
+            .into_iter()
+            .flatten()
+            .min()
             .map(|d| d.saturating_duration_since(Instant::now()))
             .unwrap_or(Duration::from_millis(100))
             .min(Duration::from_millis(100));
@@ -1551,6 +1586,10 @@ fn connection(
     }
     drop(injector);
     drop(wtx);
+    // The offer was this connection's: no slider until the next hello.
+    if let Some(id) = &backlight_of {
+        brightness::desk().gone(id);
+    }
     let _ = writer_thread.join();
     Ok(outcome)
 }

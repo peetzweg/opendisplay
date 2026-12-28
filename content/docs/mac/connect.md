@@ -67,6 +67,7 @@ reconnects, and red when it failed. The buttons on the right:
 | **Connect** | Connects a device that is listed but not connected. |
 | **Disconnect** | Ends this device's session and removes its display. |
 | Two diagonal arrows | Opens **Display size** for this device; see [Display size](/docs/mac/display-size/). Extend mode only. |
+| Sun | Opens a brightness slider for an iPhone or iPad, when the app on it supports it. The level is kept for that device and set again each time it connects, so a level changed on the device lasts until it next connects. The device gets its own level back when you leave the app, lock it or disconnect. |
 | Power symbol | Shuts down a receiver on a direct cable (a spare Mac or a Linux machine), after asking. Apps on it with unsaved changes can still stop the shutdown. |
 | **Retry** | Starts a connection over that failed to start. |
 

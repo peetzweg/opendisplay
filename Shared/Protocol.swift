@@ -36,6 +36,7 @@ enum WireMessage {
     static let closing = "closing"                  // phone -> Mac: app quit, end the session for good
     static let streamConfig = "streamConfig"        // Mac -> receiver: selected video operating point
     static let power = "power"                      // Mac -> receiver: shut down (PROTOCOL.md 6.6)
+    static let brightness = "brightness"            // both ways: backlight level (PROTOCOL.md 6.9)
 
     // Input portal (PROTOCOL.md 6.8): the sender's mouse and keyboard on
     // the receiving computer's own desktop.

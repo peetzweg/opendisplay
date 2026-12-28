@@ -124,6 +124,21 @@ pub struct Hello {
         deserialize_with = "lenient_power"
     )]
     pub power: Option<Vec<String>>,
+    /// The receiver's backlight, offered on this session (§6.9). Parsed so a
+    /// malformed object never fails the `hello`: anything but a `level` from
+    /// 0 to 1 reads as no offer.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_brightness"
+    )]
+    pub brightness: Option<Brightness>,
+}
+
+/// `hello.brightness` (§6.9): the backlight level now, 0 to 1.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Brightness {
+    pub level: f64,
 }
 
 impl Hello {
@@ -252,6 +267,14 @@ fn lenient_power<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<String>>,
         ),
         _ => None,
     })
+}
+
+fn lenient_brightness<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Brightness>, D::Error> {
+    Ok(Value::deserialize(d)?
+        .get("level")
+        .and_then(Value::as_f64)
+        .filter(|level| (0.0..=1.0).contains(level))
+        .map(|level| Brightness { level }))
 }
 
 /// One `hello.videoCaps` entry (§6.5). All limits present apply together.
@@ -698,6 +721,36 @@ mod tests {
         assert_eq!(h.power, None);
         let h = hello(r#"{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2}"#);
         assert_eq!(h.power, None);
+    }
+
+    #[test]
+    fn brightness_is_parsed_leniently() {
+        let h = hello(
+            r#"{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2,"brightness":{"level":0.62}}"#,
+        );
+        assert_eq!(h.brightness, Some(Brightness { level: 0.62 }));
+        for bad in [
+            r#"{"level":1.5}"#,
+            r#"{"level":"0.5"}"#,
+            r#"{}"#,
+            "0.5",
+            "null",
+        ] {
+            let h = hello(&format!(
+                r#"{{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2,"brightness":{bad}}}"#
+            ));
+            assert_eq!(h.brightness, None, "{bad}");
+        }
+        let h = hello(r#"{"type":"hello","pixelsWide":5120,"pixelsHigh":2880,"scale":2}"#);
+        assert_eq!(h.brightness, None);
+    }
+
+    /// The `brightness` message itself is not in the catalog, like `power`:
+    /// it parses as `Unknown`, which callers ignore (§6).
+    #[test]
+    fn brightness_message_is_unknown() {
+        let m = ControlMessage::parse(br#"{"type":"brightness","level":0.4}"#).unwrap();
+        assert!(matches!(m, ControlMessage::Unknown { ref kind, .. } if kind == "brightness"));
     }
 
     /// The next bump drops the deprecated fields (§6.1); such a `hello`

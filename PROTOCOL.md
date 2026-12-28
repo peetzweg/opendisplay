@@ -315,6 +315,7 @@ Coordinates use the conventions of section 7.
 | `portal` | pv 3 (additive) | `edges` | Offer the receiver's own desktop to the sender's pointer (6.8) |
 | `portalEnter` | pv 3 (additive) | `x`, `y` | The pointer came back into the video (6.8) |
 | `portalAlive` | pv 3 (additive) | none | Heartbeat while the receiver's desktop is being driven (6.8) |
+| `brightness` | pv 3 (additive) | `level` | The receiver's backlight level changed (6.9) |
 
 **`hello`** MUST be the first message a receiver sends on every new
 connection, because the sender sizes its virtual display from it and can do
@@ -358,6 +359,9 @@ nothing before it arrives.
 * `videoCaps` (array, optional): codec-specific decoder/presentation envelopes
   (section 6.5). Absent means the legacy H.264 contract. Additive at `pv` 3,
   no bump.
+* `brightness` (object, optional): the receiver can set its backlight on
+  this session, and `level` is where it is now (section 6.9). Additive at
+  `pv` 3, no bump.
 
 A receiver MUST re-send `hello` on the live connection whenever its
 announced dimensions change (rotation, a fold, a window resize). The
@@ -436,6 +440,7 @@ section 4.
 | `portalKey` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `k`, `down`, `mod`, `rep` | Key or modifier (6.8) |
 | `portalGesture` | pv 3 (additive) | `s`, `cx`, `cy`, `f`, `g`, `ph`, `v`, `vel`, `inv` | Trackpad gesture (6.8) |
 | `portalCancel` | pv 3 (additive) | `s`, `cx`, `cy`, `f` | The sender took its input back (6.8) |
+| `brightness` | pv 3 (additive) | `level`? | Set the receiver's backlight, or ask for its level (6.9) |
 
 **`pong`** echoes the `t` from the receiver's `ping` unchanged and adds
 `mt`: milliseconds since the Unix epoch on the sender's clock at the moment
@@ -837,6 +842,56 @@ Receivers that are not a computer of their own (phones, tablets) never offer
 a portal. The official Mac sender does not forward media keys, and takes
 the pointer back if secure input turns on while it is away.
 
+### 6.9 Backlight (`hello.brightness`)
+
+A receiver used as a desk display usually sits out of reach, so the sender
+can set its backlight.
+
+* **Offer.** A receiver that can set its backlight on this session sends
+  `"brightness": {"level": 0.62}` in its `hello`: the level now, from 0
+  (the darkest the device allows) to 1. Absent means not offered. It is
+  re-evaluated on every `hello`. A sender MUST NOT send `brightness` to a
+  receiver whose latest `hello` does not offer it, and treats an offer whose
+  `level` is missing, not a number or outside 0 to 1 as absent.
+* **Set.** The sender sends `{"type":"brightness","level":0.4}`. The level
+  is absolute, so a repeat is harmless and the newest one wins: a sender
+  SHOULD keep at most one unsent level per session rather than queue every
+  step of a slider behind video frames (control messages share the stream
+  with video, see 6.3). The receiver clamps the level to 0 to 1 and ignores
+  a `level` that is not a number.
+* **Reports.** `{"type":"brightness"}` without `level` asks for reports and
+  changes nothing. After the first `brightness` of either kind on a
+  connection, and only then, the receiver sends
+  `{"type":"brightness","level":0.55}` whenever its level changes: after a
+  set, or because the user or the system changed it on the device. At most
+  about ten a second, and the last value of a burst is always sent. A sender
+  that never sends `brightness` therefore never receives one. A level change
+  is never announced with a repeated `hello`, which the sender answers with
+  `welcome` and may treat as a reason to rebuild the display.
+* **The device's own level.** The receiver remembers its level from before
+  the first set and puts it back when the session ends (`sleeping`,
+  `closing`, or a lost connection that does not come back within a few
+  seconds) and while the app is not in the foreground; it applies the
+  sender's level again when the app returns. At the end of a session it stops
+  reporting before it puts its own level back. A level the user picks on the
+  device during a session stays until the sender sets one again: the
+  receiver stops holding the sender's level, and has nothing to give back.
+* **The sender's level.** A sender that remembers a level per receiver `id`
+  MAY send it as the first `brightness` on each new connection, so the
+  device returns to it after every lock. That includes a redial after a
+  dropped connection, so it also replaces a level picked on the device in
+  the meantime. Reports SHOULD only change what the sender shows, never the
+  level it remembers: auto-brightness and the receiver's own restore would
+  otherwise overwrite it.
+* **No gate.** Unlike `power` (6.6) and the portal (6.8), `brightness` is
+  accepted on any session. A connected sender already decides everything
+  the panel shows, and the receiver puts the device's own level back when
+  the session ends, so the message gives a sender nothing it does not
+  already have.
+
+The official iPhone and iPad receiver offers it. The macOS receiver does
+not; whether it can is open (issue #301).
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
@@ -985,6 +1040,7 @@ Mechanics at a glance (the policy behind them lives in COMPATIBILITY.md):
 | 3 (additive) | `hello.power` and `power` (6.6); direct cable only |
 | 3 (additive) | `hello.panel` (6.7); `pixelsWide/High/scale` deprecated, removed at the next bump |
 | 3 (additive) | `portal` and the `portal*` messages (6.8); direct cable only |
+| 3 (additive) | `hello.brightness` and `brightness` (6.9) |
 | 4 (reserved) | Typed frame header replacing the section 4 demux heuristic (two-phase migration) |
 
 ---
@@ -1045,3 +1101,4 @@ This file is versioned by git; the authoritative change log is
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
 | 2026-12-10 | Additive: the input portal, `portal` and the `portal*` messages, direct cable only (section 6.8) |
+| 2026-12-18 | Additive: `hello.brightness` and `brightness`, the receiver's backlight (section 6.9) |

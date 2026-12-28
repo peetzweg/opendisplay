@@ -64,6 +64,9 @@ pub enum SenderAction {
     Pencil(Pencil),
     Proximity(Proximity),
     Stats(serde_json::Value),
+    /// The receiver reported its backlight level, 0 to 1 (§6.9). Only from
+    /// a receiver whose latest `hello` offers backlight control.
+    Brightness(f64),
     /// Receiver locked; it will come back (§6.1).
     ReceiverSleeping,
     /// Receiver quit for good (§6.1).
@@ -221,6 +224,33 @@ impl SenderSession {
         self.control(&ControlMessage::CursorImg(img))
     }
 
+    /// Whether the receiver's latest `hello` offers backlight control (§6.9).
+    pub fn offers_brightness(&self) -> bool {
+        self.hello.as_ref().is_some_and(|h| h.brightness.is_some())
+    }
+
+    /// Set the receiver's backlight to `level` (clamped to 0 to 1), or with
+    /// `None` only ask for its reports (§6.9). `None` unless the receiver's
+    /// latest `hello` offers it, or `level` is not a number: a sender MUST
+    /// NOT send `brightness` to a receiver that does not offer it.
+    pub fn brightness(&self, level: Option<f64>) -> Option<SenderAction> {
+        if !self.connected || !self.offers_brightness() {
+            return None;
+        }
+        let payload = match level {
+            Some(l) if l.is_finite() => {
+                // Four decimals, as the Mac sender sends them.
+                let l = (l.clamp(0.0, 1.0) * 10_000.0).round() / 10_000.0;
+                serde_json::json!({"type": "brightness", "level": l})
+            }
+            Some(_) => return None,
+            None => serde_json::json!({"type": "brightness"}),
+        };
+        Some(SenderAction::Send(encode_frame(
+            payload.to_string().as_bytes(),
+        )))
+    }
+
     /// A cursor position update (§6.2/6.3). Goes over UDP when the channel is
     /// active, mirrored onto TCP until the receiver acknowledged the flow.
     pub fn cursor(&mut self, now: Now, x: f64, y: f64, visible: bool) -> Vec<SenderAction> {
@@ -346,6 +376,14 @@ impl SenderSession {
             ControlMessage::Sleeping => out.push(SenderAction::ReceiverSleeping),
             ControlMessage::Closing => out.push(SenderAction::ReceiverClosing),
             ControlMessage::CursorAck => self.udp_acked = true,
+            // Not in the catalog, like `power`: the level is all there is.
+            ControlMessage::Unknown { kind, raw } if kind == "brightness" => {
+                let level = raw.get("level").and_then(serde_json::Value::as_f64);
+                match level.filter(|l| (0.0..=1.0).contains(l)) {
+                    Some(l) if self.offers_brightness() => out.push(SenderAction::Brightness(l)),
+                    _ => self.counters.control_ignored += 1,
+                }
+            }
             ControlMessage::Unknown { kind, .. } => {
                 self.counters.control_ignored += 1;
                 self.warn_once(format!("unknown control type `{kind}`"), out);

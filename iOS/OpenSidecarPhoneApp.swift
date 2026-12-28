@@ -625,8 +625,14 @@ final class ReceiverModel: ObservableObject {
     func start() {
         guard !started else { return }
         started = true
+        brightness = BrightnessControl(receiver: receiver) { [weak self] in
+            self?.panelWindow?.windowScene?.screen ?? UIScreen.main
+        }
         receiver.start(port: 9000)
     }
+
+    /// The sender's control of this screen's backlight (PROTOCOL.md 6.9).
+    private var brightness: BrightnessControl?
 
     // MARK: - Lock vs app switch vs app quit
 
@@ -656,11 +662,13 @@ final class ReceiverModel: ObservableObject {
         Log.info("app switched away — keeping the session, rendering paused")
         beginBackgroundAssertion()
         receiver.setRenderingPaused(true)
+        brightness?.enteredBackground()
     }
 
     func sceneDidActivate() {
         endBackgroundAssertion()
         receiver.setRenderingPaused(false)
+        brightness?.becameActive()
         // A fold while the app was in the background: announce the screen it
         // came back on before a redialing Mac rebuilds for the old one.
         if let panelWindow { updatePanel(window: panelWindow) }
@@ -690,12 +698,15 @@ final class ReceiverModel: ObservableObject {
     func appWillTerminate() {
         Log.info("app terminating — closing session")
         receiver.shutDown()
+        brightness?.sessionEnded()
     }
 
     private func goToSleep() {
         receiver.enterSleep { [weak self] in
             DispatchQueue.main.async { self?.endBackgroundAssertion() }
         }
+        // After the close started: the device's own level is never reported.
+        brightness?.sessionEnded()
     }
 
     private func beginBackgroundAssertion() {
