@@ -1095,9 +1095,6 @@ struct ContentView: View {
                     }
                 }
 
-                Toggle("Adaptive WiFi bitrate (experimental)", isOn: $controller.adaptiveBitrate)
-                    .help("Adjust the live encoder target based on receiver reports. Your quality preset stays saved.")
-
                 Picker("Mode", selection: $controller.mode) {
                     Text("Extend").tag(CaptureMode.extend)
                     Text("Mirror").tag(CaptureMode.mirror)
@@ -1116,6 +1113,9 @@ struct ContentView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                Toggle("Adaptive WiFi bitrate (experimental)", isOn: $controller.adaptiveBitrate)
+                    .help("Adjust the live encoder target based on receiver reports. Your quality preset stays saved.")
 
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Show app in", selection: $controller.presentation) {

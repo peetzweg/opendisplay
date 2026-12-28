@@ -1779,7 +1779,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         Log.info("connection ready to \(endpointName)")
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
-        restoreRate()
         // Per-session; the receiver rewound its floor with the connection.
         // Keep both cursor-side resets on the cursor queue so reconnects do
         // not race the 120 Hz sampler. Publishing the matching generation in
@@ -1814,6 +1813,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // changes it. Reset the dedup state to re-send sprite + position to
         // the fresh peer — the cursor analogue of forcing a keyframe.
         lastCursorPNGHash = 0
+        restoreRate()
         lastReceived = Date()  // fresh grace period for the watchdog
         // An established connection whose interface vanishes does NOT get a
         // .failed/.waiting state update — NW keeps it and flags it non-viable

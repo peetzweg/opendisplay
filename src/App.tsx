@@ -677,6 +677,10 @@ export default function App() {
               injects as mouse events.</p>
             </details>
             <details>
+              <summary>Can I reduce congestion without changing the display size?</summary>
+              <p>On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.</p>
+            </details>
+            <details>
               <summary>Is this on the App Store?</summary>
               <p>Yes — the iPhone &amp; iPad receiver is{" "}
               <a href="https://apps.apple.com/app/id6780264891">live on the App Store</a>. The Mac
@@ -798,10 +802,6 @@ export default function App() {
               <p>It is off by default and waits for pairing before it works over WiFi: forwarded
               keystrokes are full control of the other Mac. <a href="docs/mac/mac-to-mac/">The guide</a> has the
               setup, the limits and what to check when it does not work.</p>
-            </details>
-            <details>
-              <summary>Can I reduce congestion without changing the display size?</summary>
-              <p>On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.</p>
             </details>
             <details>
               <summary>Which settings give the best picture?</summary>
