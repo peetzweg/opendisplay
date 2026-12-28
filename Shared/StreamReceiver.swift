@@ -1190,7 +1190,11 @@ final class StreamReceiver: ObservableObject {
             if let data, !data.isEmpty {
                 self.lastDataReceived = Date()
                 self.bytesThisWindow += data.count
-                self.buffer.append(data)
+                if self.buffer.isEmpty {
+                    self.buffer = data
+                } else {
+                    self.buffer.append(data)
+                }
                 self.drainFrames()
             }
             if let error {
@@ -1215,10 +1219,14 @@ final class StreamReceiver: ObservableObject {
             guard buffer.distance(from: cursor, to: buffer.endIndex) >= 4 + len else { break }
             let start = buffer.index(cursor, offsetBy: 4)
             let end = buffer.index(start, offsetBy: len)
-            handleAnnexB(Data(buffer[start..<end]))
+            handleAnnexB(buffer[start..<end])
             cursor = end
         }
-        buffer.removeSubrange(buffer.startIndex..<cursor)
+        if cursor == buffer.endIndex {
+            buffer = Data()
+        } else if cursor != buffer.startIndex {
+            buffer = Data(buffer[cursor...])
+        }
     }
 
     // MARK: - Annex B -> CMSampleBuffer
@@ -1236,26 +1244,9 @@ final class StreamReceiver: ObservableObject {
         // Split on 4-byte start codes (our sender only emits 00 00 00 01).
         // Bytes before the FIRST start code are the telemetry prefix
         // ({"cap":…,"snd":…} stamped by the Mac).
-        var nalus: [Data] = []
-        var metaPrefix: Data?
-        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
-            let bytes = raw.bindMemory(to: UInt8.self)
-            var naluStart: Int? = nil
-            var firstSC: Int? = nil
-            var i = 0
-            while i + 4 <= bytes.count {
-                if bytes[i] == 0, bytes[i+1] == 0, bytes[i+2] == 0, bytes[i+3] == 1 {
-                    if firstSC == nil { firstSC = i }
-                    if let s = naluStart, s < i { nalus.append(Data(bytes[s..<i])) }
-                    naluStart = i + 4
-                    i += 4
-                } else {
-                    i += 1
-                }
-            }
-            if let s = naluStart, s < bytes.count { nalus.append(Data(bytes[s...])) }
-            if let f = firstSC, f > 0 { metaPrefix = Data(bytes[0..<f]) }
-        }
+        let parsed = AnnexBFrame(data)
+        let nalus = parsed.units
+        let metaPrefix = parsed.prefix
 
         var captureMs: Double?
         var sendMs: Double?
@@ -1272,11 +1263,11 @@ final class StreamReceiver: ObservableObject {
                 guard nalu.count >= 2 else { continue }
                 switch (first >> 1) & 0x3F {
                 case 32:  // VPS
-                    if vps != nalu { vps = nalu; formatDesc = nil }
+                    if vps != nalu { vps = Data(nalu); formatDesc = nil }
                 case 33:  // SPS
-                    if sps != nalu { sps = nalu; formatDesc = nil }
+                    if sps != nalu { sps = Data(nalu); formatDesc = nil }
                 case 34:  // PPS
-                    if pps != nalu { pps = nalu; formatDesc = nil }
+                    if pps != nalu { pps = Data(nalu); formatDesc = nil }
                 case 0...31: vclNALUs.append(nalu)
                 default: break  // AUD, SEI, and other non-picture NALUs
                 }
@@ -1284,12 +1275,12 @@ final class StreamReceiver: ObservableObject {
                 switch first & 0x1F {
                 case 7:                                  // SPS (stream may change
                     if sps != nalu {                     //  size on rotation)
-                        sps = nalu
+                        sps = Data(nalu)
                         formatDesc = nil
                     }
                 case 8:                                  // PPS
                     if pps != nalu {
-                        pps = nalu
+                        pps = Data(nalu)
                         formatDesc = nil
                     }
                 case 6: break                            // SEI — skip
@@ -1387,35 +1378,9 @@ final class StreamReceiver: ObservableObject {
         // frame rate. setRenderingPaused(false) re-syncs with a keyframe.
         if renderingPaused { return }
 
-        // Build one AVCC buffer: each NALU prefixed with 4-byte big-endian length.
-        var avcc = Data(capacity: nalus.reduce(0) { $0 + $1.count + 4 })
-        for nalu in nalus {
-            var len = UInt32(nalu.count).bigEndian
-            avcc.append(Data(bytes: &len, count: 4))
-            avcc.append(nalu)
-        }
-
-        // Allocate a block buffer that OWNS its memory and copy the bytes in —
-        // referencing a transient Swift buffer here is a use-after-free.
-        var blockBuffer: CMBlockBuffer?
-        guard CMBlockBufferCreateWithMemoryBlock(
-                allocator: kCFAllocatorDefault,
-                memoryBlock: nil,                   // let CoreMedia allocate
-                blockLength: avcc.count,
-                blockAllocator: kCFAllocatorDefault,
-                customBlockSource: nil, offsetToData: 0,
-                dataLength: avcc.count, flags: 0,
-                blockBufferOut: &blockBuffer) == noErr,
-              let blockBuffer else { return }
-        let copyStatus = avcc.withUnsafeBytes { raw in
-            CMBlockBufferReplaceDataBytes(
-                with: raw.baseAddress!, blockBuffer: blockBuffer,
-                offsetIntoDestination: 0, dataLength: avcc.count)
-        }
-        guard copyStatus == noErr else { return }
-
+        guard let blockBuffer = AnnexBFrame.block(nalus) else { return }
         var sample: CMSampleBuffer?
-        var sizeArr = [avcc.count]
+        var sizeArr = [CMBlockBufferGetDataLength(blockBuffer)]
         CMSampleBufferCreateReady(
             allocator: kCFAllocatorDefault,
             dataBuffer: blockBuffer,
