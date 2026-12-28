@@ -172,6 +172,7 @@ targets:
       - Mac/TestPatternWindow.swift
       - Mac/PortalWire.swift
       - Mac/PortalEdge.swift
+      - Mac/OpeningProbe.swift
       - Mac/PortalSender.swift
       - Mac/PortalCapture.swift
       - Mac/PortalPushLip.swift

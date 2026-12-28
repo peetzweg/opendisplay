@@ -1754,6 +1754,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         consecutiveRefusals = 0
         disconnectedSince = nil
         needsKeyframe = true   // new peer needs SPS/PPS + IDR
+        openingProbe = OpeningProbe()
+        onPeerWiFi = false
+        if let interfaces = conn.currentPath?.availableInterfaces, interfaces.count == 1,
+           let link = interfaces.first {
+            onPeerWiFi = link.name.hasPrefix("awdl") || link.name.hasPrefix("llw")
+        }
         resetFrameRateLimiterForReconnect()
         // Announce an already-running stream before enabling frame sends on
         // this socket, so the announcement is the first thing the new peer
@@ -2796,6 +2802,28 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return "encoder ready: \(size.width)x\(size.height) \(configuration.codec.uppercased()) \(bitrate / 1_000_000)Mbps @\(configuration.framesPerSecond)fps quality=\(quality.rawValue) lowLatencyRC=\(rateControl == .lowLatency)\(rateControl == .standardAfterFallback ? " (fallback)" : "")"
     }
 
+    private var openingProbe = OpeningProbe()
+    private var onPeerWiFi = false
+
+    private func preparePeerForRedraw(_ sample: CMSampleBuffer, pixels: CVPixelBuffer) {
+        guard onPeerWiFi, helloSeenOnConnection,
+              lastHello?.device == "iPad", (encoder?.configuration.framesPerSecond ?? 0) > 60, let conn = connection else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let resumed = openingProbe.resumed(at: now)
+        guard openingProbe.eligible(at: now, queued: pendingSends) else { return }
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false)
+            as? [[SCStreamFrameInfo: Any]]
+        let rects = attachments?.first?[.dirtyRects] as? [Any] ?? []
+        let frame = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
+        let coverage = OpeningProbe.coverage(rects, frame: frame)
+        guard openingProbe.begin(at: now, queued: pendingSends, coverage: coverage, resumed: resumed) else { return }
+        let generation = connectionGeneration
+        conn.send(content: OpeningProbe.packet, completion: .contentProcessed { [weak self, weak conn] _ in
+            guard let self, let conn, self.connection === conn, generation == self.connectionGeneration else { return }
+            self.openingProbe.finish()
+        })
+    }
+
     // MARK: - Capture callback
 
     func stream(_ stream: SCStream,
@@ -2814,6 +2842,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             return
         }
 
+        if connectionReady && !isPipelineBackedUp() {
+            preparePeerForRedraw(sampleBuffer, pixels: pixelBuffer)
+        }
         lastPixelBuffer = pixelBuffer
         lastCaptureAt = Date()
         capFrames += 1
@@ -3017,6 +3048,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                   self.captureGenerationNow == generation,
                   self.connectionGeneration == deliveryGeneration else { return }
             self.noteFrameDelivered()
+            if self.onPeerWiFi {
+                self.openingProbe.noteVideo(bytes: frame.data.count, at: ProcessInfo.processInfo.systemUptime)
+            }
             let capturedAtMs = Int64(frame.submittedAt.timeIntervalSince1970 * 1000)
             let sndMs = Int64(frame.emittedAt.timeIntervalSince1970 * 1000)
             var framed = Data("{\"cap\":\(capturedAtMs),\"snd\":\(sndMs)}".utf8)

@@ -137,6 +137,10 @@ check at all — the app can only ever force builds that shipped _with_ it. So w
 ship the check now (dormant floor) to start the saturation clock, and only raise
 the floor once a force-capable build has spread.
 
+The optional wvWarm object on a high-refresh Apple peer path follows
+the unknown-message rule. It carries no input or display data and never
+changes a receiver requirement.
+
 ## 6. What we support — and what we don't
 
 **Supported:**
