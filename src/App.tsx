@@ -735,6 +735,10 @@ export default function App() {
               Mac and Windows senders also support USB.</p>
             </details>
             <details>
+              <summary>Can I try UDP video?</summary>
+              <p>Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.</p>
+            </details>
+            <details>
               <summary>Does it work on Linux?</summary>
               <p>Yes. The OpenDisplay Linux sender (<code>od-sender</code>)
               adds a virtual display to a Linux desktop and shows it on any OpenDisplay receiver,
@@ -817,10 +821,6 @@ export default function App() {
               Measured from an M5 Pro to a 5K iMac: Default + Best is the sharpest at about 30 fps; one or two
               steps toward Larger Text (1600×900) keeps text crisp at about 55 fps; Default + Fast is soft but
               about 58 fps for video. The README has the full table.</p>
-            </details>
-            <details>
-              <summary>Can I try UDP video?</summary>
-              <p>Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.</p>
             </details>
             <details>
               <summary>Is any of my screen data sent to a server?</summary>

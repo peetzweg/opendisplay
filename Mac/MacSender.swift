@@ -2611,7 +2611,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             let len = Int(UInt32(bigEndian: data.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) }))
             guard len > 0, len < 1 << 20 else { return }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self] payload, _, _, error in
-                guard let self, self.connection === conn, error == nil, let payload, payload.count == len else { return }
+                guard let self, error == nil, let payload, payload.count == len else { return }
+                guard self.connection === conn else { return }
                 self.handleControl(payload)
                 self.receiveControl(on: conn)
             }

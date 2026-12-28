@@ -1059,6 +1059,9 @@ struct ContentView: View {
 
             // Settings
             Form {
+                Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
+                    .help("Enable on both devices and reconnect. Use only on trusted networks.")
+
                 Section("Devices") {
                     if controller.deviceEntries.isEmpty {
                         Text("No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.")
@@ -1136,9 +1139,6 @@ struct ContentView: View {
                     .controlSize(.small)
                 }
                 .help("Opens System Settings → Displays, where you can position the extended displays relative to your Mac screen (Arrange…). Each device shows up as its own display, named after the device.")
-
-                Toggle("Hybrid UDP video (experimental)", isOn: $controller.useDatagrams)
-                    .help("Enable on both devices and reconnect. Use only on trusted networks.")
 
                 Section("Permissions") {
                     permissionRow(
