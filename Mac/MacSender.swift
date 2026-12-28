@@ -3209,12 +3209,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
             self.pendingSends -= 1
-            if error == nil, self.connection === connection, self.highRateDelivery {
-                self.submitPendingCapture()
-            }
             if let error {
                 Log.info("send error: \(error)")
                 return
+            }
+            if self.connection === connection, self.highRateDelivery {
+                self.submitPendingCapture()
             }
             self.framesSent += 1
             self.bytesSent += frame.count
