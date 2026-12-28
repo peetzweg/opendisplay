@@ -158,6 +158,8 @@ targets:
       - Mac/StreamConfiguration.swift
       - Mac/VirtualCanvasSizing.swift
       - Mac/PhoneInfo.swift
+      - Mac/SenderLanguage.swift
+      - Mac/SenderPanel.xcstrings
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
       - Mac/AndroidUSBFunction.swift

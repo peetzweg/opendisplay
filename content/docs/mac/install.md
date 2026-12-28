@@ -37,6 +37,11 @@ By default OpenDisplay sits in the **menu bar**. Its icon, two devices side
 by side, is filled while a device is connected. Click it to open the panel
 with the device list and the settings.
 
+Use **Language** (语言) above Permissions to follow macOS or switch the
+sender panel between English and Simplified Chinese during a session.
+The choice stays on this Mac. Live status messages, some tooltips, system
+dialogs and the receiver keep their own language.
+
 **Show app in** in the panel moves it:
 
 | Show app in | What you get |

@@ -553,6 +553,9 @@ but some **fail silently** if denied or missed. The Mac app shows a live
 permission status panel; the iPhone app has a settings screen (shake the
 phone, or tap Settings & Help when idle).
 
+The Mac sender panel has a **Language** picker for System default, English
+and Simplified Chinese. Switching languages keeps the stream connected.
+
 | Where | Permission | Needed for | If missing |
 |---|---|---|---|
 | Mac | Screen Recording | capturing the display | black screen on the phone |

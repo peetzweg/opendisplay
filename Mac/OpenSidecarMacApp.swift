@@ -1023,6 +1023,7 @@ final class PermissionMonitor: ObservableObject {
 }
 
 struct ContentView: View {
+    @AppStorage("senderLanguage") private var language = SenderLanguage.system
     @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
     // Optional so the view still compiles/previews without an updater (e.g.
@@ -1039,13 +1040,13 @@ struct ContentView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("OpenDisplay")
                         .font(.title3.bold())
-                    Text("Your iPads, iPhones and Macs as extra displays")
+                    Text(language.label("Your iPads, iPhones and Macs as extra displays"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 if controller.running {
-                    Button("Disconnect All") { controller.disconnectAll() }
+                    Button(language.label("Disconnect All")) { controller.disconnectAll() }
                         .controlSize(.large)
                 }
             }
@@ -1055,9 +1056,9 @@ struct ContentView: View {
 
             // Settings
             Form {
-                Section("Devices") {
+                Section(language.label("Devices")) {
                     if controller.deviceEntries.isEmpty {
-                        Text("No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network.")
+                        Text(language.label("No devices found — plug one in via USB, or open the OpenDisplay app on a device on this WiFi network."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -1081,7 +1082,7 @@ struct ContentView: View {
                                 }
                                 Spacer()
                                 if let target = entry.preferredTarget {
-                                    Button("Connect") {
+                                    Button(language.label("Connect")) {
                                         controller.connect(to: target, userInitiated: true)
                                     }
                                     .controlSize(.small)
@@ -1091,40 +1092,40 @@ struct ContentView: View {
                     }
                 }
 
-                Picker("Mode", selection: $controller.mode) {
-                    Text("Extend").tag(CaptureMode.extend)
-                    Text("Mirror").tag(CaptureMode.mirror)
+                Picker(language.label("Mode"), selection: $controller.mode) {
+                    Text(language.label("Extend")).tag(CaptureMode.extend)
+                    Text(language.label("Mirror")).tag(CaptureMode.mirror)
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: controller.mode) { controller.restartAll() }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Picker("Quality", selection: $controller.quality) {
+                    Picker(language.label("Quality"), selection: $controller.quality) {
                         ForEach(StreamQuality.allCases, id: \.self) { q in
-                            Text(q.label).tag(q)
+                            Text(language.label(q.label)).tag(q)
                         }
                     }
                     .onChange(of: controller.quality) { controller.restartAll() }
-                    Text(controller.quality.explanation)
+                    Text(language.label(controller.quality.explanation))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Picker("Show app in", selection: $controller.presentation) {
+                    Picker(language.label("Show app in"), selection: $controller.presentation) {
                         ForEach(AppPresentation.allCases, id: \.self) { p in
-                            Text(p.label).tag(p)
+                            Text(language.label(p.label)).tag(p)
                         }
                     }
                     if controller.presentation == .background {
-                        Text("No menu bar or Dock icon — streaming keeps running. Open the OpenDisplay app again (Spotlight/Finder) to show this window.")
+                        Text(language.label("No menu bar or Dock icon — streaming keeps running. Open the OpenDisplay app again (Spotlight/Finder) to show this window."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
 
-                LabeledContent("Display layout") {
-                    Button("Arrange Displays…") {
+                LabeledContent(language.label("Display layout")) {
+                    Button(language.label("Arrange Displays…")) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
                             NSWorkspace.shared.open(url)
                         }
@@ -1133,7 +1134,13 @@ struct ContentView: View {
                 }
                 .help("Opens System Settings → Displays, where you can position the extended displays relative to your Mac screen (Arrange…). Each device shows up as its own display, named after the device.")
 
-                Section("Permissions") {
+                Picker(language.label("Language"), selection: $language) {
+                    Text(language.label("System default")).tag(SenderLanguage.system)
+                    Text(verbatim: "English").tag(SenderLanguage.english)
+                    Text(verbatim: "简体中文").tag(SenderLanguage.chinese)
+                }
+
+                Section(language.label("Permissions")) {
                     permissionRow(
                         "Screen Recording",
                         granted: permissions.screenRecording,
@@ -1176,20 +1183,20 @@ struct ContentView: View {
                     .frame(width: 9, height: 9)
                 Text(controller.running
                      ? "\(controller.sessions.count) device\(controller.sessions.count == 1 ? "" : "s") connected"
-                     : "Idle")
+                     : language.label("Idle"))
                     .font(.callout)
                     .lineLimit(1)
                 Spacer()
                 // Support affordance: bug reports are much easier to act on
                 // with the log attached, and users shouldn't have to be told a
                 // filesystem path to find it.
-                Button("Logs") { Log.revealInFinder() }
+                Button(language.label("Logs")) { Log.revealInFinder() }
                     .controlSize(.small)
                     .help("Reveal the OpenDisplay log files in Finder")
                 if let updater {
                     CheckForUpdatesView(updater: updater)
                 }
-                Button("Quit") { NSApp.terminate(nil) }
+                Button(language.label("Quit")) { NSApp.terminate(nil) }
                     .controlSize(.small)
             }
             .padding(.horizontal, 16)
@@ -1207,9 +1214,9 @@ struct ContentView: View {
                             : granted ? "checkmark.circle.fill" : "xmark.circle.fill")
                 .foregroundStyle(uncertain ? .orange : granted ? .green : .red)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title)
+                Text(language.label(title))
                 if uncertain || !granted {
-                    Text(help)
+                    Text(language.label(help))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1217,11 +1224,11 @@ struct ContentView: View {
             Spacer()
             if uncertain || !granted {
                 if let request {
-                    Button("Grant…") { request() }
+                    Button(language.label("Grant…")) { request() }
                         .controlSize(.small)
                         .help("Ask macOS for this permission. If the system dialog was already dismissed once, this registers the app under \(title) in System Settings — flip the toggle there.")
                 }
-                Button("Open Settings") {
+                Button(language.label("Open Settings")) {
                     PermissionMonitor.openPrivacyPane(anchor)
                 }
                 .controlSize(.small)
@@ -1233,6 +1240,7 @@ struct ContentView: View {
 /// One connected device: live status, throughput, reconnect + disconnect.
 @MainActor
 struct SessionRow: View {
+    @AppStorage("senderLanguage") private var language = SenderLanguage.system
     let title: String
     @ObservedObject var session: DeviceSession
     let controller: SenderController
@@ -1266,7 +1274,7 @@ struct SessionRow: View {
             // A live session recovers on its own (liveness watchdog, redial,
             // transport failover), so only a failed start gets a button.
             if session.failed {
-                Button("Retry") { controller.retry(session) }
+                Button(language.label("Retry")) { controller.retry(session) }
                     .controlSize(.small)
                     .help("Start this connection over")
             }
@@ -1279,9 +1287,9 @@ struct SessionRow: View {
                 .controlSize(.small)
                 .help("Shut down \(title)")
                 .confirmationDialog("Shut down \(title) now?", isPresented: $confirmingShutdown) {
-                    Button("Shut Down", role: .destructive) { session.sender.requestPower(.shutdown) }
+                    Button(language.label("Shut Down"), role: .destructive) { session.sender.requestPower(.shutdown) }
                 } message: {
-                    Text("Apps on it with unsaved changes can still stop the shutdown.")
+                    Text(language.label("Apps on it with unsaved changes can still stop the shutdown."))
                 }
             }
             if !session.displaySizeOutcomes.isEmpty {
@@ -1296,7 +1304,7 @@ struct SessionRow: View {
                     DisplaySizePicker(session: session)
                 }
             }
-            Button("Disconnect") { controller.disconnect(session) }
+            Button(language.label("Disconnect")) { controller.disconnect(session) }
                 .controlSize(.small)
         }
     }
@@ -1306,17 +1314,18 @@ struct SessionRow: View {
 /// exact desktop it gives underneath, and the stream when it is not 1:1.
 @MainActor
 struct DisplaySizePicker: View {
+    @AppStorage("senderLanguage") private var language = SenderLanguage.system
     @ObservedObject var session: DeviceSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Display size").font(.headline)
-            Picker("Display size", selection: Binding(
+            Text(language.label("Display size")).font(.headline)
+            Picker(language.label("Display size"), selection: Binding(
                 get: { session.displaySize },
                 set: { session.setDisplaySize($0) })) {
                 ForEach(session.displaySizeOutcomes, id: \.choice) { outcome in
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(outcome.choice.title)
+                        Text(language.label(outcome.choice.title))
                         Text(caption(for: outcome))
                             .font(.caption)
                             .foregroundStyle(.secondary)

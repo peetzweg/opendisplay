@@ -710,6 +710,10 @@ export default function App() {
               screen (shake the phone) that links straight there. USB mode needs none of this.</p>
             </details>
             <details>
+              <summary>Can I switch the Mac panel language?</summary>
+              <p>Use Language in the sender panel to follow macOS or choose English or Simplified Chinese without reconnecting.</p>
+            </details>
+            <details>
               <summary>iPad support?</summary>
               <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone{" "}
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
