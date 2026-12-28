@@ -164,6 +164,11 @@ targets:
       - Mac/USBAccessory.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
+      - Mac/HardwareInputInjector.swift
+      - Shared/HardwareInput.swift
+      - Shared/HardwareKeyboardMapping.swift
+      - Shared/TrackpadTuning.swift
+      - Shared/InputStrings.xcstrings
       - Mac/VideoEncoder.swift
       - Mac/MacSender.swift
       - Mac/VirtualDisplay.swift
@@ -217,6 +222,13 @@ targets:
         # app follows its window instead (an iPhone Duo's Split View, iPadOS
         # 27 multitasking); the receiver reports whatever window it gets.
         UIRequiresFullScreen: true
+        UIApplicationSupportsIndirectInputEvents: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Receiver
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).ReceiverSceneDelegate
         UIRequiresFullScreenIgnoredStartingWithVersion: "27"
         # A ProMotion iPhone caps an app's display links and Core Animation
         # animations at 60 Hz unless the app carries this key. The app has one

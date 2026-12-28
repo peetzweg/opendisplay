@@ -115,6 +115,8 @@ which only works on non-Retina iMacs from 2009 to 2014.
 
 ## FAQ
 
+**Can I type on my iPad keyboard?** Enable [keyboard and trackpad input](HARDWARE_INPUT.md) on an updated iPad connected to an updated Mac over USB.
+
 **Why do I see the purple screen-recording indicator in the menu bar?**
 That's a macOS privacy indicator shown for *any* app that captures the
 screen — Duet, Luna, OBS, and Zoom trigger it too. Apple Sidecar doesn't,

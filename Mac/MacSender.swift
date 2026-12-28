@@ -184,6 +184,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var lastHello: PhoneInfo?
     private var helloContinuation: CheckedContinuation<PhoneInfo, Error>?
     private var inputInjector: InputInjector?
+    private var ipadInputNegotiated = false
+    private let hardwareInputInjector = HardwareInputInjector(displayID: 0)
 
     // Liveness: both sides ping every 2s; if nothing arrives for 5s the link
     // is half-open (e.g. usbmuxd accepted but the device is gone) — reconnect.
@@ -1409,6 +1411,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }
             throw error
         }
+        hardwareInputInjector.setDisplayID(display.displayID)
         captureDisplayID = display.displayID
         lastCursorPNGHash = 0      // rotation rebuilds: re-send the sprite
         startCursorEcho()
@@ -1483,6 +1486,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self, !self.stopped else { return }
             let label = if case .tcp = newTransport { "WiFi" } else { "USB" }
             Log.info("switching \(self.endpointName) to \(label)")
+            self.hardwareInputInjector.releaseAll()
+            self.ipadInputNegotiated = false
             self.transport = newTransport
             // Fresh grace window: if the new link can't come up either, the
             // session ends like any other disconnect instead of dialing
@@ -1509,6 +1514,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Declare the device gone and end the session (must be called on `queue`).
     private func reportGone(_ reason: String) {
         guard !goneReported, !stopped else { return }
+        hardwareInputInjector.releaseAll()
         goneReported = true
         Log.info(reason)
         Task { @MainActor in self.onDisconnected?() }
@@ -1578,6 +1584,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // A retired stream commonly reports its stop after the replacement is
         // already live. It must not tear down that replacement (#203).
         guard stream === self.stream else { return }
+        hardwareInputInjector.releaseAll()
         Log.info("stream stopped with error: \(error)")
         // The user stopped this capture from the system UI (the menu bar's
         // recording indicator / "Stop Extending"). That is a disconnect, not
@@ -1739,6 +1746,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         Log.info("connection ready to \(endpointName)")
         connectionGeneration &+= 1
         let readyGeneration = connectionGeneration
+        hardwareInputInjector.releaseAll()
+        ipadInputNegotiated = false
         // Per-session; the receiver rewound its floor with the connection.
         // Keep both cursor-side resets on the cursor queue so reconnects do
         // not race the 120 Hz sampler. Publishing the matching generation in
@@ -2204,6 +2213,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             }
         }
         connectionReady = false
+        hardwareInputInjector.releaseAll()
+        ipadInputNegotiated = false
         // Whatever this session rode is gone; deciding to redial means it is
         // an ordinary reconnecting session now. A stale direct-link flag here
         // would let the first dial hiccup end the session via linkDied.
@@ -2551,9 +2562,33 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard len > 0, len < 1 << 20 else { return }
             conn.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self] payload, _, _, error in
                 guard let self, error == nil, let payload, payload.count == len else { return }
+                guard self.connection === conn else { return }
                 self.handleControl(payload)
                 self.receiveControl(on: conn)
             }
+        }
+    }
+
+    private var isIPadUSB: Bool {
+        if case .usb = transport { return true }
+        return false
+    }
+
+    private func handleIPadInput(_ type: String, data: Data) {
+        guard !stopped, connectionReady, isIPadUSB, ipadInputNegotiated, stream != nil else { return }
+        switch type {
+        case HardwareInput.hardwareKey:
+            if let key = HardwareInput.decode(HardwareInput.Key.self, from: data) { hardwareInputInjector.key(key) }
+        case HardwareInput.hardwarePointer:
+            if let pointer = HardwareInput.decode(HardwareInput.Pointer.self, from: data) { hardwareInputInjector.pointer(pointer) }
+        case HardwareInput.relativePointer:
+            if let pointer = HardwareInput.decode(HardwareInput.RelativePointer.self, from: data) { hardwareInputInjector.relativePointer(pointer) }
+        case HardwareInput.preciseScroll:
+            if let scroll = HardwareInput.decode(HardwareInput.PreciseScroll.self, from: data) { hardwareInputInjector.preciseScroll(scroll) }
+        case HardwareInput.hardwareScroll:
+            if let scroll = HardwareInput.decode(HardwareInput.Scroll.self, from: data) { hardwareInputInjector.scroll(scroll) }
+        case HardwareInput.hardwareReset: hardwareInputInjector.releaseAll()
+        default: break
         }
     }
 
@@ -2577,6 +2612,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 let mt = Date().timeIntervalSince1970 * 1000
                 sendJSONFrame("{\"type\":\"pong\",\"t\":\(t),\"mt\":\(mt)}")
             }
+        case HardwareInput.hardwareKey, HardwareInput.hardwarePointer, HardwareInput.relativePointer,
+             HardwareInput.preciseScroll, HardwareInput.hardwareScroll, HardwareInput.hardwareReset:
+            handleIPadInput(type, data: payload)
         case "stats":
             // Aggregated pipeline health measured on the phone — logged here
             // so one file holds both ends of the story.
@@ -2628,6 +2666,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 // message types. Sending on every hello is idempotent — the
                 // phone dedupes by content.
                 sendWelcome()
+                let allowInput = HardwareInput.supported(obj, usb: isIPadUSB)
+                if ipadInputNegotiated && !allowInput { hardwareInputInjector.releaseAll() }
+                ipadInputNegotiated = allowInput
+                if allowInput {
+                    sendJSONFrame("{\"type\":\"\(HardwareInput.offer)\",\"feature\":\"\(HardwareInput.feature)\"}")
+                }
                 if let selected = activeStreamConfigurationSnapshot, peerAcceptsActiveCodec {
                     sendStreamConfiguration(selected)
                 }
@@ -3234,6 +3278,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         activeStreamConfiguration = nil
         frameRateLimiter = FrameRateLimiter(framesPerSecond: 60)
         pipelineLock.unlock()
+        hardwareInputInjector.setDisplayID(0)
         captureDisplayID = 0
         queue.async { self.captureSourceCheck = CaptureSourceCheck() }
         if discardingLastFrame {

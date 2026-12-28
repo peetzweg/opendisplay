@@ -39,6 +39,10 @@ session back to WiFi when the device is also on the network; otherwise the
 Mac retries for a few seconds and then ends it. Unplugging the cable to a
 spare Mac ends that session: pulling the cable is how you stop it.
 
+With matching Mac and iPad builds, enable **Keyboard & trackpad input**
+in iPad settings and grant Accessibility on the Mac. Hardware keys use the
+Mac layout. This option only works over USB. System shortcuts can stay on iPad.
+
 ## Over WiFi
 
 Put the device on the same network as the Mac and open the OpenDisplay app

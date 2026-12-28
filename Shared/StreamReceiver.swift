@@ -77,6 +77,12 @@ final class StreamReceiver: ObservableObject {
     /// Mac protocol version from the most recent `welcome` message.
     @Published private(set) var macProtocolVersion = WireProtocol.assumedWhenAbsent
 
+    @Published private(set) var macSupportsHardwareInput = false
+    var macSupportsRelativePointer: Bool { macSupportsHardwareInput }
+    var macSupportsPreciseScroll: Bool { macSupportsHardwareInput }
+    private weak var inputConnection: NWConnection?
+    private weak var foregroundInputPeer: NWConnection? // main queue only
+
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
 
@@ -492,6 +498,7 @@ final class StreamReceiver: ObservableObject {
                 return
             }
             Log.info("closing session — announcing \(type) to the Mac")
+            if self.inputConnection === conn { self.sendControl(["type": HardwareInput.hardwareReset], on: conn) }
             self.sendControl(["type": type], on: conn) {
                 self.queue.async { finish() }
             }
@@ -717,6 +724,8 @@ final class StreamReceiver: ObservableObject {
         if greeted { Log.info("newcomer proved itself — adopting it as the session") }
         connection?.cancel()
         connection = conn
+        inputConnection = nil
+        DispatchQueue.main.async { self.macSupportsHardwareInput = false }
         // The race is decided: rival candidates die here.
         for pending in pendingConnections where pending !== conn { pending.cancel() }
         pendingConnections.removeAll()
@@ -903,6 +912,11 @@ final class StreamReceiver: ObservableObject {
             let height = obj["height"] as? Int ?? 0
             let fps = obj["framesPerSecond"] as? Int ?? 0
             Log.info("stream configuration: \(codec.uppercased()) \(width)x\(height) @\(fps)fps")
+        case HardwareInput.offer:
+            guard deviceKind == "iPad", let conn = connection, Self.isUSBPeer(conn),
+                  obj["feature"] as? String == HardwareInput.feature else { return }
+            inputConnection = conn
+            DispatchQueue.main.async { self.foregroundInputPeer = conn; self.macSupportsHardwareInput = true }
         case WireMessage.power:
             let action = (obj["action"] as? String).flatMap(PowerAction.init(rawValue:))
             guard let action, powerActions.contains(action),
@@ -992,6 +1006,7 @@ final class StreamReceiver: ObservableObject {
             "pv": WireProtocol.version,   // issue #132 — absent on old receivers
             "displayMaxFrameRate": displayMaxFrameRate,
         ]
+        if deviceKind == "iPad", Self.isUSBPeer(conn) { hello["ipadInput"] = HardwareInput.feature }
         let panel = panelOverride ?? PanelAnnouncement(
             pixelsWide: devicePixelsWide, pixelsHigh: devicePixelsHigh, scale: deviceScale)
         hello["panel"] = panel.json
@@ -1177,6 +1192,66 @@ final class StreamReceiver: ObservableObject {
             if let error { Log.info("control send error: \(error)") }
             completion?()
         })
+    }
+
+    private static func isUSBPeer(_ conn: NWConnection) -> Bool {
+        guard case let .hostPort(host, _) = conn.endpoint else { return false }
+        switch host {
+        case .ipv4(let ip): return ip == .loopback
+        case .ipv6(let ip): return ip == .loopback
+        default: return false
+        }
+    }
+
+    private func sendInput(_ message: [String: Any]) {
+        guard macSupportsHardwareInput, let peer = foregroundInputPeer else { return }
+        queue.async { [weak self] in
+            guard let self, self.connection === peer, self.inputConnection === peer else { return }
+            self.sendControl(message, on: peer)
+        }
+    }
+
+    /// Optional hardware input is silent when paired with a legacy sender.
+    func sendHardwareKey(_ input: HardwareInput.Key) {
+        guard macSupportsHardwareInput, input.isValid else { return }
+        sendInput(["type": HardwareInput.hardwareKey, "code": input.code,
+                     "down": input.down, "mod": input.mod])
+    }
+
+    func sendHardwarePointer(_ input: HardwareInput.Pointer) {
+        guard macSupportsHardwareInput, input.isValid else { return }
+        sendInput(["type": HardwareInput.hardwarePointer, "phase": input.phase.rawValue,
+                     "x": input.x, "y": input.y, "button": input.button,
+                     "clicks": input.clicks, "mod": input.mod])
+    }
+
+    func sendRelativePointer(_ input: HardwareInput.RelativePointer) {
+        guard macSupportsRelativePointer, input.isValid else { return }
+        sendInput(["type": HardwareInput.relativePointer, "phase": input.phase.rawValue,
+                     "dx": input.dx, "dy": input.dy, "button": input.button,
+                     "clicks": input.clicks, "mod": input.mod])
+    }
+
+    func sendPreciseScroll(_ input: HardwareInput.PreciseScroll, legacyPixelScale: Double = 2) {
+        guard input.isValid else { return }
+        if macSupportsPreciseScroll {
+            sendInput(["type": HardwareInput.preciseScroll, "dx": input.dx, "dy": input.dy,
+                         "mod": input.mod, "phase": input.phase.rawValue])
+        } else if input.phase == .began || input.phase == .changed {
+            sendHardwareScroll(.init(dx: input.dx * legacyPixelScale,
+                                     dy: input.dy * legacyPixelScale, mod: input.mod))
+        }
+    }
+
+    func sendHardwareScroll(_ input: HardwareInput.Scroll) {
+        guard macSupportsHardwareInput, input.isValid else { return }
+        sendInput(["type": HardwareInput.hardwareScroll,
+                     "dx": input.dx, "dy": input.dy, "mod": input.mod])
+    }
+
+    func resetHardwareInput() {
+        guard macSupportsHardwareInput else { return }
+        sendInput(["type": HardwareInput.hardwareReset])
     }
 
     // MARK: - Socket read + length-prefixed deframing
@@ -1652,6 +1727,7 @@ final class StreamReceiver: ObservableObject {
         DispatchQueue.main.async {
             self.connected = value
             if !value {
+                self.macSupportsHardwareInput = false
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
             }
         }
