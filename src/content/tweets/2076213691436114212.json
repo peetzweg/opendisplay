@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 13,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-12T07:54:52.000Z",
+  "display_text_range": [
+    0,
+    265
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/EwDFRQf0i7",
+        "expanded_url": "https://x.com/abskoop/status/2076213691436114212/photo/1",
+        "indices": [
+          265,
+          288
+        ],
+        "url": "https://t.co/EwDFRQf0i7"
+      }
+    ]
+  },
+  "id_str": "2076213691436114212",
+  "text": "Turn idle iPhone / iPad into Mac secondary screen?🥸\n\nOpenDisplay: Free open-source tool that turns iPhone/iPad into a real extended display.\n\nUSB/WiFi connection, touch input, no same Apple ID required.\n\nGreat open-source alternative to Sidecar &amp; Duet Display. https://t.co/EwDFRQf0i7",
+  "user": {
+    "id_str": "2262723812",
+    "name": "ahhhhfs",
+    "screen_name": "abskoop",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1429676617329119233/C_U_KwBv_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2076213691436114212"
+    ],
+    "editable_until_msecs": "1783846492000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/EwDFRQf0i7",
+      "expanded_url": "https://x.com/abskoop/status/2076213691436114212/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        265,
+        288
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HNAwongbUAAcPVX.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1508,
+            "w": 2692,
+            "x": 0,
+            "y": 120
+          },
+          {
+            "h": 2246,
+            "w": 2246,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2246,
+            "w": 1970,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 2246,
+            "w": 1123,
+            "x": 44,
+            "y": 0
+          },
+          {
+            "h": 2246,
+            "w": 2692,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 2246,
+        "width": 2692
+      },
+      "sizes": {
+        "large": {
+          "h": 1709,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 1001,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 567,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/EwDFRQf0i7"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1508,
+          "w": 2692,
+          "x": 0,
+          "y": 120
+        },
+        {
+          "h": 2246,
+          "w": 2246,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2246,
+          "w": 1970,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 2246,
+          "w": 1123,
+          "x": 44,
+          "y": 0
+        },
+        {
+          "h": 2246,
+          "w": 2692,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/abskoop/status/2076213691436114212/photo/1",
+      "url": "https://pbs.twimg.com/media/HNAwongbUAAcPVX.jpg",
+      "width": 2692,
+      "height": 2246
+    }
+  ],
+  "conversation_count": 9,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

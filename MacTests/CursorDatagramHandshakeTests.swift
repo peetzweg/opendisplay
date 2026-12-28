@@ -14,5 +14,14 @@ final class CursorDatagramHandshakeTests: XCTestCase {
         XCTAssertTrue(reordered.acknowledge)
         XCTAssertFalse(reordered.apply)
     }
-
+    func testFirstDatagramAndNewSession() {
+        var handshake = CursorDatagramHandshake()
+        XCTAssertFalse(handshake.receive(sequence: 0, lastApplied: 0).acknowledge)
+        let first = handshake.receive(sequence: 1, lastApplied: 0)
+        XCTAssertTrue(first.acknowledge)
+        XCTAssertTrue(first.apply)
+        let duplicate = handshake.receive(sequence: 1, lastApplied: 1)
+        XCTAssertFalse(duplicate.acknowledge)
+        XCTAssertFalse(duplicate.apply)
+    }
 }

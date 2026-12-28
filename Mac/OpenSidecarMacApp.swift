@@ -29,8 +29,10 @@ struct OpenSidecarMacApp: App {
         )) {
             ContentView(controller: controller, updater: appDelegate.updater)
         } label: {
-            Image(systemName: controller.running
-                  ? "rectangle.on.rectangle.fill" : "rectangle.on.rectangle")
+            // OpenDisplay's own mark, the two devices of the app icon,
+            // filled while a session runs. Template images: the menu bar
+            // tints them.
+            Image(controller.running ? "OpenDisplaySymbolFilled" : "OpenDisplaySymbol")
         }
         .menuBarExtraStyle(.window)
     }
@@ -121,7 +123,6 @@ final class DeviceSession: ObservableObject, Identifiable {
 
     @Published var status = "Starting…"
     @Published var framesSent = 0
-    @Published var mbps = 0.0
     // The sender's start() threw: the pipeline is freed, only this row's
     // error text remains. A failed session must never swallow a fresh
     // connect for its device the way a live one does.
@@ -132,6 +133,9 @@ final class DeviceSession: ObservableObject, Identifiable {
     // "iPhone" / "iPad" from hello — naming fallback while (or in case)
     // lockdown hasn't resolved the device's real name.
     var deviceKind: String?
+    // Power actions the receiver offers on the live path (PROTOCOL.md 6.6).
+    // Every hello replaces it, so it follows the session on and off the cable.
+    @Published var powerActions: [PowerAction] = []
     // `target` names the identity the session was created for; the live
     // transport can migrate (cable-in upgrade, unplug failover) — these
     // track where the sender actually is right now.
@@ -151,6 +155,32 @@ final class DeviceSession: ObservableObject, Identifiable {
     @Published var wired = false
 
     var transportLabel: String { onUSB ? "USB" : wired ? "Cable" : "WiFi" }
+
+    // The Display size control (extend only): the choice for this device
+    // and what each choice gives on it, from the latest hello.
+    private var lastHello: PhoneInfo?
+    @Published private(set) var displaySize: DisplaySize = .default
+    @Published private(set) var displaySizeOutcomes: [DisplaySizeOutcome] = []
+
+    func helloArrived(_ info: PhoneInfo) {
+        lastHello = info
+        refreshDisplaySize()
+    }
+
+    func setDisplaySize(_ size: DisplaySize) {
+        guard let info = lastHello else { return }
+        sender.setDisplaySize(size, for: info)
+        refreshDisplaySize()
+    }
+
+    /// Also called when the picker opens: the outcomes can change without a
+    /// hello (an HEVC failure, a refused 2x mode).
+    func refreshDisplaySize() {
+        guard let info = lastHello else { return }
+        displaySize = DisplaySizeStore.load(key: sender.displaySizeKey(for: info))
+        let outcomes = sender.displaySizeOutcomes(for: info)
+        if outcomes != displaySizeOutcomes { displaySizeOutcomes = outcomes }
+    }
 
     init(id: String, target: ConnectionTarget, name: String, sender: MacSender) {
         self.id = id
@@ -183,7 +213,12 @@ final class SenderController: ObservableObject {
 
     @Published var sessions: [DeviceSession] = []
     @Published var discovered: [NWBrowser.Result] = []
+    // Every cabled device: usbmuxd's iPhones and iPads plus Android devices
+    // in accessory mode (udid `aoa:<serial>`). The connection policy treats
+    // them alike.
     @Published var usbDevices: [UsbmuxDevice] = []
+    private var usbmuxDevices: [UsbmuxDevice] = []
+    private var accessoryDevices: [UsbmuxDevice] = []
     // `-host x.x.x.x` / `-port n` bypass usbmuxd with a manual TCP endpoint
     // (debugging escape hatch, e.g. an iproxy or SSH tunnel).
     @Published var host = UserDefaults.standard.string(forKey: "host") ?? "127.0.0.1"
@@ -197,7 +232,15 @@ final class SenderController: ObservableObject {
     var running: Bool { !sessions.isEmpty }
 
     private var browser: NWBrowser?
+    /// Local Network access is off for this app. macOS has no API to ask,
+    /// but a browse it blocks waits with a policy-denied error.
+    @Published private(set) var localNetworkDenied = false
+    private var browserRestart: Task<Void, Never>?
+    private var browserRestartDelay = Duration.seconds(2)
+    private var lastLoggedBrowserState = ""
+    private var lastLoggedReceivers: [String]?
     private var usbWatcher: UsbmuxDeviceWatcher?
+    private var accessoryWatcher: AccessoryDeviceWatcher?
 
     // Connection policy — one session per physical device, and the cable
     // wins whenever it's available (lower, steadier latency than WiFi):
@@ -238,15 +281,37 @@ final class SenderController: ObservableObject {
     // action to confirm, not auto-grab.
     private var wifiAutoConnectArmed = false
     private let wifiAutoConnectDeadline = Date().addingTimeInterval(12)
+    // Services whose Bonjour record is currently seen over the direct
+    // host-to-host cable. Plugging that cable in is a deliberate act, so a
+    // record newly gaining such an interface connects like a cabled iPhone
+    // does; plain WiFi discovery never grabs a (possibly shared) receiver
+    // after the launch window. Transition-based, so a record that stays on
+    // the cable connects once, not on every browse update.
+    private var onDirectCable: Set<String> = []
+    // Service names the user disconnected while cabled. The record can
+    // vanish and return without a replug (the receiver's display sleeps and
+    // wakes, it restarts), and a cable-only receiver's unplug looks the
+    // same, so the opt-out simply holds until the user connects by hand.
+    // In memory: a relaunched sender starts fresh.
+    private var cableOptOut: Set<String> = []
+    // Accessory-mode devices whose receiver app quit (`closing`). Dialing one
+    // opens the app again, so the next wired-list change must not redial it:
+    // the opt-out holds until the device is unplugged or the user connects it.
+    // In memory, like cableOptOut.
+    private var receiverClosedOnCable: Set<String> = []
+    // Every service seen on the cable this run: a Disconnect counts as a
+    // cable opt-out even while the record is briefly gone (receiver asleep).
+    private var everOnCable: Set<String> = []
 
     init() {
         startBrowsing()
         usbWatcher = UsbmuxDeviceWatcher { [weak self] devices in
-            guard let self else { return }
-            let detached = Set(self.usbDevices.map(\.udid)).subtracting(devices.map(\.udid))
-            self.usbDevices = devices
-            self.failover(detachedUDIDs: detached)
-            self.autoConnect()
+            self?.usbmuxDevices = devices
+            self?.wiredDevicesChanged()
+        }
+        accessoryWatcher = AccessoryDeviceWatcher { [weak self] devices in
+            self?.accessoryDevices = devices
+            self?.wiredDevicesChanged()
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
@@ -258,16 +323,76 @@ final class SenderController: ObservableObject {
     private func startBrowsing() {
         // TXT records carry the receiver's install id (new receivers).
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_opensidecar._tcp", domain: nil), using: .tcp)
+        browser.stateUpdateHandler = { [weak self, weak browser] state in
+            DispatchQueue.main.async {
+                guard let self, let browser, self.browser === browser else { return }
+                self.browserStateChanged(state)
+            }
+        }
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.discovered = Array(results)
+                self.logDiscoveredReceivers()
                 self.endSessionsWhoseServiceVanished()
                 self.autoConnect()
+                self.connectNewlyCabled()
             }
         }
         browser.start(queue: .main)
         self.browser = browser
+    }
+
+    /// A browse that fails or is blocked shows no devices and logged nothing
+    /// (#463): say why, and start over after a failure, which is final.
+    private func browserStateChanged(_ state: NWBrowser.State) {
+        let line: String
+        switch state {
+        case .ready:
+            localNetworkDenied = false
+            browserRestartDelay = .seconds(2)
+            line = "WiFi discovery: browsing for receivers"
+        case .waiting(let error):
+            localNetworkDenied = Self.isPolicyDenied(error)
+            line = localNetworkDenied
+                ? "WiFi discovery: blocked, Local Network access is off for this app"
+                    + " (System Settings > Privacy & Security > Local Network)"
+                : "WiFi discovery: waiting (\(error))"
+        case .failed(let error):
+            localNetworkDenied = Self.isPolicyDenied(error)
+            let delay = browserRestartDelay
+            browserRestartDelay = min(delay * 2, .seconds(60))
+            browser?.cancel()
+            browserRestart?.cancel()
+            browserRestart = Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard let self, !Task.isCancelled else { return }
+                self.startBrowsing()
+            }
+            line = "WiFi discovery: failed (\(error)), restarting in \(delay.components.seconds)s"
+        default:
+            return
+        }
+        // A browser can flap between the same states; log only a change.
+        guard line != lastLoggedBrowserState else { return }
+        lastLoggedBrowserState = line
+        Log.info(line)
+    }
+
+    private static func isPolicyDenied(_ error: NWError) -> Bool {
+        if case .dns(let code) = error { return code == DNSServiceErrorType(kDNSServiceErr_PolicyDenied) }
+        return false
+    }
+
+    /// Which receivers the browse sees, logged when the set changes, so a
+    /// report with an empty device list shows whether anything answered.
+    private func logDiscoveredReceivers() {
+        let names = discovered.compactMap { serviceName(of: $0) }.sorted()
+        guard names != lastLoggedReceivers else { return }
+        lastLoggedReceivers = names
+        Log.info(names.isEmpty
+                 ? "WiFi discovery: no receivers found"
+                 : "WiFi discovery: found \(names.joined(separator: ", "))")
     }
 
     // MARK: - Physical-device identity
@@ -337,12 +462,14 @@ final class SenderController: ObservableObject {
             connect(to: .usb(udid: nil))
         }
         for device in usbDevices {
+            // Not even a cable upgrade: the dial would reopen the app.
+            guard !receiverClosedOnCable.contains(device.udid) else { continue }
             if let covering = activeSession(coveringUSB: device) {
                 // usbDisabled gates auto-connecting a device, not the
                 // transport of a session the user deliberately has running —
                 // however it was started, the cable is better: take it.
                 upgradeToUSB(covering, device: device)
-            } else if !usbDisabled.contains("usb:\(device.udid)") {
+            } else if !usbDisabled.contains("usb:\(device.udid)"), connectsOnAttach(device) {
                 connect(to: .usb(udid: device.udid))
             }
         }
@@ -361,8 +488,73 @@ final class SenderController: ObservableObject {
     /// the cable — its WiFi service must not be grabbed in the launch race.
     private func cabled(_ result: NWBrowser.Result) -> Bool {
         usbDevices.contains {
-            sameDevice(result, $0) && !usbDisabled.contains("usb:\($0.udid)")
+            sameDevice(result, $0) && !usbDisabled.contains("usb:\($0.udid)") && connectsOnAttach($0)
         }
+    }
+
+    /// Dialing an Android device in accessory mode switches its USB mode and
+    /// opens the receiver app on it, so plugging in only connects a device
+    /// that streamed over the cable before (its install id is known).
+    /// Anything else is any Android phone plugged in to charge: the first
+    /// connect is a click in the device list.
+    private func connectsOnAttach(_ device: UsbmuxDevice) -> Bool {
+        guard AOA.serial(fromUDID: device.udid) != nil else { return true }
+        return !receiverClosedOnCable.contains(device.udid) && installIDByUDID[device.udid] != nil
+    }
+
+    /// A Mac receiver just appeared on the direct cable: connect to it unless
+    /// a session already covers it (a live WiFi session moves onto the cable
+    /// through the sender's own upgrade probe instead).
+    private func connectNewlyCabled() {
+        let nowOnCable = Set(discovered.compactMap { result in
+            result.interfaces.contains(where: DirectCable.isDirectLink) ? serviceName(of: result) : nil
+        })
+        let plugged = nowOnCable.subtracting(onDirectCable)
+        onDirectCable = nowOnCable
+        everOnCable.formUnion(nowOnCable)
+        guard autoConnectEnabled, !plugged.isEmpty else { return }
+        for result in discovered {
+            guard let name = serviceName(of: result), plugged.contains(name),
+                  !cableOptOut.contains(name),
+                  activeSession(coveringWiFi: result) == nil,
+                  !alreadyServedOnCable(result),
+                  // A USB-attached phone belongs to the usbmux path and its
+                  // own opt-out, never this one.
+                  !usbDevices.contains(where: { sameDevice(result, $0) }) else { continue }
+            Log.info("\(name) appeared on the direct cable — connecting")
+            connect(to: .wifi(result))
+        }
+    }
+
+    /// A live session may already talk to this receiver under another
+    /// service name (renamed while streaming). Match the install id when the
+    /// browse result carries TXT; it often does not, so also treat any live
+    /// session already on the cable as covering it: a second cabled Mac
+    /// receiver at the same time is rare, and a click still connects it.
+    private func alreadyServedOnCable(_ result: NWBrowser.Result) -> Bool {
+        let id = txtID(of: result)
+        return sessions.contains { s in
+            guard !s.failed else { return false }
+            if let id, s.deviceID == id { return true }
+            return s.wired && s.deviceKind == "Mac"
+        }
+    }
+
+    private func wiredDevicesChanged() {
+        let devices = usbmuxDevices + accessoryDevices
+        let detached = Set(usbDevices.map(\.udid)).subtracting(devices.map(\.udid))
+        usbDevices = devices
+        receiverClosedOnCable.subtract(detached)
+        failover(detachedUDIDs: detached)
+        autoConnect()
+    }
+
+    /// How to dial a cabled device: usbmuxd, or accessory mode for Android.
+    private func wiredTransport(udid: String?, port: UInt16) -> SenderTransport {
+        if let serial = udid.flatMap(AOA.serial(fromUDID:)) {
+            return .accessory(serial: serial)
+        }
+        return .usb(udid: udid, port: port)
     }
 
     /// Cable plugged in while the device streams over WiFi: migrate the live
@@ -375,7 +567,7 @@ final class SenderController: ObservableObject {
         // The match may have been by name only — pin the strong identity so
         // future matching (and the next launch) recognizes the pair.
         if let id = session.deviceID { installIDByUDID[device.udid] = id }
-        session.sender.switchTransport(to: .usb(udid: device.udid, port: portNum))
+        session.sender.switchTransport(to: wiredTransport(udid: device.udid, port: portNum))
     }
 
     /// Cable unplugged under a live session: fail over to the device's WiFi
@@ -459,7 +651,8 @@ final class SenderController: ObservableObject {
             if let device = usbDevices.first(where: { $0.udid == udid }), let name = device.name {
                 return name
             }
-            return udid == nil ? "Manual (\(host):\(port))" : "iPhone / iPad"
+            if udid == nil { return "Manual (\(host):\(port))" }
+            return udid.flatMap(AOA.serial(fromUDID:)) == nil ? "iPhone / iPad" : "Android device"
         case .wifi(let result):
             return serviceName(of: result) ?? "WiFi device"
         }
@@ -520,8 +713,12 @@ final class SenderController: ObservableObject {
 
         // Connecting a device clears its "don't auto-connect" state.
         switch target {
-        case .usb: usbDisabled.remove(id)
-        case .wifi: wifiRemembered.insert(id)
+        case .usb(let udid):
+            usbDisabled.remove(id)
+            if userInitiated, let udid { receiverClosedOnCable.remove(udid) }
+        case .wifi(let result):
+            wifiRemembered.insert(id)
+            if userInitiated, let name = serviceName(of: result) { cableOptOut.remove(name) }
         }
 
         let transport: SenderTransport
@@ -533,7 +730,7 @@ final class SenderController: ObservableObject {
                 transport = .tcp(.hostPort(host: NWEndpoint.Host(host),
                                            port: NWEndpoint.Port(rawValue: portNum)!))
             } else {
-                transport = .usb(udid: udid, port: portNum)
+                transport = wiredTransport(udid: udid, port: portNum)
             }
         case .wifi(let result):
             transport = .tcp(result.endpoint)
@@ -559,6 +756,13 @@ final class SenderController: ObservableObject {
             guard let self, let session else { return }
             session.deviceID = info.id
             session.deviceKind = info.device
+            session.helloArrived(info)
+            let power = (info.power ?? []).compactMap(PowerAction.init(rawValue:))
+            if power != session.powerActions {
+                Log.info("session \(session.id) power actions: "
+                    + (power.isEmpty ? "none" : power.map(\.rawValue).joined(separator: ",")))
+                session.powerActions = power
+            }
             if case .usb(let udid?) = session.target, let installID = info.id {
                 self.installIDByUDID[udid] = installID
             }
@@ -567,9 +771,8 @@ final class SenderController: ObservableObject {
             // is cabled — take the upgrade opportunity right away.
             self.autoConnect()
         }
-        sender.onStats = { [weak session] frames, mbps in
+        sender.onStats = { [weak session] frames, _ in
             session?.framesSent = frames
-            session?.mbps = mbps
         }
         sender.onDisconnected = { [weak self, weak session] in
             // Device unplugged / left the network and stayed gone: end this
@@ -617,6 +820,9 @@ final class SenderController: ObservableObject {
             // the normal discovery/auto-connect paths.
             guard let self, let session else { return }
             Log.info("session \(session.id) closed by the receiver — ending")
+            if session.onUSB, let udid = session.usbUDID, AOA.serial(fromUDID: udid) != nil {
+                self.receiverClosedOnCable.insert(udid)
+            }
             self.end(session)
         }
         sessions.append(session)
@@ -641,7 +847,11 @@ final class SenderController: ObservableObject {
     func disconnect(_ session: DeviceSession) {
         switch session.target {
         case .usb: usbDisabled.insert(session.id)
-        case .wifi: wifiRemembered.remove(session.id)
+        case .wifi:
+            wifiRemembered.remove(session.id)
+            if let name = session.wifiServiceName, everOnCable.contains(name) {
+                cableOptOut.insert(name)
+            }
         }
         // A migrated session is also reachable the other way — opt that side
         // out too, or auto-connect resurrects the device moments later.
@@ -721,7 +931,7 @@ final class SenderController: ObservableObject {
                 name: device.name
                     ?? twin.flatMap(serviceName)
                     ?? session(for: usbTarget.sessionID)?.deviceKind
-                    ?? "iPhone / iPad",
+                    ?? label(for: usbTarget),
                 usbTarget: usbTarget,
                 wifiTarget: twin.map { .wifi($0) }))
         }
@@ -934,17 +1144,20 @@ struct ContentView: View {
                     permissionRow(
                         "Accessibility",
                         granted: permissions.accessibility,
-                        help: "Required for touch input from the device.",
+                        help: "Required for touch input from the device, and to share this Mac's mouse and keyboard with a receiving Mac.",
                         anchor: "Privacy_Accessibility",
                         request: { permissions.requestAccessibility() }
                     )
                     // macOS offers no API to query Local Network access, so
-                    // infer from discovery results and let the user check.
+                    // infer from discovery: a blocked browse is a definite no,
+                    // an empty one may just mean no receiver is open.
                     permissionRow(
                         "Local Network",
                         granted: !controller.discovered.isEmpty,
-                        uncertain: controller.discovered.isEmpty,
-                        help: "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
+                        uncertain: controller.discovered.isEmpty && !controller.localNetworkDenied,
+                        help: controller.localNetworkDenied
+                            ? "Off for OpenDisplay on this Mac, so WiFi mode finds no devices. Allow OpenDisplay under Privacy & Security → Local Network."
+                            : "Required for WiFi mode. If no device appears in the Devices list, allow OpenDisplay under Privacy & Security → Local Network on this Mac AND on the device — and keep the OpenDisplay app open there.",
                         anchor: "Privacy_LocalNetwork"
                     )
                 }
@@ -1023,6 +1236,8 @@ struct SessionRow: View {
     let title: String
     @ObservedObject var session: DeviceSession
     let controller: SenderController
+    @State private var confirmingShutdown = false
+    @State private var choosingDisplaySize = false
 
     private var statusColor: Color {
         if session.status.hasPrefix("Extending") || session.status.hasPrefix("Mirroring")
@@ -1048,27 +1263,80 @@ struct SessionRow: View {
                     .lineLimit(2)
             }
             Spacer()
-            if session.mbps > 0 {
-                Text("\(String(format: "%.1f", session.mbps)) Mbit/s")
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
+            // A live session recovers on its own (liveness watchdog, redial,
+            // transport failover), so only a failed start gets a button.
+            if session.failed {
+                Button("Retry") { controller.retry(session) }
+                    .controlSize(.small)
+                    .help("Start this connection over")
             }
-            Button {
-                if session.failed {
-                    controller.retry(session)
-                } else {
-                    session.sender.forceReconnect()
+            if session.powerActions.contains(.shutdown) {
+                Button {
+                    confirmingShutdown = true
+                } label: {
+                    Image(systemName: "power")
                 }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+                .controlSize(.small)
+                .help("Shut down \(title)")
+                .confirmationDialog("Shut down \(title) now?", isPresented: $confirmingShutdown) {
+                    Button("Shut Down", role: .destructive) { session.sender.requestPower(.shutdown) }
+                } message: {
+                    Text("Apps on it with unsaved changes can still stop the shutdown.")
+                }
             }
-            .controlSize(.small)
-            .help(session.failed
-                ? "Start this connection over"
-                : "Drop the connection and pair with the device again")
+            if !session.displaySizeOutcomes.isEmpty {
+                Button {
+                    choosingDisplaySize = true
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+                .controlSize(.small)
+                .help("Display size of \(title)")
+                .popover(isPresented: $choosingDisplaySize, arrowEdge: .bottom) {
+                    DisplaySizePicker(session: session)
+                }
+            }
             Button("Disconnect") { controller.disconnect(session) }
                 .controlSize(.small)
         }
+    }
+}
+
+/// The per-device desktop size, macOS Displays style: each choice with the
+/// exact desktop it gives underneath, and the stream when it is not 1:1.
+@MainActor
+struct DisplaySizePicker: View {
+    @ObservedObject var session: DeviceSession
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Display size").font(.headline)
+            Picker("Display size", selection: Binding(
+                get: { session.displaySize },
+                set: { session.setDisplaySize($0) })) {
+                ForEach(session.displaySizeOutcomes, id: \.choice) { outcome in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(outcome.choice.title)
+                        Text(caption(for: outcome))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.vertical, 2)
+                    .tag(outcome.choice)
+                }
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        }
+        .padding(14)
+        .fixedSize()
+        .onAppear { session.refreshDisplaySize() }
+    }
+
+    private func caption(for outcome: DisplaySizeOutcome) -> String {
+        let sameAsDefault = outcome.choice != .default
+            && outcome.desktop == session.displaySizeOutcomes.first(where: { $0.choice == .default })?.desktop
+        return outcome.caption + (sameAsDefault ? " (same as Default)" : "")
     }
 }
 

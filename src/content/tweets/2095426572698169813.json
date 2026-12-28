@@ -1,0 +1,155 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 701,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-03T08:20:00.000Z",
+  "display_text_range": [
+    0,
+    83
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/FdvM3aOlcd",
+        "expanded_url": "https://x.com/peetzweg/status/2095426572698169813/video/1",
+        "indices": [
+          84,
+          107
+        ],
+        "url": "https://t.co/FdvM3aOlcd"
+      }
+    ]
+  },
+  "id_str": "2095426572698169813",
+  "text": "The OpenDisplay macOS Receiver app just dropped. \nIt supports mac back to macOS 12! https://t.co/FdvM3aOlcd",
+  "user": {
+    "id_str": "1370705514271797250",
+    "name": "peetzweg/",
+    "screen_name": "peetzweg",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2095426572698169813"
+    ],
+    "editable_until_msecs": "1788427200000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "additional_media_info": {},
+      "display_url": "pic.x.com/FdvM3aOlcd",
+      "expanded_url": "https://x.com/peetzweg/status/2095426572698169813/video/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        84,
+        107
+      ],
+      "media_url_https": "https://pbs.twimg.com/amplify_video_thumb/2095425544137371652/img/Lbn_LBo2NjwV0vAr.jpg",
+      "original_info": {
+        "focus_rects": [],
+        "height": 1080,
+        "width": 1920
+      },
+      "sizes": {
+        "large": {
+          "h": 1080,
+          "resize": "fit",
+          "w": 1920
+        },
+        "medium": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "video",
+      "url": "https://t.co/FdvM3aOlcd",
+      "video_info": {
+        "aspect_ratio": [
+          16,
+          9
+        ],
+        "duration_millis": 18201,
+        "variants": [
+          {
+            "content_type": "application/x-mpegURL",
+            "url": "https://video.twimg.com/amplify_video/2095425544137371652/pl/NgqiaedD-ghVmw-J.m3u8?tag=14"
+          },
+          {
+            "bitrate": 288000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/480x270/bPTNVN9CPgvsFKCF.mp4?tag=14"
+          },
+          {
+            "bitrate": 832000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/640x360/j5HyQHVasvzucmuT.mp4?tag=14"
+          },
+          {
+            "bitrate": 2176000,
+            "content_type": "video/mp4",
+            "url": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/1280x720/faFNAwiV8YCi6aL_.mp4?tag=14"
+          }
+        ]
+      }
+    }
+  ],
+  "photos": [],
+  "video": {
+    "aspectRatio": [
+      16,
+      9
+    ],
+    "contentType": "media_entity",
+    "durationMs": 18201,
+    "mediaAvailability": {
+      "status": "available"
+    },
+    "poster": "https://pbs.twimg.com/amplify_video_thumb/2095425544137371652/img/Lbn_LBo2NjwV0vAr.jpg",
+    "variants": [
+      {
+        "type": "application/x-mpegURL",
+        "src": "https://video.twimg.com/amplify_video/2095425544137371652/pl/NgqiaedD-ghVmw-J.m3u8?tag=14"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/480x270/bPTNVN9CPgvsFKCF.mp4?tag=14"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/640x360/j5HyQHVasvzucmuT.mp4?tag=14"
+      },
+      {
+        "type": "video/mp4",
+        "src": "https://video.twimg.com/amplify_video/2095425544137371652/vid/avc1/1280x720/faFNAwiV8YCi6aL_.mp4?tag=14"
+      }
+    ],
+    "videoId": {
+      "type": "tweet",
+      "id": "2095426572698169813"
+    },
+    "viewCount": 0
+  },
+  "conversation_count": 21,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

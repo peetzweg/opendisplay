@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 11,
+  "lang": "ru",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-16T08:30:01.000Z",
+  "display_text_range": [
+    0,
+    274
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/uDqdOkG6H4",
+        "expanded_url": "https://x.com/iguides_ru/status/2100140132871393398/photo/1",
+        "indices": [
+          275,
+          298
+        ],
+        "url": "https://t.co/uDqdOkG6H4"
+      }
+    ]
+  },
+  "id_str": "2100140132871393398",
+  "text": "Apple запрещает, а этот софт делает: как подключить iPhone к Mac в качестве второго монитора бесплатно и без Apple ID\n\nВ macOS довольно давно появился нативный инструмент Sidecar — эта функция позволяет использовать iPad в качестве дополнительного монитора Mac без проводов. https://t.co/uDqdOkG6H4",
+  "user": {
+    "id_str": "104920048",
+    "name": "iGuides",
+    "screen_name": "iguides_ru",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2110771864666517504/nMjvnxsy_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2100140132871393398"
+    ],
+    "editable_until_msecs": "1789551001000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/uDqdOkG6H4",
+      "expanded_url": "https://x.com/iguides_ru/status/2100140132871393398/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        275,
+        298
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSUmy2YWwAAHjSY.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 1075,
+            "w": 1920,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1081,
+            "w": 1081,
+            "x": 468,
+            "y": 0
+          },
+          {
+            "h": 1081,
+            "w": 948,
+            "x": 534,
+            "y": 0
+          },
+          {
+            "h": 1081,
+            "w": 541,
+            "x": 738,
+            "y": 0
+          },
+          {
+            "h": 1081,
+            "w": 1920,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1081,
+        "width": 1920
+      },
+      "sizes": {
+        "large": {
+          "h": 1081,
+          "resize": "fit",
+          "w": 1920
+        },
+        "medium": {
+          "h": 676,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/uDqdOkG6H4"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 1075,
+          "w": 1920,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1081,
+          "w": 1081,
+          "x": 468,
+          "y": 0
+        },
+        {
+          "h": 1081,
+          "w": 948,
+          "x": 534,
+          "y": 0
+        },
+        {
+          "h": 1081,
+          "w": 541,
+          "x": 738,
+          "y": 0
+        },
+        {
+          "h": 1081,
+          "w": 1920,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/iguides_ru/status/2100140132871393398/photo/1",
+      "url": "https://pbs.twimg.com/media/HSUmy2YWwAAHjSY.jpg",
+      "width": 1920,
+      "height": 1081
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMTAwMTQwMTMyNzI0NTg4NTQ0"
+  }
+}

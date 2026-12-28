@@ -1,0 +1,199 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 2,
+  "lang": "zh",
+  "created_at": "2026-09-06T01:16:09.000Z",
+  "display_text_range": [
+    0,
+    71
+  ],
+  "entities": {},
+  "id_str": "2096407071461929038",
+  "text": "最近发现一个实用的开源项目，opendisplay。\n\n可以直接把闲置的 iPhone、iPad，甚至旧 Mac 变成 Mac 的第二块屏幕。",
+  "user": {
+    "id_str": "1499469200326533121",
+    "name": "我们聊聊吧（互关，互fo，互粉）",
+    "screen_name": "WeChatPub",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1518030746568753153/_oCDKM26_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2096407071461929038"
+    ],
+    "editable_until_msecs": "1788660969000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 6,
+    "lang": "zh",
+    "possibly_sensitive": false,
+    "reply_count": 1,
+    "retweet_count": 1,
+    "created_at": "2026-09-05T01:23:56.000Z",
+    "display_text_range": [
+      0,
+      194
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/hLuCpkw7Au",
+          "expanded_url": "https://x.com/BlackMelooo/status/2096046641136669030/photo/1",
+          "indices": [
+            195,
+            218
+          ],
+          "url": "https://t.co/hLuCpkw7Au"
+        }
+      ]
+    },
+    "id_str": "2096046641136669030",
+    "text": "最近发现一个实用的开源项目，opendisplay。\n\n可以直接把闲置的 iPhone、iPad，甚至旧 Mac 变成 Mac 的第二块屏幕。\n\n家里有旧 Mac 也能继续利用起来。接收端只需要 macOS 12，装上 Receiver 后，旧 MacBook 就能直接变成另一台 Mac 的 Retina 副屏，通过 WiFi、Thunderbolt 或 Ethernet 都可以连接。 https://t.co/hLuCpkw7Au",
+    "user": {
+      "id_str": "894211760571375619",
+      "name": "Melooo/资源记录库",
+      "screen_name": "BlackMelooo",
+      "is_blue_verified": true,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/968499764139515909/QV8bO3ja_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2096046641136669030"
+      ],
+      "editable_until_msecs": "1788575036000",
+      "edits_remaining": "5",
+      "is_edit_eligible": true
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/hLuCpkw7Au",
+        "expanded_url": "https://x.com/BlackMelooo/status/2096046641136669030/photo/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          195,
+          218
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HRanTvcbYAAEifJ.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 739,
+              "w": 1320,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 1320,
+              "w": 1320,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 1505,
+              "w": 1320,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 1813,
+              "w": 907,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 1813,
+              "w": 1320,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 1813,
+          "width": 1320
+        },
+        "sizes": {
+          "large": {
+            "h": 1813,
+            "resize": "fit",
+            "w": 1320
+          },
+          "medium": {
+            "h": 1200,
+            "resize": "fit",
+            "w": 874
+          },
+          "small": {
+            "h": 680,
+            "resize": "fit",
+            "w": 495
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/hLuCpkw7Au"
+      }
+    ],
+    "photos": [
+      {
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 739,
+            "w": 1320,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1320,
+            "w": 1320,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1505,
+            "w": 1320,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1813,
+            "w": 907,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1813,
+            "w": 1320,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/BlackMelooo/status/2096046641136669030/photo/1",
+        "url": "https://pbs.twimg.com/media/HRanTvcbYAAEifJ.jpg",
+        "width": 1320,
+        "height": 1813
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

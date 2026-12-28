@@ -1,0 +1,181 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 60,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-20T16:30:00.000Z",
+  "display_text_range": [
+    0,
+    148
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/eOT3KM4spo",
+        "expanded_url": "https://x.com/XAMTO_AI/status/2079242429887021134/photo/1",
+        "indices": [
+          149,
+          172
+        ],
+        "url": "https://t.co/eOT3KM4spo"
+      }
+    ]
+  },
+  "id_str": "2079242429887021134",
+  "text": "手边有闲置的iPhone或iPad？不少人应该都有。放着吃灰觉得可惜，想拿来当副屏又发现市面上的方案多少都有点门槛。\n\nOpenDisplay 这个开源项目把这事儿简单化了。免费、开源、不需要账号、不需要额外硬件，就能把闲置的iOS设备变成Mac的第二块屏幕。目前项目已经有1600+ Star。 https://t.co/eOT3KM4spo",
+  "user": {
+    "id_str": "1775715233371410432",
+    "name": "陈有鱼",
+    "screen_name": "youyuy88",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2103668810289160192/KkzVsZFm_normal.jpg",
+    "highlighted_label": {
+      "badge": {
+        "url": "https://pbs.twimg.com/profile_images/2008452174083485698/WaDlss-k_bigger.jpg"
+      },
+      "description": "KITE AI",
+      "url": {
+        "url": "https://twitter.com/GoKiteAI",
+        "url_type": "DeepLink"
+      },
+      "user_label_display_type": "Badge",
+      "user_label_type": "BusinessLabel"
+    }
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2079242429887021134"
+    ],
+    "editable_until_msecs": "1784568600000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/eOT3KM4spo",
+      "expanded_url": "https://x.com/XAMTO_AI/status/2079242429887021134/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        149,
+        172
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HNrySd2b0AAOSDA.png",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 495,
+            "w": 884,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 824,
+            "w": 824,
+            "x": 52,
+            "y": 0
+          },
+          {
+            "h": 824,
+            "w": 723,
+            "x": 103,
+            "y": 0
+          },
+          {
+            "h": 824,
+            "w": 412,
+            "x": 258,
+            "y": 0
+          },
+          {
+            "h": 824,
+            "w": 884,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 824,
+        "width": 884
+      },
+      "sizes": {
+        "large": {
+          "h": 824,
+          "resize": "fit",
+          "w": 884
+        },
+        "medium": {
+          "h": 824,
+          "resize": "fit",
+          "w": 884
+        },
+        "small": {
+          "h": 634,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/eOT3KM4spo"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 495,
+          "w": 884,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 824,
+          "w": 824,
+          "x": 52,
+          "y": 0
+        },
+        {
+          "h": 824,
+          "w": 723,
+          "x": 103,
+          "y": 0
+        },
+        {
+          "h": 824,
+          "w": 412,
+          "x": 258,
+          "y": 0
+        },
+        {
+          "h": 824,
+          "w": 884,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/XAMTO_AI/status/2079242429887021134/photo/1",
+      "url": "https://pbs.twimg.com/media/HNrySd2b0AAOSDA.png",
+      "width": 884,
+      "height": 824
+    }
+  ],
+  "conversation_count": 2,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDc5MjQyNDI5ODE5OTUzMTUy"
+  }
+}

@@ -2,11 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Privacy — OpenDisplay</title>
-  <meta name="description" content="OpenDisplay's privacy policy: no data collection, no analytics, no accounts, no servers. Your screen content travels directly between your Mac and your device, over your cable or your local network." />
+  <meta name="description" content="OpenDisplay's privacy policy: the apps collect no data, with no analytics, no accounts and no servers. Your screen content travels directly between your Mac or Linux computer and your device, over your cable or your local network." />
   <link rel="icon" type="image/png" href="icon-256.png" />
   <link rel="canonical" href="https://opendisplay.app/privacy.html" />
+  <meta name="color-scheme" content="only light" />
   <meta name="theme-color" content="#ffffff" />
   <style>
     :root {
@@ -17,9 +18,12 @@
       --line: #e5e5e5;
       --line-strong: #111111;
       --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --code-bg: #f2f2f2;
+      /* Light only, like the rest of the site, whatever the system is set to. */
+      color-scheme: only light;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { -webkit-text-size-adjust: 100%; }
+    html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       background: var(--bg); color: var(--fg); line-height: 1.6;
@@ -56,7 +60,7 @@
       border-radius: 3px; padding: 16px 20px; color: var(--muted); font-size: 0.95rem; }
     .note p { margin-bottom: 0; }
     code { font-family: var(--mono); font-size: 0.88em;
-      background: #f2f2f2; padding: 1px 5px; border-radius: 3px; }
+      background: var(--code-bg); padding: 1px 5px; border-radius: 3px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.93rem; margin-bottom: 12px; }
     th, td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
     th { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em;
@@ -73,7 +77,7 @@
 <nav>
   <div class="wrap">
     <a class="brand" href="index.html">
-      <img src="icon-256.png" alt="" /> OpenDisplay
+      <img src="icon-256.png" alt="" width="26" height="26" /> OpenDisplay
     </a>
   </div>
 </nav>
@@ -82,7 +86,7 @@
   <div class="wrap">
     <p class="eyebrow">Privacy policy</p>
     <h1>No accounts. No analytics. No servers.</h1>
-    <p class="updated">Effective June 11, 2026 · applies to the OpenDisplay Mac and iOS apps and this website</p>
+    <p class="updated">Effective October 20, 2026 · applies to the OpenDisplay Mac, iOS and Android apps, the OpenDisplay Linux sender, and this website</p>
   </div>
 </header>
 
@@ -92,23 +96,27 @@
     <div class="tldr">
       <p>OpenDisplay collects <strong>no data</strong>. There are no accounts, no analytics,
       no telemetry, no crash reporting, no ads, and no servers — ours or anyone else's.
-      Your screen content travels directly from your Mac to your device over your USB
-      cable or your local network, and nowhere else. Because the source code is public,
+      Your screen content travels directly from your Mac or Linux computer to your device
+      over your USB cable or your local network, and nowhere else. Because the source code is public,
       every claim on this page is verifiable.</p>
     </div>
 
     <h2>What OpenDisplay does with your screen</h2>
-    <p>OpenDisplay turns an iPhone or iPad into an extra display for your Mac. To do
+    <p>OpenDisplay turns an iPhone, iPad, Mac or Android device into an extra display for your Mac. To do
     that, the Mac app captures the contents of a virtual display, encodes it as video,
     and sends it over a <strong>single direct connection</strong> to the OpenDisplay
     app on your device:</p>
     <ul>
-      <li><strong>Over USB</strong>, the video travels through your cable via the
+      <li><strong>Over USB</strong> (iPhone and iPad), the video travels through your cable via the
       <code>usbmuxd</code> service built into macOS. It never touches any network.</li>
       <li><strong>Over WiFi</strong>, the video travels across your own local network
       directly between the two devices, discovered via Bonjour.</li>
     </ul>
-    <p>In both cases the connection is peer-to-peer: no relay, no cloud, no third
+    <p>The <strong>OpenDisplay Linux sender</strong> (<code>od-sender</code>) does
+    the same from a Linux desktop: it asks your desktop to add a virtual display,
+    captures it, encodes it as video, and streams it over your local network to the
+    device, which it finds via Bonjour/mDNS. It has no USB mode.</p>
+    <p>In every case the connection is peer-to-peer: no relay, no cloud, no third
     party. Nothing is recorded or stored — frames are decoded, displayed, and
     discarded. Touch and scroll input travels the same direct path in the other
     direction.</p>
@@ -127,6 +135,15 @@
           USB and WiFi. It is generated on the device, has no relation to your
           identity or hardware identifiers, and is only ever sent to Macs you
           connect to.</td></tr>
+      <tr><td>Linux sender: settings file (<code>~/.config/opendisplay/sender.toml</code>)</td>
+          <td>Your computer, locally</td>
+          <td>Only if you write one; the sender reads it and never changes it.</td></tr>
+      <tr><td>Linux sender: lock files (<code>$XDG_RUNTIME_DIR/opendisplay</code>)</td>
+          <td>Your computer, in memory</td>
+          <td>Keep two senders off the same virtual display, and let
+          <code>od-sender clean</code> remove one a crashed sender left behind. They
+          hold a process id and, on Sway, the virtual display's name, and vanish at
+          logout.</td></tr>
       <tr><td>Diagnostic log files</td>
           <td>Mac (<code>/tmp</code>) / device (app container), locally</td>
           <td>Debugging. Never uploaded — they leave your device only if you choose
@@ -146,6 +163,17 @@
       <tr><td>Local Network (Mac and device)</td>
           <td>For WiFi discovery and streaming on your own network. Not needed in
           USB mode.</td></tr>
+      <tr><td>Desktop access (Linux sender)</td>
+          <td>To add a virtual display, capture it, and turn taps and scrolls into
+          pointer input, through your desktop's own interfaces. Linux shows no
+          system prompt for this; some desktops ask first or need a setting, which the
+          <a href="https://github.com/peetzweg/opendisplay/blob/main/linux/README.md">Linux
+          README</a> describes.</td></tr>
+      <tr><td>Network access (Android)</td>
+          <td>Android grants these at install, without a prompt: network and WiFi
+          access to advertise the device on your local network and receive the
+          stream, multicast to be discoverable, and a wake lock that keeps WiFi
+          from dozing mid-stream.</td></tr>
     </table>
     <p>Every permission is used solely for the function above, on your own machines.</p>
 
@@ -155,18 +183,24 @@
       currently travels <strong>unencrypted across your local network</strong> —
       someone with access to the same network could in principle observe the video
       stream. On a trusted home or office network this is rarely a concern, but on
-      shared or public WiFi we recommend USB mode. Encrypted WiFi transport with
+      shared or public WiFi we recommend USB mode. The Linux sender always streams
+      over the network, so use it only on a network you trust. Encrypted WiFi transport with
       device pairing is on the roadmap
       (<a href="https://github.com/peetzweg/opendisplay/issues/16">issue&nbsp;#16</a>).
       A privacy page that didn't tell you this wouldn't be worth linking to.</p>
     </div>
 
     <h2>This website</h2>
-    <p>This site is a static page hosted on GitHub Pages. It sets no cookies and
-    runs no analytics or tracking scripts. GitHub may log standard web-server
+    <p>This site is a static page hosted on GitHub Pages. It counts visits with
+    a self-hosted, cookieless Plausible instance: it sets no cookies, stores
+    nothing on your device and keeps no personal data. The apps contain no
+    analytics. GitHub may log standard web-server
     request data as part of operating the hosting; see the
     <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub
-    Privacy Statement</a>.</p>
+    Privacy Statement</a>. The demo videos come from YouTube: nothing loads
+    from YouTube until you press play, and they then play from
+    youtube-nocookie.com under
+    <a href="https://policies.google.com/privacy">Google's privacy policy</a>.</p>
 
     <h2>Verifiability</h2>
     <p>OpenDisplay is open source under the
