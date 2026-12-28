@@ -152,6 +152,8 @@ adapters.
 iPad is the same codebase. iPad-specific polish (Pencil, pressure) is on the
 roadmap.
 
+**Can I connect without a shared router?** On Mac and iPad, enable Prefer Apple peer-to-peer Wi-Fi on both devices and reconnect. A direct link can bypass a busy access point. Keep Wi-Fi on and use trusted devices. If peer discovery is unavailable, a shared LAN or USB still works.
+
 **Can another Mac be the display?** Yes. Install **OpenDisplay Receiver**
 (a separate, small app from the same release) on the spare Mac. It only needs
 **macOS 12 Monterey** or newer, so Macs from around 2015 onward qualify even

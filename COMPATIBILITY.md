@@ -197,6 +197,11 @@ pixels narrower, because presets scale from the even desktop.
   simply stop working. Graceful degradation for them is mandatory _during the
   transition_, not a standing commitment.
 
+### Optional Apple peer Wi-Fi
+
+No new handshake is needed. Peers without this option continue to use
+shared-network discovery or USB. Treat AWDL in stats as wireless.
+
 ## 7. Message flow _(planned)_
 
 ```mermaid

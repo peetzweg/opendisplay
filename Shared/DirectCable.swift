@@ -17,7 +17,7 @@ enum DirectCable {
     static func carries(_ conn: NWConnection) -> Bool {
         guard let path = conn.currentPath,
               let interface = path.availableInterfaces.first else { return false }
-        if path.usesInterfaceType(.wifi) || path.usesInterfaceType(.cellular)
+        if ApplePeer.isPeer(interface) || path.usesInterfaceType(.wifi) || path.usesInterfaceType(.cellular)
             || path.usesInterfaceType(.loopback) { return false }
         return isLinkLocal(path.remoteEndpoint ?? conn.endpoint)
             && onlyLinkLocal(addresses(of: interface.name))
@@ -31,7 +31,7 @@ enum DirectCable {
         // and a Mac receiver's record shows up on it too, but it completes
         // TCP handshakes without carrying the stream (see the matching
         // exclusion in StreamReceiver). The real cable is a plain en/bridge.
-        interface.type == .wiredEthernet && !interface.name.hasPrefix("anpi")
+        !ApplePeer.isPeer(interface) && interface.type == .wiredEthernet && !interface.name.hasPrefix("anpi")
             && onlyLinkLocal(addresses(of: interface.name))
     }
 

@@ -200,6 +200,14 @@ final class DeviceSession: ObservableObject, Identifiable {
 final class SenderController: ObservableObject {
     static let shared = SenderController()
 
+    @Published var preferPeer = ApplePeer.peer {
+        didSet {
+            guard preferPeer != oldValue else { return }
+            UserDefaults.standard.set(preferPeer, forKey: ApplePeer.peerKey)
+            refreshPeerDiscovery()
+        }
+    }
+
     @Published var presentation = AppPresentation(
         rawValue: UserDefaults.standard.string(forKey: "presentation") ?? "") ?? .menuBar {
         didSet {
@@ -320,18 +328,27 @@ final class SenderController: ObservableObject {
         }
     }
 
+    func refreshPeerDiscovery() {
+        browserRestart?.cancel()
+        browser?.cancel()
+        startBrowsing()
+    }
+
     private func startBrowsing() {
         // TXT records carry the receiver's install id (new receivers).
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_opensidecar._tcp", domain: nil), using: .tcp)
+        let params = NWParameters.tcp
+        params.includePeerToPeer = ApplePeer.peer
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_opensidecar._tcp", domain: nil), using: params)
         browser.stateUpdateHandler = { [weak self, weak browser] state in
             DispatchQueue.main.async {
                 guard let self, let browser, self.browser === browser else { return }
                 self.browserStateChanged(state)
             }
         }
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
+        browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, let browser, self.browser === browser else { return }
+                ApplePeer.update(results)
                 self.discovered = Array(results)
                 self.logDiscoveredReceivers()
                 self.endSessionsWhoseServiceVanished()
@@ -477,6 +494,8 @@ final class SenderController: ObservableObject {
         for result in discovered {
             let target = ConnectionTarget.wifi(result)
             if wifiRemembered.contains(target.sessionID),
+               (!result.interfaces.contains(where: ApplePeer.isPeer)
+                || txtID(of: result).map { installIDByUDID.values.contains($0) } == true),
                activeSession(coveringWiFi: result) == nil,
                !cabled(result) {
                 connect(to: target)
@@ -1122,6 +1141,9 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Toggle("Prefer Apple peer-to-peer Wi-Fi", isOn: $controller.preferPeer)
+                    .help("Enable on both devices and reconnect. Use only with trusted devices.")
 
                 LabeledContent("Display layout") {
                     Button("Arrange Displays…") {

@@ -701,6 +701,10 @@ export default function App() {
               call.</p>
             </details>
             <details>
+              <summary>Can I connect without a shared router?</summary>
+              <p>On Mac and iPad, enable Prefer Apple peer-to-peer Wi-Fi on both devices and reconnect. A direct link can bypass a busy access point. Keep Wi-Fi on and use trusted devices. If peer discovery is unavailable, a shared LAN or USB still works.</p>
+            </details>
+            <details>
               <summary>WiFi mode can't find my iPhone — why?</summary>
               <p>WiFi discovery needs the <strong>Local Network</strong> permission on <em>both</em>
               sides, and macOS/iOS deny it silently if the prompt was missed: check System Settings →
