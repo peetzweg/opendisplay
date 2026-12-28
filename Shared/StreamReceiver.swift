@@ -177,6 +177,7 @@ final class StreamReceiver: ObservableObject {
     private var encodeWindow: [Double] = []     // capture→socket on the Mac, ms
     private var e2eRing: [Double] = []          // per-frame, for the overlay graph
     private var statsReportCounter = 0
+    private var timing = DeliveryTiming()
     private var transport = "—"
     private var macDrops = 0
     private var macEncDrops = 0
@@ -964,6 +965,20 @@ final class StreamReceiver: ObservableObject {
         sps = nil
         pps = nil
         lastFrameAt = nil
+        // A transport change starts a fresh congestion window. Never carry
+        // stale RTT or incomplete latency samples into the new controller.
+        framesThisWindow = 0
+        bytesThisWindow = 0
+        fpsWindowStart = Date()
+        stallsThisWindow = 0
+        statsReportCounter = 0
+        timing = DeliveryTiming(started: CACurrentMediaTime() * 1000)
+        lastRttMs = 0
+        offsetSamples.removeAll()
+        clockOffsetMs = nil
+        e2eWindow.removeAll()
+        e2eRing.removeAll()
+        encodeWindow.removeAll()
         frameIntervals.removeAll()
         decodeFlushes = 0
         // The normal AVSampleBufferDisplayLayer path must never inherit the
@@ -1257,6 +1272,7 @@ final class StreamReceiver: ObservableObject {
             if let f = firstSC, f > 0 { metaPrefix = Data(bytes[0..<f]) }
         }
 
+        let deliveryStart = CACurrentMediaTime() * 1000
         var captureMs: Double?
         var sendMs: Double?
         if let metaPrefix,
@@ -1307,7 +1323,8 @@ final class StreamReceiver: ObservableObject {
         }
         guard !vclNALUs.isEmpty else { return }
         // All slices of one wire frame go into ONE sample buffer.
-        enqueueFrame(vclNALUs, captureMs: captureMs, sendMs: sendMs)
+        enqueueFrame(vclNALUs, captureMs: captureMs, sendMs: sendMs,
+                     start: deliveryStart, bytes: data.count)
     }
 
     private func buildFormatDescription(sps: Data, pps: Data) {
@@ -1380,7 +1397,8 @@ final class StreamReceiver: ObservableObject {
         }
     }
 
-    private func enqueueFrame(_ nalus: [Data], captureMs: Double? = nil, sendMs: Double? = nil) {
+    private func enqueueFrame(_ nalus: [Data], captureMs: Double?, sendMs: Double?,
+                              start: Double, bytes: Int) {
         guard let formatDesc else { return }
         // Backgrounded linger: hardware decode is off-limits there, so drop
         // frames at the door instead of feeding a failing display layer at
@@ -1455,6 +1473,8 @@ final class StreamReceiver: ObservableObject {
             displayLayer.enqueue(sample)
         }
 
+        let arrival = CACurrentMediaTime() * 1000
+        timing.record(cap: captureMs, sent: sendMs, arrival: arrival, bytes: bytes, processing: arrival - start)
         // Per-frame timing for the performance overlay.
         let now = Date()
         if let last = lastFrameAt {
@@ -1528,6 +1548,7 @@ final class StreamReceiver: ObservableObject {
                 statsReportCounter = 0
                 sendControl([
                     "type": "stats",
+                    "timing": timing.report(),
                     "transport": transport,
                     "fps": fps,
                     "mbps": (stats.mbps * 10).rounded() / 10,
