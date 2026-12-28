@@ -394,7 +394,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func startWireless(_ obj: [String: Any]) {
-        guard case .tcp = transport, let path = connection?.currentPath,
+        guard case .tcp = transport, lastHello?.device == "iPad", let path = connection?.currentPath,
               path.usesInterfaceType(.wifi), !path.usesInterfaceType(.loopback), !currentPathDirectLink,
               obj["wv"] as? Int == 1, !wirelessCapable else { return }
         wirelessCapable = true
@@ -405,6 +405,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard DatagramVideo.enabled, wirelessCapable, !wirelessOffer, connectionReady,
               retry.allowed(at: ProcessInfo.processInfo.systemUptime) else { return }
         wirelessOffer = true
+        let generation = connectionGeneration
+        queue.asyncAfter(deadline: .now() + 4) { [weak self] in
+            guard let self, self.connectionGeneration == generation, self.wirelessOffer,
+                  self.videoUplink == nil else { return }
+            self.fallbackVideo()
+        }
         sendJSONFrame(#"{"type":"wvStart"}"#)
     }
 

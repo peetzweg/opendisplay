@@ -824,7 +824,7 @@ export default function App() {
             </details>
             <details>
               <summary>Is any of my screen data sent to a server?</summary>
-              <p>No. One direct TCP connection between your Mac and your device. No accounts, no
+              <p>No. The devices connect directly over TCP, with optional UDP video. No accounts, no
               analytics, no cloud. The full story — what the apps store locally, which permissions they
               use and why, and the one current caveat about unencrypted WiFi transport — is on the{" "}
               <a href="privacy.html">privacy page</a>.</p>

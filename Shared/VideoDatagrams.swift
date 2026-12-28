@@ -234,7 +234,12 @@ final class VideoDownlink {
     }
 
     private func drain() {
-        while let payload = delivery.take() { decode?(payload) }
+        while delivery.waiting {
+            let previous = delivery.floor
+            guard let payload = delivery.take() else { break }
+            if delivery.floor != previous { packets.discard(previous) }
+            decode?(payload)
+        }
         let seq = delivery.floor
         guard delivery.waiting else { watch = nil; return }
         guard watch != seq else { return }

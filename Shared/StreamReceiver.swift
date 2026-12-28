@@ -829,7 +829,7 @@ final class StreamReceiver: ObservableObject {
     private func startVideoDatagrams() {
         #if os(iOS)
         guard deviceKind == "iPad", DatagramVideo.enabled, videoDownlink == nil, let conn = connection,
-              let path = conn.currentPath, !path.usesInterfaceType(.loopback),
+              let path = conn.currentPath, path.usesInterfaceType(.wifi), !path.usesInterfaceType(.loopback),
               case .hostPort(let host, _)? = path.remoteEndpoint else { return }
         let link = VideoDownlink(queue: queue)
         videoDownlink = link
