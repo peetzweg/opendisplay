@@ -1434,6 +1434,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         encoderReference.invalidate(ifCurrent: ownEncoder)
     }
 
+    /// Shared across devices: ScreenCaptureKit can still hold the old
+    /// virtual display identity until its stop callback is delivered.
+    static let retiringCaptures = DispatchGroup()
+
     func stop() {
         stopped = true
         portal.stop()
@@ -1441,7 +1445,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         stopCursorPositionEcho()
         cursorImageTimer?.cancel()
         cursorImageTimer = nil
-        stream?.stopCapture { _ in }
+        if let retiring = stream {
+            Self.retiringCaptures.enter()
+            retiring.stopCapture { _ in MacSender.retiringCaptures.leave() }
+        }
         stream = nil
         connection?.cancel()
         connection = nil
