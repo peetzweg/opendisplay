@@ -46,7 +46,7 @@ pipeline, USB transport, input injection) are already working.
 
 - 🖥️ **True display extension** — macOS treats the device as a real second
   monitor (drag windows to it, arrange it in System Settings), not a mirror.
-  Mirroring is also available as a mode.
+  In Mirror mode, choose the main display or pin another existing Mac screen.
 - 🔌 **USB-wired for lowest latency** — streams over the Lightning/USB-C
   cable via macOS's built-in `usbmuxd`; plug in and go, no network, no
   WiFi jitter, no helper tools.

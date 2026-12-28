@@ -85,9 +85,10 @@ own connection, so one device dropping out does not affect the others.
 - **Extend**, the default: each device becomes an extra display. Drag windows
   onto it like onto any monitor. Its size is set per device with
   [Display size](/docs/mac/display-size/).
-- **Mirror**: each device shows your Mac's main display as it is. No new
-  display is created, so there is no Display size; the main display's
-  resolution decides the picture.
+- **Mirror**: choose **Main display** (default) or another existing screen
+  in **Mirror display**. The same source is used for every receiver. A pinned
+  screen is remembered by UUID. If it is unavailable, select another source
+  or reconnect the display and retry. No extra display is created.
 
 Changing the mode restarts every connection.
 

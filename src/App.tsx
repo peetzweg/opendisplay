@@ -800,6 +800,10 @@ export default function App() {
               setup, the limits and what to check when it does not work.</p>
             </details>
             <details>
+              <summary>Which screen does Mirror share on a Mac?</summary>
+              <p>Mirror follows the main display by default. Choose a specific display in the sender panel to share it with every receiver. If it is missing, choose another source.</p>
+            </details>
+            <details>
               <summary>Which settings give the best picture?</summary>
               <p>The defaults are already the sharpest setup: the sender on Best, the receiver at its Default
               display setting, and the video fullscreen. A cable gives steadier latency than WiFi, but it

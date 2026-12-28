@@ -19,7 +19,7 @@ import CoreMedia
 import AppKit
 
 enum CaptureMode: String {
-    case mirror   // main display (Milestone 1)
+    case mirror   // an existing display, main by default
     case extend   // virtual display (Milestone 2)
 }
 
@@ -435,9 +435,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // new fields and retain the existing H.264 behavior.
             let info = try await waitForHello()
             let content = try await SCShareableContent.current
-            guard let display = content.displays.first else {
+            guard let display = MirrorSource.choose(content.displays) else {
                 throw NSError(domain: "MacSender", code: 1,
-                              userInfo: [NSLocalizedDescriptionKey: "no displays found"])
+                              userInfo: [NSLocalizedDescriptionKey: "Selected mirror display unavailable"])
             }
             // SCDisplay.width/height are POINTS. Capturing at points on a
             // Retina panel discards half the raster before the encoder ever
@@ -960,9 +960,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 switch mode {
                 case .mirror:
                     let content = try await SCShareableContent.current
-                    guard let display = content.displays.first else {
+                    guard let display = MirrorSource.choose(content.displays) else {
                         throw NSError(domain: "MacSender", code: 1,
-                                      userInfo: [NSLocalizedDescriptionKey: "no display found"])
+                                      userInfo: [NSLocalizedDescriptionKey: "Selected mirror display unavailable"])
                     }
                     let displayMode = CGDisplayCopyDisplayMode(display.displayID)
                     try await startCapture(
