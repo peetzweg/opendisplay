@@ -2042,8 +2042,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         params.preferNoProxies = true
         var target = endpoint
         var scoped = false
-        if case .service(let name, let type, let domain, let interface) = endpoint,
-           let interface, ApplePeer.isPeer(interface) {
+        let mobile = lastHello?.device == "iPad" || lastHello?.device == "iPhone"
+        if case .service(let name, let type, let domain, _) = endpoint,
+           let interface = ApplePeer.selected(endpoint, mobile: mobile) {
             target = .service(name: name, type: type, domain: domain, interface: nil)
             if ApplePeer.peer && !peerAttempted {
                 peerAttempted = true

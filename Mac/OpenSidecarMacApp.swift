@@ -334,16 +334,6 @@ final class SenderController: ObservableObject {
         startBrowsing()
     }
 
-    private func networkEndpoint(_ result: NWBrowser.Result, detachedMobile: Bool = false) -> NWEndpoint {
-        guard ApplePeer.peer, case .service(let name, let type, let domain, _) = result.endpoint,
-              // Bonjour can retain the just-unplugged en* interfaces for a
-              // short time. They should not veto a known mobile peer link.
-              ApplePeer.preferPeer(detachedMobile: detachedMobile,
-                                  cableAdvertised: result.interfaces.contains(where: DirectCable.isDirectLink)),
-              let peer = result.interfaces.first(where: ApplePeer.isPeer) else { return result.endpoint }
-        return .service(name: name, type: type, domain: domain, interface: peer)
-    }
-
     private func startBrowsing() {
         // TXT records carry the receiver's install id (new receivers).
         let params = NWParameters.tcp
@@ -358,6 +348,7 @@ final class SenderController: ObservableObject {
         browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
             DispatchQueue.main.async {
                 guard let self, let browser, self.browser === browser else { return }
+                ApplePeer.update(results)
                 self.discovered = Array(results)
                 self.logDiscoveredReceivers()
                 self.endSessionsWhoseServiceVanished()
@@ -609,9 +600,7 @@ final class SenderController: ObservableObject {
             Log.info("cable detached for \(session.id) — failing over to WiFi")
             session.onUSB = false
             session.wifiServiceName = serviceName(of: result)
-            let mobile = session.deviceKind == "iPad" || session.deviceKind == "iPhone"
-            let endpoint = networkEndpoint(result, detachedMobile: mobile)
-            session.sender.switchTransport(to: .tcp(endpoint))
+            session.sender.switchTransport(to: .tcp(result.endpoint))
         }
     }
 
@@ -763,7 +752,7 @@ final class SenderController: ObservableObject {
                 transport = wiredTransport(udid: udid, port: portNum)
             }
         case .wifi(let result):
-            transport = .tcp(networkEndpoint(result))
+            transport = .tcp(result.endpoint)
         }
 
         let name = label(for: target)

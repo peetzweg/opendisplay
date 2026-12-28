@@ -10,6 +10,32 @@ enum ApplePeer {
         name.hasPrefix("awdl") || name.hasPrefix("llw")
     }
 
+    // One browser on main, multiple per-device dial queues. Replace the
+    // snapshot on every browse update so disappeared services are forgotten.
+    private static let lock = NSLock()
+    private static var routes = [NWEndpoint: (peer: NWInterface, cable: Bool)]()
+
+    static func update(_ results: Set<NWBrowser.Result>) {
+        var next = [NWEndpoint: (peer: NWInterface, cable: Bool)]()
+        for result in results {
+            if let peer = result.interfaces.first(where: isPeer) {
+                next[result.endpoint] = (peer, result.interfaces.contains(where: DirectCable.isDirectLink))
+            }
+        }
+        lock.lock()
+        routes = next
+        lock.unlock()
+    }
+
+    static func selected(_ endpoint: NWEndpoint, mobile: Bool) -> NWInterface? {
+        guard peer else { return nil }
+        lock.lock()
+        defer { lock.unlock() }
+        guard let route = routes[endpoint],
+              preferPeer(detachedMobile: mobile, cableAdvertised: route.cable) else { return nil }
+        return route.peer
+    }
+
     static func preferPeer(detachedMobile: Bool, cableAdvertised: Bool) -> Bool {
         detachedMobile || !cableAdvertised
     }
