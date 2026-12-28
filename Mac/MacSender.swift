@@ -3244,21 +3244,23 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         connection.send(content: frame, completion: .contentProcessed { _ in })
     }
 
+    private func videoBody(_ payload: Data, reliable: Bool) -> Data {
+        guard !reliable, let link = videoUplink, link.ready,
+              videoPath.useDatagrams(bytes: payload.count), let seq = link.send(payload) else { return payload }
+        return Data("{\"type\":\"wvFrame\",\"seq\":\(seq)}".utf8)
+    }
+
     private func sendFramedOnQueue(_ payload: Data, reliable: Bool) {
         guard let connection, connectionReady else { return }
         guard peerAcceptsActiveCodec else {
             needsKeyframe = true   // the frame after the confirming hello must be an IDR
             return
         }
-        var body = payload
-        if !reliable, let link = videoUplink, link.ready,
-           videoPath.useDatagrams(bytes: payload.count), let seq = link.send(payload) {
-            body = Data("{\"type\":\"wvFrame\",\"seq\":\(seq)}".utf8)
-        }
-        var header = UInt32(body.count).bigEndian
-        var frame = Data(bytes: &header, count: 4)
-        frame.append(body)
         let sentSize = payload.count + 4
+        let payload = videoBody(payload, reliable: reliable)
+        var header = UInt32(payload.count).bigEndian
+        var frame = Data(bytes: &header, count: 4)
+        frame.append(payload)
         pendingSends += 1
         connection.send(content: frame, completion: .contentProcessed { [weak self] error in
             guard let self else { return }
