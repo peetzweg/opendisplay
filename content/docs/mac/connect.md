@@ -39,10 +39,6 @@ session back to WiFi when the device is also on the network; otherwise the
 Mac retries for a few seconds and then ends it. Unplugging the cable to a
 spare Mac ends that session: pulling the cable is how you stop it.
 
-### Can I reduce congestion without changing the display size?
-
-On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.
-
 ## Over WiFi
 
 Put the device on the same network as the Mac and open the OpenDisplay app
@@ -81,6 +77,10 @@ the panel says how many devices are connected, or *Idle*.
 
 Connect as many devices as you like. Each one gets its own display and its
 own connection, so one device dropping out does not affect the others.
+
+### Can I reduce congestion without changing the display size?
+
+On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.
 
 ## Extend or Mirror
 
