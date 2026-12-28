@@ -340,6 +340,7 @@ struct SettingsView: View {
     @AppStorage("metalRenderer") private var metalRenderer = false
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
+    @AppStorage(DatagramVideo.key) private var useDatagrams = false
     @AppStorage("rateAppTapped") private var rateAppTapped = false
     @Environment(\.openURL) private var openURL
 
@@ -439,6 +440,14 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("OpenDisplay needs the Mac app running on a Mac on the same cable or WiFi network. Download it here if you haven't yet.")
+                }
+
+                if deviceKind == "iPad" {
+                    Section {
+                        Toggle("Hybrid UDP video (experimental)", isOn: $useDatagrams)
+                    } footer: {
+                        Text("Enable on both devices, then reconnect over trusted WiFi. The session uses an unauthenticated TCP control channel.")
+                    }
                 }
 
                 Section("About") {

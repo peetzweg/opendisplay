@@ -819,6 +819,10 @@ export default function App() {
               about 58 fps for video. The README has the full table.</p>
             </details>
             <details>
+              <summary>Can I try UDP video?</summary>
+              <p>Enable Hybrid UDP video on the Mac and iPad and reconnect over trusted WiFi. Small video frames can use UDP after a probe. Keyframes, large frames, repairs and control stay on TCP. Loss can add delay. The TCP channel does not authenticate the other device.</p>
+            </details>
+            <details>
               <summary>Is any of my screen data sent to a server?</summary>
               <p>No. One direct TCP connection between your Mac and your device. No accounts, no
               analytics, no cloud. The full story — what the apps store locally, which permissions they

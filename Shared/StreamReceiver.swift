@@ -139,6 +139,7 @@ final class StreamReceiver: ObservableObject {
     private var cursorLostThisWindow = 0
     private var cursorPort: UInt16 { port &+ 1 }
     private let queue = DispatchQueue(label: "receiver.video")
+    private var videoDownlink: VideoDownlink?
     private var buffer = Data()
     private var formatDesc: CMVideoFormatDescription?
     #if DEBUG
@@ -825,11 +826,40 @@ final class StreamReceiver: ObservableObject {
         watchdogTimer = watchdog
     }
 
+    private func startVideoDatagrams() {
+        #if os(iOS)
+        guard deviceKind == "iPad", DatagramVideo.enabled, videoDownlink == nil, let conn = connection,
+              let path = conn.currentPath, !path.usesInterfaceType(.loopback),
+              case .hostPort(let host, _)? = path.remoteEndpoint else { return }
+        let link = VideoDownlink(queue: queue)
+        videoDownlink = link
+        link.control = { [weak self, weak conn] message in
+            guard let self, let conn, self.connection === conn else { return }
+            self.sendControl(message, on: conn)
+        }
+        link.decode = { [weak self] data in self?.decodeVideo(data) }
+        link.traffic = { [weak self] count in self?.bytesThisWindow += count }
+        do { try link.start(host: host, peer: DatagramVideo.peer(path) != nil) }
+        catch { link.fail() }
+        #endif
+    }
+
+    private func stopVideoDatagrams() {
+        videoDownlink?.stop()
+        videoDownlink = nil
+    }
+
     /// JSON on the video channel (pong, ping liveness) — payloads starting '{'.
     private func handleVideoChannelJSON(_ data: Data) {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = obj["type"] as? String else { return }
         switch type {
+        case "wvStart": startVideoDatagrams()
+        case "wvEnd": stopVideoDatagrams()
+        case "wvFrame":
+            if let n = obj["seq"] as? Int, let seq = UInt32(exactly: n) {
+                videoDownlink?.enqueue(.ticket(seq))
+            }
         case "pong":
             guard let t1 = obj["t"] as? Double, let mt = obj["mt"] as? Double else { return }
             let t2 = nowMs
@@ -892,6 +922,7 @@ final class StreamReceiver: ObservableObject {
                 return
             }
             if streamCodec != codec {
+                if videoDownlink?.waiting == true { videoDownlink?.fail() }
                 streamCodec = codec
                 vps = nil
                 sps = nil
@@ -957,6 +988,7 @@ final class StreamReceiver: ObservableObject {
     }
 
     private func resetStreamState() {
+        stopVideoDatagrams()
         buffer.removeAll(keepingCapacity: true)
         formatDesc = nil
         streamCodec = "h264"
@@ -995,6 +1027,12 @@ final class StreamReceiver: ObservableObject {
         let panel = panelOverride ?? PanelAnnouncement(
             pixelsWide: devicePixelsWide, pixelsHigh: devicePixelsHigh, scale: deviceScale)
         hello["panel"] = panel.json
+        #if os(iOS)
+        if deviceKind == "iPad", DatagramVideo.enabled, connection === conn,
+           let path = conn.currentPath, path.usesInterfaceType(.wifi), !path.usesInterfaceType(.loopback) {
+            hello["wv"] = 1
+        }
+        #endif
         // Additive joint capability. The legacy rectangle below stays on the
         // wire while independently updated senders remain in the field.
         var h264: [String: Any] = ["codec": "h264", "maxFrameRate": 60]
@@ -1233,6 +1271,19 @@ final class StreamReceiver: ObservableObject {
             return
         }
 
+        if let link = videoDownlink {
+            if data.count > 8, data.starts(with: "ODR1".utf8) {
+                let seq = data.withUnsafeBytes { UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self)) }
+                link.repair(Data(data.dropFirst(8)), sequence: seq)
+            } else {
+                link.enqueue(.reliable(data))
+            }
+        } else {
+            decodeVideo(data)
+        }
+    }
+
+    private func decodeVideo(_ data: Data) {
         // Split on 4-byte start codes (our sender only emits 00 00 00 01).
         // Bytes before the FIRST start code are the telemetry prefix
         // ({"cap":…,"snd":…} stamped by the Mac).
@@ -1529,6 +1580,7 @@ final class StreamReceiver: ObservableObject {
                 sendControl([
                     "type": "stats",
                     "transport": transport,
+                    "wvFrames": videoDownlink?.received ?? 0,
                     "fps": fps,
                     "mbps": (stats.mbps * 10).rounded() / 10,
                     "e2e50": stats.e2eP50.rounded(),
@@ -1649,6 +1701,7 @@ final class StreamReceiver: ObservableObject {
     }
 
     private func setConnected(_ value: Bool) {
+        if !value { stopVideoDatagrams() }
         DispatchQueue.main.async {
             self.connected = value
             if !value {

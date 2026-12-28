@@ -837,6 +837,30 @@ Receivers that are not a computer of their own (phones, tablets) never offer
 a portal. The official Mac sender does not forward media keys, and takes
 the pointer back if secure input turns on while it is away.
 
+### Experimental hybrid video (Mac to iPad)
+
+Both endpoints must opt in. On the active WiFi socket, hello.wv = 1 permits
+the Mac to send wvStart. The receiver opens an ephemeral UDP listener for
+the TCP peer, then sends wvPort with port and secret (base64 of a fresh
+32-byte key) via TCP. This is **not** end-to-end authentication or secrecy.
+Use trusted networks. Never log the key. Seal the complete telemetry-prefixed
+Annex B frame with AES-256-GCM (CryptoKit combined nonce, ciphertext, tag).
+Use the 4-byte big-endian sequence number as additional authenticated data.
+Split into 1160-byte chunks with a shorter last part. Prepend sequence (4),
+total sealed size (2 big endian), zero-based part index (1). The probe is
+a single plaintext byte 0x01 at sequence 0, sealed the same way. Only
+wvReady on TCP confirms delivery. Until then all video stays on TCP.
+
+Each UDP frame replaces one TCP frame with a JSON wvFrame ticket containing
+seq (1 upwards). Keyframes and large deltas stay on TCP. Deliver only in
+ticket order, interleaved with reliable frames. Keep at most 12 positions.
+Request wvRepair with seq after 24 ms. Repair is an ordinary TCP frame
+whose body is ASCII ODR1, seq (4 big endian), then the original payload.
+The sender retains at most 16 payloads. Exhaustion, repeated repairs or
+a further 65 ms timeout cause wvStop, then wvEnd and a fresh TCP IDR.
+Drop old flow state on reconnect. A fresh wvStart can retry after backoff.
+Optional stats.wvFrames counts received UDP frames in this flow.
+
 ## 7. Coordinate spaces and units
 
 The most common third-party bug is a unit mismatch, so here is every space
