@@ -172,9 +172,8 @@ final class DeviceSession: ObservableObject, Identifiable {
     @Published private(set) var displaySizeOutcomes: [DisplaySizeOutcome] = []
 
     func helloArrived(_ info: PhoneInfo) {
-        guard let sender = frameLimitSender else { return }
         lastHello = info
-        frameLimit = DeviceFrameLimit.load(sender.frameLimitKey(for: info))
+        frameLimit = frameLimitSender.map { DeviceFrameLimit.load($0.frameLimitKey(for: info)) }
         refreshDisplaySize()
     }
 
