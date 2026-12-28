@@ -158,10 +158,11 @@ final class DeviceSession: ObservableObject, Identifiable {
 
     // The Display size control (extend only): the choice for this device
     // and what each choice gives on it, from the latest hello.
+    fileprivate weak var frameLimitSender: MacSender?
     @Published private(set) var frameLimit: DeviceFrameLimit?
 
     func selectFrameLimit(_ limit: DeviceFrameLimit) {
-        guard let info = lastHello else { return }
+        guard let info = lastHello, let sender = frameLimitSender else { return }
         sender.setFrameLimit(limit, for: info)
         frameLimit = limit
     }
@@ -171,6 +172,7 @@ final class DeviceSession: ObservableObject, Identifiable {
     @Published private(set) var displaySizeOutcomes: [DisplaySizeOutcome] = []
 
     func helloArrived(_ info: PhoneInfo) {
+        guard let sender = frameLimitSender else { return }
         lastHello = info
         frameLimit = DeviceFrameLimit.load(sender.frameLimitKey(for: info))
         refreshDisplaySize()
@@ -761,6 +763,7 @@ final class SenderController: ObservableObject {
             session.status = text
             Log.info("status[\(id)]: \(text)")
         }
+        session.frameLimitSender = sender
         sender.onHello = { [weak self, weak session] info in
             guard let self, let session else { return }
             session.deviceID = info.id
