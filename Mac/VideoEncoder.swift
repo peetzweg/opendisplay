@@ -38,6 +38,34 @@ import CoreMedia
 import Foundation
 import VideoToolbox
 
+/// The receiver presents immediately. These timestamps are used only by
+/// VideoToolbox for rate control. Keep cadence through 30–120 fps, but do
+/// not let a still desktop bank seconds of unused bits for a scene change.
+/// Capture, admission, input and latency measurements use their real clocks.
+struct EncoderMediaTime {
+    private var lastSource: CMTime?
+    private var lastOutput: CMTime?
+
+    mutating func next(_ time: CMTime, fps: Int, h264: Bool) -> CMTime {
+        guard h264, fps > 60, fps <= 240, time.isNumeric else { return time }
+        defer { lastSource = time }
+        guard let previous = lastSource, let output = lastOutput else {
+            lastOutput = time
+            return time
+        }
+        let delta = CMTimeSubtract(time, previous)
+        let frame = CMTime(value: 1, timescale: CMTimeScale(fps))
+        let maximum = CMTime(value: 4, timescale: CMTimeScale(fps))
+        let step = delta.isNumeric && delta > .zero ? min(delta, maximum) : frame
+        // Use a common high-resolution scale even when source PTS and
+        // replay ticks have different timescales.
+        let next = CMTimeAdd(CMTimeConvertScale(output, timescale: 1_000_000_000, method: .default),
+                             CMTimeConvertScale(step, timescale: 1_000_000_000, method: .default))
+        lastOutput = next
+        return next
+    }
+}
+
 final class VideoEncoder {
 
     /// One encoded frame, ready for the wire.
@@ -139,6 +167,7 @@ final class VideoEncoder {
 
     private struct State {
         let session: VTCompressionSession
+        var mediaTime = EncoderMediaTime()
         var isInvalidated = false
         /// Frames VideoToolbox still owes an answer for. A completion leaves
         /// this table exactly once, under the lock, and only then runs.
@@ -316,10 +345,13 @@ final class VideoEncoder {
             let queue = outputQueue
             let submittedAt = Date()
             let submittedUptime = ProcessInfo.processInfo.systemUptime
+            var mediaTime = state.mediaTime
+            let codingTime = mediaTime.next(pts, fps: configuration.framesPerSecond,
+                                            h264: configuration.codec == VideoStreamConfiguration.h264Codec)
             let status = VTCompressionSessionEncodeFrame(
                 state.session,
                 imageBuffer: pixelBuffer,
-                presentationTimeStamp: pts,
+                presentationTimeStamp: codingTime,
                 duration: .invalid,
                 frameProperties: forceKeyframe ? Self.forceKeyframeProperties : nil,
                 infoFlagsOut: nil
@@ -331,7 +363,10 @@ final class VideoEncoder {
                                                  submittedAt: submittedAt, encodeDuration: encodeDuration)
                 queue.async { self?.deliver(result, forFrame: id) }
             }
-            guard status != noErr else { return .submitted }
+            guard status != noErr else {
+                state.mediaTime = mediaTime
+                return .submitted
+            }
             // VideoToolbox does not call the handler for a frame it refused,
             // so the frame is answered here, by the return value.
             _ = state.settle(id)
@@ -526,6 +561,19 @@ final class VideoEncoder {
         return [preferred, standard]
     }
 
+    /// Only for negotiated high-refresh H.264. There is no high-rate
+    /// default on main. For a small target, leave enough room for an IDR.
+    static func burstLimits(_ config: VideoStreamConfiguration, bitrate: Int) -> [NSNumber]? {
+        guard config.framesPerSecond > 60, config.codec == VideoStreamConfiguration.h264Codec,
+              bitrate > 0 else { return nil }
+        return [NSNumber(value: max(750_000, bitrate / 64)), 0.1]
+    }
+
+    static func burstQP(_ config: VideoStreamConfiguration, bitrate: Int) -> Int? {
+        guard burstLimits(config, bitrate: bitrate) != nil, bitrate >= 40_000_000 else { return nil }
+        return config.framesPerSecond >= 100 && bitrate >= 60_000_000 ? 22 : 20
+    }
+
     /// The session properties, in the order they are set. VideoToolbox
     /// ignores the ones an encoder does not support.
     static func properties(for configuration: VideoStreamConfiguration,
@@ -585,6 +633,16 @@ final class VideoEncoder {
         }
         for property in properties(for: configuration, bitrate: bitrate) {
             VTSessionSetProperty(session, key: property.key, value: property.value)
+        }
+        if let limits = burstLimits(configuration, bitrate: bitrate) {
+            let status = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_DataRateLimits,
+                                              value: limits as CFArray)
+            if status != noErr { log("Optional data rate limits unavailable (\(status))") }
+            if let qp = burstQP(configuration, bitrate: bitrate) {
+                let qpStatus = VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MinAllowedFrameQP,
+                                                    value: qp as CFNumber)
+                if qpStatus != noErr { log("Optional minimum QP unavailable (\(qpStatus))") }
+            }
         }
         let prepareStatus = VTCompressionSessionPrepareToEncodeFrames(session)
         if prepareStatus != noErr, configuration.codec == VideoStreamConfiguration.hevcCodec {
