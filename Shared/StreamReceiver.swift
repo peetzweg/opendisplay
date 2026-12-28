@@ -1248,7 +1248,6 @@ final class StreamReceiver: ObservableObject {
             return
         }
 
-        let deliveryStart = CACurrentMediaTime() * 1000
         // Split on 4-byte start codes (our sender only emits 00 00 00 01).
         // Bytes before the FIRST start code are the telemetry prefix
         // ({"cap":…,"snd":…} stamped by the Mac).
@@ -1273,6 +1272,7 @@ final class StreamReceiver: ObservableObject {
             if let f = firstSC, f > 0 { metaPrefix = Data(bytes[0..<f]) }
         }
 
+        let deliveryStart = CACurrentMediaTime() * 1000
         var captureMs: Double?
         var sendMs: Double?
         if let metaPrefix,
