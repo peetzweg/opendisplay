@@ -141,7 +141,7 @@ charge-only USB cable will **not** work. Look for a cable described as a
 *data*, *sync*, or *charging and data-transfer* cable. A data-capable USB 2.0
 cable is enough; USB 3, Thunderbolt, and video Alt Mode are not required.
 OpenDisplay streams video over a TCP connection through macOS's built-in
-`usbmuxd`, not as a USB video device. Its highest-quality preset uses 18 Mb/s,
+`usbmuxd`, not as a USB video device. Its default preset targets 18 Mb/s,
 well below USB 2.0's 480 Mb/s high-speed link rate, so USB 2.0 has ample
 bandwidth for the stream. USB 1.x is not supported or tested. For best
 reliability, use a known-good data/sync cable, unlock the device, accept the
@@ -192,13 +192,13 @@ pointer stays on your Mac. Media keys and trackpad gestures always act on your
 Mac.
 
 **Which settings give the best picture?** Out of the box OpenDisplay already
-picks the sharpest setup it can, so you rarely need to change anything. The
+uses full resolution, so you rarely need to change anything. The
 defaults are: sender on **Best**, receiver at its **Default** display
 setting, and video filling the receiver's screen (fullscreen). If you want to
 tune it, four things matter.
 
 *1. The connection.* A cable gives steadier latency than WiFi, but it does not
-need to be fast: the stream uses at most 18 Mb/s.
+need to be fast: the default target is 18 Mb/s.
 
 - iPhone or iPad: any USB data cable (see the USB question above).
 - Mac receiver: a Thunderbolt or USB4 cable, Ethernet, or a USB-C data cable
@@ -213,6 +213,9 @@ need to be fast: the stream uses at most 18 Mb/s.
   time. In our measurements this one setting removed almost all WiFi hitches.
 
 *2. The sender's quality setting.* **Best** sends the full resolution.
+**Ultra detail** uses the same pixels with a 24–80 Mb/s target based on
+the selected size and frame rate. Instantaneous throughput can exceed
+the target. Try a cable first and switch back to Best if latency rises.
 **Balanced** and **Fast** send fewer pixels: the image is softer, but encoding
 is faster, so motion is smoother and latency lower. The desktop's size stays
 the same.
