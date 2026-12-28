@@ -115,3 +115,13 @@ struct CursorBurst {
         return p
     }
 }
+
+extension SenderTransport {
+    func supportsMousePacing(wifi: Bool, wirelessEnabled: Bool) -> Bool {
+        switch self {
+        case .usb: return true
+        case .tcp: return wifi && wirelessEnabled
+        case .accessory: return false
+        }
+    }
+}

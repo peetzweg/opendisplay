@@ -104,10 +104,11 @@ Leave the resolution in System Settings alone: OpenDisplay sets the size of
 its displays itself and puts its own size back. Use
 [Display size](/docs/mac/display-size/) instead.
 
-## Smooth mouse motion over USB** and optionally **Also use mouse pacing on WiFi
+## Smooth mouse motion over USB and WiFi
 
 If a mouse connected to your Mac jumps while moving quickly on an iPad,
-enable **Smooth mouse motion over USB** on the Mac and reconnect.
+enable **Smooth mouse motion over USB** on the Mac. To extend the same
+setting to WiFi, enable **Also use mouse pacing on WiFi** and reconnect.
 This optional experiment uses the existing Accessibility permission to
 listen for movement. It changes only the pointer drawn on the receiver.
 It can delay that pointer by up to about 24 ms while spreading out a

@@ -31,16 +31,6 @@ enum SenderTransport {
     case accessory(serial: String)         // Android over USB in accessory mode (AOA)
 }
 
-extension SenderTransport {
-    func supportsMousePacing(wifi: Bool, wirelessEnabled: Bool) -> Bool {
-        switch self {
-        case .usb: return true
-        case .tcp: return wifi && wirelessEnabled
-        case .accessory: return false
-        }
-    }
-}
-
 @available(macOS 14.0, *)
 final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
