@@ -1112,7 +1112,7 @@ struct ContentView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Picker(language.label("Show app in"), selection: $controller.presentation) {
+                    Picker("Show app in", selection: $controller.presentation) {
                         ForEach(AppPresentation.allCases, id: \.self) { p in
                             Text(language.label(p.label)).tag(p)
                         }
@@ -1124,7 +1124,7 @@ struct ContentView: View {
                     }
                 }
 
-                LabeledContent(language.label("Display layout")) {
+                LabeledContent("Display layout") {
                     Button(language.label("Arrange Displays…")) {
                         if let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension") {
                             NSWorkspace.shared.open(url)
@@ -1183,7 +1183,7 @@ struct ContentView: View {
                     .frame(width: 9, height: 9)
                 Text(controller.running
                      ? "\(controller.sessions.count) device\(controller.sessions.count == 1 ? "" : "s") connected"
-                     : language.label("Idle"))
+                     : "Idle")
                     .font(.callout)
                     .lineLimit(1)
                 Spacer()
@@ -1287,7 +1287,7 @@ struct SessionRow: View {
                 .controlSize(.small)
                 .help("Shut down \(title)")
                 .confirmationDialog("Shut down \(title) now?", isPresented: $confirmingShutdown) {
-                    Button(language.label("Shut Down"), role: .destructive) { session.sender.requestPower(.shutdown) }
+                    Button("Shut Down", role: .destructive) { session.sender.requestPower(.shutdown) }
                 } message: {
                     Text(language.label("Apps on it with unsaved changes can still stop the shutdown."))
                 }

@@ -144,17 +144,6 @@
         }
       }
     },
-    "Display layout": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "屏幕排列"
-          }
-        }
-      }
-    },
     "Display size": {
       "extractionState": "manual",
       "localizations": {
@@ -217,17 +206,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "在当前 Mac 和显示器上尽可能保留细节。"
-          }
-        }
-      }
-    },
-    "Idle": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "待机"
           }
         }
       }
@@ -481,28 +459,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "屏幕录制"
-          }
-        }
-      }
-    },
-    "Show app in": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "应用显示位置"
-          }
-        }
-      }
-    },
-    "Shut Down": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关机"
           }
         }
       }
