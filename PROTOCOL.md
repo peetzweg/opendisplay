@@ -866,6 +866,12 @@ sender).
 
 ## 8. Time and liveness
 
+A high-refresh Apple peer session may send an optional wvWarm control
+object padded with JSON whitespace to 8192 bytes before a full redraw.
+Ignore the object. No reply or state change is required. The sender only
+attempts this on an idle reliable path with no queued video, at most once
+per 1.5 seconds. It must not delay encoding to wait for the probe.
+
 ### 8.1 Clock synchronization
 
 The receiver measures the clock offset to the sender NTP-style over

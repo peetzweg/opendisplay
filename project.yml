@@ -162,6 +162,7 @@ targets:
       - Mac/CaptureSourceCheck.swift
       - Mac/AndroidUSBFunction.swift
       - Mac/USBAccessory.swift
+      - Mac/OpeningProbe.swift
       - Mac/Log.swift
       - Mac/LogPolicies.swift
       - Mac/VideoEncoder.swift
