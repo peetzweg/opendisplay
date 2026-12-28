@@ -235,6 +235,9 @@ sequenceDiagram
    specific breaking change. Every transition/graceful shim lands with a removal
    ticket.
 
+Apple receivers may add timing to stats. Existing senders ignore unknown
+fields. Missing capture or emission timestamps simply omit interval samples.
+
 ## 9. Open questions (need a decision)
 
 - **`N`** — how many iOS releases back must the Mac support before we're allowed

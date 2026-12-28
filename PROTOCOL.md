@@ -884,6 +884,21 @@ end-to-end latency, and stamping `touch.t`/`pencil.t` in the sender's
 clock. All of this is measurement plumbing: an implementation that skips it
 loses latency numbers and input timestamps, nothing else.
 
+### Optional delivery timing in stats
+
+Apple receivers may include a nested timing object. Ignore it when absent.
+Counts cover the reporting interval. frames counts frames handed to the
+renderer, active counts gaps between submissions with 0–20 ms source spacing,
+over25 counts those active gaps of at least 25 ms. maxGap is the longest
+active gap and added the largest positive excess over sender emit spacing.
+large is the maximum payload in bytes. cuts counts frames of at least
+200,000 bytes and more than twice the preceding size. cutAdded measures
+excess at those cuts, excluding clock jumps of at least a second. cutGap
+covers active gaps in the next 250 ms including the cut. firstMs measures
+adoption to first frame, zero after the initial report. workUs measures
+peak local packet processing in microseconds. Other durations use ms.
+These are receiver handoff measurements, not panel presentation times.
+
 ### 8.2 Liveness (normative)
 
 Each end treats prolonged silence as a dead link:
