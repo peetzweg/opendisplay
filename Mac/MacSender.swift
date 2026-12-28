@@ -252,6 +252,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // confirmed UDP positions leave directly from this queue, independent of
     // capture, encoding, and TCP video delivery.
     private let cursorQueue = DispatchQueue(label: "sender.cursor", qos: .userInteractive)
+    private let eventFeed = CursorEventFeed()
+    private var cursorPipeline = CursorPipeline()
+    private var observeCursor = false
+    deinit { eventFeed.stop() }
+
     private var cursorTimer: DispatchSourceTimer?
     private var cursorImageTimer: DispatchSourceTimer?
     // Cable upgrade (PROTOCOL.md 6.4): while a WiFi session runs, probe the
@@ -1744,10 +1749,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // not race the 120 Hz sampler. Publishing the matching generation in
         // the same block lets queued samples from the retired session be
         // rejected when they eventually reach the sender queue.
+        let observe: Bool
+        if case .usb = transport {
+            observe = localCursor && CursorPipeline().enabled
+        } else {
+            observe = false
+        }
         cursorQueue.async {
             self.cursorSeq = 0
             self.lastCursorSent = (-1, -1, false)
             self.cursorSessionGeneration = readyGeneration
+            self.cursorPipeline = CursorPipeline()
+            self.eventFeed.reset()
+            self.observeCursor = observe && !self.stopped
+            if self.observeCursor { self.eventFeed.start() }
+            else { self.eventFeed.stop() }
         }
         everConnected = true
         awaitingWake = false
@@ -2298,6 +2314,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         cursorQueue.async { [weak self] in
             guard let self else { return }
             self.cursorTimer?.cancel()
+            self.cursorPipeline = CursorPipeline()
+            self.eventFeed.reset()
             self.lastCursorSent = (-1, -1, false)
             let timer = DispatchSource.makeTimerSource(queue: self.cursorQueue)
             timer.schedule(deadline: .now(), repeating: .milliseconds(8))   // 120Hz
@@ -2311,6 +2329,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func stopCursorPositionEcho() {
+        eventFeed.stop()
         cursorQueue.async { [weak self] in
             self?.cursorTimer?.cancel()
             self?.cursorTimer = nil
@@ -2340,10 +2359,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
 
     private func pollCursorPosition(displayID: CGDirectDisplayID) {
         guard !stopped, displayID != 0,
-              let loc = CGEvent(source: nil)?.location else { return }
+              let actual = CGEvent(source: nil)?.location else { return }
         let bounds = CGDisplayBounds(displayID)
         guard bounds.width > 0, bounds.height > 0 else { return }
-        if bounds.contains(loc) {
+        if bounds.contains(actual) {
+            let loc: CGPoint
+            if observeCursor {
+                let now = ProcessInfo.processInfo.systemUptime
+                let sample = cursorPipeline.sample(actual, moves: eventFeed.take(at: now),
+                                                   now: now, bounds: bounds)
+                if sample.restart { lastCursorSent.visible = false }
+                loc = sample.position
+            } else {
+                loc = actual
+            }
             let x = (loc.x - bounds.minX) / bounds.width
             let y = (loc.y - bounds.minY) / bounds.height
             if !lastCursorSent.visible
@@ -2352,6 +2381,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 sendCursor(String(format: "\"x\":%.4f,\"y\":%.4f,\"v\":1", x, y))
             }
         } else if lastCursorSent.visible {
+            cursorPipeline = CursorPipeline()
+            eventFeed.reset()
             lastCursorSent.visible = false
             sendCursor("\"v\":0")
         }
