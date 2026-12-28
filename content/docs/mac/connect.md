@@ -53,6 +53,10 @@ WiFi needs the Local Network permission on both sides; see
 [Permissions](/docs/mac/install/#permissions). If a device does not appear,
 see [Troubleshooting](/docs/mac/troubleshooting/).
 
+### Can I connect without a shared router?
+
+On Mac and iPad, enable Prefer Apple peer-to-peer Wi-Fi on both devices and reconnect. A direct link can bypass a busy access point. Keep Wi-Fi on and use trusted devices. If peer discovery is unavailable, a shared LAN or USB still works.
+
 ## The Devices list
 
 ![A connected device row in the Devices list: a green dot, the name Spare Mac, the line "Cable · Extending to Mac (3024×1900)", a button with two diagonal arrows and a Disconnect button](/docs/mac/sender-device-row@2x.webp)

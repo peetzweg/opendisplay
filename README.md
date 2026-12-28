@@ -130,6 +130,8 @@ out. To keep notifications, turn on System Settings → Notifications →
 **Allow notifications when mirroring or sharing the display**. That setting
 covers real screen sharing too, such as in a video call.
 
+**Can I connect without a shared router?** On Mac and iPad, enable Prefer Apple peer-to-peer Wi-Fi on both devices and reconnect. A direct link can bypass a busy access point. Keep Wi-Fi on and use trusted devices. If peer discovery is unavailable, a shared LAN or USB still works.
+
 **The Mac app doesn't show my iPhone in the Connection menu (WiFi).**
 Both sides need **Local Network** permission, and both fail *silently*
 without it: check Privacy & Security → Local Network on the Mac **and** on

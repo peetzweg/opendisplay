@@ -501,6 +501,10 @@ final class StreamReceiver: ObservableObject {
         }
     }
 
+    func refreshPeerDiscovery() {
+        queue.async { if self.listener != nil { self.restartListener() } }
+    }
+
     private func restartListener() {
         listener?.cancel()
         listener = nil
@@ -624,6 +628,9 @@ final class StreamReceiver: ObservableObject {
             tcp.noDelay = true
             let params = NWParameters(tls: nil, tcp: tcp)
             params.allowLocalEndpointReuse = true
+            #if os(iOS)
+            params.includePeerToPeer = ApplePeer.peer
+            #endif
             params.serviceClass = .interactiveVideo
             listener = try NWListener(using: params, on: NWEndpoint.Port(rawValue: port)!)
         } catch {
@@ -747,7 +754,8 @@ final class StreamReceiver: ObservableObject {
             // Non-loopback is WiFi only if the path says so: a Mac receiver on
             // a Thunderbolt Bridge or USB-C peer link is a cable too.
             if self.transport != "USB", let path = conn.currentPath {
-                self.transport = path.usesInterfaceType(.wifi) ? "WiFi" : "Cable"
+                self.transport = ApplePeer.peerInterface(path) != nil ? "AWDL"
+                    : path.usesInterfaceType(.wifi) ? "WiFi" : "Cable"
             }
             self.setConnected(true)
             self.sendHello(on: conn)

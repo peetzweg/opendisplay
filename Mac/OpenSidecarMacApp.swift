@@ -200,6 +200,14 @@ final class DeviceSession: ObservableObject, Identifiable {
 final class SenderController: ObservableObject {
     static let shared = SenderController()
 
+    @Published var preferPeer = ApplePeer.peer {
+        didSet {
+            guard preferPeer != oldValue else { return }
+            UserDefaults.standard.set(preferPeer, forKey: ApplePeer.peerKey)
+            refreshPeerDiscovery()
+        }
+    }
+
     @Published var presentation = AppPresentation(
         rawValue: UserDefaults.standard.string(forKey: "presentation") ?? "") ?? .menuBar {
         didSet {
@@ -320,18 +328,36 @@ final class SenderController: ObservableObject {
         }
     }
 
+    func refreshPeerDiscovery() {
+        browserRestart?.cancel()
+        browser?.cancel()
+        startBrowsing()
+    }
+
+    private func networkEndpoint(_ result: NWBrowser.Result, detachedMobile: Bool = false) -> NWEndpoint {
+        guard ApplePeer.peer, case .service(let name, let type, let domain, _) = result.endpoint,
+              // Bonjour can retain the just-unplugged en* interfaces for a
+              // short time. They should not veto a known mobile peer link.
+              ApplePeer.preferPeer(detachedMobile: detachedMobile,
+                                  cableAdvertised: result.interfaces.contains(where: DirectCable.isDirectLink)),
+              let peer = result.interfaces.first(where: ApplePeer.isPeer) else { return result.endpoint }
+        return .service(name: name, type: type, domain: domain, interface: peer)
+    }
+
     private func startBrowsing() {
         // TXT records carry the receiver's install id (new receivers).
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_opensidecar._tcp", domain: nil), using: .tcp)
+        let params = NWParameters.tcp
+        params.includePeerToPeer = ApplePeer.peer
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_opensidecar._tcp", domain: nil), using: params)
         browser.stateUpdateHandler = { [weak self, weak browser] state in
             DispatchQueue.main.async {
                 guard let self, let browser, self.browser === browser else { return }
                 self.browserStateChanged(state)
             }
         }
-        browser.browseResultsChangedHandler = { [weak self] results, _ in
+        browser.browseResultsChangedHandler = { [weak self, weak browser] results, _ in
             DispatchQueue.main.async {
-                guard let self else { return }
+                guard let self, let browser, self.browser === browser else { return }
                 self.discovered = Array(results)
                 self.logDiscoveredReceivers()
                 self.endSessionsWhoseServiceVanished()
@@ -477,6 +503,8 @@ final class SenderController: ObservableObject {
         for result in discovered {
             let target = ConnectionTarget.wifi(result)
             if wifiRemembered.contains(target.sessionID),
+               (!result.interfaces.contains(where: ApplePeer.isPeer)
+                || txtID(of: result).map { installIDByUDID.values.contains($0) } == true),
                activeSession(coveringWiFi: result) == nil,
                !cabled(result) {
                 connect(to: target)
@@ -581,7 +609,9 @@ final class SenderController: ObservableObject {
             Log.info("cable detached for \(session.id) — failing over to WiFi")
             session.onUSB = false
             session.wifiServiceName = serviceName(of: result)
-            session.sender.switchTransport(to: .tcp(result.endpoint))
+            let mobile = session.deviceKind == "iPad" || session.deviceKind == "iPhone"
+            let endpoint = networkEndpoint(result, detachedMobile: mobile)
+            session.sender.switchTransport(to: .tcp(endpoint))
         }
     }
 
@@ -733,7 +763,7 @@ final class SenderController: ObservableObject {
                 transport = wiredTransport(udid: udid, port: portNum)
             }
         case .wifi(let result):
-            transport = .tcp(result.endpoint)
+            transport = .tcp(networkEndpoint(result))
         }
 
         let name = label(for: target)
@@ -1122,6 +1152,9 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Toggle("Prefer Apple peer-to-peer Wi-Fi", isOn: $controller.preferPeer)
+                    .help("Enable on both devices and reconnect. Use only with trusted devices.")
 
                 LabeledContent("Display layout") {
                     Button("Arrange Displays…") {

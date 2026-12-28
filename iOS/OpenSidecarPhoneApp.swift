@@ -340,6 +340,7 @@ struct SettingsView: View {
     @AppStorage("metalRenderer") private var metalRenderer = false
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
+    @AppStorage(ApplePeer.peerKey) private var peerWiFi = false
     @AppStorage("rateAppTapped") private var rateAppTapped = false
     @Environment(\.openURL) private var openURL
 
@@ -362,6 +363,13 @@ struct SettingsView: View {
                             Label("Rate OpenDisplay on the App Store", systemImage: "star")
                         }
                     }
+                }
+
+                Section {
+                    Toggle("Prefer Apple peer-to-peer Wi-Fi", isOn: Binding(
+                        get: { peerWiFi }, set: { peerWiFi = $0; receiver.refreshPeerDiscovery() }))
+                } footer: {
+                    Text("Enable on both devices and reconnect. Nearby devices may discover this receiver. Use only with trusted devices.")
                 }
 
                 Section("Status") {

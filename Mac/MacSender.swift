@@ -1483,6 +1483,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self, !self.stopped else { return }
             let label = if case .tcp = newTransport { "WiFi" } else { "USB" }
             Log.info("switching \(self.endpointName) to \(label)")
+            self.peerAttempted = false
             self.transport = newTransport
             // Fresh grace window: if the new link can't come up either, the
             // session ends like any other disconnect instead of dialing
@@ -1543,7 +1544,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             currentPathDirectLink = false
             return
         }
-        let wired = !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.loopback)
+        let wired = ApplePeer.peerInterface(path) == nil && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.loopback)
             && !path.usesInterfaceType(.cellular)
         currentPathDirectLink = wired
             && DirectCable.isLinkLocal(path.remoteEndpoint ?? conn.endpoint)
@@ -1790,9 +1791,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         receiveControl(on: conn)
         refreshDirectLinkClassification(for: conn)
         if let path = conn.currentPath {
-            let wired = !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.loopback)
+            let wired = ApplePeer.peerInterface(path) == nil && !path.usesInterfaceType(.wifi) && !path.usesInterfaceType(.loopback)
                 && !path.usesInterfaceType(.cellular)
-            currentPathUsesWiFi = path.usesInterfaceType(.wifi)
+            currentPathUsesWiFi = path.usesInterfaceType(.wifi) || ApplePeer.peerInterface(path) != nil
             let names = path.availableInterfaces.map(\.name).joined(separator: ",")
             Log.info("connection path to \(endpointName): \(names) wired=\(wired) direct=\(currentPathDirectLink)")
             // A Bonjour dial that lands on loopback went to a proxy on this
@@ -2028,21 +2029,31 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         return result
     }
 
+    private var peerAttempted = false
+
     private func connectTCP(_ endpoint: NWEndpoint) {
         let options = NWProtocolTCP.Options()
         options.noDelay = true   // latency matters more than throughput here
-        // No interface steering: macOS already ranks a Thunderbolt Bridge or
-        // Ethernet link above WiFi, so a plain dial lands on the cable when
-        // there is one (field-tested: en10 chosen over en0). A WiFi-prohibited
-        // pre-dial was tried and only ever hung until its timeout, adding 2s
-        // to every connect. becomeReady reports which path won.
         let params = NWParameters(tls: nil, tcp: options)
         // The receiver is on the local network, never behind a proxy. A
         // system proxy (Clash, Surge and the like set one) otherwise takes
         // the dial: it connects to the proxy on loopback, the proxy can't
         // reach the device, and the session resets every few seconds.
         params.preferNoProxies = true
-        let conn = NWConnection(to: endpoint, using: params)
+        var target = endpoint
+        var scoped = false
+        if case .service(let name, let type, let domain, let interface) = endpoint,
+           let interface, ApplePeer.isPeer(interface) {
+            target = .service(name: name, type: type, domain: domain, interface: nil)
+            if ApplePeer.peer && !peerAttempted {
+                peerAttempted = true
+                scoped = true
+                params.requiredInterface = interface
+                Log.info("wireless trying \(interface.name)")
+            }
+        }
+        params.includePeerToPeer = ApplePeer.peer && (scoped || !peerAttempted)
+        let conn = NWConnection(to: target, using: params)
         connection = conn
         // A dial to a withdrawn Bonjour service (receiver asleep or app
         // closed) sits in .preparing forever — it neither fails nor resolves
@@ -2051,16 +2062,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // Bonjour resolution, so the retry loop reaches the receiver the
         // moment it advertises again.
         let generation = dialGeneration
-        queue.asyncAfter(deadline: .now() + 5.0) { [weak self] in
+        queue.asyncAfter(deadline: .now() + (scoped ? 2.5 : 5.0)) { [weak self] in
             guard let self, generation == self.dialGeneration, !self.stopped,
                   self.connection === conn, conn.state != .ready else { return }
             Log.info("dial timed out in \(conn.state) — redialing")
             self.scheduleReconnect()
         }
         conn.stateUpdateHandler = { [weak self] state in
-            guard let self else { return }
+            guard let self, self.connection === conn else { return }
             switch state {
             case .ready:
+                self.peerAttempted = false
                 self.becomeReady(conn)
             case .failed(let error):
                 Log.info("connection failed: \(error)")
@@ -2120,8 +2132,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                         return
                     }
                     self.connection = conn
-                    conn.stateUpdateHandler = { [weak self] state in
-                        guard let self else { return }
+                    conn.stateUpdateHandler = { [weak self, weak conn] state in
+                        guard let self, let conn, self.connection === conn,
+                              generation == self.dialGeneration, !self.stopped else { return }
                         switch state {
                         case .failed(let error):
                             Log.info("usb connection failed: \(error)")
@@ -2414,6 +2427,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         closeCursorChannel()
         let params = NWParameters.udp
         params.serviceClass = .responsiveData
+        params.includePeerToPeer = ApplePeer.peer
+        params.requiredInterface = ApplePeer.peerInterface(conn.currentPath)
         let udp = NWConnection(host: host, port: udpPort, using: params)
         cursorNetworkLock.lock()
         cursorConnection = udp

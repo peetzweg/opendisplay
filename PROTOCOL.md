@@ -100,6 +100,11 @@ The receiver advertises a Bonjour (mDNS/DNS-SD) service:
 Senders MUST tolerate an absent TXT record and absent keys (pre-`pv` 2
 receivers advertise neither).
 
+Apple peers can opt in to Bonjour discovery and TCP over a peer Wi-Fi
+interface. A scoped dial may fall back to ordinary Bonjour resolution.
+This is a wireless route, never a direct cable for portal or power.
+The optional stats transport label may be AWDL. Framing is unchanged.
+
 ### 2.2 USB (Apple devices)
 
 For iPhones/iPads on a cable, the sender dials through **usbmuxd**, the
