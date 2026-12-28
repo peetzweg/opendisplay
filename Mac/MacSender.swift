@@ -545,6 +545,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         DisplaySizeStore.key(installID: info.id, serial: displaySerial)
     }
 
+    func frameLimitKey(for info: PhoneInfo) -> String {
+        "frameLimit." + displaySizeKey(for: info)
+    }
+
+    func setFrameLimit(_ limit: DeviceFrameLimit, for info: PhoneInfo) {
+        let key = frameLimitKey(for: info)
+        guard DeviceFrameLimit.load(key) != limit else { return }
+        limit.save(key)
+        scheduleCanvasRebuild()
+    }
+
     /// Store a new choice and resize this session's display in place.
     func setDisplaySize(_ size: DisplaySize, for info: PhoneInfo) {
         let key = displaySizeKey(for: info)
@@ -1311,6 +1322,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // the desktop; presets keep scaling from the desktop as the receiver
         // presents it (#322).
         let presentable = info.facts.pixels
+        let ceiling = DeviceFrameLimit.load(frameLimitKey(for: info)).capped(info.displayMaxFrameRate)
         func select(_ codec: String) throws -> VideoStreamConfiguration {
             mode == .extend
                 ? try VideoStreamConfiguration.makeForCanvas(
@@ -1320,7 +1332,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     codec: codec,
                     legacyCeiling: legacyCeiling,
                     receiverCapabilities: info.videoCaps,
-                    displayMaxFrameRate: info.displayMaxFrameRate,
+                    displayMaxFrameRate: ceiling,
                     presentable: presentable)
                 : try VideoStreamConfiguration.make(
                     source: source,
@@ -1328,7 +1340,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     codec: codec,
                     legacyCeiling: legacyCeiling,
                     receiverCapabilities: info.videoCaps,
-                    displayMaxFrameRate: info.displayMaxFrameRate,
+                    displayMaxFrameRate: ceiling,
                     presentable: presentable)
         }
         var selected = try select(preferredCodec(for: info, source: source))

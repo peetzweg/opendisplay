@@ -40,6 +40,25 @@ enum StreamQuality: String, CaseIterable {
     }
 }
 
+/// A ceiling, never an instruction to exceed the negotiated operating point.
+enum DeviceFrameLimit: Int, CaseIterable {
+    case automatic = 0, fps24 = 24, fps30 = 30, fps45 = 45
+
+    static func load(_ key: String, from defaults: UserDefaults = .standard) -> Self {
+        Self(rawValue: defaults.integer(forKey: key)) ?? .automatic
+    }
+
+    func save(_ key: String, to defaults: UserDefaults = .standard) {
+        if self == .automatic { defaults.removeObject(forKey: key) }
+        else { defaults.set(rawValue, forKey: key) }
+    }
+
+    func capped(_ panel: Int?) -> Int? {
+        guard self != .automatic else { return panel }
+        return min(rawValue, panel.flatMap { $0 > 0 ? $0 : nil } ?? rawValue)
+    }
+}
+
 struct PixelSize: Equatable {
     let width: Int
     let height: Int
