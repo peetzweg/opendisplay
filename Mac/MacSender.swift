@@ -791,7 +791,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     // suggests some macOS versions key the hostile state on
                     // the product, not the serial — bumping both escapes
                     // either keying.
-                    return VirtualDisplay(name: displayName, refreshRate: self.highRefreshOffer(info) ? 120 : 60,
+                    return VirtualDisplay(name: displayName,
                                           pointsWide: pointsWide, pointsHigh: pointsHigh,
                                           scale: bootstrapCanvas.scale,
                                           descriptorMaxPixelsPerAxis: canvasPlan.descriptorMaxPixelsPerAxis,
@@ -1078,12 +1078,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let previous = VirtualCanvasSize(pointsWide: vd.pointsWide,
                                          pointsHigh: vd.pointsHigh,
                                          scale: vd.scale)
-        let rate: Double = highRefreshOffer(info) ? 120 : 60
         let dimensionsChanged = vd.pointsWide != pointsWide || vd.pointsHigh != pointsHigh
-            || vd.scale != scale || vd.refreshRate != rate
+            || vd.scale != scale
         let didResize = if dimensionsChanged {
             await resizeInPlace(vd, pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
-                                refreshRate: rate, arrangementKey: arrangementKey)
+                                arrangementKey: arrangementKey)
         } else {
             true
         }
@@ -1172,13 +1171,12 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     /// stopped or moved on to another display.
     @MainActor
     private func resizeInPlace(_ vd: VirtualDisplay, pointsWide: Int, pointsHigh: Int,
-                               scale: Int? = nil, refreshRate: Double? = nil,
-                               arrangementKey: String) async -> Bool {
+                               scale: Int? = nil, arrangementKey: String) async -> Bool {
         guard !stopped, virtualDisplay === vd else { return false }
         let origin = DisplayArrangement.origin(for: CGSize(width: pointsWide, height: pointsHigh),
                                                device: arrangementKey, resizing: vd.displayID)
         return await vd.resize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale,
-                               refreshRate: refreshRate, movingTo: origin,
+                               movingTo: origin,
                                stillCurrent: { !self.stopped && self.virtualDisplay === vd })
     }
 
@@ -1352,10 +1350,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                     presentable: presentable)
         }
         var selected = try select(preferredCodec(for: info, source: source))
+        let standard = selected
         if highRefreshOffer(info) {
             selected = selected.highRefreshAlternative(panel: info.displayMaxFrameRate,
                                                         capabilities: info.videoCaps,
                                                         legacyCeiling: legacyCeiling)
+        }
+        if mode == .extend, let vd = virtualDisplay {
+            let rate = selected.framesPerSecond > 60 ? 120 : 60
+            let applied = await vd.setStreamRate(rate)
+            try ensureActiveDisplay(vd)
+            if !applied { selected = standard }
         }
         var pixelsWide = selected.encodedSize.width
         var pixelsHigh = selected.encodedSize.height
@@ -1367,9 +1372,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let config = SCStreamConfiguration()
         config.width = pixelsWide
         config.height = pixelsHigh
-        // Ask for 120 even though the virtual display is 60Hz: requesting
-        // exactly 1/60 makes SCK's rate limiter skip frames that arrive a
-        // hair early (beat frequency) — measured ~51fps instead of 60.
+        // Admit early SCK callbacks. The encoder limiter paces the stream.
         config.minimumFrameInterval = CMTime(value: 1, timescale: selected.framesPerSecond > 60 ? 240 : 120)
         // 420v matches the encoder's native input — skips a BGRA→YUV conversion
         // inside VideoToolbox. (`-pixfmt bgra` reverts for A/B testing.)
@@ -1387,6 +1390,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let generation = captureGenerationNow
         let ownEncoder: VideoEncoder
         do {
+            ownEncoder = try setupEncoder(selected)
+        } catch where selected.framesPerSecond > 60 {
+            selected = standard
+            config.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+            if mode == .extend, let vd = virtualDisplay {
+                _ = await vd.setStreamRate(60)
+                try ensureActiveDisplay(vd)
+            }
             ownEncoder = try setupEncoder(selected)
         } catch where selected.codec == VideoStreamConfiguration.hevcCodec {
             // Never strand a session on HEVC: fall back to H.264 now, and

@@ -677,6 +677,11 @@ export default function App() {
               injects as mouse events.</p>
             </details>
             <details>
+              <summary>Can an iPad receive 120 fps?</summary>
+              <p>On a 120 Hz iPad, enable the experimental USB option in Settings &amp; Help,
+              then reconnect to an updated Apple silicon Mac. The default stays at up to 60 fps.</p>
+            </details>
+            <details>
               <summary>Is this on the App Store?</summary>
               <p>Yes — the iPhone &amp; iPad receiver is{" "}
               <a href="https://apps.apple.com/app/id6780264891">live on the App Store</a>. The Mac
@@ -713,8 +718,7 @@ export default function App() {
               <summary>iPad support?</summary>
               <p>The receiver is a universal iOS app — it runs on iPad today. Run the Mac, an iPhone{" "}
               <em>and</em> an iPad at once for a second and a third screen. iPad-specific features
-              (Apple Pencil, pressure) are on the roadmap. On a 120 Hz iPad, Settings &amp; Help
-              offers an experimental USB mode up to 120 fps with an updated Apple silicon Mac.</p>
+              (Apple Pencil, pressure) are on the roadmap.</p>
             </details>
             <details id="faq-android">
               <summary>How do I get the Android app?</summary>

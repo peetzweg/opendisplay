@@ -16,7 +16,6 @@ final class VirtualDisplay {
     private let display: CGVirtualDisplay
     private var settings: CGVirtualDisplaySettings
     private let maxPixelsPerAxis: Int
-    private(set) var refreshRate: Double
     private(set) var pointsWide: Int
     private(set) var pointsHigh: Int
     /// Backing scale: 2 (HiDPI) or 1. A resize may change it.
@@ -41,7 +40,7 @@ final class VirtualDisplay {
     /// `restoreOrigin` overrides that saved arrangement (see manageOrigin);
     /// `onOriginChange` reports where the display sits afterwards, so the
     /// caller can persist user drags.
-    init?(name: String, refreshRate: Double = 60, pointsWide: Int, pointsHigh: Int, scale: Int = 2,
+    init?(name: String, pointsWide: Int, pointsHigh: Int, scale: Int = 2,
           descriptorMaxPixelsPerAxis: Int, sizeInMillimeters: CGSize,
           serialNum: UInt32 = 0x0001, productID: UInt32 = 0x4F53,
           restoreOrigin: CGPoint? = nil,
@@ -49,7 +48,6 @@ final class VirtualDisplay {
         self.pointsWide = pointsWide
         self.pointsHigh = pointsHigh
         self.scale = scale < 2 ? 1 : 2
-        self.refreshRate = refreshRate
         // Reserve the longer orientation on both axes. The fixed headroom also
         // covers later receiver scaling changes (for example Larger Text to
         // More Space) without destroying and recreating the virtual display.
@@ -81,7 +79,7 @@ final class VirtualDisplay {
         settings = CGVirtualDisplaySettings()
         settings.hiDPI = self.scale == 2 ? 1 : 0
         settings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: refreshRate)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
         ]
         guard display.apply(settings) else {
             Log.info("CGVirtualDisplay applySettings FAILED")
@@ -127,7 +125,7 @@ final class VirtualDisplay {
     @MainActor
     @discardableResult
     func resize(pointsWide: Int, pointsHigh: Int, scale: Int? = nil,
-                refreshRate: Double? = nil, movingTo origin: CGPoint?,
+                movingTo origin: CGPoint?,
                 stillCurrent: @MainActor () -> Bool = { true }) async -> Bool {
         let scale = scale.map { $0 < 2 ? 1 : 2 } ?? self.scale
         guard pointsWide * scale <= maxPixelsPerAxis, pointsHigh * scale <= maxPixelsPerAxis else {
@@ -135,11 +133,10 @@ final class VirtualDisplay {
             return false
         }
 
-        let rate = refreshRate ?? self.refreshRate
         let newSettings = CGVirtualDisplaySettings()
         newSettings.hiDPI = scale == 2 ? 1 : 0
         newSettings.modes = [
-            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: rate)
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: 60)
         ]
         // The enforcement tick must not run between the new mode and its
         // placement: it would re-apply the old origin target, or report
@@ -152,7 +149,6 @@ final class VirtualDisplay {
             return false
         }
         settings = newSettings
-        self.refreshRate = rate
         self.pointsWide = pointsWide
         self.pointsHigh = pointsHigh
         self.scale = scale
@@ -284,6 +280,23 @@ final class VirtualDisplay {
     private func reportRefusal() {
         guard scale == 2 else { return }
         onModeRefused?(VirtualCanvasSize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale))
+    }
+
+    /// A rate-only switch keeps the same display identity and placement.
+    /// Always inspect the actual mode list: a resize installs a new 60 Hz mode.
+    @MainActor
+    func setStreamRate(_ fps: Int) -> Bool {
+        let rate = Double(fps)
+        if let mode = settings.modes.first,
+           mode.refreshRate == rate { return true }
+        let replacement = CGVirtualDisplaySettings()
+        replacement.hiDPI = scale == 2 ? 1 : 0
+        replacement.modes = [
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: rate)
+        ]
+        guard display.apply(replacement) else { return false }
+        settings = replacement
+        return true
     }
 
     /// Consecutive `CGCompleteDisplayConfiguration` failures for the target mode.

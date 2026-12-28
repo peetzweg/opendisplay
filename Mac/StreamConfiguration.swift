@@ -99,9 +99,14 @@ struct VideoStreamConfiguration: Equatable {
     }
 
     func supportedByHighRatePeer(_ caps: [VideoCapability]?, legacyCeiling: PixelSize?) -> Bool {
-        let base = Self(codec: codec, encodedSize: encodedSize, bitrate: bitrate, framesPerSecond: 60)
-        return base.highRefreshAlternative(panel: 120, capabilities: caps,
-                                           legacyCeiling: legacyCeiling) == self
+        let w = encodedSize.width, h = encodedSize.height
+        guard w > 0, h > 0, codec == Self.h264Codec, framesPerSecond == 120 else { return false }
+        if let legacyCeiling, w > legacyCeiling.width || h > legacyCeiling.height { return false }
+        return caps?.contains { cap in
+            cap.codec.lowercased() == codec && (cap.maxFrameRate ?? 0) >= 120
+                && (cap.maxWidth ?? Int.max) >= w && (cap.maxHeight ?? Int.max) >= h
+                && (cap.maxPixelsPerSecond ?? Int.max) / w / h >= 120
+        } == true
     }
 
     var encoderSlots: Int { framesPerSecond > 60 ? 2 : 1 }
