@@ -12,7 +12,7 @@ protocol PanelRateTimer: AnyObject {
     func cancel()
 }
 
-/// Keeps a ProMotion panel at 120 Hz while a moving picture is on screen.
+/// Keeps a ProMotion panel at 120 Hz while the cursor or picture moves.
 ///
 /// With nothing asking for more, iOS runs a ProMotion iPhone at 60 Hz under an
 /// AVSampleBufferDisplayLayer. The stream's 60 fps and the panel's 60 Hz then
@@ -25,8 +25,6 @@ protocol PanelRateTimer: AnyObject {
 /// The only way to ask for that is a display link, so the video view owns
 /// one. Nothing is drawn in its callback. The link exists while all of this
 /// holds, and is invalidated the moment any of it stops:
-/// - the device is an iPhone (measured on an iPhone 15 Pro; a ProMotion iPad
-///   stays as it was until one has been measured),
 /// - the video view is in a window (it is built when a stream starts showing
 ///   and removed on disconnect),
 /// - that window's screen refreshes faster than 60 Hz,
@@ -34,7 +32,8 @@ protocol PanelRateTimer: AnyObject {
 /// - Low Power Mode is off (iOS caps the link at 60 Hz there, so it would
 ///   tick for nothing).
 ///
-/// While it exists the link is paused unless the picture moves. The sender
+/// Cursor motion asks immediately, even on a still desktop. On iPhone,
+/// moving video also asks. Keep video alone unchanged on iPad. The sender
 /// only sends frames that changed, so a still desktop sends none, and a
 /// running link would pin the panel at 120 Hz where iOS otherwise lets it
 /// idle. Frames that follow each other closely are motion: they unpause it,
@@ -57,8 +56,8 @@ final class PanelRateHold {
     /// screen gets no link: there is nothing faster to ask for.
     static let fastestOrdinaryPanelRate = 62
 
-    static func wantsLink(panelRate: Int, isPhone: Bool) -> Bool {
-        isPhone && panelRate > fastestOrdinaryPanelRate
+    static func wantsLink(panelRate: Int) -> Bool {
+        panelRate > fastestOrdinaryPanelRate
     }
 
     /// Two frames no further apart than this are motion (7 fps and up).
@@ -151,10 +150,22 @@ final class PanelRateHold {
 
     /// A frame was handed to the video layer. Any thread.
     func noteFrame() {
-        let time = now()
+        guard isPhone else { return }
+        noteMotion(cursor: false)
+    }
+
+    /// Visible position changes arrive on the main thread. They need no
+    /// second frame to establish motion and must not prime the video clock.
+    func noteCursorMotion() {
+        guard link != nil else { return }
+        noteMotion(cursor: true)
+    }
+
+    private func noteMotion(cursor: Bool) {
         frameLock.lock()
-        let isMotion = time - lastFrameAt <= Self.motionGap
-        lastFrameAt = time
+        let time = now()
+        let isMotion = cursor || time - lastFrameAt <= Self.motionGap
+        if !cursor { lastFrameAt = time }
         if isMotion { lastMotionAt = time }
         let wake = waitingForMotion && isMotion
         if wake { waitingForMotion = false }
@@ -177,7 +188,7 @@ final class PanelRateHold {
     /// made when there is none and only dropped by invalidating it.
     private func reconcile() {
         let wanted = isForeground && !isLowPowerMode
-            && Self.wantsLink(panelRate: panelRate, isPhone: isPhone)
+            && Self.wantsLink(panelRate: panelRate)
         if wanted, link == nil {
             link = makeLink()
             setWaitingForMotion(true)
@@ -278,7 +289,7 @@ private final class DisplayLinkRequest: PanelRateLink {
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
         link.isPaused = true
         link.add(to: .main, forMode: .common)
-        Log.info("panel rate: ready to ask for 120 Hz while the picture moves")
+        Log.info("panel rate: ready to ask for 120 Hz while the cursor or picture moves")
     }
 
     var isPaused: Bool {

@@ -286,7 +286,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // dial-phase failures take the grace/refusal rules, never this exit.
     private var currentPathDirectLink = false
     private var lastCursorSent: (x: Double, y: Double, visible: Bool) = (-1, -1, false)
-    private var lastCursorPNGHash = 0
+    private var cursorSpriteStabilizer = CursorSpriteStabilizer()
+    private var lastCursorPNGHash: Int?
     // Cursor side channel (UDP, WiFi only): positions queue behind video
     // frames on the shared TCP socket and stutter under head-of-line
     // blocking. Opened when hello advertises cursorPort; while ready,
@@ -1410,7 +1411,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             throw error
         }
         captureDisplayID = display.displayID
-        lastCursorPNGHash = 0      // rotation rebuilds: re-send the sprite
+        lastCursorPNGHash = nil      // rotation rebuilds: re-send the sprite
         startCursorEcho()
         // A capture that came back through any path (recovery, rotation,
         // identity fallback) earns the full recovery budget again — without
@@ -1445,9 +1446,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         stream = nil
         connection?.cancel()
         connection = nil
-        // Cursor-channel state is confined to `queue` (the 120Hz poll and the
-        // UDP callbacks run there); tearing it down from the main actor races
-        // them.
+        // Close the cursor channel on the same queue as its UDP callbacks.
         queue.async { [weak self] in
             self?.closeCursorChannel()
             self?.stopUpgradeProbing()
@@ -1741,7 +1740,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         let readyGeneration = connectionGeneration
         // Per-session; the receiver rewound its floor with the connection.
         // Keep both cursor-side resets on the cursor queue so reconnects do
-        // not race the 120 Hz sampler. Publishing the matching generation in
+        // not race the cursor sampler. Publishing the matching generation in
         // the same block lets queued samples from the retired session be
         // rejected when they eventually reach the sender queue.
         cursorQueue.async {
@@ -1772,7 +1771,8 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // cursor would stay invisible until the user hovers something that
         // changes it. Reset the dedup state to re-send sprite + position to
         // the fresh peer — the cursor analogue of forcing a keyframe.
-        lastCursorPNGHash = 0
+        DispatchQueue.main.async { [weak self] in self?.lastCursorPNGHash = nil }
+        if !localCursor { sendJSONFrame("{\"type\":\"cursor\",\"v\":0}") }
         lastReceived = Date()  // fresh grace period for the watchdog
         // An established connection whose interface vanishes does NOT get a
         // .failed/.waiting state update — NW keeps it and flags it non-viable
@@ -2300,7 +2300,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             self.cursorTimer?.cancel()
             self.lastCursorSent = (-1, -1, false)
             let timer = DispatchSource.makeTimerSource(queue: self.cursorQueue)
-            timer.schedule(deadline: .now(), repeating: .milliseconds(8))   // 120Hz
+            timer.schedule(deadline: .now(), repeating: .nanoseconds(4_166_667), leeway: .microseconds(200)) // 240 Hz
             timer.setEventHandler { [weak self] in
                 self?.pollCursorPosition(displayID: displayID)
             }
@@ -2347,14 +2347,21 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             let x = (loc.x - bounds.minX) / bounds.width
             let y = (loc.y - bounds.minY) / bounds.height
             if !lastCursorSent.visible
-                || abs(x - lastCursorSent.x) > 0.0004 || abs(y - lastCursorSent.y) > 0.0004 {
+                || Self.cursorMoved(from: lastCursorSent.x, to: x, extent: bounds.width)
+                || Self.cursorMoved(from: lastCursorSent.y, to: y, extent: bounds.height) {
                 lastCursorSent = (x, y, true)
-                sendCursor(String(format: "\"x\":%.4f,\"y\":%.4f,\"v\":1", x, y))
+                sendCursor(String(format: "\"x\":%.6f,\"y\":%.6f,\"v\":1", x, y))
             }
         } else if lastCursorSent.visible {
             lastCursorSent.visible = false
             sendCursor("\"v\":0")
         }
+    }
+
+    /// Subtracting two normalized coordinates can put an exact quarter
+    /// point just below the threshold. Allow for rounding in the unit interval.
+    static func cursorMoved(from previous: Double, to current: Double, extent: Double) -> Bool {
+        abs(current - previous) + Double.ulpOfOne >= 0.25 / extent
     }
 
     /// Cursor position: UDP side channel while it is up, TCP otherwise. The
@@ -2445,7 +2452,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 self.cursorQueue.async { [weak self] in
                     guard let self else { return }
                     if self.lastCursorSent.visible {
-                        self.sendCursor(String(format: "\"x\":%.4f,\"y\":%.4f,\"v\":1",
+                        self.sendCursor(String(format: "\"x\":%.6f,\"y\":%.6f,\"v\":1",
                                               self.lastCursorSent.x, self.lastCursorSent.y))
                     } else {
                         self.sendCursor("\"v\":0")
@@ -2505,6 +2512,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // the image is not plain bitmaps and has no key.
         let spriteKey = CursorSpriteKey.make(for: image)
         let unkeyedTIFF = spriteKey == nil ? image.tiffRepresentation : nil
+        // Observe even the last sent sprite: seeing it again cancels a
+        // transient shape. Keep size changes out of the settling window.
+        if let key = spriteKey ?? unkeyedTIFF?.hashValue,
+           !cursorSpriteStabilizer.isStable(key, at: ProcessInfo.processInfo.systemUptime,
+                                            force: lastCursorPNGHash == nil) { return }
         guard let contentHash = spriteKey ?? unkeyedTIFF?.hashValue else { return }
         let hash = contentHash ^ Int(displaySize.width) &* 31
         guard hash != lastCursorPNGHash else { return }

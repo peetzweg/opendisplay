@@ -783,7 +783,10 @@ struct VideoLayerView: UIViewRepresentable {
         view.receiver = receiver
 
         Log.info("video view: metal=\(useMetal)")
+        let hold = PanelRateHold.forVideoView()
+        view.panelRateHold = hold
         if useMetal, let renderer = MetalVideoRenderer() {
+            receiver.setOnFrameEnqueued(nil)
             Log.info("metal renderer active")
             view.metalRenderer = renderer
             view.layer.addSublayer(renderer.metalLayer)
@@ -797,8 +800,6 @@ struct VideoLayerView: UIViewRepresentable {
             receiver.onDecodedFrame = nil   // route frames back to AVSBDL
             displayLayer.frame = view.bounds
             view.layer.addSublayer(displayLayer)
-            let hold = PanelRateHold.forVideoView()
-            view.panelRateHold = hold
             receiver.setOnFrameEnqueued { [weak hold] in hold?.noteFrame() }
         }
 
@@ -845,8 +846,7 @@ struct VideoLayerView: UIViewRepresentable {
     final class VideoView: UIView {
         weak var receiver: StreamReceiver?
         var metalRenderer: MetalVideoRenderer?
-        /// AVSampleBufferDisplayLayer path, iPhone only: keeps a ProMotion
-        /// panel at 120 Hz while this view shows a moving picture.
+        /// One ProMotion request for the cursor and, on iPhone, AV video.
         var panelRateHold: PanelRateHold?
         let inputEngine = InputCaptureEngine()
 
@@ -996,6 +996,9 @@ struct VideoLayerView: UIViewRepresentable {
         }
 
         func moveCursor(x: Double, y: Double, visible: Bool) {
+            if visible && (!cursorVisible || cursorNorm.x != x || cursorNorm.y != y) {
+                panelRateHold?.noteCursorMotion()
+            }
             cursorNorm = CGPoint(x: x, y: y)
             cursorVisible = visible
             CATransaction.begin()

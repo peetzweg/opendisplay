@@ -1,7 +1,7 @@
 import XCTest
 
 /// The iOS receiver's 120 Hz request: which screens get one, that it asks
-/// only while the picture moves, and that there is exactly one link while the
+/// only while the cursor or picture moves, and that there is exactly one link while the
 /// video is on screen and none afterwards, however often the stream comes
 /// and goes.
 final class PanelRateHoldTests: XCTestCase {
@@ -163,27 +163,64 @@ final class PanelRateHoldTests: XCTestCase {
 
     func testOnlyScreensFasterThan60HzGetALink() {
         for rate in [0, 30, 60, 61, 62] {
-            XCTAssertFalse(PanelRateHold.wantsLink(panelRate: rate, isPhone: true), "\(rate) Hz")
+            XCTAssertFalse(PanelRateHold.wantsLink(panelRate: rate), "\(rate) Hz")
         }
         for rate in [63, 90, 120, 144] {
-            XCTAssertTrue(PanelRateHold.wantsLink(panelRate: rate, isPhone: true), "\(rate) Hz")
+            XCTAssertTrue(PanelRateHold.wantsLink(panelRate: rate), "\(rate) Hz")
         }
     }
 
-    /// Measured on an iPhone only: a ProMotion iPad keeps today's behaviour
-    /// until one has been measured.
-    func testAProMotionIPadGetsNoLink() {
-        XCTAssertFalse(PanelRateHold.wantsLink(panelRate: 120, isPhone: false))
-
+    func testIPadCursorWakesPanelButVideoAloneDoesNotKeepItAwake() {
         let hold = makeHold(isPhone: false)
         hold.panelRate = 120
         stream(hold, seconds: 1)
-        center.post(name: background, object: nil)
-        center.post(name: foreground, object: nil)
+        XCTAssertFalse(hold.isAsking)
+        hold.noteCursorMotion()
+        XCTAssertTrue(hold.isAsking)
+        stream(hold, seconds: 1)
+        XCTAssertFalse(hold.isAsking)
+        XCTAssertEqual(links.made, 1)
+        XCTAssertEqual(timers.live, 0)
+    }
 
-        XCTAssertEqual(links.made, 0)
-        XCTAssertEqual(timers.made, 0)
-        XCTAssertFalse(hold.isHolding)
+    func testCursorAndVideoUseOneLinkAndIdleTimer() {
+        let hold = makeHold()
+        hold.panelRate = 120
+        stream(hold, seconds: 1)
+        for _ in 0..<240 {
+            hold.noteCursorMotion()
+            time += 1.0 / 240
+            timers.fire()
+        }
+        XCTAssertEqual(links.asking, 1)
+        XCTAssertEqual(links.made, 1)
+        XCTAssertEqual(timers.made, 1)
+        stayStill(seconds: 1)
+        XCTAssertFalse(hold.isAsking)
+        hold.noteCursorMotion()
+        XCTAssertTrue(hold.isAsking)
+        XCTAssertEqual(links.made, 1)
+    }
+
+    func testCursorRespectsPowerBackgroundAndScreenChanges() {
+        let hold = makeHold(isPhone: false)
+        for rate in [0, 60, 120] {
+            hold.panelRate = rate
+            hold.noteCursorMotion()
+            XCTAssertEqual(hold.isAsking, rate == 120)
+        }
+        center.post(name: background, object: nil)
+        hold.noteCursorMotion()
+        XCTAssertEqual(links.live, 0)
+        center.post(name: foreground, object: nil)
+        XCTAssertFalse(hold.isAsking)
+        hold.noteCursorMotion()
+        XCTAssertTrue(hold.isAsking)
+        lowPowerMode = true
+        center.post(name: powerStateChanged, object: nil)
+        hold.noteCursorMotion()
+        XCTAssertEqual(links.live, 0)
+        XCTAssertEqual(timers.live, 0)
     }
 
     func testA60HzScreenNeverGetsALink() {
@@ -295,7 +332,7 @@ final class PanelRateHoldTests: XCTestCase {
         XCTAssertEqual(links.asking, 1)
     }
 
-    // MARK: Asking only while the picture moves
+    // MARK: Asking only while the cursor or picture moves
 
     func testALinkIsMadePausedAndAsksOnceFramesFlow() {
         let hold = makeHold()

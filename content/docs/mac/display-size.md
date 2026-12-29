@@ -3,7 +3,7 @@ title: Resolution and display size
 nav: Display size
 description: Change the resolution of each device's display from the OpenDisplay Mac app with Display size (Larger Text, Default, More Space, Native), pick Best, Balanced or Fast quality, and see which settings give the sharpest or smoothest picture.
 order: 3
-updated: 2026-12-14
+updated: 2026-12-29
 ---
 
 Two settings shape the picture, and they do different things:
@@ -119,3 +119,11 @@ So on a 5K iMac, Default with Best is the sharpest, and one or two steps
 towards Larger Text keeps text crisp at close to 60 fps. The
 [README](https://github.com/peetzweg/opendisplay#faq) has the full table and
 how it was measured.
+
+## Pointer movement on iPhone and iPad
+
+The Mac sends the pointer position separately from the picture. On a ProMotion
+iPhone or iPad, moving the pointer requests up to 120 Hz even with a 60 fps
+stream or a still desktop. The request stops after motion settles. Low Power
+Mode and 60 Hz displays keep their usual refresh rate. This does not increase
+the video frame rate or change the speed of your mouse or trackpad.
