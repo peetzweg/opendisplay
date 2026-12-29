@@ -1,3 +1,4 @@
+import CoreMedia
 import Foundation
 
 /// Capture-resolution / bitrate trade-off. The virtual display runs at the
@@ -304,27 +305,63 @@ struct VideoStreamConfiguration: Equatable {
     private static func even(_ value: Int) -> Int { max(2, value & ~1) }
 }
 
+/// Store only the timestamp of a capture skipped under backpressure.
+/// The associated surface is already held as lastPixelBuffer. A later
+/// capture supersedes both, including when a timer and a callback race.
+struct PendingCapture {
+    private var latest: (pts: CMTime, capture: UInt64, link: UInt64)?
+
+    mutating func replace(_ pts: CMTime?, capture: UInt64, link: UInt64) {
+        latest = pts.map { ($0, capture, link) }
+    }
+
+    mutating func take(capture: UInt64, link: UInt64) -> CMTime? {
+        defer { latest = nil }
+        guard let latest, latest.capture == capture, latest.link == link else { return nil }
+        return latest.pts
+    }
+}
+
 /// Fractional frame admission shared by live capture, reconnect keyframes and
 /// replay. Anchoring deadlines avoids turning a 60 Hz source into 30 FPS when
 /// the target is 55 FPS.
 struct FrameRateLimiter {
     let framesPerSecond: Int
     private var nextDeadline: Double?
+    private var lastAdmission: Double?
 
     init(framesPerSecond: Int) {
         self.framesPerSecond = max(1, framesPerSecond)
     }
 
+    /// For a capture arriving just before a deadline, wait only for the
+    /// remaining fraction. A full interval is still the busy-slot backstop.
+    func retryDelay(at hostTime: Double) -> Double {
+        let interval = 1.0 / Double(framesPerSecond)
+        guard framesPerSecond > 60, hostTime.isFinite, let nextDeadline,
+              nextDeadline > hostTime else { return interval }
+        return min(interval, max(0.0005, nextDeadline - hostTime))
+    }
+
     mutating func shouldSubmit(at time: Double) -> Bool {
         guard time.isFinite else { return true }
         let interval = 1.0 / Double(framesPerSecond)
+        // A burst that starts long after the last frame must not inherit
+        // its old fractional phase. Otherwise two submissions can land less
+        // than a millisecond apart, immediately occupying both encoder slots.
+        if framesPerSecond > 60, let lastAdmission, time - lastAdmission >= 2 * interval {
+            nextDeadline = nil
+        }
         if let next = nextDeadline {
             guard time + 0.0005 >= next else { return false }
+            if framesPerSecond > 60, let lastAdmission,
+               time - lastAdmission < interval * 0.65 { return false }
             let steps = max(1, floor((time + 0.0005 - next) / interval) + 1)
             nextDeadline = next + steps * interval
         } else {
             nextDeadline = time + interval
         }
+        lastAdmission = time
         return true
     }
 }
