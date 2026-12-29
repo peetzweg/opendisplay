@@ -78,6 +78,10 @@ the panel says how many devices are connected, or *Idle*.
 Connect as many devices as you like. Each one gets its own display and its
 own connection, so one device dropping out does not affect the others.
 
+### Can I reduce congestion without changing the display size?
+
+On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.
+
 ## Extend or Mirror
 
 **Mode** at the top of the settings decides what the devices show:

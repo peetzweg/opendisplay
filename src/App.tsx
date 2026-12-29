@@ -755,6 +755,10 @@ export default function App() {
               Arch package.</p>
             </details>
             <details>
+              <summary>Can I reduce congestion without changing the display size?</summary>
+              <p>On the Mac, try Adaptive WiFi bitrate. It responds to receiver reports and gradually restores the original bitrate after recovery. Detail in motion can soften. The setting is off by default.</p>
+            </details>
+            <details>
               <summary>Does it work on Windows?</summary>
               <p>Yes. The Windows sender and receiver are a beta, for Windows 10 and 11. Both run on
               x64 and Arm64, though Arm64 has only run in a virtual machine so far.</p>
