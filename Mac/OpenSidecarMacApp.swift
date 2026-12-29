@@ -1022,6 +1022,15 @@ final class PermissionMonitor: ObservableObject {
     }
 }
 
+private struct PointerHandoffToggle: View {
+    @AppStorage("separatePointerSources") private var separatePointerSources = false
+
+    var body: some View {
+        Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
+            .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
@@ -1099,6 +1108,8 @@ struct ContentView: View {
                 }
                 .pickerStyle(.segmented)
                 .onChange(of: controller.mode) { controller.restartAll() }
+
+                PointerHandoffToggle()
 
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Quality", selection: $controller.quality) {

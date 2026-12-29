@@ -50,7 +50,7 @@ final class CursorEventFeed {
     }
 
     private func record(_ event: CGEvent) {
-        let injected = event.getIntegerValueField(.eventSourceUnixProcessID) == Int64(getpid())
+        let injected = ForwardedPointer.isForwarded(event)
         append(Move(point: event.location, forwarded: injected),
                stamp: event.timestamp, now: ProcessInfo.processInfo.systemUptime)
     }
@@ -84,23 +84,43 @@ struct CursorPipeline {
         var direct = false
     }
 
-    var trackSources = false
-
+    let trackSources: Bool
+    let smoothMotion: Bool
     var enabled: Bool { trackSources || smoothMotion }
 
-    var smoothMotion = UserDefaults.standard.bool(forKey: "paceBluetoothMouse")
+    private var sources = CursorSources()
     private var burst = CursorBurst()
+
+    init(trackSources: Bool = false, smoothMotion: Bool = false) {
+        self.trackSources = trackSources
+        self.smoothMotion = smoothMotion
+    }
+
+    // Keep the negotiated route and options until the next connection.
+    mutating func resetMotion() {
+        sources = CursorSources()
+        burst = CursorBurst()
+    }
 
     // State is replaced on reconnect, capture restart and leaving the display.
     mutating func sample(_ actual: CGPoint, moves: [CursorEventFeed.Move],
                          now: Double, bounds: CGRect) -> Sample {
         var result = Sample(position: actual)
+        if trackSources {
+            for move in moves {
+                sources.record(move.point, forwarded: move.forwarded, at: now)
+            }
+            let source = sources.take(at: now)
+            result.restart = source.reset
+            result.direct = source.forwarded
+        }
         // Source changes invalidate the previous interpolation segment.
+        if result.restart { burst = CursorBurst() }
         if result.direct { return result }
 
         // Presentation only affects the cursor echoed to the receiver.
         if smoothMotion {
-            if result.restart || moves.contains(where: { $0.forwarded }) { burst = CursorBurst() }
+            if moves.contains(where: { $0.forwarded }) { burst = CursorBurst() }
             guard moves.last?.forwarded != true else { return result }
             let held = CGEventSource.buttonState(.combinedSessionState, button: .left)
                 || CGEventSource.buttonState(.combinedSessionState, button: .right)

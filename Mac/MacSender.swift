@@ -1749,10 +1749,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // not race the 120 Hz sampler. Publishing the matching generation in
         // the same block lets queued samples from the retired session be
         // rejected when they eventually reach the sender queue.
-        let options = CursorPipeline()
-        let network = conn.currentPath?.usesInterfaceType(.wifi) == true
-        let observe = localCursor && options.enabled && transport.supportsMousePacing(
-            wifi: network, wirelessEnabled: UserDefaults.standard.bool(forKey: "wirelessMousePacing"))
+        let defaults = UserDefaults.standard
+        let options = transport.cursorOptions(
+            wifi: conn.currentPath?.usesInterfaceType(.wifi) == true,
+            smoothing: defaults.bool(forKey: "paceBluetoothMouse"),
+            wireless: defaults.bool(forKey: "wirelessMousePacing"),
+            separate: defaults.bool(forKey: "separatePointerSources"))
+        let observe = localCursor && options.enabled
         cursorQueue.async {
             self.cursorSeq = 0
             self.lastCursorSent = (-1, -1, false)
@@ -2312,7 +2315,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         cursorQueue.async { [weak self] in
             guard let self else { return }
             self.cursorTimer?.cancel()
-            self.cursorPipeline = CursorPipeline()
+            self.cursorPipeline.resetMotion()
             self.eventFeed.reset()
             self.lastCursorSent = (-1, -1, false)
             let timer = DispatchSource.makeTimerSource(queue: self.cursorQueue)
@@ -2379,7 +2382,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
                 sendCursor(String(format: "\"x\":%.4f,\"y\":%.4f,\"v\":1", x, y))
             }
         } else if lastCursorSent.visible {
-            cursorPipeline = CursorPipeline()
+            cursorPipeline.resetMotion()
             eventFeed.reset()
             lastCursorSent.visible = false
             sendCursor("\"v\":0")

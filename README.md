@@ -282,6 +282,10 @@ display setting has little effect. Measurements and the tools behind them:
 [research/hevc-m5-2026-09-29](research/hevc-m5-2026-09-29/README.md),
 [tools/quality](tools/quality/README.md).
 
+**Switching between touch and a Mac mouse?** Enable **Separate local and
+forwarded pointer input over USB** on your Mac and reconnect to keep
+the first movement from being skipped when you switch input devices.
+
 **Why H.264 and HEVC, and not AV1?** Both have fast hardware encode and
 decode, and the latency is excellent. At the same resolution they run at the
 same frame rate on Apple silicon, but HEVC is sharper right after a window

@@ -824,6 +824,11 @@ export default function App() {
               about 58 fps for video. The README has the full table.</p>
             </details>
             <details>
+              <summary>How do I switch between touch and a local mouse?</summary>
+              <p>Use Separate local and forwarded pointer input over USB on the sending Mac
+              and reconnect to refresh the pointer when control changes hands.</p>
+            </details>
+            <details>
               <summary>Is any of my screen data sent to a server?</summary>
               <p>No. One direct TCP connection between your Mac and your device. No accounts, no
               analytics, no cloud. The full story — what the apps store locally, which permissions they
