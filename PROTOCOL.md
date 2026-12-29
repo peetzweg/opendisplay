@@ -1045,3 +1045,14 @@ This file is versioned by git; the authoritative change log is
 | 2026-09-30 | Additive: `hello.power` and `power`, direct cable only (section 6.6) |
 | 2026-10-01 | Additive: `hello.panel`, the sender decides the desktop (section 6.7); limits are in the current orientation (6.5); `pixelsWide/High/scale` deprecated |
 | 2026-12-10 | Additive: the input portal, `portal` and the `portal*` messages, direct cable only (section 6.8) |
+
+### Experimental USB direct touch (optional builds)
+
+A USB Mac sender in Extend mode may send a video-channel JSON message
+`{"type":"nativeTouch","enabled":true}` after local approval. While enabled,
+a compatible iOS peer sends control messages of type `nativeContacts` with a
+`points` array instead of translating direct fingers to clicks and scrolls.
+Each snapshot contains 1–2 unique slots (0 or 1), normalized top-left video
+coordinates x and y in [0,1], and phase down, held, up or cancelled. Include
+unchanged fingers as held and released slots for one frame. Disable on false
+or disconnect. No change to the protocol version or required capabilities.

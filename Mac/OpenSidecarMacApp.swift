@@ -1025,6 +1025,7 @@ final class PermissionMonitor: ObservableObject {
 struct ContentView: View {
     @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
+    @AppStorage("NativeUSBTouch") private var nativeUSBTouch = false
     // Optional so the view still compiles/previews without an updater (e.g.
     // if Sparkle ever fails to start); the button just disables itself then.
     let updater: SPUStandardUpdaterController?
@@ -1088,6 +1089,16 @@ struct ContentView: View {
                                 }
                             }
                         }
+                    }
+                }
+
+                if NativeTouchLink.available && controller.mode == .extend {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle("Native iPad touch over USB (experimental)", isOn: $nativeUSBTouch)
+                            .onChange(of: nativeUSBTouch) { controller.restartAll() }
+                        Text("Requires Screen Sharing and approval of OpenDisplay Touch on this Mac. Changing this restarts connected displays.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
                 }
 

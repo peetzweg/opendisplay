@@ -1,0 +1,10 @@
+# Opt-in build. The ordinary project has no helper or network dependency.
+include:
+  - project.yml
+targets:
+  OpenSidecarMac:
+    postBuildScripts:
+      - name: Embed native USB touch helper
+        basedOnDependencyAnalysis: false
+        script: |
+          "$SRCROOT/TouchBridge/embed.sh"

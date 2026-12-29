@@ -150,8 +150,34 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropsEncTotal = 0
     private var dropsNetTotal = 0
     private var needsKeyframe = true
+    // Queue-confined. A failed link stays here until reconnect, so a declined
+    // control request never prompts on each subsequent heartbeat.
+    private var touchLink: NativeTouchLink?
+    private var legacyPress = false
+
+    private func prepareNativeTouch() {
+        guard connectionReady, case .usb = transport, mode == .extend,
+              helloSeenOnConnection, lastHello?.kind == "iPad",
+              captureDisplayID != 0, !stopped, !legacyPress,
+              touchLink?.display != captureDisplayID, NativeTouchLink.enabled else { return }
+        let link = NativeTouchLink(display: captureDisplayID)
+        touchLink = link
+        link.start(on: queue) { [weak self, weak link] ready in
+            guard let self, let link, self.touchLink === link, !self.stopped,
+                  self.connectionReady, self.captureDisplayID == link.display else { return }
+            self.sendJSONFrame(#"{"type":"nativeTouch","enabled":\#(ready)}"#)
+            let message = ready ? "Extending — native USB touch active"
+                : "Extending — native touch unavailable. Mouse input requires Accessibility."
+            Task { [weak self] in await self?.status(message) }
+            Log.info(ready ? "Native USB touch ready" : "Native USB touch stopped")
+        }
+    }
+
     private var connectionReady = false {
-        didSet { portal.setLink(connection, ready: connectionReady) }
+        didSet {
+            portal.setLink(connection, ready: connectionReady)
+            if !connectionReady { touchLink = nil; legacyPress = false }
+        }
     }
     // Queue-confined. A reconnect can land on a different receiver app at the
     // same address (e.g. an H.264-only release build): until this connection's
@@ -474,6 +500,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Touch back-channel (Milestone 3). Needs Accessibility trust;
             // streaming works without it, so don't interrupt with a prompt —
             // the permission panel's Grant button asks when the user is ready.
+            if case .usb = transport, info.kind == "iPad", NativeTouchLink.enabled {
+                await status("Extending — native USB touch requires Screen Sharing approval")
+                return
+            }
             if !AXIsProcessTrusted() {
                 await status("Extending — grant Accessibility for touch input")
                 // Event posting is trust-checked per-post, so it starts working
@@ -1449,6 +1479,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // UDP callbacks run there); tearing it down from the main actor races
         // them.
         queue.async { [weak self] in
+            self?.touchLink = nil
             self?.closeCursorChannel()
             self?.stopUpgradeProbing()
             self?.captureRecoveryWork?.cancel()
@@ -2571,6 +2602,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         switch type {
         case "ping":
+            prepareNativeTouch()
             // Echo with our clock so the phone can estimate the offset
             // (NTP-style) and compute true end-to-end frame latency.
             if let t = obj["t"] as? Double {
@@ -2648,10 +2680,20 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let point = PortalWire.decodeEnter(obj) { portal.enter(at: point) }
         case WireMessage.portalAlive:
             portal.alive()
+        case "nativeContacts":
+            if case .usb = transport, let link = touchLink, link.display == captureDisplayID,
+               let points = obj["points"] as? [[String: Any]] { link.snapshot(points) }
         case "touch":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,
                let y = obj["y"] as? Double {
+                if case .usb = transport, let link = touchLink, link.display == captureDisplayID,
+                   link.ready, !legacyPress {
+                    link.single(phase, x, y)
+                    return
+                }
+                if phase == "began" { legacyPress = true }
+                if phase == "ended" || phase == "cancelled" { legacyPress = false }
                 inputInjector?.handleTouch(phase: phase, x: x, y: y)
                 if let t = obj["t"] as? Double {
                     let delta = Date().timeIntervalSince1970 * 1000 - t

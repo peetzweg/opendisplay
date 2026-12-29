@@ -244,3 +244,10 @@ sequenceDiagram
   deliberately raised.
 - **"Update your Mac" severity on iOS** — blocking or soft? Recommendation: soft
   hint unless `macPV < iosMinPeer` (a real hard floor), then blocking.
+
+### Experimental native touch
+
+The optional Mac build offers `nativeTouch` only for USB iPad Extend sessions on macOS 27.3 or later after opt-in and local approval.
+Without the message iOS keeps its legacy input path. Older iOS peers
+still send touch (one direct contact on an opted-in Mac) and scroll.
+Other platforms need no changes and ignore the optional message.

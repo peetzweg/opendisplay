@@ -123,3 +123,13 @@ new orientation, as a portrait or landscape monitor.
   removes that display, so no window or pointer is stranded on a screen
   nobody sees. It connects again once the device is unlocked or the screen
   wakes.
+
+## Experimental direct touch
+
+The [optional native touch build](https://github.com/peetzweg/opendisplay/tree/main/TouchBridge)
+supports a USB iPad in Extend mode on macOS 27.3 or later. Enable the native
+touch toggle and approve the expected local OpenDisplay Touch request.
+It requires Screen Sharing, which can also expose the Mac to network
+requests. Review the sharing settings before enabling it. The standard
+download uses pointer input. Two direct contacts require a compatible iPad
+build. Individual apps decide how to handle gestures.

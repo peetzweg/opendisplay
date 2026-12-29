@@ -166,6 +166,9 @@ targets:
       - Mac/LogPolicies.swift
       - Mac/VideoEncoder.swift
       - Mac/MacSender.swift
+      - Mac/NativeTouchLink.swift
+      - iOS/FingerContacts.swift
+      - Shared/TouchContact.swift
       - Mac/VirtualDisplay.swift
       - Mac/InputInjector.swift
       - Mac/Usbmux.swift
