@@ -85,6 +85,12 @@ private struct LocalScreenSharing: TransportProvider {
         var sequence = TouchSequence()
         guard valid(), let local = session as? ARDSession else { return }
         local.stopDesktopUpdates()
+        // Keep the input-only helper responsive while its desktop stream is
+        // idle. The activity ends with this session and permits idle sleep.
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Forward USB touch input")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
+        let decoder = JSONDecoder()
         // A session may be revoked or a display removed while no fingers are down.
         let monitor = Task { @MainActor in
             var lastProbe = ContinuousClock.now
@@ -105,7 +111,7 @@ private struct LocalScreenSharing: TransportProvider {
         do {
             for try await line in FileHandle.standardInput.bytes.lines {
                 guard valid(), line.utf8.count <= 1024,
-                    let points = try? JSONDecoder().decode([TouchContact].self, from: Data(line.utf8)),
+                    let points = try? decoder.decode([TouchContact].self, from: Data(line.utf8)),
                     sequence.accept(points)
                 else { break }
                 send(points)

@@ -48,6 +48,14 @@ pipe. The helper validates the exact secondary display ID, pixel dimensions,
 layout generation, contact transitions and coordinates before sending input.
 No virtual HID entitlement or separate driver is used.
 
+[Screen Sharing can drop touches after the Mac pointer moves](https://github.com/TuringSoftware/Marionette/blob/46c05fa68e665b038f155c40d884f731fa794669/Docs/protocol/apple-screen-sharing.md#L770-L775).
+With Accessibility granted, the experimental sender handles a short single-finger
+tap begun within 2.5 seconds of mouse movement as one local click on release.
+This moves the pointer to the iPad. Only the updated receiver's contact snapshots
+use this path. The sender never retries a forwarded tap. Drags and multi-touch
+stay on the native path and may still be suppressed during that interval.
+Without Accessibility, taps stay native too.
+
 A rejected request or unavailable touch support leaves pointer input available
 if Accessibility permission is granted. Reconnect to retry. Rotating an
 iPad during an active touch session retires the old mapping. Expect a new

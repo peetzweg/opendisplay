@@ -167,6 +167,7 @@ targets:
       - Mac/VideoEncoder.swift
       - Mac/MacSender.swift
       - Mac/NativeTouchLink.swift
+      - Mac/TapRouter.swift
       - iOS/FingerContacts.swift
       - Shared/TouchContact.swift
       - Mac/VirtualDisplay.swift

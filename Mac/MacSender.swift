@@ -153,8 +153,49 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // Queue-confined. A failed link stays here until reconnect, so a declined
     // control request never prompts on each subsequent heartbeat.
     private var touchLink: NativeTouchLink?
+    private var tapRouter = TapRouter()
+    private var tapSequence = TouchSequence()
+    private var pendingDown: [[String: Any]]?
     private var legacyPress = false
     private var touchResumeAfter = ContinuousClock.now
+
+    private func routeContacts(_ points: [[String: Any]], to link: NativeTouchLink) {
+        let frame = points.compactMap { item -> TouchContact? in
+            guard let slot = item["slot"] as? Int, (0...1).contains(slot),
+                  let x = item["x"] as? Double, (0...1).contains(x),
+                  let y = item["y"] as? Double, (0...1).contains(y),
+                  let raw = item["phase"] as? String, let phase = TouchContact.Phase(rawValue: raw)
+            else { return nil }
+            return TouchContact(slot: slot, x: x, y: y, phase: phase)
+        }
+        guard frame.count == points.count, tapSequence.accept(frame) else { link.stop(); return }
+        let bounds = CGDisplayBounds(link.display)
+        let start = frame.count == 1 && frame[0].phase == .down
+        let age = start && CGPreflightPostEventAccess()
+            ? CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved)
+            : Double.infinity
+        let route = tapRouter.route(frame, now: ProcessInfo.processInfo.systemUptime,
+                                    pointerAge: age, width: bounds.width, height: bounds.height)
+        switch route {
+        case .wait:
+            if start { pendingDown = points }
+        case .discard:
+            pendingDown = nil
+        case .native:
+            if let first = pendingDown { link.snapshot(first); pendingDown = nil }
+            link.snapshot(points)
+        case .click:
+            pendingDown = nil
+            guard link.display != CGMainDisplayID(), CGDisplayIsActive(link.display) != 0,
+                  !CGEventSource.buttonState(.hidSystemState, button: .left),
+                  !CGEventSource.buttonState(.hidSystemState, button: .right),
+                  let injector = inputInjector else { return }
+            let x = min(frame[0].x, 1 - 1 / max(1, bounds.width))
+            let y = min(frame[0].y, 1 - 1 / max(1, bounds.height))
+            injector.handleTouch(phase: "began", x: x, y: y)
+            injector.handleTouch(phase: "ended", x: x, y: y)
+        }
+    }
 
     private func prepareNativeTouch() {
         guard connectionReady, case .usb = transport, mode == .extend,
@@ -163,6 +204,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
               ContinuousClock.now >= touchResumeAfter,
               touchLink?.display != captureDisplayID, NativeTouchLink.enabled else { return }
         let link = NativeTouchLink(display: captureDisplayID)
+        tapRouter = TapRouter()
+        tapSequence = TouchSequence()
+        pendingDown = nil
         touchLink = link
         link.start(on: queue) { [weak self, weak link] ready in
             guard let self, let link, self.touchLink === link, !self.stopped,
@@ -2710,8 +2754,10 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         case WireMessage.portalAlive:
             portal.alive()
         case "nativeContacts":
-            if case .usb = transport, let link = touchLink, link.display == captureDisplayID,
-               let points = obj["points"] as? [[String: Any]] { link.snapshot(points) }
+            guard case .usb = transport, let link = touchLink, link.ready,
+                  link.display == captureDisplayID, let points = obj["points"] as? [[String: Any]],
+                  (1...2).contains(points.count) else { return }
+            routeContacts(points, to: link)
         case "touch":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,

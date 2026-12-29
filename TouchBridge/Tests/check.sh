@@ -22,3 +22,6 @@ assert [[p['phase'] for p in f] for f in frames]==[['down'],['held'],['up'],['do
 assert frames[1][0]['x']==0.3 and frames[3][1]['slot']==1
 print('Link verified: orphan move and duplicate release ignored, 3 single frames and 1 double frame')
 PY
+xcrun swiftc -sdk "$(xcrun --sdk macosx --show-sdk-path)" -parse-as-library \
+    TapRouterTest.swift ../../Mac/TapRouter.swift ../../Shared/TouchContact.swift -o "$work/TapRouterTest"
+"$work/TapRouterTest"
