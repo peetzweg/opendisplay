@@ -10,6 +10,7 @@ enum Log {
         let q = DispatchQueue(label: "test")
         let link = NativeTouchLink(display: 123)
         q.async {
+            precondition(!link.wasActive)
             var sent = false
             link.start(on: q) { ready in
                 guard ready else { exit(sent ? 0 : 2) }
@@ -24,6 +25,7 @@ enum Log {
                 ])
                 sent = true
                 link.stop()
+                precondition(link.wasActive && !link.ready)
             }
         }
         q.asyncAfter(deadline: .now() + 5) { exit(3) }

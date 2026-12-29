@@ -51,7 +51,9 @@ No virtual HID entitlement or separate driver is used.
 A rejected request or unavailable touch support leaves pointer input available
 if Accessibility permission is granted. Reconnect to retry. Rotating an
 iPad during an active touch session retires the old mapping. Expect a new
-control request after a short delay. Other layout changes may end the session.
+control request after a short delay. If capture recovery waits for the Mac
+to unlock, an established touch session also needs fresh approval on resume.
+Other layout changes may end the session.
 Wi-Fi, Android, mirror mode and other platforms
 keep their existing input. The Mac sends no touch offer in these cases.
 

@@ -159,7 +159,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private func prepareNativeTouch() {
         guard connectionReady, case .usb = transport, mode == .extend,
               helloSeenOnConnection, lastHello?.kind == "iPad",
-              captureDisplayID != 0, !stopped, !legacyPress,
+              captureDisplayID != 0, !stopped, !legacyPress, !waitingForConsole,
               ContinuousClock.now >= touchResumeAfter,
               touchLink?.display != captureDisplayID, NativeTouchLink.enabled else { return }
         let link = NativeTouchLink(display: captureDisplayID)
@@ -1674,6 +1674,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard consoleCanCapture else {
             if !waitingForConsole {
                 waitingForConsole = true
+                // Screen Sharing can end on lock while USB and the display ID
+                // survive. Retire only an established link. A denied request
+                // must stay latched across recovery on this connection.
+                if touchLink?.wasActive == true {
+                    touchLink = nil
+                    touchResumeAfter = .now + .seconds(3)
+                    sendJSONFrame(#"{"type":"nativeTouch","enabled":false}"#)
+                    Log.info("Native USB touch suspended for console recovery")
+                }
                 Log.info("capture down while the display sleeps or the screen is locked — waiting for the user before retrying")
             }
             scheduleCaptureRecovery()

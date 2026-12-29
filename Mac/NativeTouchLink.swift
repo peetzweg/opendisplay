@@ -20,6 +20,8 @@ final class NativeTouchLink {
     private let output = Pipe()
     private var down = false
     private(set) var ready = false
+    // The helper may exit before capture recovery observes the lock.
+    private(set) var wasActive = false
 
     init(display: UInt32) { self.display = display }
 
@@ -52,6 +54,7 @@ final class NativeTouchLink {
             } else if reply == Data("ready\n".utf8) {
                 queue.async { [weak self] in
                     guard let self, self.process.isRunning else { return }
+                    self.wasActive = true
                     self.ready = true
                     changed(true)
                 }
