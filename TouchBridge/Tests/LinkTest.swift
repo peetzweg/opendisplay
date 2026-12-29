@@ -1,5 +1,10 @@
 import Foundation
 
+// Standalone test target does not link the app's file logger.
+enum Log {
+    static func info(_ message: String) { print(message) }
+}
+
 @main struct LinkTest {
     static func main() {
         let q = DispatchQueue(label: "test")

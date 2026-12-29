@@ -154,11 +154,13 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     // control request never prompts on each subsequent heartbeat.
     private var touchLink: NativeTouchLink?
     private var legacyPress = false
+    private var touchResumeAfter = ContinuousClock.now
 
     private func prepareNativeTouch() {
         guard connectionReady, case .usb = transport, mode == .extend,
               helloSeenOnConnection, lastHello?.kind == "iPad",
               captureDisplayID != 0, !stopped, !legacyPress,
+              ContinuousClock.now >= touchResumeAfter,
               touchLink?.display != captureDisplayID, NativeTouchLink.enabled else { return }
         let link = NativeTouchLink(display: captureDisplayID)
         touchLink = link
@@ -993,6 +995,9 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // request alone so a rotation cannot repeat the consent prompt.
             queue.async { [weak self] in
                 guard let self, self.touchLink?.ready == true else { return }
+                // The previous helper can take a second to terminate. Let
+                // Screen Sharing release its controller before the next ping.
+                self.touchResumeAfter = .now + .seconds(3)
                 self.touchLink = nil
                 self.sendJSONFrame(#"{"type":"nativeTouch","enabled":false}"#)
             }

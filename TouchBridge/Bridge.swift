@@ -46,7 +46,10 @@ private struct LocalScreenSharing: TransportProvider {
                 requiresEncryption: true),
             transport: LocalScreenSharing(),
             prompts: StaticPromptHandler(username: "OpenDisplay Touch", password: ""))
-        guard let session = try? await backend.connect(request) else { return }
+        guard let session = try? await backend.connect(request) else {
+            FileHandle.standardOutput.write(Data("login\n".utf8))
+            return
+        }
         await forward(session, id, mode)
         await session.disconnect()
     }
@@ -57,7 +60,10 @@ private struct LocalScreenSharing: TransportProvider {
         guard let target = layout.displays.first(where: { $0.id.rawValue == id && $0.state == .live }),
             target.pixelSize.width == mode.pixelWidth, target.pixelSize.height == mode.pixelHeight,
             (session.capabilities.touch.value?.maximumContacts ?? 0) >= 2
-        else { return }
+        else {
+            FileHandle.standardOutput.write(Data("match\n".utf8))
+            return
+        }
         let bounds = CGDisplayBounds(id)
         func valid() -> Bool {
             session.state == .connected && id != CGMainDisplayID() && CGDisplayIsActive(id) != 0

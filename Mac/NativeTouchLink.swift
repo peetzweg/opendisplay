@@ -44,7 +44,12 @@ final class NativeTouchLink {
         }
         let reader = output.fileHandleForReading
         DispatchQueue.global().async { [weak self] in
-            if reader.readData(ofLength: 6) == Data("ready\n".utf8) {
+            let reply = reader.readData(ofLength: 6)
+            if reply == Data("login\n".utf8) {
+                Log.info("Native USB touch control request failed")
+            } else if reply == Data("match\n".utf8) {
+                Log.info("Native USB touch display or capabilities mismatch")
+            } else if reply == Data("ready\n".utf8) {
                 queue.async { [weak self] in
                     guard let self, self.process.isRunning else { return }
                     self.ready = true
