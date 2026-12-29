@@ -450,10 +450,15 @@ impl VirtualMonitor {
 
     /// Set the monitor's scale (nearest one Mutter supports) and position
     /// with a temporary DisplayConfig change; a no-op when Mutter already
-    /// placed it so. Returns the scale in effect.
+    /// shows this layout. Returns the scale in effect.
     pub fn arrange(&mut self, scale: f64, position: crate::backend::Position) -> Result<f64> {
         use super::layout;
         let state = display_state(&self.conn)?;
+        if !layout::compatible(&state, &self.before_state, &self.placement.connector) {
+            debug!(
+                "monitors changed since the virtual monitor was added; keeping the current layout of the other outputs"
+            );
+        }
         let (configs, scale) = layout::plan(
             &state,
             &self.before_state,
@@ -461,13 +466,7 @@ impl VirtualMonitor {
             scale,
             position,
         )?;
-        let ours = configs
-            .iter()
-            .find(|c| c.monitors[0].0 == self.placement.connector)
-            .map(|c| (c.x, c.y));
-        let already = ours == Some((self.placement.x, self.placement.y))
-            && (self.placement.scale - scale).abs() < 1e-6;
-        if already {
+        if layout::already(&state, &configs) {
             return Ok(scale);
         }
         self.conn

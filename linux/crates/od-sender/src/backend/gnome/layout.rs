@@ -61,11 +61,31 @@ fn carried_props(props: &HashMap<String, OwnedValue>) -> HashMap<String, OwnedVa
     out
 }
 
+/// Whether `before` can still be replayed on `current`: the same other
+/// monitors are there, and each one's current mode is still one of its modes.
+/// A monitor unplugged, added or reconfigured since the snapshot would make
+/// Mutter reject the whole configuration.
+pub fn compatible(current: &State, before: &State, ours: &str) -> bool {
+    let current_others: Vec<_> = current.1.iter().filter(|m| m.0.0 != ours).collect();
+    if current_others.len() != before.1.len() {
+        return false;
+    }
+    before.1.iter().all(|m| {
+        let Some(before_mode) = m.1.iter().find(|mode| mode.is_current()) else {
+            return false;
+        };
+        current_others
+            .iter()
+            .any(|c| c.0 == m.0 && c.1.iter().any(|mode| mode.0 == before_mode.0))
+    })
+}
+
 /// A complete configuration with `connector` at `scale` (nearest supported)
 /// and `position`; every other logical monitor comes from `before` (the state
-/// before our virtual monitor existed). `current` supplies our monitor's mode
-/// and supported scales, the layout mode, and the serial `ApplyMonitorsConfig`
-/// needs. Returns the configs and the scale applied.
+/// before our virtual monitor existed), or from `current` when `before` is
+/// stale. `current` supplies our monitor's mode and supported scales, the
+/// layout mode, and the serial `ApplyMonitorsConfig` needs. Returns the
+/// configs and the scale applied.
 pub fn plan(
     current: &State,
     before: &State,
@@ -98,15 +118,20 @@ pub fn plan(
     };
     let (ow, oh) = size(our_mode.1, our_mode.2, scale);
 
+    let replay = if compatible(current, before, connector) {
+        before
+    } else {
+        current
+    };
     let mut others = Vec::new();
-    for l in &before.2 {
+    for l in &replay.2 {
         if l.5.iter().any(|(c, ..)| c == connector) {
             continue;
         }
         let mut monitors = Vec::new();
         let mut extent = (0, 0);
         for (c, ..) in &l.5 {
-            let Some((m, mode)) = in_state(before, c) else {
+            let Some((m, mode)) = in_state(replay, c) else {
                 bail!("{c} has no current mode");
             };
             // A rotated monitor swaps width and height in the layout.
@@ -160,6 +185,35 @@ pub fn plan(
         monitors: vec![(connector.to_string(), our_mode.0.clone(), HashMap::new())],
     });
     Ok((configs, scale))
+}
+
+/// Whether `configs` already matches `state`: every logical monitor,
+/// not only our virtual one, is placed, scaled, transformed and made primary
+/// as planned. Applying it otherwise would leave Mutter's fallback layout in
+/// place for the whole session.
+pub fn already(state: &State, configs: &[LogicalConfig]) -> bool {
+    if state.2.len() != configs.len() {
+        return false;
+    }
+    configs.iter().all(|cfg| {
+        state.2.iter().any(|l| {
+            l.0 == cfg.x
+                && l.1 == cfg.y
+                && (l.2 - cfg.scale).abs() < 1e-6
+                && l.3 == cfg.transform
+                && l.4 == cfg.primary
+                && l.5.len() == cfg.monitors.len()
+                && cfg.monitors.iter().all(|(c, mode, _)| {
+                    l.5.iter().any(|(lc, ..)| lc == c)
+                        && state
+                            .1
+                            .iter()
+                            .find(|m| m.0.0 == *c)
+                            .and_then(|m| m.1.iter().find(|mm| mm.is_current()))
+                            .is_some_and(|mm| mm.0 == *mode)
+                })
+        })
+    })
 }
 
 /// `ApplyMonitorsConfig(serial, 1 = temporary, configs, {})`.
@@ -372,6 +426,156 @@ mod tests {
         // ApplyMonitorsConfig needs the current serial, not the old one.
         let b = body(&current, c);
         assert_eq!((b.0, b.1), (10, 1));
+    }
+
+    fn monitor(c: &str, id: &str, w: i32, h: i32) -> Monitor {
+        Monitor(
+            connector(c),
+            vec![mode(id, w, h, &[1.0], true)],
+            HashMap::new(),
+        )
+    }
+
+    #[test]
+    fn restores_physical_positions_and_primary_after_the_fallback_reorders_them() {
+        // Before RecordVirtual: DP-2 secondary at 0,0, HDMI-1 primary at 1920,0.
+        let before = State(
+            7,
+            vec![
+                monitor("DP-2", "1920x1080@60", 1920, 1080),
+                monitor("HDMI-1", "1920x1080@60", 1920, 1080),
+            ],
+            vec![
+                Logical(0, 0, 1.0, 0, false, vec![connector("DP-2")], HashMap::new()),
+                Logical(
+                    1920,
+                    0,
+                    1.0,
+                    0,
+                    true,
+                    vec![connector("HDMI-1")],
+                    HashMap::new(),
+                ),
+            ],
+            HashMap::new(),
+        );
+        // Mutter's create_linear fallback flips them and adds Meta-0.
+        let current = State(
+            8,
+            vec![
+                monitor("DP-2", "1920x1080@60", 1920, 1080),
+                monitor("HDMI-1", "1920x1080@60", 1920, 1080),
+                monitor("Meta-0", "1080x1920@60", 1080, 1920),
+            ],
+            vec![
+                Logical(
+                    0,
+                    0,
+                    1.0,
+                    0,
+                    true,
+                    vec![connector("HDMI-1")],
+                    HashMap::new(),
+                ),
+                Logical(
+                    1920,
+                    0,
+                    1.0,
+                    0,
+                    false,
+                    vec![connector("DP-2")],
+                    HashMap::new(),
+                ),
+                Logical(
+                    3840,
+                    0,
+                    1.0,
+                    0,
+                    false,
+                    vec![connector("Meta-0")],
+                    HashMap::new(),
+                ),
+            ],
+            HashMap::new(),
+        );
+        let (c, scale) = plan(&current, &before, "Meta-0", 1.0, Position::AutoRight).unwrap();
+        assert_eq!(scale, 1.0);
+        let dp = find(&c, "DP-2");
+        assert_eq!((dp.x, dp.y, dp.primary), (0, 0, false));
+        let hdmi = find(&c, "HDMI-1");
+        assert_eq!((hdmi.x, hdmi.y, hdmi.primary), (1920, 0, true));
+        let ours = find(&c, "Meta-0");
+        // Right of both outputs, where Mutter itself put it: the virtual-only
+        // shortcut saw nothing to do and kept the swap.
+        assert_eq!((ours.x, ours.y), (3840, 0));
+        assert!(!already(&current, &c));
+        let b = body(&current, c);
+        assert_eq!((b.0, b.1), (8, 1));
+    }
+
+    #[test]
+    fn already_requires_every_logical_monitor_to_match() {
+        let (c, _) = plan(&state(), &state(), "Meta-1", 1.0, Position::AutoRight).unwrap();
+        assert!(already(&state(), &c));
+        let mut moved = state();
+        moved.2[1].0 = 1600;
+        assert!(!already(&moved, &c));
+    }
+
+    #[test]
+    fn a_stale_before_keeps_the_current_layout_of_the_other_monitors() {
+        let before = State(
+            4,
+            vec![Monitor(
+                connector("DP-4"),
+                vec![mode("2560x1440@300", 2560, 1440, &[1.0, 1.25], true)],
+                HashMap::new(),
+            )],
+            vec![Logical(
+                0,
+                0,
+                1.25,
+                0,
+                true,
+                vec![connector("DP-4")],
+                HashMap::new(),
+            )],
+            HashMap::new(),
+        );
+        // DP-4 no longer offers the snapshot's mode: replaying it would make
+        // Mutter reject the whole configuration.
+        let current = State(
+            5,
+            vec![
+                monitor("DP-4", "1920x1080@60", 1920, 1080),
+                Monitor(
+                    connector("Meta-0"),
+                    vec![mode("1080x2400@120", 1080, 2400, &[1.0], true)],
+                    HashMap::new(),
+                ),
+            ],
+            vec![
+                Logical(0, 0, 1.0, 0, true, vec![connector("DP-4")], HashMap::new()),
+                Logical(
+                    1920,
+                    0,
+                    1.0,
+                    0,
+                    false,
+                    vec![connector("Meta-0")],
+                    HashMap::new(),
+                ),
+            ],
+            HashMap::new(),
+        );
+        assert!(!compatible(&current, &before, "Meta-0"));
+        let (c, _) = plan(&current, &before, "Meta-0", 1.0, Position::AutoRight).unwrap();
+        let dp = find(&c, "DP-4");
+        assert_eq!(
+            (dp.x, dp.y, dp.scale, dp.monitors[0].1.as_str()),
+            (0, 0, 1.0, "1920x1080@60")
+        );
+        assert_eq!(find(&c, "Meta-0").x, 1920);
     }
 
     #[test]
