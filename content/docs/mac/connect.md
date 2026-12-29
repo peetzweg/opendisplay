@@ -73,6 +73,15 @@ reconnects, and red when it failed. The buttons on the right:
 **Disconnect All** at the top ends every session. The line at the bottom of
 the panel says how many devices are connected, or *Idle*.
 
+## Switching between touch and the Mac mouse
+
+Enable **Separate local and forwarded pointer input over USB** on the
+sending Mac and reconnect. This optional setting uses the existing
+Accessibility permission to distinguish moves posted by OpenDisplay.
+The receiver sees a fresh position when control changes hands. Both
+devices still share one system cursor. Input separation is USB only, even
+when mouse smoothing is enabled over WiFi.
+
 ## Several devices
 
 Connect as many devices as you like. Each one gets its own display and its
@@ -103,6 +112,17 @@ there the next time the device connects, over the cable or WiFi alike.
 Leave the resolution in System Settings alone: OpenDisplay sets the size of
 its displays itself and puts its own size back. Use
 [Display size](/docs/mac/display-size/) instead.
+
+## Smooth mouse motion over USB and WiFi
+
+If a mouse connected to your Mac jumps while moving quickly on an iPad,
+enable **Smooth mouse motion over USB** on the Mac. To extend the same
+setting to WiFi, enable **Also use mouse pacing on WiFi** and reconnect.
+This optional experiment uses the existing Accessibility permission to
+listen for movement. It changes only the pointer drawn on the receiver.
+It can delay that pointer by up to about 24 ms while spreading out a
+batch. Dragging follows the current position. Turn it off and reconnect
+to return to ordinary sampling.
 
 ## Rotate
 

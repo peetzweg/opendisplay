@@ -160,6 +160,7 @@ targets:
       - Mac/PhoneInfo.swift
       - Mac/DesktopPolicy.swift
       - Mac/CaptureSourceCheck.swift
+      - Mac/CursorSources.swift
       - Mac/AndroidUSBFunction.swift
       - Mac/USBAccessory.swift
       - Mac/Log.swift
@@ -174,6 +175,8 @@ targets:
       - Mac/PortalEdge.swift
       - Mac/PortalSender.swift
       - Mac/PortalCapture.swift
+      - Mac/CursorEventFeed.swift
+      - Mac/CursorBurst.swift
       - Mac/PortalPushLip.swift
       - Mac/BackgroundCursor.swift
       - Mac/CursorSpriteKey.swift

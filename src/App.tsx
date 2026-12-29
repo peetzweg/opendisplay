@@ -692,6 +692,11 @@ export default function App() {
               the OS. It's a feature, not a bug: you always know a capture is running.</p>
             </details>
             <details>
+              <summary>Can I smooth Bluetooth mouse motion?</summary>
+              <p>On the sending Mac, enable Smooth mouse motion over USB and optionally Also use mouse pacing on WiFi and reconnect.
+              The experimental option spaces out batched movements on the receiver.</p>
+            </details>
+            <details>
               <summary>Why don't I get notifications while a device is connected?</summary>
               <p>For the same reason: macOS treats any app that captures the screen as sharing it, and
               by default hides notifications while the screen is shared. Luna Display and DisplayLink
@@ -817,6 +822,11 @@ export default function App() {
               Measured from an M5 Pro to a 5K iMac: Default + Best is the sharpest at about 30 fps; one or two
               steps toward Larger Text (1600×900) keeps text crisp at about 55 fps; Default + Fast is soft but
               about 58 fps for video. The README has the full table.</p>
+            </details>
+            <details>
+              <summary>How do I switch between touch and a local mouse?</summary>
+              <p>Use Separate local and forwarded pointer input over USB on the sending Mac
+              and reconnect to refresh the pointer when control changes hands.</p>
             </details>
             <details>
               <summary>Is any of my screen data sent to a server?</summary>

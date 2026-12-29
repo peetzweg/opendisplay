@@ -1022,12 +1022,23 @@ final class PermissionMonitor: ObservableObject {
     }
 }
 
+private struct PointerHandoffToggle: View {
+    @AppStorage("separatePointerSources") private var separatePointerSources = false
+
+    var body: some View {
+        Toggle("Separate local and forwarded pointer input over USB", isOn: $separatePointerSources)
+            .help("Reconnect to apply. Uses Accessibility to detect the first local move after receiver input.")
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var controller: SenderController
     @StateObject private var permissions = PermissionMonitor()
     // Optional so the view still compiles/previews without an updater (e.g.
     // if Sparkle ever fails to start); the button just disables itself then.
     let updater: SPUStandardUpdaterController?
+    @AppStorage("wirelessMousePacing") private var wirelessMousePacing = false
+    @AppStorage("paceBluetoothMouse") private var paceBluetoothMouse = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1098,6 +1109,8 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
                 .onChange(of: controller.mode) { controller.restartAll() }
 
+                PointerHandoffToggle()
+
                 VStack(alignment: .leading, spacing: 4) {
                     Picker("Quality", selection: $controller.quality) {
                         ForEach(StreamQuality.allCases, id: \.self) { q in
@@ -1161,6 +1174,11 @@ struct ContentView: View {
                         anchor: "Privacy_LocalNetwork"
                     )
                 }
+                Toggle("Also use mouse pacing on WiFi", isOn: $wirelessMousePacing)
+                    .disabled(!paceBluetoothMouse)
+                    .help("Reconnect to apply. Keeps the existing cursor channel and input sensitivity.")
+                Toggle("Smooth mouse motion over USB (experimental)", isOn: $paceBluetoothMouse)
+                    .help("Reconnect to apply. Uses Accessibility to smooth uneven movement on the receiver. May add up to 24 ms of cursor delay.")
             }
             .formStyle(.grouped)
             // Scrollable + fixed panel height: MenuBarExtra windows mis-measure

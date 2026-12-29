@@ -130,6 +130,11 @@ out. To keep notifications, turn on System Settings → Notifications →
 **Allow notifications when mirroring or sharing the display**. That setting
 covers real screen sharing too, such as in a video call.
 
+**Why does the pointer jump when I move a Bluetooth mouse quickly?**
+macOS can deliver moves together. Try **Smooth mouse motion over USB** and optionally **Also use mouse pacing on WiFi**
+on the sending Mac and reconnect. It uses Accessibility and may add a short
+delay to the pointer on the receiving device.
+
 **The Mac app doesn't show my iPhone in the Connection menu (WiFi).**
 Both sides need **Local Network** permission, and both fail *silently*
 without it: check Privacy & Security → Local Network on the Mac **and** on
@@ -276,6 +281,10 @@ Mirror mode, the sending Mac's display sets the resolution, so the receiver's
 display setting has little effect. Measurements and the tools behind them:
 [research/hevc-m5-2026-09-29](research/hevc-m5-2026-09-29/README.md),
 [tools/quality](tools/quality/README.md).
+
+**Switching between touch and a Mac mouse?** Enable **Separate local and
+forwarded pointer input over USB** on your Mac and reconnect to keep
+the first movement from being skipped when you switch input devices.
 
 **Why H.264 and HEVC, and not AV1?** Both have fast hardware encode and
 decode, and the latency is excellent. At the same resolution they run at the
