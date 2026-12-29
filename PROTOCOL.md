@@ -603,7 +603,10 @@ HEVC whenever the receiver offers it and the sender can create a hardware
 HEVC encoder at the stream size (Apple silicon today), and H.264 otherwise.
 If the HEVC encoder fails later, the sender falls back to H.264 for the rest
 of that session. On a reconnect it neither announces nor sends HEVC until the new
-connection's `hello` offers it. Receivers MUST take the codec from
+connection's `hello` offers it. An iPad opted in for the current USB or WiFi path can raise its existing H.264 maxFrameRate to
+120. When a complete H.264 offer sustains 120 at the default stream size,
+the Apple silicon sender can prefer it over a 60 FPS HEVC stream. The
+panel and decoder limits remain independent. Receivers MUST take the codec from
 `streamConfig`, not from the bitstream.
 
 The current H.264 sender also enforces the High@L5.2 frame-size and

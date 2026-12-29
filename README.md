@@ -136,6 +136,11 @@ without it: check Privacy & Security → Local Network on the Mac **and** on
 the iPhone, make sure both are on the same WiFi network, and keep the
 iPhone app open in the foreground. USB mode is unaffected.
 
+**Can I try 120 fps on an iPad?** On a 120 Hz iPad, enable **Up to 120 fps
+over USB** or **Up to 120 fps over WiFi** in Settings & Help and reconnect to an updated Apple silicon Mac.
+The experimental mode can use H.264 instead of HEVC at the same size.
+Motion detail, power use and delivered frame rate depend on the workload.
+
 **What USB cable or version do I need?** Your cable **must support data** — a
 charge-only USB cable will **not** work. Look for a cable described as a
 *data*, *sync*, or *charging and data-transfer* cable. A data-capable USB 2.0

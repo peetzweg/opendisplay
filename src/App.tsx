@@ -677,6 +677,11 @@ export default function App() {
               injects as mouse events.</p>
             </details>
             <details>
+              <summary>Can an iPad receive 120 fps?</summary>
+              <p>On a 120 Hz iPad, enable the experimental USB or WiFi option in Settings &amp; Help,
+              then reconnect to an updated Apple silicon Mac. The default stays at up to 60 fps.</p>
+            </details>
+            <details>
               <summary>Is this on the App Store?</summary>
               <p>Yes — the iPhone &amp; iPad receiver is{" "}
               <a href="https://apps.apple.com/app/id6780264891">live on the App Store</a>. The Mac

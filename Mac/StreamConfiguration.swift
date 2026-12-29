@@ -82,7 +82,36 @@ struct VideoStreamConfiguration: Equatable {
         }
     }
 
-    /// Codec policy, no user switch: HEVC whenever the receiver offers it and
+    /// Reuse the selected raster and require one *complete* H.264 offer to
+    /// sustain it. Never combine the pixel budget of one offer with the rate
+    /// of another. A lower per-device limit still wins.
+    func highRefreshAlternative(panel: Int?, capabilities: [VideoCapability]?,
+                                legacyCeiling: PixelSize?) -> Self {
+        guard framesPerSecond == 60, (panel ?? 0) >= 120,
+              let caps = capabilities, !caps.isEmpty,
+              let faster = try? Self.make(source: encodedSize, quality: .best,
+                  codec: Self.h264Codec, legacyCeiling: legacyCeiling,
+                  receiverCapabilities: caps.filter { ($0.maxFrameRate ?? 0) >= 120 },
+                  displayMaxFrameRate: panel, requestedFramesPerSecond: 120),
+              faster.encodedSize == encodedSize, faster.framesPerSecond == 120 else { return self }
+        return Self(codec: Self.h264Codec, encodedSize: encodedSize,
+                    bitrate: bitrate, framesPerSecond: 120)
+    }
+
+    func supportedByHighRatePeer(_ caps: [VideoCapability]?, legacyCeiling: PixelSize?) -> Bool {
+        let w = encodedSize.width, h = encodedSize.height
+        guard w > 0, h > 0, codec == Self.h264Codec, framesPerSecond == 120 else { return false }
+        if let legacyCeiling, w > legacyCeiling.width || h > legacyCeiling.height { return false }
+        return caps?.contains { cap in
+            cap.codec.lowercased() == codec && (cap.maxFrameRate ?? 0) >= 120
+                && (cap.maxWidth ?? Int.max) >= w && (cap.maxHeight ?? Int.max) >= h
+                && (cap.maxPixelsPerSecond ?? Int.max) / w / h >= 120
+        } == true
+    }
+
+    var encoderSlots: Int { framesPerSecond > 60 ? 2 : 1 }
+
+    /// Default codec policy: HEVC whenever the receiver offers it and
     /// this Mac has a hardware HEVC encoder, else H.264. At the same raster the
     /// two encode equally fast on Apple silicon, and HEVC is sharper after every
     /// change and on slow links; above H.264's level limit it is the only way

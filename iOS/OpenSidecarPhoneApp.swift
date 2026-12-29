@@ -341,6 +341,8 @@ struct SettingsView: View {
     // Set once the user tapped "Rate on the App Store": the row is an
     // invitation, not a permanent fixture.
     @AppStorage("rateAppTapped") private var rateAppTapped = false
+    @AppStorage(IPadHighRefresh.key) private var highRefresh = false
+    @AppStorage(IPadHighRefresh.wifiKey) private var wirelessRefresh = false
     @Environment(\.openURL) private var openURL
 
     private var version: String {
@@ -385,6 +387,15 @@ struct SettingsView: View {
                     Text("Name")
                 } footer: {
                     Text("Shown in the WiFi list of OpenDisplay on your computer. iOS hides this \(deviceKind)'s real name from apps, so set it here once.")
+                }
+
+                if deviceKind == "iPad", UIScreen.main.maximumFramesPerSecond >= 120 {
+                    Section {
+                        Toggle("Up to 120 fps over USB (experimental)", isOn: $highRefresh)
+                        Toggle("Up to 120 fps over WiFi (experimental)", isOn: $wirelessRefresh)
+                    } footer: {
+                        Text("Reconnect to apply. Requires an updated Mac sender. May increase power use and reduce detail in motion.")
+                    }
                 }
 
                 Section {

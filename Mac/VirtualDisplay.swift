@@ -282,6 +282,23 @@ final class VirtualDisplay {
         onModeRefused?(VirtualCanvasSize(pointsWide: pointsWide, pointsHigh: pointsHigh, scale: scale))
     }
 
+    /// A rate-only switch keeps the same display identity and placement.
+    /// Always inspect the actual mode list: a resize installs a new 60 Hz mode.
+    @MainActor
+    func setStreamRate(_ fps: Int) -> Bool {
+        let rate = Double(fps)
+        if let mode = settings.modes.first,
+           mode.refreshRate == rate { return true }
+        let replacement = CGVirtualDisplaySettings()
+        replacement.hiDPI = scale == 2 ? 1 : 0
+        replacement.modes = [
+            CGVirtualDisplayMode(width: UInt(pointsWide), height: UInt(pointsHigh), refreshRate: rate)
+        ]
+        guard display.apply(replacement) else { return false }
+        settings = replacement
+        return true
+    }
+
     /// Consecutive `CGCompleteDisplayConfiguration` failures for the target mode.
     private var hidpiRefusals = 0
     /// While in the future, `selectTargetMode` does nothing and reports settled.
