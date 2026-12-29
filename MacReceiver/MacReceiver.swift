@@ -11,6 +11,7 @@
 
 import AppKit
 import AVFoundation
+import VideoToolbox
 import Combine
 import IOKit.pwr_mgt
 import SwiftUI
@@ -27,6 +28,8 @@ final class ReceiverController: ObservableObject {
     // icon, status bar): a sender is connected / frames are on screen.
     @Published private(set) var connected = false
     @Published private(set) var streaming = false
+    /// "Shared mouse and keyboard" is on but this app lacks Accessibility.
+    @Published private(set) var sharedInputNeedsPermission = false
 
     var active: Bool { receiver != nil }
 
@@ -38,6 +41,8 @@ final class ReceiverController: ObservableObject {
     private let fullscreenPreference = FullscreenPreference()
     private var windowObservers: [NSObjectProtocol] = []
     private var windowCloseTimer: DispatchWorkItem?
+    private var portal: PortalInjector?
+    private var videoView: ReceiverVideoView? { window?.contentView as? ReceiverVideoView }
 
     private var fallbackName: String { Host.current().localizedName ?? "Mac" }
 
@@ -47,16 +52,40 @@ final class ReceiverController: ObservableObject {
         // receive it as an H.264 capability and intersect it with their own
         // codec constraints. 4096x2304 is the practical H.264 hardware-decode
         // ceiling measured across Intel and Apple-silicon Macs, rather than an
-        // iMac-model exception. A 5K/6K panel keeps its full desktop geometry
-        // while the video is scaled. Revisit the envelope with the HEVC path.
+        // iMac-model exception.
+        //
+        // With a hardware HEVC decoder we also offer HEVC up to 5120x2880, so
+        // 4K and 5K panels can be sent 1:1 (the sender prefers HEVC). 5K is the
+        // largest raster measured live, on the oldest such Mac tested (a 2017
+        // Intel iMac); larger panels get a 5K stream scaled to fit.
+        //
+        // Both are landscape limits; `announcePanel` swaps them for a portrait
+        // panel (PROTOCOL.md 6.5), so a rotated 5K is not shrunk (#324).
         let receiver = StreamReceiver(displayLayer: AVSampleBufferDisplayLayer(),
                                       deviceKind: "Mac",
                                       fallbackServiceName: fallbackName,
-                                      maxEncodeWide: 4096, maxEncodeHigh: 2304)
+                                      maxEncodeWide: Self.h264Limit.width,
+                                      maxEncodeHigh: Self.h264Limit.height,
+                                      hevcCapability: Self.hevcLimit.map {
+                                          VideoCapability(codec: "hevc", maxWidth: $0.width,
+                                                          maxHeight: $0.height, maxFrameRate: 60)
+                                      })
         let saved = UserDefaults.standard.string(forKey: "receiverName")
         receiver.serviceName = (saved?.isEmpty == false) ? saved! : fallbackName
         announcePanel(to: receiver)
+        receiver.powerActions = PowerControl.supported
+        receiver.onPowerAction = { [weak self] action in self?.perform(action) }
         self.receiver = receiver
+        portal = PortalInjector(
+            receiver: receiver,
+            geometry: { [weak self] in self?.videoView?.portalGeometry() },
+            windowNumber: { [weak self] in self?.window?.windowNumber },
+            onAway: { [weak self] away in self?.videoView?.setPointerAway(away) },
+            onNeedsPermission: { [weak self] missing in
+                if self?.sharedInputNeedsPermission != missing {
+                    self?.sharedInputNeedsPermission = missing
+                }
+            })
         receiver.start(port: 9000)
 
         receiver.$connected
@@ -125,6 +154,8 @@ final class ReceiverController: ObservableObject {
         let workspace = NSWorkspace.shared.notificationCenter
         screenSleepObservers.forEach { workspace.removeObserver($0) }
         screenSleepObservers = []
+        portal?.stop()
+        portal = nil
         receiver.stop(completion: completion)
         self.receiver = nil
         connected = false
@@ -132,6 +163,49 @@ final class ReceiverController: ObservableObject {
         closeWindow()
         updateSleepAssertion(false)
         Log.info("receiver mode stopped")
+    }
+
+    /// The sender asked this Mac to power off (PROTOCOL.md 6.6). Say
+    /// "closing" first, so the sender ends the session instead of redialing
+    /// a Mac that is going away.
+    private func perform(_ action: PowerAction) {
+        guard let receiver else { return }
+        Log.info("power \(action.rawValue): saying goodbye to the sender")
+        switch action {
+        case .shutdown:
+            receiver.shutDown {
+                DispatchQueue.main.async {
+                    PowerControl.perform(.shutdown)
+                    // An app with unsaved changes can cancel the shutdown:
+                    // take the listener back so this Mac is a display again.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in
+                        self?.receiver?.ensureListening()
+                    }
+                }
+            }
+        }
+    }
+
+    /// The panel's "Shared mouse and keyboard" switch changed (PROTOCOL.md
+    /// 6.8). Turning it on is the moment to ask for Accessibility.
+    func sharedInputChanged(_ on: Bool) {
+        if on { portal?.requestPermission() }
+        portal?.applySetting()
+    }
+
+    func requestSharedInputPermission() {
+        portal?.requestPermission()
+    }
+
+    /// The switch is being turned off with the very pointer it would send
+    /// home. A Mac used as a display often has no mouse of its own, so
+    /// nobody could turn it on again: the panel asks first. Only what is
+    /// plainly a hand on this Mac's own mouse or keyboard is not asked.
+    var sharedInputOffNeedsConfirmation: Bool {
+        guard portal?.visiting == true else { return false }
+        guard let event = NSApp.currentEvent else { return true }
+        let ownHardware: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp, .keyDown, .keyUp]
+        return !(ownHardware.contains(event.type) && event.cgEvent != nil && !PortalInjector.posted(event))
     }
 
     /// Re-published name from the panel's text field. Empty falls back to the
@@ -152,31 +226,83 @@ final class ReceiverController: ObservableObject {
     /// remote menu bar physically behind the notch; announcing the safe
     /// rect makes full screen exactly 1:1.
     ///
-    /// Non-Retina panels (scale 1, the legacy-Mac case): the sender always
-    /// builds an @2x HiDPI display of half the announced pixels, so
-    /// announcing the raw framebuffer would give a display with half the
-    /// points and comically large UI. Announce the panel's *point* size at
-    /// 2x instead: the sender's display then has the same point geometry as
-    /// the panel and the receiver scales the stream down 2:1 on the way in.
-    /// Costs encode bandwidth (the quality presets scale capture down
-    /// anyway), buys a correct-looking desktop.
+    /// Legacy fields (deprecated, read by older senders): the panel's
+    /// *point* size at 2x, so a non-Retina panel still gets its point
+    /// geometry from a sender that only builds 2x displays.
+    ///
+    /// `hello.panel` (PROTOCOL.md 6.7) carries the facts instead: physical
+    /// pixels of the native mode (minus the notch strip), the real backing
+    /// scale, and the current "looks like" size, from which the sender
+    /// decides the desktop (1x for a non-Retina panel, #344).
     private func announcePanel(to receiver: StreamReceiver) {
         guard let screen = NSScreen.screens.first else { return }
-        let scale = max(screen.backingScaleFactor, 2)
-        let height = screen.frame.height - screen.safeAreaInsets.top
-        if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
-            as? CGDirectDisplayID,
-           let mode = CGDisplayCopyDisplayMode(number), mode.refreshRate > 0 {
+        let legacyScale = max(screen.backingScaleFactor, 2)
+        let inset = screen.safeAreaInsets.top
+        let height = screen.frame.height - inset
+        let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+            as? CGDirectDisplayID
+        if let displayID, let mode = CGDisplayCopyDisplayMode(displayID), mode.refreshRate > 0 {
             receiver.setDisplayMaxFrameRate(Int(mode.refreshRate.rounded()))
         } else {
             receiver.setDisplayMaxFrameRate(60)
         }
-        if screen.backingScaleFactor < 2 {
-            Log.info("non-Retina panel (\(screen.backingScaleFactor)x) — announcing points at 2x")
+
+        let portrait = screen.frame.height > screen.frame.width
+        let native = displayID.flatMap(Self.nativePixels(of:))
+            ?? PanelSize(width: Int(screen.frame.width * screen.backingScaleFactor),
+                         height: Int(screen.frame.height * screen.backingScaleFactor))
+        // A rotated display reports a rotated frame; orient the native mode
+        // like it.
+        let long = max(native.width, native.height), short = min(native.width, native.height)
+        let nativeWide = portrait ? short : long
+        let nativeHigh = portrait ? long : short
+        let strip = screen.frame.height > 0
+            ? Int((inset * CGFloat(nativeHigh) / screen.frame.height).rounded()) : 0
+        let panel = PanelAnnouncement(pixelsWide: nativeWide, pixelsHigh: nativeHigh - strip,
+                                      scale: Double(screen.backingScaleFactor),
+                                      pointsWide: Int(screen.frame.width),
+                                      pointsHigh: Int(height))
+
+        func oriented(_ size: PanelSize) -> PanelSize {
+            portrait ? PanelSize(width: size.height, height: size.width) : size
         }
-        receiver.setPanel(pixelsWide: Int(screen.frame.width * scale),
-                          pixelsHigh: Int(height * scale),
-                          scale: Double(scale))
+        let h264 = oriented(Self.h264Limit)
+        let limitsChanged = receiver.setDecodeLimits(
+            maxEncodeWide: h264.width, maxEncodeHigh: h264.height,
+            hevc: Self.hevcLimit.map(oriented).map {
+                VideoCapability(codec: "hevc", maxWidth: $0.width, maxHeight: $0.height,
+                                maxFrameRate: 60)
+            })
+        receiver.setPanel(pixelsWide: Int(screen.frame.width * legacyScale),
+                          pixelsHigh: Int(height * legacyScale),
+                          scale: Double(legacyScale),
+                          panel: panel, limitsChanged: limitsChanged)
+    }
+
+    /// Landscape decode limits; see `start`.
+    private static let h264Limit = PanelSize(width: 4096, height: 2304)
+    private static let hevcLimit: PanelSize? = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        ? PanelSize(width: 5120, height: 2880) : nil
+
+    /// The panel's physical pixels: its native mode, not the current mode,
+    /// whose pixel size is the backing store (6400x3600 at a scaled 5K mode).
+    private static func nativePixels(of display: CGDirectDisplayID) -> PanelSize? {
+        let opts = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+        guard let modes = CGDisplayCopyAllDisplayModes(display, opts) as? [CGDisplayMode],
+              !modes.isEmpty else { return nil }
+        // IOGraphicsTypes.h. Not every Mac sets the native flag (a 2017 iMac
+        // on macOS 13 does not), but the default mode always runs at the
+        // panel's pixels; failing both, the largest 1x mode is the panel.
+        let nativeFlag: UInt32 = 0x0200_0000   // kDisplayModeNativeFlag
+        let defaultFlag: UInt32 = 0x0000_0004  // kDisplayModeDefaultFlag
+        let byArea: (CGDisplayMode, CGDisplayMode) -> Bool = {
+            $0.pixelWidth * $0.pixelHeight < $1.pixelWidth * $1.pixelHeight
+        }
+        let mode = modes.first(where: { $0.ioFlags & nativeFlag != 0 })
+            ?? modes.first(where: { $0.ioFlags & defaultFlag != 0 })
+            ?? modes.filter({ $0.pixelWidth == $0.width }).max(by: byArea)
+            ?? modes.max(by: byArea)!
+        return PanelSize(width: mode.pixelWidth, height: mode.pixelHeight)
     }
 
     // MARK: - Video window
@@ -323,6 +449,9 @@ final class ReceiverVideoView: NSView {
     private var cursorNormSize = CGSize.zero
     private var cursorNorm = CGPoint(x: 0.5, y: 0.5)
     private var cursorVisible = false
+    // The sender's pointer is out on this Mac's own desktop (PROTOCOL.md
+    // 6.8): the real cursor shows it there, the sprite must not.
+    private var pointerAway = false
 
     init(receiver: StreamReceiver) {
         self.receiver = receiver
@@ -381,6 +510,28 @@ final class ReceiverVideoView: NSView {
         CATransaction.commit()
     }
 
+    /// Where the input portal sits: the video and its screen in global
+    /// display coordinates (y down, as CGEvent uses). Nil while the window
+    /// shows nothing.
+    func portalGeometry() -> PortalVisit.Geometry? {
+        guard let window, window.isVisible, !window.isMiniaturized,
+              let screen = window.screen?.frame, let rect = videoRect(),
+              let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+        func flipped(_ cocoa: CGRect) -> CGRect {
+            CGRect(x: cocoa.minX, y: primaryHeight - cocoa.maxY,
+                   width: cocoa.width, height: cocoa.height)
+        }
+        return PortalVisit.Geometry(
+            video: flipped(window.convertToScreen(convert(rect, to: nil))),
+            screen: flipped(screen),
+            fullscreen: window.styleMask.contains(.fullScreen))
+    }
+
+    func setPointerAway(_ away: Bool) {
+        pointerAway = away
+        moveCursor(x: cursorNorm.x, y: cursorNorm.y, visible: cursorVisible)
+    }
+
     /// Aspect-fit rect of the video inside the view (same math as iOS).
     private func videoRect() -> CGRect? {
         guard let video = receiver?.videoSize, video != .zero,
@@ -397,7 +548,7 @@ final class ReceiverVideoView: NSView {
         cursorVisible = visible
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        cursorLayer.isHidden = !visible || cursorLayer.contents == nil
+        cursorLayer.isHidden = !visible || cursorLayer.contents == nil || pointerAway
         updateCursorLayout()
         CATransaction.commit()
     }
@@ -410,7 +561,7 @@ final class ReceiverVideoView: NSView {
         // layer unit coords run bottom-up — flip y once here.
         cursorLayer.anchorPoint = CGPoint(x: anchor.x, y: 1 - anchor.y)
         cursorNormSize = normSize
-        cursorLayer.isHidden = !cursorVisible
+        cursorLayer.isHidden = !cursorVisible || pointerAway
         updateCursorLayout()
         CATransaction.commit()
     }
@@ -474,4 +625,9 @@ private final class OverlayHostingView: NSHostingView<ReceiverPerfOverlay> {
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: blankCursor)
     }
+}
+
+private struct PanelSize {
+    let width: Int
+    let height: Int
 }

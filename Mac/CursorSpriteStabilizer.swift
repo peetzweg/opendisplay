@@ -10,7 +10,9 @@ struct CursorSpriteStabilizer {
 
     init(settleTime: TimeInterval = 0.09) { self.settleTime = settleTime }
 
-    mutating func shouldPublish(_ hash: Int, at time: TimeInterval, force: Bool = false) -> Bool {
+    /// A stable image is eligible for normal send-side deduplication. Keep
+    /// it eligible if encoding fails or the receiver needs a new size.
+    mutating func isStable(_ hash: Int, at time: TimeInterval, force: Bool = false) -> Bool {
         guard time.isFinite else { return false }
         if force {
             accepted = nil
@@ -18,7 +20,7 @@ struct CursorSpriteStabilizer {
             candidateSince = 0
         }
         guard accepted != nil else { accepted = hash; return true }
-        if accepted == hash { candidate = nil; return false }
+        if accepted == hash { candidate = nil; return true }
         if candidate != hash {
             candidate = hash
             candidateSince = time

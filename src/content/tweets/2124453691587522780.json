@@ -1,0 +1,342 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 285,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-11-22T10:43:25.000Z",
+  "display_text_range": [
+    0,
+    170
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/yV31bPJJgR",
+        "expanded_url": "https://x.com/awawawhoami/status/2124453691587522780/photo/1",
+        "indices": [
+          171,
+          194
+        ],
+        "url": "https://t.co/yV31bPJJgR"
+      }
+    ],
+    "user_mentions": [
+      {
+        "id_str": "1529219556769955840",
+        "indices": [
+          39,
+          50
+        ],
+        "name": "daylight",
+        "screen_name": "daylightco"
+      }
+    ]
+  },
+  "id_str": "2124453691587522780",
+  "text": "been trying this out a bit by using my @daylightco tablet as a third, handheld display to read documentation on and this might actually be a gamechanger for how i do work https://t.co/yV31bPJJgR",
+  "user": {
+    "id_str": "1639606120149929985",
+    "name": "maia arson crimew 🐈",
+    "screen_name": "awawawhoami",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1749581571613470721/e_AXgGS9_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2124453691587522780"
+    ],
+    "editable_until_msecs": "1795347805000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/yV31bPJJgR",
+      "expanded_url": "https://x.com/awawawhoami/status/2124453691587522780/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        171,
+        194
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HXuTTCnXUAAL0Zi.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 2285,
+            "w": 4080,
+            "x": 0,
+            "y": 387
+          },
+          {
+            "h": 3072,
+            "w": 3072,
+            "x": 1008,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 2695,
+            "x": 1385,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 1536,
+            "x": 2544,
+            "y": 0
+          },
+          {
+            "h": 3072,
+            "w": 4080,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 3072,
+        "width": 4080
+      },
+      "sizes": {
+        "large": {
+          "h": 1542,
+          "resize": "fit",
+          "w": 2048
+        },
+        "medium": {
+          "h": 904,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 512,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/yV31bPJJgR"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 2285,
+          "w": 4080,
+          "x": 0,
+          "y": 387
+        },
+        {
+          "h": 3072,
+          "w": 3072,
+          "x": 1008,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 2695,
+          "x": 1385,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 1536,
+          "x": 2544,
+          "y": 0
+        },
+        {
+          "h": 3072,
+          "w": 4080,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/awawawhoami/status/2124453691587522780/photo/1",
+      "url": "https://pbs.twimg.com/media/HXuTTCnXUAAL0Zi.jpg",
+      "width": 4080,
+      "height": 3072
+    }
+  ],
+  "conversation_count": 6,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 2831,
+    "lang": "en",
+    "possibly_sensitive": false,
+    "reply_count": 49,
+    "retweet_count": 177,
+    "created_at": "2026-11-21T16:37:04.000Z",
+    "display_text_range": [
+      0,
+      188
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/SLQaGD7j2i",
+          "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+          "indices": [
+            188,
+            211
+          ],
+          "url": "https://t.co/SLQaGD7j2i"
+        }
+      ]
+    },
+    "id_str": "2124180305997369624",
+    "text": "OpenDisplay for Android got approved and is now in the Google Play Store! 🎉\n\nSo you can now easily use all your Android devices as an additional Monitor for your Mac &amp; Linux machines. https://t.co/SLQaGD7j2i",
+    "user": {
+      "id_str": "1370705514271797250",
+      "name": "peetzweg/",
+      "screen_name": "peetzweg",
+      "is_blue_verified": false,
+      "profile_image_shape": "Circle",
+      "verified": false,
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/2007464692655038464/8PT23YAj_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2124180305997369624"
+      ],
+      "editable_until_msecs": "1795282624000",
+      "edits_remaining": "5",
+      "is_edit_eligible": false
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/SLQaGD7j2i",
+        "expanded_url": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          188,
+          211
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 717,
+              "w": 1280,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 800,
+              "x": 208,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 702,
+              "x": 257,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 400,
+              "x": 408,
+              "y": 0
+            },
+            {
+              "h": 800,
+              "w": 1280,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 800,
+          "width": 1280
+        },
+        "sizes": {
+          "large": {
+            "h": 800,
+            "resize": "fit",
+            "w": 1280
+          },
+          "medium": {
+            "h": 750,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 425,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/SLQaGD7j2i"
+      }
+    ],
+    "photos": [
+      {
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 717,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 800,
+            "x": 208,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 702,
+            "x": 257,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 400,
+            "x": 408,
+            "y": 0
+          },
+          {
+            "h": 800,
+            "w": 1280,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/peetzweg/status/2124180305997369624/photo/1",
+        "url": "https://pbs.twimg.com/media/HXqZmOuWoAAh819.jpg",
+        "width": 1280,
+        "height": 800
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

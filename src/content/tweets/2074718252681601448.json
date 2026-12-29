@@ -1,0 +1,362 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 27,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-07-08T04:52:32.000Z",
+  "display_text_range": [
+    0,
+    130
+  ],
+  "entities": {
+    "urls": [
+      {
+        "display_url": "applech2.com/archives/20260…",
+        "expanded_url": "https://applech2.com/archives/20260708-opendisplay-for-mac-free-open-source-alternative-to-sidecar.html",
+        "indices": [
+          107,
+          130
+        ],
+        "url": "https://t.co/CQ6xDDsOI7"
+      }
+    ]
+  },
+  "id_str": "2074718252681601448",
+  "text": "SidecarやDuet/Luna DisplayのようにiPhoneやiPad画面にUSB/Wi-Fi接続でMacの画面を映せる無料＆オープンソースのセカンドモニターアプリ「OpenDisplay」がリリース。 https://t.co/CQ6xDDsOI7",
+  "user": {
+    "id_str": "408930508",
+    "name": "Appleちゃんねる",
+    "screen_name": "applechinfo",
+    "is_blue_verified": false,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/682664837898354688/jB5GRfla_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2074718252681601448"
+    ],
+    "editable_until_msecs": "1783489952000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/CQ6xDDsOI7",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "height": 150,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=280x150",
+          "width": 267
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "SidecarやDuet/Luna DisplayのようにiPhoneやiPadにMacの画面を映し出しMacのセカンドモニターとして利用できるようにする無料＆オープンソースのセカンドモニターアプリ「OpenDisplay」がリリースされています。",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "applech2.com",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "height": 320,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=800x320_1",
+          "width": 569
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=orig",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      },
+      "site": {
+        "scribe_key": "publisher_id",
+        "type": "USER",
+        "user_value": {
+          "id_str": "408930508",
+          "path": []
+        }
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "height": 81,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=144x144",
+          "width": 144
+        },
+        "type": "IMAGE"
+      },
+      "creator": {
+        "type": "USER",
+        "user_value": {
+          "id_str": "408930508",
+          "path": []
+        }
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=png&name=2048x2048_2_exp",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=orig",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "applech2.com",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 60.95,
+              "rgb": {
+                "blue": 254,
+                "green": 254,
+                "red": 254
+              }
+            },
+            {
+              "percentage": 9.98,
+              "rgb": {
+                "blue": 48,
+                "green": 40,
+                "red": 30
+              }
+            },
+            {
+              "percentage": 9.53,
+              "rgb": {
+                "blue": 205,
+                "green": 161,
+                "red": 77
+              }
+            },
+            {
+              "percentage": 4.32,
+              "rgb": {
+                "blue": 196,
+                "green": 215,
+                "red": 220
+              }
+            },
+            {
+              "percentage": 3.85,
+              "rgb": {
+                "blue": 217,
+                "green": 122,
+                "red": 27
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "SidecarやDuet/Luna DisplayのようにiPhoneやiPad画面にUSB/Wi-Fi接続でMacの画面を映せる無料＆オープンソースのセカンドモニターアプリ「OpenDispl...",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 60.95,
+              "rgb": {
+                "blue": 254,
+                "green": 254,
+                "red": 254
+              }
+            },
+            {
+              "percentage": 9.98,
+              "rgb": {
+                "blue": 48,
+                "green": 40,
+                "red": 30
+              }
+            },
+            {
+              "percentage": 9.53,
+              "rgb": {
+                "blue": 205,
+                "green": 161,
+                "red": 77
+              }
+            },
+            {
+              "percentage": 4.32,
+              "rgb": {
+                "blue": 196,
+                "green": 215,
+                "red": 220
+              }
+            },
+            {
+              "percentage": 3.85,
+              "rgb": {
+                "blue": 217,
+                "green": 122,
+                "red": 27
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=png&name=2048x2048_2_exp",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 60.95,
+              "rgb": {
+                "blue": 254,
+                "green": 254,
+                "red": 254
+              }
+            },
+            {
+              "percentage": 9.98,
+              "rgb": {
+                "blue": 48,
+                "green": 40,
+                "red": 30
+              }
+            },
+            {
+              "percentage": 9.53,
+              "rgb": {
+                "blue": 205,
+                "green": 161,
+                "red": 77
+              }
+            },
+            {
+              "percentage": 4.32,
+              "rgb": {
+                "blue": 196,
+                "green": 215,
+                "red": 220
+              }
+            },
+            {
+              "percentage": 3.85,
+              "rgb": {
+                "blue": 217,
+                "green": 122,
+                "red": 27
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=png&name=2048x2048_2_exp",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/CQ6xDDsOI7",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "height": 720,
+          "url": "https://pbs.twimg.com/card_img/2124943869133615104/iHt8HaDh?format=jpg&name=orig",
+          "width": 1280
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}

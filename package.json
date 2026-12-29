@@ -7,19 +7,25 @@
   "packageManager": "pnpm@10.33.0",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr --emptyOutDir && node tools/prerender.mjs",
-    "preview": "vite preview"
+    "build": "vite build && vite build --ssr src/entry-server.tsx --outDir dist-ssr --emptyOutDir && node tools/prerender.mjs && node tools/docs.mjs",
+    "preview": "vite preview",
+    "tweets:pull": "node tools/pull-tweets.mjs",
+    "check": "node tools/check-site.mjs"
   },
   "dependencies": {
     "motion": "^12.42.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "react-tweet": "^3.3.1"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
+    "marked": "^18.1.1",
+    "playwright-core": "^1.64.1",
     "typescript": "^6.0.3",
-    "vite": "^8.1.0"
+    "vite": "^8.1.0",
+    "yaml": "^2.9.1"
   }
 }

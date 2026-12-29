@@ -11,6 +11,8 @@ const src = await fs.readFile(file, "utf8")
 if (!src.includes('<div id="root"></div>')) {
   throw new Error('prerender: could not find empty <div id="root"></div> to inject into')
 }
-const out = src.replace('<div id="root"></div>', `<div id="root">${html}</div>`)
+// A function, not a string: in a replacement string "$$" means "$", which
+// turned the comparison's "$$$ + dongle" into "$$ + dongle".
+const out = src.replace('<div id="root"></div>', () => `<div id="root">${html}</div>`)
 await fs.writeFile(file, out)
 console.log(`prerendered ${html.length} chars into ${file}`)

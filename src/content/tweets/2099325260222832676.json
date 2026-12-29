@@ -1,0 +1,169 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 25,
+  "lang": "zh",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-14T02:32:00.000Z",
+  "display_text_range": [
+    0,
+    175
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/mFhPzRFcfU",
+        "expanded_url": "https://x.com/huoshan007/status/2099325260222832676/photo/1",
+        "indices": [
+          176,
+          199
+        ],
+        "url": "https://t.co/mFhPzRFcfU"
+      }
+    ]
+  },
+  "id_str": "2099325260222832676",
+  "text": "兄弟们，旧 iPhone 给 Mac 当副屏，直接提升了利用率快点来试。\n\nSidecar 要同 Apple ID，还不带 iPhone 玩；Duet 收订阅，Luna 得买硬件狗。就想多放个窗口，怎么还得过收费站？\n\n我翻了 OpenDisplay 的 README，最对胃口的是：免费开源，不用注册服务账号，也不用买狗。\n\niPhone、iPad https://t.co/mFhPzRFcfU",
+  "user": {
+    "id_str": "1031670310884573184",
+    "name": "火山哥🕊️",
+    "screen_name": "huoshan007",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1624007127521198081/yLDcmPZ1_normal.png"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2099325260222832676"
+    ],
+    "editable_until_msecs": "1789356720000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/mFhPzRFcfU",
+      "expanded_url": "https://x.com/huoshan007/status/2099325260222832676/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        176,
+        199
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HSFxnNoaoAAZvvh.png",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 496,
+            "w": 885,
+            "x": 0,
+            "y": 39
+          },
+          {
+            "h": 551,
+            "w": 551,
+            "x": 167,
+            "y": 0
+          },
+          {
+            "h": 551,
+            "w": 483,
+            "x": 201,
+            "y": 0
+          },
+          {
+            "h": 551,
+            "w": 276,
+            "x": 304,
+            "y": 0
+          },
+          {
+            "h": 551,
+            "w": 885,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 551,
+        "width": 885
+      },
+      "sizes": {
+        "large": {
+          "h": 551,
+          "resize": "fit",
+          "w": 885
+        },
+        "medium": {
+          "h": 551,
+          "resize": "fit",
+          "w": 885
+        },
+        "small": {
+          "h": 423,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/mFhPzRFcfU"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 496,
+          "w": 885,
+          "x": 0,
+          "y": 39
+        },
+        {
+          "h": 551,
+          "w": 551,
+          "x": 167,
+          "y": 0
+        },
+        {
+          "h": 551,
+          "w": 483,
+          "x": 201,
+          "y": 0
+        },
+        {
+          "h": 551,
+          "w": 276,
+          "x": 304,
+          "y": 0
+        },
+        {
+          "h": 551,
+          "w": 885,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/huoshan007/status/2099325260222832676/photo/1",
+      "url": "https://pbs.twimg.com/media/HSFxnNoaoAAZvvh.png",
+      "width": 885,
+      "height": 551
+    }
+  ],
+  "conversation_count": 33,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDk5MzI1MjYwMTEzODI1ODAw"
+  }
+}

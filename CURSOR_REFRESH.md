@@ -1,20 +1,19 @@
 # Independent cursor refresh
 
-Mac cursor position polling runs at 240 Hz with quarter-point movement
-precision. iPad uses a CADisplayLink requesting up to the panel's 120 Hz maximum,
-independent of video FPS, and pauses while idle or hidden. Cursor image changes
-settle briefly to suppress transient shape flicker.
+The Mac polls at 240 Hz and sends position changes of at least a quarter
+point on either axis. A new cursor shape must persist for 90 ms. The first
+sprite after reconnect is sent without that delay.
 
-The combined preview recorded 119–120 Hz display callbacks and the user
-confirmed more responsive pointer movement. This does not change hardware
-input report rate or prove video FPS/physical presentation latency. The UDP
-acknowledgement correctness fix is proposed separately; this change retains
-existing TCP fallback. Validate battery/thermal behavior on more devices.
+On ProMotion iPhone and iPad, visible cursor movement asks for up to 120 Hz
+through the same panel request used for moving video on iPhone. The cursor
+still draws immediately at 60 Hz or in Low Power Mode. Video encoding,
+hardware report rates and scroll tuning are unchanged.
 
 ## 简体中文
 
-Mac 光标位置采样为 240 Hz，保留四分之一桌面点精度。iPad 独立光标请求最高
-120 Hz 显示回调，静止或隐藏时暂停。光标图像短暂稳定后更新，减少瞬时形状闪烁。
-组合预览测得 119–120 Hz 回调，用户确认移动更跟手。这不改变硬件上报频率，
-也不证明视频帧率或物理显示延迟。UDP 确认修复另提，保留 TCP 回退；更多设备
-功耗与温度表现仍需验证。
+Mac 每秒采样 240 次，横向或纵向移动达到四分之一点就发送新位置。
+光标形状变化持续 90 毫秒后才更新，重新连接后的首个光标图像无需等待。
+
+支持 ProMotion 的 iPhone 和 iPad 在光标移动时会请求最高 120 Hz 刷新率，
+与 iPhone 视频共用同一个刷新请求。60 Hz 屏幕和低电量模式仍可正常显示
+光标。视频编码、硬件上报频率和触控板滚动调校保持不变。

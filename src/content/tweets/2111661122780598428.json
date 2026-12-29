@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 55,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-10-18T03:30:19.000Z",
+  "display_text_range": [
+    0,
+    62
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/6z6p7LBZ8T",
+        "expanded_url": "https://x.com/gigazine/status/2111661122780598428/photo/1",
+        "indices": [
+          63,
+          86
+        ],
+        "url": "https://t.co/6z6p7LBZ8T"
+      }
+    ]
+  },
+  "id_str": "2111661122780598428",
+  "text": "無料でiPhone/iPad/macOSをMacの外部ディスプレイとして使えるオープンソースアプリ「OpenDisplay」 https://t.co/6z6p7LBZ8T",
+  "user": {
+    "id_str": "9334242",
+    "name": "GIGAZINE(ギガジン)",
+    "screen_name": "gigazine",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/876998955627827204/IuoxMaM2_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2111661122780598428"
+    ],
+    "editable_until_msecs": "1792297819000",
+    "edits_remaining": "5",
+    "is_edit_eligible": false
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/6z6p7LBZ8T",
+      "expanded_url": "https://x.com/gigazine/status/2111661122780598428/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        63,
+        86
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HU4gmfcXQAAm9BD.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 672,
+            "w": 1200,
+            "x": 0,
+            "y": 3
+          },
+          {
+            "h": 675,
+            "w": 675,
+            "x": 173,
+            "y": 0
+          },
+          {
+            "h": 675,
+            "w": 592,
+            "x": 214,
+            "y": 0
+          },
+          {
+            "h": 675,
+            "w": 338,
+            "x": 341,
+            "y": 0
+          },
+          {
+            "h": 675,
+            "w": 1200,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 675,
+        "width": 1200
+      },
+      "sizes": {
+        "large": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "medium": {
+          "h": 675,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 383,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/6z6p7LBZ8T"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 672,
+          "w": 1200,
+          "x": 0,
+          "y": 3
+        },
+        {
+          "h": 675,
+          "w": 675,
+          "x": 173,
+          "y": 0
+        },
+        {
+          "h": 675,
+          "w": 592,
+          "x": 214,
+          "y": 0
+        },
+        {
+          "h": 675,
+          "w": 338,
+          "x": 341,
+          "y": 0
+        },
+        {
+          "h": 675,
+          "w": 1200,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/gigazine/status/2111661122780598428/photo/1",
+      "url": "https://pbs.twimg.com/media/HU4gmfcXQAAm9BD.jpg",
+      "width": 1200,
+      "height": 675
+    }
+  ],
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

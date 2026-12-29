@@ -1,0 +1,190 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 168,
+  "lang": "ja",
+  "possibly_sensitive": false,
+  "created_at": "2026-09-30T05:28:05.000Z",
+  "display_text_range": [
+    0,
+    81
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/igruKp4Ooh",
+        "expanded_url": "https://x.com/pc_watch/status/2105167779498533326/photo/1",
+        "indices": [
+          82,
+          105
+        ],
+        "url": "https://t.co/igruKp4Ooh"
+      }
+    ],
+    "urls": [
+      {
+        "display_url": "pc.watch.impress.co.jp/docs/column/ma…",
+        "expanded_url": "https://pc.watch.impress.co.jp/docs/column/macinfo/2144467.html",
+        "indices": [
+          58,
+          81
+        ],
+        "url": "https://t.co/dQS44S2Yeu"
+      }
+    ]
+  },
+  "id_str": "2105167779498533326",
+  "text": "【Mac Info】使わなくなったiPhoneがMacの3台目モニターに！無料の「OpenDisplay」を試した https://t.co/dQS44S2Yeu https://t.co/igruKp4Ooh",
+  "user": {
+    "id_str": "33802188",
+    "name": "PC Watch",
+    "screen_name": "pc_watch",
+    "is_blue_verified": true,
+    "profile_image_shape": "Square",
+    "verified": false,
+    "verified_type": "Business",
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/2039166797887533057/0suHGDXt_normal.jpg",
+    "highlighted_label": {
+      "badge": {
+        "url": "https://pbs.twimg.com/profile_images/1811282465878900736/ru2AfEMd_bigger.jpg"
+      },
+      "description": "株式会社インプレス",
+      "url": {
+        "url": "https://twitter.com/pr_impress",
+        "url_type": "DeepLink"
+      },
+      "user_label_display_type": "Badge",
+      "user_label_type": "BusinessLabel"
+    }
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2105167779498533326"
+    ],
+    "editable_until_msecs": "1790749685000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/igruKp4Ooh",
+      "expanded_url": "https://x.com/pc_watch/status/2105167779498533326/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        82,
+        105
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HTcO8KuaEAANgkg.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 606,
+            "w": 1082,
+            "x": 118,
+            "y": 0
+          },
+          {
+            "h": 606,
+            "w": 606,
+            "x": 445,
+            "y": 0
+          },
+          {
+            "h": 606,
+            "w": 532,
+            "x": 482,
+            "y": 0
+          },
+          {
+            "h": 606,
+            "w": 303,
+            "x": 597,
+            "y": 0
+          },
+          {
+            "h": 606,
+            "w": 1200,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 606,
+        "width": 1200
+      },
+      "sizes": {
+        "large": {
+          "h": 606,
+          "resize": "fit",
+          "w": 1200
+        },
+        "medium": {
+          "h": 606,
+          "resize": "fit",
+          "w": 1200
+        },
+        "small": {
+          "h": 343,
+          "resize": "fit",
+          "w": 680
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/igruKp4Ooh"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 606,
+          "w": 1082,
+          "x": 118,
+          "y": 0
+        },
+        {
+          "h": 606,
+          "w": 606,
+          "x": 445,
+          "y": 0
+        },
+        {
+          "h": 606,
+          "w": 532,
+          "x": 482,
+          "y": 0
+        },
+        {
+          "h": 606,
+          "w": 303,
+          "x": 597,
+          "y": 0
+        },
+        {
+          "h": 606,
+          "w": 1200,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/pc_watch/status/2105167779498533326/photo/1",
+      "url": "https://pbs.twimg.com/media/HTcO8KuaEAANgkg.jpg",
+      "width": 1200,
+      "height": 606
+    }
+  ],
+  "conversation_count": 0,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}
