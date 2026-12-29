@@ -1795,6 +1795,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         disconnectedSince = nil
         needsKeyframe = true   // new peer needs SPS/PPS + IDR
         resetFrameRateLimiterForReconnect()
+        restoreRate()
         // Announce an already-running stream before enabling frame sends on
         // this socket, so the announcement is the first thing the new peer
         // gets. Encoder completions run on `queue` like this does, so no
@@ -1813,7 +1814,6 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // changes it. Reset the dedup state to re-send sprite + position to
         // the fresh peer — the cursor analogue of forcing a keyframe.
         lastCursorPNGHash = 0
-        restoreRate()
         lastReceived = Date()  // fresh grace period for the watchdog
         // An established connection whose interface vanishes does NOT get a
         // .failed/.waiting state update — NW keeps it and flags it non-viable
