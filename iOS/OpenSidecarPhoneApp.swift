@@ -816,6 +816,8 @@ struct VideoLayerView: UIViewRepresentable {
         let pan = UIPanGestureRecognizer(target: view, action: #selector(VideoView.didTwoFingerPan(_:)))
         pan.minimumNumberOfTouches = 2
         pan.maximumNumberOfTouches = 2
+        receiver.onNativeTouchReset = { [weak view] in view?.resetFingerInput(cancelMouse: $0) }
+        view.scrollPan = pan
         view.addGestureRecognizer(pan)
 
         // Local cursor echo: position updates ride the ~2ms control path
@@ -934,6 +936,7 @@ struct VideoLayerView: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
+            if window == nil { cancelContacts() }
             updatePanelRate()
         }
 
@@ -1043,6 +1046,15 @@ struct VideoLayerView: UIViewRepresentable {
 
         private func isPencil(_ touch: UITouch) -> Bool {
             touch.type == .pencil
+        }
+
+        weak var scrollPan: UIPanGestureRecognizer?
+
+        // UIKit cancels the underlying touches when a pan begins. Reject
+        // the legacy scroll recognizer before it can consume native fingers.
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === scrollPan, receiver?.nativeTouchEnabled == true { return false }
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
         }
 
         private var twoFingerActive = false
@@ -1207,6 +1219,27 @@ struct VideoLayerView: UIViewRepresentable {
             receiver?.sendTouch(phase: phase, x: norm.x, y: norm.y)
         }
 
+        private var contacts = FingerContacts<ObjectIdentifier>()
+
+        fileprivate func resetFingerInput(cancelMouse: Bool) {
+            if downSent && cancelMouse {
+                receiver?.sendTouch(phase: "cancelled", x: lastNorm.x, y: lastNorm.y)
+            }
+            discardPendingDown()
+            twoFingerActive = false
+            _ = contacts.cancel()
+        }
+
+        private func sendContacts(_ frame: [TouchContact]) {
+            receiver?.sendNativeContacts(frame.map {
+                ["slot": $0.slot, "x": $0.x, "y": $0.y, "phase": $0.phase.rawValue]
+            })
+        }
+
+        private func cancelContacts() {
+            sendContacts(contacts.cancel())
+        }
+
         private func routeTouches(_ phase: String, _ touches: Set<UITouch>, _ event: UIEvent?, ended: Bool) {
             let pencil = touches.filter { isPencil($0) }
             let finger = touches.filter { isFinger($0) }
@@ -1219,9 +1252,16 @@ struct VideoLayerView: UIViewRepresentable {
                     sendPencilAsTouch(phase, pencil, event)
                 }
             }
+            if inputEngine.hasActivePen { cancelContacts() }
             // Palm rejection: ignore resting fingers while the pen is down.
             if !finger.isEmpty && !inputEngine.hasActivePen {
-                send(phase, finger, event)
+                if let receiver, receiver.nativeTouchEnabled {
+                    let frame = contacts.capture(finger, in: self, video: videoRect() ?? .zero)
+                    sendContacts(frame)
+                } else {
+                    _ = contacts.cancel()
+                    send(phase, finger, event)
+                }
             }
         }
 

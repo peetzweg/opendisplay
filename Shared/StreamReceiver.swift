@@ -77,6 +77,14 @@ final class StreamReceiver: ObservableObject {
     /// Mac protocol version from the most recent `welcome` message.
     @Published private(set) var macProtocolVersion = WireProtocol.assumedWhenAbsent
 
+    // Main thread. Drop pending input whenever a new sender takes over.
+    var onNativeTouchReset: ((_ cancelMouse: Bool) -> Void)?
+    private(set) var nativeTouchEnabled = false
+    func sendNativeContacts(_ points: [[String: Any]]) {
+        guard nativeTouchEnabled, !points.isEmpty else { return }
+        sendControl(["type": "nativeContacts", "points": points])
+    }
+
     /// True when the connected Mac understands pencil/proximity wire messages.
     var macSupportsPencilWire: Bool { macProtocolVersion >= WireProtocol.pencilWireVersion }
 
@@ -830,6 +838,13 @@ final class StreamReceiver: ObservableObject {
         guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = obj["type"] as? String else { return }
         switch type {
+        case "nativeTouch":
+            let enabled = obj["enabled"] as? Bool == true
+            DispatchQueue.main.async {
+                guard self.nativeTouchEnabled != enabled else { return }
+                self.onNativeTouchReset?(enabled)
+                self.nativeTouchEnabled = enabled
+            }
         case "pong":
             guard let t1 = obj["t"] as? Double, let mt = obj["mt"] as? Double else { return }
             let t2 = nowMs
@@ -957,6 +972,10 @@ final class StreamReceiver: ObservableObject {
     }
 
     private func resetStreamState() {
+        DispatchQueue.main.async {
+            if self.nativeTouchEnabled { self.onNativeTouchReset?(false) }
+            self.nativeTouchEnabled = false
+        }
         buffer.removeAll(keepingCapacity: true)
         formatDesc = nil
         streamCodec = "h264"
@@ -1652,6 +1671,8 @@ final class StreamReceiver: ObservableObject {
         DispatchQueue.main.async {
             self.connected = value
             if !value {
+                if self.nativeTouchEnabled { self.onNativeTouchReset?(false) }
+                self.nativeTouchEnabled = false
                 self.macProtocolVersion = WireProtocol.assumedWhenAbsent
             }
         }

@@ -57,6 +57,7 @@ pipeline, USB transport, input injection) are already working.
 - 👆 **Touch input built in** — your iPhone becomes a touchscreen for macOS:
   **tap to click**, **drag to drag**, and **two-finger scroll** that feels
   like a trackpad. (Apple Pencil support is on the roadmap.)
+- An [experimental Mac build](TouchBridge/README.md) can deliver direct finger input from an iPad over USB on macOS 27.3 or later. It requires Screen Sharing and local approval.
 - 🔄 **Portrait or landscape** — rotate the device and the virtual display
   rebuilds itself as a vertical monitor at native resolution.
 - ⚡ **Low-latency pipeline** — hardware H.264 or HEVC encode (VideoToolbox,

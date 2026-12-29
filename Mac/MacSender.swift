@@ -150,8 +150,86 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
     private var dropsEncTotal = 0
     private var dropsNetTotal = 0
     private var needsKeyframe = true
+    // Queue-confined. A failed link stays here until reconnect, so a declined
+    // control request never prompts on each subsequent heartbeat.
+    private var touchLink: NativeTouchLink?
+    private var tapRouter = TapRouter()
+    private var tapSequence = TouchSequence()
+    private var pendingDown: [[String: Any]]?
+    private var legacyPress = false
+    private var touchResumeAfter = ContinuousClock.now
+
+    private func routeContacts(_ points: [[String: Any]], to link: NativeTouchLink) {
+        let frame = points.compactMap { item -> TouchContact? in
+            guard let slot = item["slot"] as? Int, (0...1).contains(slot),
+                  let x = item["x"] as? Double, (0...1).contains(x),
+                  let y = item["y"] as? Double, (0...1).contains(y),
+                  let raw = item["phase"] as? String, let phase = TouchContact.Phase(rawValue: raw)
+            else { return nil }
+            return TouchContact(slot: slot, x: x, y: y, phase: phase)
+        }
+        guard frame.count == points.count, tapSequence.accept(frame) else { link.stop(); return }
+        let bounds = CGDisplayBounds(link.display)
+        let start = frame.count == 1 && frame[0].phase == .down
+        let age = start && CGPreflightPostEventAccess()
+            ? CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved)
+            : Double.infinity
+        let route = tapRouter.route(frame, now: ProcessInfo.processInfo.systemUptime,
+                                    pointerAge: age, width: bounds.width, height: bounds.height)
+        switch route {
+        case .wait:
+            if start { pendingDown = points }
+        case .discard:
+            pendingDown = nil
+        case .native:
+            if let first = pendingDown { link.snapshot(first); pendingDown = nil }
+            link.snapshot(points)
+        case .click:
+            pendingDown = nil
+            guard link.display != CGMainDisplayID(), CGDisplayIsActive(link.display) != 0,
+                  !CGEventSource.buttonState(.hidSystemState, button: .left),
+                  !CGEventSource.buttonState(.hidSystemState, button: .right),
+                  let injector = inputInjector else { return }
+            let x = min(frame[0].x, 1 - 1 / max(1, bounds.width))
+            let y = min(frame[0].y, 1 - 1 / max(1, bounds.height))
+            injector.handleTouch(phase: "began", x: x, y: y)
+            injector.handleTouch(phase: "ended", x: x, y: y)
+        }
+    }
+
+    private func prepareNativeTouch() {
+        guard connectionReady, case .usb = transport, mode == .extend,
+              helloSeenOnConnection, lastHello?.kind == "iPad",
+              captureDisplayID != 0, !stopped, !legacyPress, !waitingForConsole,
+              ContinuousClock.now >= touchResumeAfter,
+              touchLink?.display != captureDisplayID, NativeTouchLink.enabled else { return }
+        let link = NativeTouchLink(display: captureDisplayID)
+        tapRouter = TapRouter()
+        tapSequence = TouchSequence()
+        pendingDown = nil
+        touchLink = link
+        link.start(on: queue) { [weak self, weak link] ready in
+            guard let self, let link, self.touchLink === link, !self.stopped,
+                  self.connectionReady, self.captureDisplayID == link.display else { return }
+            self.sendJSONFrame(#"{"type":"nativeTouch","enabled":\#(ready)}"#)
+            let message: String
+            if ready {
+                message = "Extending — native USB touch active"
+            } else if CGPreflightPostEventAccess() {
+                message = "Extending — using mouse input"
+            } else {
+                message = "Extending — grant Accessibility for mouse input"
+            }
+            Task { [weak self] in await self?.status(message) }
+            Log.info(ready ? "Native USB touch ready" : "Native USB touch stopped")
+        }
+    }
+
     private var connectionReady = false {
-        didSet { portal.setLink(connection, ready: connectionReady) }
+        didSet {
+            portal.setLink(connection, ready: connectionReady)
+            if !connectionReady { touchLink = nil; legacyPress = false }
+        }
     }
     // Queue-confined. A reconnect can land on a different receiver app at the
     // same address (e.g. an H.264-only release build): until this connection's
@@ -474,6 +552,11 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // Touch back-channel (Milestone 3). Needs Accessibility trust;
             // streaming works without it, so don't interrupt with a prompt —
             // the permission panel's Grant button asks when the user is ready.
+            if case .usb = transport, info.kind == "iPad", NativeTouchLink.enabled {
+                Log.info("USB mouse fallback available=\(CGPreflightPostEventAccess())")
+                await status("Extending — native USB touch requires Screen Sharing approval")
+                return
+            }
             if !AXIsProcessTrusted() {
                 await status("Extending — grant Accessibility for touch input")
                 // Event posting is trust-checked per-post, so it starts working
@@ -951,6 +1034,17 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // A cached frame is valid for a network reconnect to the same
             // display, but never for a rotation: it belongs to the retired
             // desktop and can otherwise be replayed onto the new one.
+            // A rotation can keep the display ID but change its pixel size.
+            // Retire the old mapping before capture restarts. Leave a denied
+            // request alone so a rotation cannot repeat the consent prompt.
+            queue.async { [weak self] in
+                guard let self, self.touchLink?.ready == true else { return }
+                // The previous helper can take a second to terminate. Let
+                // Screen Sharing release its controller before the next ping.
+                self.touchResumeAfter = .now + .seconds(3)
+                self.touchLink = nil
+                self.sendJSONFrame(#"{"type":"nativeTouch","enabled":false}"#)
+            }
             invalidateCapturePipeline(discardingLastFrame: true)
             if let stream { try? await stream.stopCapture() }
             stream = nil
@@ -1449,6 +1543,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         // UDP callbacks run there); tearing it down from the main actor races
         // them.
         queue.async { [weak self] in
+            self?.touchLink = nil
             self?.closeCursorChannel()
             self?.stopUpgradeProbing()
             self?.captureRecoveryWork?.cancel()
@@ -1623,6 +1718,15 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         guard consoleCanCapture else {
             if !waitingForConsole {
                 waitingForConsole = true
+                // Screen Sharing can end on lock while USB and the display ID
+                // survive. Retire only an established link. A denied request
+                // must stay latched across recovery on this connection.
+                if touchLink?.wasActive == true {
+                    touchLink = nil
+                    touchResumeAfter = .now + .seconds(3)
+                    sendJSONFrame(#"{"type":"nativeTouch","enabled":false}"#)
+                    Log.info("Native USB touch suspended for console recovery")
+                }
                 Log.info("capture down while the display sleeps or the screen is locked — waiting for the user before retrying")
             }
             scheduleCaptureRecovery()
@@ -2571,6 +2675,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         switch type {
         case "ping":
+            prepareNativeTouch()
             // Echo with our clock so the phone can estimate the offset
             // (NTP-style) and compute true end-to-end frame latency.
             if let t = obj["t"] as? Double {
@@ -2648,10 +2753,22 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             if let point = PortalWire.decodeEnter(obj) { portal.enter(at: point) }
         case WireMessage.portalAlive:
             portal.alive()
+        case "nativeContacts":
+            guard case .usb = transport, let link = touchLink, link.ready,
+                  link.display == captureDisplayID, let points = obj["points"] as? [[String: Any]],
+                  (1...2).contains(points.count) else { return }
+            routeContacts(points, to: link)
         case "touch":
             if let phase = obj["phase"] as? String,
                let x = obj["x"] as? Double,
                let y = obj["y"] as? Double {
+                if case .usb = transport, let link = touchLink, link.display == captureDisplayID,
+                   link.ready, !legacyPress {
+                    link.single(phase, x, y)
+                    return
+                }
+                if phase == "began" { legacyPress = true }
+                if phase == "ended" || phase == "cancelled" { legacyPress = false }
                 inputInjector?.handleTouch(phase: phase, x: x, y: y)
                 if let t = obj["t"] as? Double {
                     let delta = Date().timeIntervalSince1970 * 1000 - t
