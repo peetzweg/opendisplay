@@ -41,7 +41,9 @@ unchanged. Restore your previous sharing settings after testing.
 The helper opens an encrypted standard Screen Sharing session to the local
 Mac. It requests consent, never supplies account credentials and asks for
 neither audio nor clipboard. The session can receive desktop frames and
-needs control privileges. Only contact snapshots cross the private stdin
+needs control privileges. After the initial layout the helper stops automatic
+desktop updates and requests one pixel every five seconds to keep the
+control channel responsive. Only contact snapshots cross the private stdin
 pipe. The helper validates the exact secondary display ID, pixel dimensions,
 layout generation, contact transitions and coordinates before sending input.
 No virtual HID entitlement or separate driver is used.
@@ -58,5 +60,5 @@ copyright 2026 Turing Software, LLC, under Apache-2.0. See its
 [protocol notes](https://github.com/TuringSoftware/Marionette/blob/46c05fa68e665b038f155c40d884f731fa794669/Docs/protocol/apple-screen-sharing.md#touches-0x26).
 The protocol is undocumented and may change. The staging script replaces
 the transport manifest to omit SSH and adds a backend extension to disable
-pointer nudges. It copies upstream notices, Apache-2.0, libsrtp and BigInt
+pointer nudges and stop redundant desktop updates. It copies upstream notices, Apache-2.0, libsrtp and BigInt
 licenses into Contents/Resources/TouchBridgeNotices.

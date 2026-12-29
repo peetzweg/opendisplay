@@ -5,6 +5,16 @@ targets:
   OpenSidecarMac:
     postBuildScripts:
       - name: Embed native USB touch helper
-        basedOnDependencyAnalysis: false
+        inputFiles:
+          - "$(SRCROOT)/TouchBridge/embed.sh"
+          - "$(SRCROOT)/build/NativeTouch/stage"
+          - "$(SRCROOT)/build/NativeTouch/stage/TouchBridge"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/TouchBridge"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TouchBridgeNotices"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppleScreenSharing_ARDProtocol.bundle"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/AppleScreenSharing_AppleScreenSharing.bundle"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/RemoteDesktopCore_RemoteDesktopCore.bundle"
+          - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/RemoteDesktopTransport_RemoteDesktopTransport.bundle"
         script: |
           "$SRCROOT/TouchBridge/embed.sh"

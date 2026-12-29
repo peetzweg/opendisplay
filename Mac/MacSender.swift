@@ -166,8 +166,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             guard let self, let link, self.touchLink === link, !self.stopped,
                   self.connectionReady, self.captureDisplayID == link.display else { return }
             self.sendJSONFrame(#"{"type":"nativeTouch","enabled":\#(ready)}"#)
-            let message = ready ? "Extending — native USB touch active"
-                : "Extending — native touch unavailable. Mouse input requires Accessibility."
+            let message: String
+            if ready {
+                message = "Extending — native USB touch active"
+            } else if CGPreflightPostEventAccess() {
+                message = "Extending — using mouse input"
+            } else {
+                message = "Extending — grant Accessibility for mouse input"
+            }
             Task { [weak self] in await self?.status(message) }
             Log.info(ready ? "Native USB touch ready" : "Native USB touch stopped")
         }
@@ -501,6 +507,7 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // streaming works without it, so don't interrupt with a prompt —
             // the permission panel's Grant button asks when the user is ready.
             if case .usb = transport, info.kind == "iPad", NativeTouchLink.enabled {
+                Log.info("USB mouse fallback available=\(CGPreflightPostEventAccess())")
                 await status("Extending — native USB touch requires Screen Sharing approval")
                 return
             }
@@ -981,6 +988,14 @@ final class MacSender: NSObject, SCStreamOutput, SCStreamDelegate {
             // A cached frame is valid for a network reconnect to the same
             // display, but never for a rotation: it belongs to the retired
             // desktop and can otherwise be replayed onto the new one.
+            // A rotation can keep the display ID but change its pixel size.
+            // Retire the old mapping before capture restarts. Leave a denied
+            // request alone so a rotation cannot repeat the consent prompt.
+            queue.async { [weak self] in
+                guard let self, self.touchLink?.ready == true else { return }
+                self.touchLink = nil
+                self.sendJSONFrame(#"{"type":"nativeTouch","enabled":false}"#)
+            }
             invalidateCapturePipeline(discardingLastFrame: true)
             if let stream { try? await stream.stopCapture() }
             stream = nil

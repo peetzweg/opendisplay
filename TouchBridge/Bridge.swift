@@ -77,14 +77,20 @@ private struct LocalScreenSharing: TransportProvider {
                     TouchEvent(display: target.id, contacts: contacts, layoutGeneration: layout.generation)))
         }
         var sequence = TouchSequence()
-        guard valid() else { return }
+        guard valid(), let local = session as? ARDSession else { return }
+        local.stopDesktopUpdates()
         // A session may be revoked or a display removed while no fingers are down.
         let monitor = Task { @MainActor in
+            var lastProbe = ContinuousClock.now
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 if !valid() {
                     await session.disconnect()
                     exit(0)
+                }
+                if ContinuousClock.now - lastProbe >= .seconds(5) {
+                    local.requestLivenessPixel()
+                    lastProbe = .now
                 }
             }
         }
