@@ -31,8 +31,12 @@ final class MacSenderEncoderTests: XCTestCase {
         super.setUp()
         Log.captureForTesting(logged.append)
         // Nothing listens on the discard port, should a test ever dial.
+        makeSender(quality: .best)
+    }
+
+    private func makeSender(quality: StreamQuality) {
         sender = MacSender(transport: .tcp(.hostPort(host: "127.0.0.1", port: 9)),
-                           name: "MacSenderEncoderTests", mode: .extend)
+                           name: "MacSenderEncoderTests", mode: .extend, quality: quality)
     }
 
     override func tearDown() {
@@ -435,7 +439,76 @@ final class MacSenderEncoderTests: XCTestCase {
             "encoder ready: 4096x2304 H264 18Mbps @55fps quality=best lowLatencyRC=false (fallback)")
     }
 
+    // MARK: - Sharpening a still screen
+
+    func testAStarvedFrameIsSharpenedOnceTheScreenIsStill() throws {
+        makeSender(quality: .ultra)
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+        fillWithNoise(frame)
+
+        capture(frame)
+
+        XCTAssertEqual(framesSubmitted(to: encoder, after: 1), 1 + SettleSharpening.frames)
+    }
+
+    func testOnlyUltraSharpens() throws {
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+        fillWithNoise(frame)
+
+        capture(frame)
+
+        XCTAssertEqual(framesSubmitted(to: encoder, after: 0.6), 1)
+    }
+
+    func testASmallChangeIsNotEncodedAgain() throws {
+        makeSender(quality: .ultra)
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+
+        capture(try buffer())
+
+        XCTAssertEqual(framesSubmitted(to: encoder, after: 0.6), 1)
+    }
+
+    func testStoppingEndsTheSharpening() throws {
+        makeSender(quality: .ultra)
+        try EncoderTestMachine.requireHardwareEncoder(for: configuration())
+        let encoder = try sender.setupEncoderForTesting(configuration())
+        let frame = try buffer()
+        fillWithNoise(frame)
+
+        capture(frame)
+        stopSender()
+
+        XCTAssertEqual(framesSubmitted(to: encoder, after: 0.6), 1)
+    }
+
     // MARK: - Helpers
+
+    private func capture(_ frame: CVPixelBuffer) {
+        sender.onQueueForTesting {
+            sender.captureForTesting(frame, pts: CMClockGetTime(CMClockGetHostTimeClock()))
+        }
+    }
+
+    private func framesSubmitted(to encoder: VideoEncoder, after seconds: TimeInterval) -> Int {
+        Thread.sleep(forTimeInterval: seconds)
+        return encoder.framesSubmittedForTesting
+    }
+
+    private func fillWithNoise(_ buffer: CVPixelBuffer) {
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        for plane in 0..<CVPixelBufferGetPlaneCount(buffer) {
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { continue }
+            arc4random_buf(base, CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+                                * CVPixelBufferGetHeightOfPlane(buffer, plane))
+        }
+    }
 
     private func configuration(_ codec: String = VideoStreamConfiguration.h264Codec,
                                size: PixelSize = PixelSize(width: 640, height: 360)) -> VideoStreamConfiguration {

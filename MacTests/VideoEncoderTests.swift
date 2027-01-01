@@ -484,7 +484,7 @@ final class VideoEncoderTests: XCTestCase {
         let base = configuration().bitrate
         XCTAssertEqual(bitrate(of: encoder), base)
 
-        encoder.setBitrate(base * 4)   // what settle refinement does
+        encoder.setBitrate(base * 4)
         XCTAssertEqual(bitrate(of: encoder), base * 4)
 
         encoder.setBitrate(0)

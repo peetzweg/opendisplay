@@ -52,7 +52,8 @@ Thunderbolt 3 to 2 adapter and a Thunderbolt 2 cable.
 - Unplugging the cable ends the session.
 
 The picture is the same over any of these cables: a Thunderbolt cable is not
-sharper than a USB-C data cable. The stream uses at most 18 Mb/s.
+sharper than a USB-C data cable. The stream uses at most 18 Mb/s, or up to
+80 Mb/s on **Ultra** quality.
 
 ## The window
 

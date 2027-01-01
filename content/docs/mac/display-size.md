@@ -1,7 +1,7 @@
 ---
 title: Resolution and display size
 nav: Display size
-description: Change the resolution of each device's display from the OpenDisplay Mac app with Display size (Larger Text, Default, More Space, Native), pick Best, Balanced or Fast quality, and see which settings give the sharpest or smoothest picture.
+description: Change the resolution of each device's display from the OpenDisplay Mac app with Display size (Larger Text, Default, More Space, Native), pick Ultra, Best, Balanced or Fast quality, and see which settings give the sharpest or smoothest picture.
 order: 3
 updated: 2026-12-14
 ---
@@ -75,6 +75,7 @@ Two limits come from macOS and the video codec:
 
 | Quality | Pixels sent | Bitrate | What the panel says |
 |---|---|---|---|
+| **Ultra** | All of them | 18 to 80 Mb/s, by size and frame rate (45 Mb/s at 2560 × 1440) | Best with more bandwidth, so text stays readable while video plays. |
 | **Best**, the default | All of them | 18 Mb/s | Highest safe detail for this sender and display. |
 | **Balanced** | 75% each way | 10 Mb/s | Lower capture resolution for less latency and bandwidth. |
 | **Fast** | 50% each way | 6 Mb/s | Lowest latency and bandwidth, with a softer image. Good for WiFi. |
@@ -82,6 +83,9 @@ Two limits come from macOS and the video codec:
 Quality does not change the size of the desktop, only how much of its detail
 is sent: Balanced and Fast are softer, but encoding is faster, so motion is
 smoother and latency lower. Changing it restarts every connection.
+
+On Ultra, the Mac also sends the still picture a few more times after a big
+change, such as a video that stops, so that text does not stay blurred.
 
 ## Frame rate and codec
 
@@ -99,6 +103,7 @@ The defaults are already the sharpest setup: **Best**, **Default**, and on
 the device the picture fullscreen. Then:
 
 - **Reading, writing and code:** Default and Best.
+- **Reading next to a playing video:** Default and Ultra.
 - **Video and fast animation:** Fast, or one step towards Larger Text, which
   sends fewer pixels and runs smoother.
 - **Hitches on WiFi:** set AirDrop on the sending Mac to *Contacts Only* or
