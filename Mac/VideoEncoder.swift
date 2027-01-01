@@ -478,6 +478,9 @@ final class VideoEncoder {
     /// else goes through the methods above, under the lock.
     var sessionForTesting: VTCompressionSession { withState { $0.session } }
 
+    /// Test seam: how many frames were handed to VideoToolbox.
+    var framesSubmittedForTesting: Int { withState { Int($0.nextFrameID) } }
+
     /// Test seam: answer the oldest frame in flight the way VideoToolbox
     /// does when it rejects one (`status`, no frame), on the caller's
     /// thread. For machines whose encoder cannot be made to reject output.
