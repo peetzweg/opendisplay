@@ -182,6 +182,8 @@ targets:
       - Shared/Protocol.swift
       - Shared/DirectCable.swift
       - Shared/LogSnapshot.swift
+      - Shared/StreamReceiver.swift
+      - Shared/IdleFrameDumper.swift
       - MacReceiver/FullscreenPreference.swift
       - iOS/ReceiverPanelGeometry.swift
       - iOS/PanelRateHold.swift
