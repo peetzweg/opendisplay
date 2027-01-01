@@ -404,7 +404,7 @@ and the stylus would go dead; the fallback keeps it usable.)
 **`stats`** is free-form telemetry the sender only logs, so both ends stay
 diagnosable from one log file. The official receiver sends it every ~5 s
 with fields like `transport`, `fps`, `mbps`, `e2e50`, `e2e95`, `enc50`,
-`rtt`, `stalls`, `dec50`, `ph50`, `ph95`, `offsetKnown`. No field is
+`rtt`, `stalls`, `dec50`, `decErr`, `ph50`, `ph95`, `offsetKnown`. No field is
 normative; senders MUST accept any object.
 
 **`sleeping`** and **`closing`** let the
