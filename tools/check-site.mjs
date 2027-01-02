@@ -36,11 +36,11 @@ if (!index) {
 const meta = (attr, key) => index.match(new RegExp(`<meta ${attr}="${key.replace(/[.:]/g, "\\$&")}" content="([^"]*)"`))?.[1]
 
 // ---------- The page's order and the support path ----------
-// The idea, how it works, install, the demo videos (owner, 2026-12-06:
-// after Download), then support (owner, 2026-12-01: higher up, it
-// matters), then what you get, what people say, why, questions and
-// contributing.
-const ORDER = ["hero", "how", "download", "demo", "support", "features", "wall-of-love", "why", "faq", "contribute"]
+// The idea, wall of love (between the hero and how it works), how it works,
+// install, the demo videos (owner, 2026-12-06: after Download), then support
+// (owner, 2026-12-01: higher up, it matters), then what you get, why,
+// questions and contributing.
+const ORDER = ["hero", "wall-of-love", "how", "download", "demo", "support", "features", "why", "faq", "contribute"]
 const body = index.slice(index.indexOf('<main id="main">'))
 const order = [...body.matchAll(/<section class="([\w-]+)"(?: id="([\w-]+)")?/g)].map((m) => m[2] ?? m[1])
 check("the sections are all there, in order", order.join(" ") === ORDER.join(" "), order.join(" → "))
@@ -265,29 +265,44 @@ for (const a of imgs) {
   check(`${src} at ${w}×${h}: its own proportions${vector ? "" : `, sharp at 2x (${nw}×${nh})`}`, nw > 0 && ratio < 0.03 && (vector || (nw >= 2 * w && nh >= 2 * h)))
 }
 // The demo videos (components/Demos.tsx), after Download and before
-// Support: the featured one first, then the two others. Each a link to the
+// Support: the featured one first, then the two others, followed by three
+// community YouTube videos ("Featured on YouTube"). Each a link to the
 // video with our own poster (YouTube's 1280×720 thumbnail as AVIF and WebP at
 // 640, 960 and 1280, never upscaled); no player in the page until a click.
 {
   const DEMO_IDS = ["wyEUkMgH3zw", "W3dGq8yXOcA", "XHQ1IFU43_E"]
+  const COMMUNITY_IDS = ["-rePLGyx0TY", "eTlPPfVw_28", "nmG96Uf3ZZY"]
+  const ALL_VIDEO_IDS = [...DEMO_IDS, ...COMMUNITY_IDS]
   const order = ["download", "demo", "support"].map((id) => index.indexOf(`<section class="${id === "demo" ? "demo-sec" : id}" id="${id}">`))
   const sec = index.slice(order[1], order[2])
-  const figs = [...sec.matchAll(/<figure class="(demo(?: demo-featured)?)"[^>]*>([\s\S]*?)<\/figure>/g)].map((m) => ({ cls: m[1], id: m[2].match(/watch\?v=([\w-]{11})/)?.[1], cap: m[2].match(/<figcaption>([\s\S]*?)<\/figcaption>/)?.[1].replace(/<span class="sr-only">[^<]*<\/span>/, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }))
-  check("the demo section sits between Download and Support: \"Demo\", \"See it in action.\", three videos, the featured one (MacBook → iPad) first", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && /<p class="kicker"[^>]*>Demo<\/p>/.test(sec) && /<h2[^>]*>See it in action\.<\/h2>/.test(sec) && !/class="lede"/.test(sec) && figs.map((f) => f.id).join() === DEMO_IDS.join() && figs[0].cls === "demo demo-featured" && figs.slice(1).every((f) => f.cls === "demo") && figs.map((f) => f.cap).join(" | ") === "MacBook → iPad | MacBook → MacBook | MacBook → 5K iMac", JSON.stringify({ order, figs }))
-  check("the bar links to the demo first, in the page's order", /<nav aria-label="Sections"><a class="nav-link" href="#demo">Demo<\/a><a class="nav-link" href="#support">/.test(index))
+  const figs = [...sec.matchAll(/<figure class="(demo(?: demo-featured)?)"[^>]*>([\s\S]*?)<\/figure>/g)].map((m) => ({
+    cls: m[1],
+    id: m[2].match(/(?:watch\?v=|shorts\/)([\w-]{11})/)?.[1],
+    href: m[2].match(/class="demo-link" href="([^"]+)"/)?.[1]?.replace(/&amp;/g, "&"),
+    cap: m[2].match(/<figcaption>([\s\S]*?)<\/figcaption>/)?.[1].replace(/<span class="sr-only">[^<]*<\/span>/, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(),
+  }))
+  const ownFigs = figs.slice(0, 3)
+  const commFigs = figs.slice(3)
+  check("the demo section sits between Download and Support: \"Demo\", \"See it in action.\", three official demos (MacBook → iPad featured) plus three Featured on YouTube videos", order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])) && /<p class="kicker"[^>]*>Demo<\/p>/.test(sec) && /<h2[^>]*>See it in action\.<\/h2>/.test(sec) && !/class="lede"/.test(sec) && /<h3 class="demos-sub"[^>]*>Featured on YouTube<\/h3>/.test(sec) && ownFigs.map((f) => f.id).join() === DEMO_IDS.join() && ownFigs[0].cls === "demo demo-featured" && figs.slice(1).every((f) => f.cls === "demo") && ownFigs.map((f) => f.cap).join(" | ") === "MacBook → iPad | MacBook → MacBook | MacBook → 5K iMac" && commFigs.map((f) => f.id).join() === COMMUNITY_IDS.join() && commFigs[1].href === "https://www.youtube.com/watch?v=eTlPPfVw_28&t=609" && commFigs[2].href === "https://www.youtube.com/shorts/nmG96Uf3ZZY", JSON.stringify({ order, figs }))
+  check("the bar links follow the page's order: Wall of love, Demo, Donate", /<nav aria-label="Sections"><a class="nav-link" href="#wall-of-love">Wall of love<\/a><a class="nav-link" href="#demo">Demo<\/a><a class="nav-link" href="#support">/.test(index))
   check("no player in the prerendered page: no iframe, nothing from YouTube's player or image hosts in the markup", !/<iframe/i.test(index) && !/youtube-nocookie\.com\/embed\/[\w-]+\?|i\.ytimg\.com|googlevideo/.test(index.replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/g, "")))
-  const files = DEMO_IDS.flatMap((id) => [640, 960, 1280].flatMap((w) => ["avif", "webp"].map((ext) => ({ f: `demo/${id}-${w}.${ext}`, w }))))
+  const files = ALL_VIDEO_IDS.flatMap((id) => [640, 960, 1280].flatMap((w) => ["avif", "webp"].map((ext) => ({ f: `demo/${id}-${w}.${ext}`, w }))))
   const wrong = files.filter(({ f, w }) => { const p = join(DIST, f); if (!existsSync(p)) return true; const [nw, nh] = naturalSize(p) ?? []; return nw !== w || nh !== (w * 9) / 16 || statSync(p).size > 90_000 })
   const tags = [...sec.matchAll(/<picture>([\s\S]*?)<\/picture>/g)].map((m) => m[1])
-  const wired = tags.length === 3 && tags.every((t, i) => { const id = DEMO_IDS[i]; const set = (ext) => [640, 960, 1280].map((w) => `demo/${id}-${w}.${ext} ${w}w`).join(", "); return t.toLowerCase().includes(`<source type="image/avif" srcset="${set("avif")}"`.toLowerCase()) && t.toLowerCase().includes(`srcset="${set("webp")}"`.toLowerCase()) && t.includes(`src="demo/${id}-1280.webp"`) && / width="1280" height="720"/.test(t) && / loading="lazy"/.test(t) && / alt=""/.test(t) })
+  const wired = tags.length === ALL_VIDEO_IDS.length && tags.every((t, i) => { const id = ALL_VIDEO_IDS[i]; const set = (ext) => [640, 960, 1280].map((w) => `demo/${id}-${w}.${ext} ${w}w`).join(", "); return t.toLowerCase().includes(`<source type="image/avif" srcset="${set("avif")}"`.toLowerCase()) && t.toLowerCase().includes(`srcset="${set("webp")}"`.toLowerCase()) && t.includes(`src="demo/${id}-1280.webp"`) && / width="1280" height="720"/.test(t) && / loading="lazy"/.test(t) && / alt=""/.test(t) })
   check("demo posters are our own files: AVIF and WebP at 640, 960 and 1280 wide, 16:9, under 90 KB each; each <picture> offers all three, lazy, sized 1280×720", wrong.length === 0 && wired, JSON.stringify({ wrong: wrong.map((x) => x.f), tags: tags.map((t) => t.slice(0, 160)) }).slice(0, 600))
   // Sharp at 2x where the thumbnail allows: the two side by side are drawn
-  // 588px wide at most (1176 device px ≤ 1280). The featured one is drawn up
+  // 588px wide at most (1176 device px ≤ 1280), the three community cards
+  // 384px wide at most (768 device px ≤ 1280). The featured one is drawn up
   // to 1200px: 1280 is YouTube's largest thumbnail, so it gets that, about
   // 1.07 at 1x, as sharp as the source goes, not upscaled.
-  check("demo posters sharp at 2x side by side (588px at most ≤ 1280/2 = 640); the featured one gets YouTube's largest thumbnail, 1280, not upscaled", /\(min-width: 1280px\) 588px/.test(sec) && /\(min-width: 1280px\) 1200px/.test(sec) && files.every(({ w }) => w <= 1280))
+  check("demo posters sharp at 2x side by side (588px and 384px ≤ 1280/2 = 640); the featured one gets YouTube's largest thumbnail, 1280, not upscaled", /\(min-width: 1280px\) 588px/.test(sec) && /\(min-width: 1280px\) 384px/.test(sec) && /\(min-width: 1280px\) 1200px/.test(sec) && files.every(({ w }) => w <= 1280))
   const ld = [...readFileSync(join(DIST, "index.html"), "utf8").matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map((m) => JSON.parse(m[1])).flatMap((j) => j["@graph"] ?? [j]).filter((j) => j["@type"] === "VideoObject")
-  check("VideoObject data for the three videos: name, a description (Search Console flags it missing), our poster, the nocookie embed, the upload date and length YouTube shows", ld.length === 3 && ld.every((v, i) => v.embedUrl === `https://www.youtube-nocookie.com/embed/${DEMO_IDS[i]}` && v.thumbnailUrl === `https://opendisplay.app/demo/${DEMO_IDS[i]}-1280.webp` && /^2026-09-0[27]T\d\d:\d\d:\d\d-07:00$/.test(v.uploadDate) && /^PT\d+S$/.test(v.duration) && v.name && typeof v.description === "string" && v.description.length >= 40), JSON.stringify(ld).slice(0, 300))
+  check("VideoObject data for all six videos: name, a description (Search Console flags it missing), our poster, the nocookie embed (with start=609 on Rogi), the upload date and length YouTube shows", ld.length === ALL_VIDEO_IDS.length && ld.every((v, i) => {
+    const id = ALL_VIDEO_IDS[i]
+    const wantEmbed = id === "eTlPPfVw_28" ? `https://www.youtube-nocookie.com/embed/${id}?start=609` : `https://www.youtube-nocookie.com/embed/${id}`
+    return v.embedUrl === wantEmbed && v.thumbnailUrl === `https://opendisplay.app/demo/${id}-1280.webp` && /^\d{4}-\d{2}-\d{2}T\d\d:\d\d:\d\d-0[78]:00$/.test(v.uploadDate) && /^PT(?:\d+M)?(?:\d+S)?$/.test(v.duration) && v.duration.length > 2 && v.name && typeof v.description === "string" && v.description.length >= 40
+  }), JSON.stringify(ld).slice(0, 400))
 }
 check("the Ko-fi cup is in the nudge; the wordmark only in the Support button", (index.match(/viewBox="0 0 241 194"/g) ?? []).length === 1 && (index.match(/viewBox="0 0 738 202"/g) ?? []).length === 1 && !/kofi-mark\.webp|kofi-logo\.png/.test(index))
 {
@@ -2140,12 +2155,12 @@ if (process.argv.includes("--no-browser")) {
       await page.goto(url, { waitUntil: "load" })
       await page.waitForTimeout(400)
       const onLoad = asked.length
-      for (const sel of ["#demo .demo-featured", "#demo .demo:last-child"]) {
+      for (const sel of ["#demo .demo-featured", "#demo .demos:not(.demos-community) .demo:last-child", "#demo .demos-community .demo:first-child", "#demo .demos-community .demo:last-child"]) {
         await page.evaluate((q) => document.querySelector(q).scrollIntoView({ block: "center", behavior: "instant" }), sel)
         await page.waitForTimeout(900)
       }
       const posters = await page.evaluate(() => [...document.querySelectorAll("#demo img")].map((i) => ({ src: i.currentSrc.split("/").slice(-2).join("/"), done: i.complete && i.naturalWidth > 0, w: Math.round(i.getBoundingClientRect().width) })))
-      check(`demo ${width}px: nothing from YouTube or Google on load or with the section on screen (${asked.length} requests); the posters our own, loaded`, asked.length === 0 && posters.length === 3 && posters.every((p) => p.done && /^demo\/[\w-]{11}-(640|960|1280)\.(avif|webp)$/.test(p.src)), JSON.stringify({ onLoad, asked: asked.slice(0, 3), posters }))
+      check(`demo ${width}px: nothing from YouTube or Google on load or with the section on screen (${asked.length} requests); all six posters our own, loaded`, asked.length === 0 && posters.length === 6 && posters.every((p) => p.done && /^demo\/[\w-]{11}-(640|960|1280)\.(avif|webp)$/.test(p.src)), JSON.stringify({ onLoad, asked: asked.slice(0, 3), posters }))
       // Play the featured one: a plain click.
       await page.evaluate(() => document.querySelector("#demo .demo-featured").scrollIntoView({ block: "center", behavior: "instant" }))
       await page.waitForTimeout(300)
@@ -2159,17 +2174,17 @@ if (process.argv.includes("--no-browser")) {
       })
       check(`demo ${width}px: the play link names its video ("${name}")`, /^Play “OpenDisplay demo”: MacBook to iPad, 0:47$/.test(name ?? ""))
       check(`demo ${width}px: a click swaps the featured poster, in place, for the nocookie player (autoplay, muted, the focus on it, no layout shift)`, played.src === "https://www.youtube-nocookie.com/embed/wyEUkMgH3zw?autoplay=1&mute=1&rel=0&playsinline=1" && !played.link && played.box === before && played.focus && played.cls === 0 && !/youtube/.test(played.href), JSON.stringify({ before, ...played }))
-      // Another one: the first goes back to its poster.
-      await page.evaluate(() => document.querySelector("#demo .demo:nth-child(2)").scrollIntoView({ block: "center", behavior: "instant" }))
+      // Start the timestamped community video (Rogi, starting at 10:09): the featured one returns to its poster and the embed includes start=609.
+      await page.evaluate(() => document.querySelector("#demo .demos-community .demo:nth-child(2)").scrollIntoView({ block: "center", behavior: "instant" }))
       await page.waitForTimeout(300)
-      await page.locator("#demo .demo:nth-child(2) .demo-link").click()
+      await page.locator("#demo .demos-community .demo:nth-child(2) .demo-link").click()
       await page.waitForTimeout(400)
-      const swapped = await page.evaluate(() => ({ frames: [...document.querySelectorAll("#demo iframe")].map((f) => f.getAttribute("src").split("/embed/")[1].slice(0, 11)), featuredPoster: !!document.querySelector("#demo .demo-featured .demo-link img") }))
-      check(`demo ${width}px: starting a second video returns the first to its poster (one player at a time)`, swapped.frames.join() === "W3dGq8yXOcA" && swapped.featuredPoster, JSON.stringify(swapped))
-      // A modifier or middle click is the browser's: not taken over.
+      const swapped = await page.evaluate(() => ({ srcs: [...document.querySelectorAll("#demo iframe")].map((f) => f.getAttribute("src")), featuredPoster: !!document.querySelector("#demo .demo-featured .demo-link img") }))
+      check(`demo ${width}px: starting the timestamped community video returns the first to its poster and passes start=609`, swapped.srcs.length === 1 && swapped.srcs[0] === "https://www.youtube-nocookie.com/embed/eTlPPfVw_28?autoplay=1&mute=1&rel=0&playsinline=1&start=609" && swapped.featuredPoster, JSON.stringify(swapped))
+      // A modifier or middle click on the Short is the browser's: not taken over.
       const left = await page.evaluate(() => {
-        const a = document.querySelector("#demo .demo:last-child .demo-link")
-        return [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }].map((o) => { const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...o }); let taken = null; document.addEventListener("click", (x) => { taken = x.defaultPrevented; x.preventDefault() }, { once: true }); a.dispatchEvent(e); return taken !== false || !!document.querySelector("#demo .demo:last-child iframe") })
+        const a = document.querySelector("#demo .demos-community .demo:last-child .demo-link")
+        return [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { button: 1 }].map((o) => { const e = new MouseEvent("click", { bubbles: true, cancelable: true, ...o }); let taken = null; document.addEventListener("click", (x) => { taken = x.defaultPrevented; x.preventDefault() }, { once: true }); a.dispatchEvent(e); return taken !== false || !!document.querySelector("#demo .demos-community .demo:last-child iframe") })
       })
       check(`demo ${width}px: a modifier or middle click is left to the browser (no player swapped in)`, left.every((t) => t === false), JSON.stringify(left))
       await ctx.close()

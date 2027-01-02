@@ -674,12 +674,34 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 }
 
 @media (min-width: 720px) {
-  .demos {
+  .demos:not(.demos-community) {
     grid-template-columns: 1fr 1fr;
   }
 
   .demo-featured {
     grid-column: 1 / -1;
+  }
+}
+
+.demos-sub {
+  margin-top: 48px;
+  font-size: clamp(22px, 2.4vw, 26px);
+  letter-spacing: -0.03em;
+}
+
+.demos-sub + .demos {
+  margin-top: 20px;
+}
+
+@media (min-width: 860px) {
+  .demos-community {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .demos-community .demo-play {
+    width: 56px;
+    height: 56px;
+    margin: -28px 0 0 -28px;
   }
 }
 
@@ -806,6 +828,23 @@ html[data-platform="linux"] .rotor[data-for="linux"] {
 
 .demo-arrow {
   color: var(--label-2);
+}
+
+.demos-community .demo figcaption {
+  font: 600 16px/1.3 var(--display);
+  text-wrap: pretty;
+}
+
+.demo-title {
+  display: block;
+}
+
+.demo-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--label-2);
+  font: 400 14px/1.35 var(--sans);
+  letter-spacing: 0;
 }
 
 /* ---------- Download ---------- */
