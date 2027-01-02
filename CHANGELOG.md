@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.38.0](https://github.com/peetzweg/opendisplay/compare/v1.37.1...v1.38.0) (2027-01-02)
+
+
+### Features
+
+* **site:** add featured YouTube videos and move Wall of love above How it works ([#669](https://github.com/peetzweg/opendisplay/issues/669)) ([54e7b09](https://github.com/peetzweg/opendisplay/commit/54e7b09a862cfa7e708decc7a3cc0bb024142f26))
+
+
+### Bug Fixes
+
+* **android:** track the release version for Gradle and F-Droid ([#621](https://github.com/peetzweg/opendisplay/issues/621)) ([3b92c3c](https://github.com/peetzweg/opendisplay/commit/3b92c3cc724319d5d02adad3eaf279dc9dc15003))
+
 ## [1.37.1](https://github.com/peetzweg/opendisplay/compare/v1.37.0...v1.37.1) (2026-12-16)
 
 
