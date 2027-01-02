@@ -281,10 +281,10 @@ export default function App() {
             <span className="wordmark-name">OpenDisplay</span>
           </a>
           <nav aria-label="Sections">
+            <a className="nav-link" href="#wall-of-love">Wall of love</a>
             <a className="nav-link" href="#demo">Demo</a>
             <a className="nav-link" href="#support">Donate</a>
             <a className="nav-link" href="#features">Features</a>
-            <a className="nav-link" href="#wall-of-love">Wall of love</a>
             <a className="nav-link" href="#why">Compare</a>
             <a className="nav-link" href="#faq">FAQ</a>
             <a className="nav-link" href="docs/">Docs</a>
@@ -361,7 +361,21 @@ export default function App() {
           <PlatformPanel />
         </section>
 
-        {/* 2 · How it works */}
+        {/* 2 · Wall of love */}
+        <section className="wall" id="wall-of-love">
+          <div className="wall-head">
+            <p className="kicker" data-reveal>Wall of love</p>
+            <h2 data-reveal>What people are saying.</h2>
+            <p className="lede" data-reveal>
+              Using OpenDisplay in the wild?{" "}
+              <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
+              end up here.
+            </p>
+          </div>
+          <TweetWall />
+        </section>
+
+        {/* 3 · How it works */}
         <section className="how" id="how">
           <p className="kicker" data-reveal>How it works</p>
           <h2 data-reveal>Two apps that work together.</h2>
@@ -574,19 +588,6 @@ export default function App() {
             <div className="fcell" data-reveal><span className="n">010</span><h3>A spare Mac as a display</h3><p>Install the small <em>OpenDisplay Receiver</em> app (macOS 12+) on an old Mac and another Mac extends onto it — a real Retina extended display, over WiFi or a Thunderbolt or Ethernet cable. An old MacBook becomes a second monitor. Over a cable, one mouse and keyboard work on both Macs.</p></div>
             <div className="fcell" data-reveal style={{ "--i": 1 } as React.CSSProperties}><span className="n">011</span><h3>Android phones &amp; tablets</h3><p>An Android phone or tablet works as a display too, over WiFi, with touch and scrolling.</p></div>
           </div>
-        </section>
-
-        <section className="wall" id="wall-of-love">
-          <div className="wall-head">
-            <p className="kicker" data-reveal>Wall of love</p>
-            <h2 data-reveal>What people are saying.</h2>
-            <p className="lede" data-reveal>
-              Using OpenDisplay in the wild?{" "}
-              <a href="https://x.com/peetzweg">Tag @peetzweg on X</a> and your post might
-              end up here.
-            </p>
-          </div>
-          <TweetWall />
         </section>
 
         {/* Why it's open */}
